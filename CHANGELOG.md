@@ -1,0 +1,65 @@
+# Cambios
+
+Resumen de lo que dice el `README.md` del proyecto original (antes de pasar a este repositorio). No hay fechas: el README original no las traía.
+
+Notas:
+
+- Las versiones **v46** y **v50 a v54** no tienen entrada propia en ese README (los parches v49 a v52 se mencionan dentro de v44, y v53 y v54 dentro de v45).
+- Los números de los archivos de parche (`patch_v*.js`) **no coinciden** con los números de versión del README. Los parches no se incluyen en este repositorio.
+
+## v31–v42 (mundo abierto)
+
+- Pantalla de carga con barra y consejos; el teclado se bloquea hasta terminar.
+- Pistas con colores reales (verde, azul, roja, negra, freeride, camino), pendiente realista por color, trazado suavizado, vallas en los caminos y pórticos de entrada.
+- Solo las pistas del recorrido principal llevan nieve pisada y señales; las demás conservan su forma pero son nieve fuera de pista.
+- Esquí: W o ↑ para avanzar; fuera de pista se acelera mucho más; la cámara abre el campo de visión, tiembla y muestra líneas de velocidad; rastros finos en pista y anchos fuera de pista.
+- Nieve: modo realista con los mismos tonos que el estilizado, más lisa arriba y más removida junto a andariveles y pistas principales.
+- Andariveles: cabinas redondeadas con los esquís guardados afuera; arrastres con minijuego de equilibrio (A/D); estaciones y garaje de sillas más redondeados.
+- Mapa: ruta recortada al tramo que recorres, botón "Otra ruta", checkpoint al subir a un andarivel y teletransporte a su base.
+- Datos reales: Vals empieza en la llegada de Tres Puntas; Lazo sale directo de Andes Express.
+
+## v43
+
+- Vallas de listones con puntal junto a los arrastres, caseta de troncos y valla en la cima de Andes Express, carteles "LENTO · SLOW" antes de cada base y ondulaciones suaves en Vals.
+
+## v44 (aspecto según fotos reales)
+
+- Cielo azul profundo con nubes finas, luz de cielo azul que rellena sombras, sol cálido y bruma azul lejana.
+- Nieve con sastrugi y ondas de viento, pistas con surcos y brillo suave; roca rojiza con estratos; montañas lejanas menos rosadas.
+- Saltos con la sombra de la nieve de alrededor; 320 esquiadores lejanos decorativos (sin colisión).
+
+## v45 (modelos de Tripo)
+
+- Esquiador nuevo para el traje Clásico (`skier_new`, mismo esqueleto de 16 huesos); los otros trajes siguen con el modelo antiguo.
+- 8 estaciones (`st_*`) y vehículos simplificados (`car_*`), usados en el modo dominio; los vehículos también en carrera.
+- Los archivos van aparte como `.wasm` (son GLB) y se piden con `fetch`; si no cargan, el juego usa las formas de siempre.
+
+## v47 (taller, largo de esquís y modo Experta)
+
+- Casa "Taller de esquís" junto a la base del Andes Express (tecla F): cambia de esquiador, largo (140 a 190 cm) y diseño de los esquís; se guarda en el navegador. El largo cambia el giro, la velocidad punta y la flotación en polvo.
+- La dificultad "Realista" pasó a llamarse **Experta** y ahora también funciona en el modo dominio.
+- Plataformas de nieve más grandes bajo las estaciones nuevas.
+
+## v48 (velocidad realista)
+
+- Medido por pista: antes una verde llegaba a 65 km/h y una negra a 105. Ahora el roce depende del color: verde ~25 km/h de media, azul ~29, negra ~35 a 40, con puntas de 45 a más de 60.
+
+## v49 (sombras de contacto)
+
+- Mancha suave azulada en la nieve bajo cada estación, el taller y cada torre, solo en el modo dominio.
+
+## Mejoras de diseño
+
+- Sensación de juego: temblor de cámara por impacto, pausa breve en golpes fuertes, compresión del esquiador al aterrizar, margen de salto y chispas en trucos.
+- Interfaz: consejos de primeros minutos, sonidos de interfaz y lo secundario atenuado a alta velocidad.
+- Estilo y accesibilidad: transiciones suaves, foco visible con el teclado, botón "Movimiento" que reduce temblor y líneas de velocidad (y respeta `prefers-reduced-motion`) y viñeta que crece con la velocidad.
+
+## Tandas 1–4 (pulido del modo dominio)
+
+- **Tandas 1 y 2 (menú, pausa, sonido, calidad, ayudas):** menú y pausa con los controles de la dificultad activa; pausa con bloques Controles, Dificultad, Gráficos (estilo y calidad automática, alta, media, baja), Sonido y Personaje; calidad automática; avisos en la guía; "Volver a la base".
+- **Tanda 3 (motivo para jugar):** guardado de partida con validación al cargar; pasaporte de pistas completadas; récords (puntos de trucos, salto más largo, velocidad máxima); ayudas contra atascos (mantener R, avisos).
+- **Tanda 4 (peso y celular):** capa táctil con botones grandes y multitáctil; media queries para pantallas pequeñas; descarga de los `.wasm` en paralelo desde el inicio.
+
+## Experta
+
+- Dificultad de control independiente por esquí (A/D esquí izquierdo, ←/→ esquí derecho; dos puntas al mismo lado = giro; cuña y tijera combinando teclas) con el cuerpo inclinado para giros rápidos. Detallada en v47 y en los controles del menú.
