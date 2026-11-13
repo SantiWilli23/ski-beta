@@ -1971,9 +1971,9 @@
   }
 
   {   // 7.1: la nieve del modo hiperrealista es la del estilizado (mismo relieve, colores y texturas; se pasan a lineal para que la salida sRGB devuelva los mismos tonos)
-    const same = (real, styl) => { const m = styl.material.clone(), prev = m.onBeforeCompile;
-      m.onBeforeCompile = (sh, rr) => { if (prev) prev(sh, rr); sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));'); };
-      m.customProgramCacheKey = () => 'snowSame'; m.needsUpdate = true; real.material = m; real.geometry = styl.geometry; };
+    const same = (real, styl) => { const m = styl.material.clone(), prev = styl.material.onBeforeCompile, prevKey = styl.material.customProgramCacheKey;   // .clone() no copia onBeforeCompile ni la clave: se reasignan del original
+      m.onBeforeCompile = (sh, rr) => { if (prev) prev.call(styl.material, sh, rr); sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));'); };
+      m.customProgramCacheKey = () => (prevKey ? prevKey.call(styl.material) : '') + 'snowSame'; m.needsUpdate = true; real.material.dispose(); real.material = m; if (real.geometry !== styl.geometry) real.geometry.dispose(); real.geometry = styl.geometry; };
     const rm = VIS.real.children.filter(o => o.isMesh && o.material.isMeshStandardMaterial && o.material.vertexColors);
     const sg = VIS.stylized.children.find(o => o.geometry === groundGeo), sp = VIS.stylized.children.find(o => o.geometry === pisteGeo);
     for (const o of rm) { if (o.material.userData.piste) same(o, sp); else if (o.material.map === looseReal.map) same(o, sg); }
@@ -5801,7 +5801,7 @@
       const snowC = new THREE.Color(0xf0f0f1), coolC = new THREE.Color(0xc6d1e6), hollowC = new THREE.Color(0xa2b4d8), rkA = new THREE.Color(0x7d4f3b), rkB = new THREE.Color(0x55494a), rkC = new THREE.Color(0x965f48), shC = new THREE.Color(0x93a8d6), c = new THREE.Color();
       for (let j = 0; j < nz; j++) {
         for (let q = 0; q < nx; q++) {
-          const k = j * nx + q, x = gx0 + q * DCELL, z = gz0 + j * DCELL; pos[k * 3] = x; pos[k * 3 + 1] = H[k] - (DG.bestR[k] >= 0 && !runs[DG.bestR[k]].free && runs[DG.bestR[k]].main ? 0.3 * (1 - smr(DG.bestW[k] + 0.5, DG.bestW[k] + 5, DG.bestD[k])) : 0); pos[k * 3 + 2] = z; uv[k * 2] = x / 16;   // bajo la cinta de la pista el terreno queda 30 cm más abajo: así no se cruzan a distancia (profundidad)
+          const k = j * nx + q, x = gx0 + q * DCELL, z = gz0 + j * DCELL; pos[k * 3] = x; pos[k * 3 + 1] = H[k] - (DG.bestR[k] >= 0 && !runs[DG.bestR[k]].free && runs[DG.bestR[k]].main ? 0.3 * (1 - smr(DG.bestW[k] + 0.5, DG.bestW[k] + 5, DG.bestD[k])) : 0); pos[k * 3 + 2] = z;   // bajo la cinta de la pista el terreno queda 30 cm más abajo: así no se cruzan a distancia (profundidad)
           uv[k * 2] = x / 16; uv[k * 2 + 1] = z / 16;
           const kk = Math.min(N - 2, Math.max(1, k)), gX = (H[Math.min(N - 1, kk + 1)] - H[kk - 1]) / (2 * DCELL), gZ = (H[Math.min(N - 1, kk + nx)] - H[Math.max(0, kk - nx)]) / (2 * DCELL), st = Math.hypot(gX, gZ);
           const lap = (H[Math.max(0, k - 1)] + H[Math.min(N - 1, k + 1)] + H[Math.max(0, k - nx)] + H[Math.min(N - 1, k + nx)]) / 4 - H[k];
@@ -6150,7 +6150,7 @@
     mountains.visible = false; mountainsReal.visible = false;
     const real = MODE === 'real';
     for (const m of DOM.mats) {
-      if (real && !m.real) { m.real = toReal(m.styl); if (m.snow) { /* la nieve en el modo realista se ve igual que en el estilizado: mismo material y colores (se pasan a lineal para que la salida sRGB devuelva los mismos tonos) */ m.real = m.styl.clone(); m.real.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));"); }; m.real.needsUpdate = true; } }
+      if (real && !m.real) { if (!m.snow) m.real = toReal(m.styl); else { /* la nieve en el modo realista se ve igual que en el estilizado: mismo material y colores (se pasan a lineal para que la salida sRGB devuelva los mismos tonos) */ m.real = m.styl.clone(); const pv = m.styl.onBeforeCompile, pk = m.styl.customProgramCacheKey; m.real.customProgramCacheKey = () => (pk ? pk.call(m.styl) : '') + 'snowSame'; m.real.onBeforeCompile = (sh, rr) => { if (pv) pv.call(m.styl, sh, rr); sh.fragmentShader = sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));"); }; m.real.needsUpdate = true; } }
       m.o.material = real ? m.real : m.styl;
     }
     if (real) { renderer.toneMappingExposure = 0.55; fogReal.density = 0.00003; }
