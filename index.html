@@ -5801,6 +5801,10 @@
     {
       const pos = new Float32Array(N * 3), col = new Float32Array(N * 3), uv = new Float32Array(N * 2), idx = new Uint32Array((nx - 1) * (nz - 1) * 6);
       const snowC = new THREE.Color(0xf0f0f1), coolC = new THREE.Color(0xc6d1e6), hollowC = new THREE.Color(0xa2b4d8), rkA = new THREE.Color(0x7d4f3b), rkB = new THREE.Color(0x55494a), rkC = new THREE.Color(0x965f48), shC = new THREE.Color(0x93a8d6), c = new THREE.Color();
+      // tráfico de andariveles precalculado: solo ±120 m (±15 celdas) alrededor de cada plataforma, mismo max(1 - d/120)
+      const trfL = new Float64Array(N);
+      for (const Lf of lifts) for (const P of [Lf.platB, Lf.platT]) { const cq = Math.round((P.x - gx0) / DCELL), cj = Math.round((P.z - gz0) / DCELL);
+        for (let j = Math.max(0, cj - 16); j <= Math.min(nz - 1, cj + 16); j++) for (let q = Math.max(0, cq - 16); q <= Math.min(nx - 1, cq + 16); q++) { const d = Math.hypot(gx0 + q * DCELL - P.x, gz0 + j * DCELL - P.z); if (d < 120) { const v = 1 - d / 120, kk = j * nx + q; if (v > trfL[kk]) trfL[kk] = v; } } }
       for (let j = 0; j < nz; j++) {
         for (let q = 0; q < nx; q++) {
           const k = j * nx + q, x = gx0 + q * DCELL, z = gz0 + j * DCELL; pos[k * 3] = x; pos[k * 3 + 1] = H[k] - (DG.bestR[k] >= 0 && !runs[DG.bestR[k]].free && runs[DG.bestR[k]].main ? 0.3 * (1 - smr(DG.bestW[k] + 0.5, DG.bestW[k] + 5, DG.bestD[k])) : 0); pos[k * 3 + 2] = z;   // bajo la cinta de la pista el terreno queda 30 cm más abajo: así no se cruzan a distancia (profundidad)
@@ -5818,7 +5822,7 @@
           if (DG.bestR[k] >= 0) { const ed = DG.bestD[k] - DG.bestW[k]; if (ed > 0 && ed < 5) c.multiplyScalar(0.8 + 0.2 * ed / 5); if (ed > 0 && ed < 40 && !onP) { c.lerp(coolC, 0.25 * (1 - ed / 40)); c.multiplyScalar(0.96); } }
           c.multiplyScalar(0.97 + 0.06 * n * (1 - 0.9 * altK));
           { /* tráfico: junto a las bases y llegadas de andariveles y a los lados de las pistas importantes, la nieve queda removida por muchos esquiadores (surcos y manchas más oscuras); lejos de eso, casi intacta */
-            let trf = 0; for (const Lf of lifts) { for (const q of [Lf.platB, Lf.platT]) { const d = Math.hypot(x - q.x, z - q.z); if (d < 120) trf = Math.max(trf, 1 - d / 120); } }
+            let trf = trfL[k];
             if (DG.bestR[k] >= 0 && runs[DG.bestR[k]].main) { const ed = DG.bestD[k] - DG.bestW[k]; if (ed > 0 && ed < 60) trf = Math.max(trf, 0.7 * (1 - ed / 60)); }
             trf *= 1 - 0.85 * altK;
             if (trf > 0 && !onP && rk < 0.4) { const tk = smr(0.5, 0.78, fbm(x * 0.2 + z * 0.04, z * 0.2 - x * 0.04, 2)); c.multiplyScalar(1 - 0.22 * trf * tk); c.lerp(coolC, 0.24 * trf * tk); } }
