@@ -5936,7 +5936,14 @@
       const posts = [], rails = [], archP = [], archB = [], hitP = [];
       const fence = pts => { for (let i = 0; i < pts.length; i++) { posts.push(pts[i]); hitP.push(pts[i]); if (i) rails.push([pts[i - 1], pts[i]]); } };
       const side = (ru, i0, i1, step, off) => { const out = []; for (let i = i0; i <= i1; i += step) out.push([ru.xs[i] - ru.tz[i] * off, ru.zs[i] + ru.tx[i] * off]); return out; };
-      const touches = (ru, px, pz) => { for (const q of runs) { if (q === ru) continue; for (let j = 0; j <= q.N; j++) { const dx = q.xs[j] - px, dz = q.zs[j] - pz, rr = q.hws[j] + 6; if (dx * dx + dz * dz < rr * rr) return true; } } return false; };
+      // rejilla espacial de los puntos de todas las pistas (mismo resultado que recorrerlos todos, sin el coste cuadrático)
+      let tG = null, tMr = 0; const TGS = 64, tgk = (a, b) => a * 100003 + b;
+      const touches = (ru, px, pz) => {
+        if (!tG) { tG = new Map(); for (const q of runs) for (let j = 0; j <= q.N; j++) { const k = tgk(Math.floor(q.xs[j] / TGS), Math.floor(q.zs[j] / TGS)); let a = tG.get(k); if (!a) tG.set(k, a = []); a.push(q, j); if (q.hws[j] + 6 > tMr) tMr = q.hws[j] + 6; } }
+        const R = Math.ceil(tMr / TGS), cx = Math.floor(px / TGS), cz = Math.floor(pz / TGS);
+        for (let a = cx - R; a <= cx + R; a++) for (let b = cz - R; b <= cz + R; b++) { const L = tG.get(tgk(a, b)); if (!L) continue;
+          for (let i = 0; i < L.length; i += 2) { const q = L[i]; if (q === ru) continue; const j = L[i + 1], dx = q.xs[j] - px, dz = q.zs[j] - pz, rr = q.hws[j] + 6; if (dx * dx + dz * dz < rr * rr) return true; } }
+        return false; };
       for (const ru of runs) { if (!(ru.conn || ru.d === 'connection')) continue; for (const sd of [-1, 1]) { let seg = []; for (const q of side(ru, 0, ru.N, 2, sd * (ru.hws[0] + 0.9))) { if (touches(ru, q[0], q[1])) { if (seg.length) fence(seg); seg = []; } else seg.push(q); } if (seg.length) fence(seg); } }
       // pórtico: dos postes del color de la pista y una viga con ancho de 14 m como máximo; desde cada poste, una valla hasta el borde de la pista
       const seenA = new Set();
