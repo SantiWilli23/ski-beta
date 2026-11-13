@@ -1898,85 +1898,15 @@
 
   await vnYield("MODO HIPERREALISTA: nieve PB");
   // ---------- MODO HIPERREALISTA: nieve PBR, cielo físico, montañas geológicas y nubes ----------
-  // ruido de valores periódico (para texturas que se repiten sin costuras)
-  const tn = (u, v, cells, seed) => {
-    const fx = u * cells, fy = v * cells, xi = Math.floor(fx), yi = Math.floor(fy), a = fx - xi, b = fy - yi;
-    const h = (x, y) => hash2(((x % cells) + cells) % cells + seed * 131, ((y % cells) + cells) % cells + seed * 71);
-    const sa = a * a * (3 - 2 * a), sb = b * b * (3 - 2 * b);
-    return h(xi, yi) * (1 - sa) * (1 - sb) + h(xi + 1, yi) * sa * (1 - sb) + h(xi, yi + 1) * (1 - sa) * sb + h(xi + 1, yi + 1) * sa * sb;
-  };
-  // texturas PBR generadas: color (sRGB), normales (relieve) y rugosidad (canal verde), todas sin costuras
-  function pbrMaps(S, heightFn, albedoFn, strength, roughFn) {
-    const H = new Float32Array(S * S);
-    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) H[y * S + x] = heightFn(x / S, y / S, x, y);
-    const mk = fill => { const c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), img = g.createImageData(S, S); fill(img.data); g.putImageData(img, 0, 0); return c; };
-    const at = (x, y) => H[(((y + S) % S) * S + ((x + S) % S))];
-    const nC = mk(d => { for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-      const dx = (at(x + 1, y) - at(x - 1, y)) * strength, dy = (at(x, y + 1) - at(x, y - 1)) * strength, l = Math.hypot(dx, dy, 1), o = (y * S + x) * 4;
-      d[o] = (-dx / l * 0.5 + 0.5) * 255; d[o + 1] = (dy / l * 0.5 + 0.5) * 255; d[o + 2] = (1 / l * 0.5 + 0.5) * 255; d[o + 3] = 255; } });
-    const aC = mk(d => { for (let i = 0; i < S * S; i++) { const c = albedoFn(H[i]); d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255; } });
-    const rC = mk(d => { for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const o = (y * S + x) * 4, r = roughFn(H[y * S + x], x, y) * 255; d[o] = d[o + 1] = d[o + 2] = r; d[o + 3] = 255; } });
-    const tex = (c, srgb) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); if (srgb) t.encoding = THREE.sRGBEncoding; return t; };
-    return { map: tex(aC, true), normalMap: tex(nC), roughnessMap: tex(rC) };
-  }
-  const sparkle = (x, y, p) => hash2(x * 1.37 + 3, y * 0.91 + 7) > p;   // cristales sueltos que destellan con el sol
-  // pista pisada: pana fina de la pisanieve (va en el sentido de la bajada) + grano y pequeños grumos
-  const groomedReal = pbrMaps(512, (u, v) =>
-      0.16 * (0.5 + 0.5 * Math.sin(Math.PI * 2 * (96 * u + 0.35 * Math.sin(Math.PI * 2 * 3 * v)))) +
-      0.35 * tn(u, v, 8, 1) + 0.2 * tn(u, v, 48, 2) + 0.15 * tn(u, v, 160, 3),
-    h => [228 + h * 22, 233 + h * 18, 241 + h * 12], 3.2,
-    (h, x, y) => sparkle(x, y, 0.993) ? 0.04 : 0.3 + (0.5 - h) * 0.22);
-  groomedReal.map.repeat.set(HALF_W * 2 / 6, L2 / 6); groomedReal.normalMap.repeat.copy(groomedReal.map.repeat); groomedReal.roughnessMap.repeat.copy(groomedReal.map.repeat);
-  // nieve suelta: montículos, ondas de viento y textura gruesa; más mate
-  const looseReal = pbrMaps(512, (u, v) =>
-      0.35 * tn(u, v, 4, 5) + 0.25 * tn(u, v, 14, 6) + 0.2 * tn(u, v, 44, 7) + 0.1 * tn(u, v, 140, 8) +
-      0.12 * Math.sin(Math.PI * 2 * (9 * u + 5 * v) + 4 * tn(u, v, 6, 9)),
-    h => [222 + h * 28, 228 + h * 24, 238 + h * 16], 5.5,
-    (h, x, y) => sparkle(x, y, 0.995) ? 0.06 : 0.52 + (0.5 - h) * 0.2);
-  looseReal.map.repeat.set(W2 * 2 / 12, L2 / 12); looseReal.normalMap.repeat.copy(looseReal.map.repeat); looseReal.roughnessMap.repeat.copy(looseReal.map.repeat);
-
-  if (groundGeo) {   // mismo relieve; nieve PBR y roca asomando en las laderas empinadas
-    const g = groundGeo.clone(), pos = g.attributes.position, nor = g.attributes.normal, col = new Float32Array(pos.count * 3);
-    const c = new THREE.Color(), snowC = new THREE.Color(0xf6f8fb).convertSRGBToLinear(), shadeC = new THREE.Color(0xe3e9f2).convertSRGBToLinear(), rockC = new THREE.Color(0x56514c).convertSRGBToLinear();
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i), z = pos.getZ(i), ny = nor.getY(i), n = fbm(x * 0.05 + 11, z * 0.05, 3);
-      c.copy(snowC).lerp(shadeC, Math.max(0, 0.55 - n) * 1.4);
-      const steep = Math.max(0, Math.min(1, (0.86 - ny) / 0.16)) * (n > 0.42 ? 1 : 0.35);   // transición nieve-roca natural
-      c.lerp(rockC, steep * 0.85);
-      col.set([c.r, c.g, c.b], i * 3);
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    const ground = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, map: looseReal.map, normalMap: looseReal.normalMap,
-      normalScale: new THREE.Vector2(1, 1), roughnessMap: looseReal.roughnessMap, roughness: 1, metalness: 0, envMapIntensity: 1.1 }));
-    ground.receiveShadow = true; VIS.real.add(ground); snowShader(ground.material, true);
-  }
-  {   // pista pisada realista: centro compacto con brillo suave, zonas heladas, bordes de nieve removida
-    const g = pisteGeo.clone(), pp = g.attributes.position, col = new Float32Array(pp.count * 3);
-    const c = new THREE.Color(), packed = new THREE.Color(0xf7f9fc).convertSRGBToLinear(), icy = new THREE.Color(0xd9e2ee).convertSRGBToLinear(), worn = new THREE.Color(0xfbfcfe).convertSRGBToLinear();
-    const blueShade = new THREE.Color(0xc9d6ea).convertSRGBToLinear();
-    for (let i = 0; i < pp.count; i++) {
-      const x = pp.getX(i) - cx(pp.getZ(i)), z = pp.getZ(i);
-      // nieve con variación: centro pisado brillante, manchas heladas, bordes de nieve virgen removida y
-      // vetas azuladas de sombra (ondulaciones del pisado que miran al lado contrario del sol)
-      const edge = Math.pow(Math.abs(x) / hw(z), 3), ice = Math.max(0, fbm(x * 0.05 + 40, z * 0.012, 3) - 0.56) * 2.4;
-      const ripple = Math.max(0, fbm(x * 0.09 + 3, z * 0.035, 3) - 0.5) * 1.6;
-      c.copy(packed).lerp(icy, Math.min(0.85, ice)).lerp(worn, edge * 0.8).lerp(blueShade, Math.min(0.55, ripple));
-      col.set([c.r, c.g, c.b], i * 3);
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    const pr = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, map: groomedReal.map, normalMap: groomedReal.normalMap,
-      normalScale: new THREE.Vector2(0.5, 0.5), roughnessMap: groomedReal.roughnessMap, roughness: 1, metalness: 0, envMapIntensity: 1.35,
-      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
-    pr.receiveShadow = true; VIS.real.add(pr); pr.material.userData.piste = true; snowShader(pr.material, true);
-  }
-
-  {   // 7.1: la nieve del modo hiperrealista es la del estilizado (mismo relieve, colores y texturas; se pasan a lineal para que la salida sRGB devuelva los mismos tonos)
-    const same = (real, styl) => { const m = styl.material.clone(), prev = styl.material.onBeforeCompile, prevKey = styl.material.customProgramCacheKey;   // .clone() no copia onBeforeCompile ni la clave: se reasignan del original
+  // 7.1: la nieve del modo hiperrealista es la del estilizado (mismo relieve, colores y texturas; se pasan a lineal para que la salida sRGB devuelva los mismos tonos).
+  // Se crean directamente con la geometría y el material clonado del estilizado (antes se construía nieve PBR para luego descartarla).
+  {
+    const snowSame = styl => { const m = styl.material.clone(), prev = styl.material.onBeforeCompile, prevKey = styl.material.customProgramCacheKey;   // .clone() no copia onBeforeCompile ni la clave: se reasignan del original
       m.onBeforeCompile = (sh, rr) => { if (prev) prev.call(styl.material, sh, rr); sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));'); };
-      m.customProgramCacheKey = () => (prevKey ? prevKey.call(styl.material) : '') + 'snowSame'; m.needsUpdate = true; real.material.dispose(); real.material = m; if (real.geometry !== styl.geometry) real.geometry.dispose(); real.geometry = styl.geometry; };
-    const rm = VIS.real.children.filter(o => o.isMesh && o.material.isMeshStandardMaterial && o.material.vertexColors);
-    const sg = VIS.stylized.children.find(o => o.geometry === groundGeo), sp = VIS.stylized.children.find(o => o.geometry === pisteGeo);
-    for (const o of rm) { if (o.material.userData.piste) same(o, sp); else if (o.material.map === looseReal.map) same(o, sg); }
+      m.customProgramCacheKey = () => (prevKey ? prevKey.call(styl.material) : '') + 'snowSame'; m.needsUpdate = true;
+      const o = new THREE.Mesh(styl.geometry, m); o.receiveShadow = true; VIS.real.add(o); return o; };
+    if (groundGeo) snowSame(VIS.stylized.children.find(o => o.geometry === groundGeo));
+    snowSame(VIS.stylized.children.find(o => o.geometry === pisteGeo));
   }
   await vnYield("realx");
   // ENTORNO HIPERREALISTA CARGADO DE DETALLE (solo en este estilo, todo instanciado):
