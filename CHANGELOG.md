@@ -147,3 +147,25 @@ Total: 25 pistas principales (23 nombres), 77 secundarias, 26 caminos. Las demá
 ## Fase 8 (velocidad/cámara)
 
 - La velocidad percibida (velocidad + pendiente) ahora también rige la carrera: FOV que se abre hasta +16 grados, vibración suave y líneas de velocidad. En dominio se suman copos que pasan hacia la cámara. Sin motion blur; todo se reduce con el botón "Movimiento".
+
+## Fase 6 (andariveles)
+
+- Color parejo por andarivel: todas las sillas, cabinas y barras de un mismo andarivel comparten el color.
+- Góndola: los esquís del jugador van colgados en el soporte exterior de la cabina, no dentro.
+- Percha/arrastre convertido en minijuego: se mantiene el equilibrio mientras te arrastran, con la cámara puesta en los pies del esquiador.
+
+## Fase 7 (nieve)
+
+- La nieve hiperrealista ahora se ve igual de limpia que la estilizada.
+- La malla gruesa de nieve es menos blanca, para que no queme la imagen de lejos.
+- Huellas pequeñas (esquís y pasos) y grandes (caídas y cuerpo) con tamaño propio.
+- Más contraste de la nieve cerca de las pistas, para distinguir la pista pisada del terreno virgen.
+
+## Fase 9 (navegación)
+
+- Ruta única marcada hacia el destino elegido: una sola línea en el terreno y en el mapa.
+- El resto del mapa se atenúa mientras hay ruta activa, para que se lea mejor.
+
+## Fase 8 (ajuste)
+
+- Las líneas de velocidad se desvanecen al salir de la carrera y durante el viaje en andarivel de la carrera (antes se apagaban de golpe). La velocidad percibida se reinicia al empezar una carrera y el FOV queda en 58 tras el viaje, sin saltar.
