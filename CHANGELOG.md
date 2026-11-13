@@ -63,3 +63,7 @@ Notas:
 ## Experta
 
 - Dificultad de control independiente por esquí (A/D esquí izquierdo, ←/→ esquí derecho; dos puntas al mismo lado = giro; cuña y tijera combinando teclas) con el cuerpo inclinado para giros rápidos. Detallada en v47 y en los controles del menú.
+
+## Fase 8 (velocidad/cámara)
+
+- La velocidad percibida (velocidad + pendiente) ahora también rige la carrera: FOV que se abre hasta +16 grados, vibración suave y líneas de velocidad. En dominio se suman copos que pasan hacia la cámara. Sin motion blur; todo se reduce con el botón "Movimiento".
