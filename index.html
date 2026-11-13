@@ -6498,23 +6498,31 @@
     MAPC = m;
   }
   function navTrace(x, w2) {
-    const R = DOM.graph.R, path = NAV.route; if (!path) return; x.beginPath(); let f = true; const mv = (a, b) => { f ? x.moveTo(a, b) : x.lineTo(a, b); f = false; };
+    const R = DOM.graph.R, path = NAV.route; if (!path) return; x.beginPath();
+    if (path.pts) { path.pts.forEach((q, i) => { const [a, b] = w2(q[0], q[1]); i ? x.lineTo(a, b) : x.moveTo(a, b); }); return; }   // puntos en mundo, cacheados por ruta
+    const pts = path.pts = [], mv = (a, b) => { pts.push([a, b]); };
     const near = (ru, px, pz) => { let bi = 0, bd = 1e9; for (let i = 0; i <= ru.N; i++) { const d = Math.hypot(ru.xs[i] - px, ru.zs[i] - pz); if (d < bd) { bd = d; bi = i; } } return bi; };
     path.forEach((q, k) => { const n = q.node;
       if (n < R) { const ru = DOM.runs[n]; let i0 = 0, i1 = ru.N; if (k === 0) i0 = near(ru, DOM.p.x, DOM.p.z); else if (q.via) i0 = near(ru, q.via.x, q.via.z);
         const nx = path[k + 1]; if (nx && nx.node >= R && nx.via) i1 = near(ru, nx.via.x, nx.via.z); if (i1 <= i0) i1 = ru.N;
-        for (let i = i0; i <= i1; i += 2) { const [a, b] = w2(ru.xs[i], ru.zs[i]); mv(a, b); } { const [a, b] = w2(ru.xs[i1], ru.zs[i1]); mv(a, b); } }
-      else { const L = DOM.lifts[n - R]; let [a, b] = w2(L.A0.x, L.A0.z); mv(a, b); [a, b] = w2(L.B0.x, L.B0.z); x.lineTo(a, b); } });
+        for (let i = i0; i <= i1; i += 2) mv(ru.xs[i], ru.zs[i]); mv(ru.xs[i1], ru.zs[i1]); }
+      else { const L = DOM.lifts[n - R]; mv(L.A0.x, L.A0.z); mv(L.B0.x, L.B0.z); } });
+    navTrace(x, w2);
   }
   function navPlan() {   // camino más corto (por tiempo) desde donde estás hasta el destino, pasando por pistas y andariveles
-    const G = DOM.graph, p = DOM.p, R = G.R; if (NAV.dest == null || !G) { NAV.route = null; return; }
-    let src = -1, sd = 1e9; const nl = domNearLift(p);
+    const G = DOM.graph, p = DOM.p; if (NAV.dest == null || !G) { NAV.route = null; return; }
+    const R = G.R; let src = -1, sd = 1e9; const nl = domNearLift(p);
     if (nl) src = R + DOM.lifts.indexOf(nl); else for (let r = 0; r < R; r++) { const ru = DOM.runs[r]; for (let i = 0; i <= ru.N; i += 3) { const d = Math.hypot(ru.xs[i] - p.x, ru.zs[i] - p.z); if (d < sd) { sd = d; src = r; } } }
     const nC = G.R + G.LC, dist = new Float32Array(nC).fill(1e9), prev = new Int16Array(nC).fill(-1), pe = new Array(nC), done = new Uint8Array(nC); dist[src] = 0;
     for (let it = 0; it < nC; it++) { let u = -1, m = 1e9; for (let i = 0; i < nC; i++) if (!done[i] && dist[i] < m) { m = dist[i]; u = i; } if (u < 0 || u === NAV.dest) break; done[u] = 1;
       for (const e of G.E[u]) { const c = m + e.c + (e.to >= R ? DOM.lifts[e.to - R].len / (DOM.lifts[e.to - R].speed * 4) : 0) + ((NAV.pen && NAV.pen[e.to]) || 0); if (c < dist[e.to]) { dist[e.to] = c; prev[e.to] = u; pe[e.to] = e; } } }
     if (dist[NAV.dest] >= 1e8) { NAV.route = null; NAV.text = 'Sin camino desde aquí'; NAV.wp = null; return; }
-    const path = []; for (let n = NAV.dest; n !== -1; n = prev[n]) path.unshift({ node: n, via: pe[n] }); NAV.route = path;
+    let path = []; for (let n = NAV.dest; n !== -1; n = prev[n]) path.unshift({ node: n, via: pe[n] });
+    // histéresis: se mantiene la ruta anterior (desde donde estás) salvo que la nueva cueste >10% menos
+    const old = NAV.route, ok = old && NAV.routeDest === NAV.dest ? old.findIndex(q => q.node === src) : -1;
+    if (ok >= 0 && old.length - ok > 1) { let oc = 0; for (let j = ok + 1; j < old.length; j++) { const q = old[j], n = q.node; oc += q.via.c + (n >= R ? DOM.lifts[n - R].len / (DOM.lifts[n - R].speed * 4) : 0) + ((NAV.pen && NAV.pen[n]) || 0); }
+      if (dist[NAV.dest] > oc * 0.9) path = old.slice(ok); }
+    NAV.routeDest = NAV.dest; NAV.route = path.length > 1 ? path : null;   // un solo nodo = ya estás en el destino: sin trazo
     const names = path.map(q => nodeName(q.node)); const first = path[1];
     if (!first) { NAV.text = 'Llegaste a ' + names[0]; NAV.wp = null; }
     else { NAV.wp = { x: first.via.x, z: first.via.z };
@@ -6599,6 +6607,7 @@
       for (const ru of DOM.runs) { if (!ru.n || !normN(ru.n).includes(q) || !show(ru.d)) continue; x.beginPath(); for (let i = 0; i <= ru.N; i += 2) { const [a, b] = w2(ru.xs[i], ru.zs[i]); i ? x.lineTo(a, b) : x.moveTo(a, b); } x.stroke(); }
       for (const L of DOM.lifts) { if (!normN(L.l.n).includes(q)) continue; const [a, b] = w2(L.A0.x, L.A0.z), [a2, b2] = w2(L.B0.x, L.B0.z); x.beginPath(); x.moveTo(a, b); x.lineTo(a2, b2); x.stroke(); } x.restore(); }
     mapRuns(x, w2, 1, show); mapLifts(x, w2, 1);
+    if (NAV.route) { x.fillStyle = 'rgba(11,27,51,.58)'; x.fillRect(0, 0, c.width, c.height); }   // atenúa todo salvo la ruta (antes de los nombres)
     // nombres (sin pisarse): andariveles con su cota arriba y abajo, y pistas por largo
     const boxes = [];
     const place = (t, px, py, font, col, lw) => { x.font = font; const w = x.measureText(t).width + 8, h = 16, r = [px - w / 2, py - h / 2, px + w / 2, py + h / 2]; if (r[0] < 0 || r[2] > c.width || r[1] < 0 || r[3] > c.height) return false;
@@ -6610,7 +6619,7 @@
     const done = new Set(), TX = { advanced: '#0f172a', freeride: '#8a6200', connection: '#b45309' };
     for (const ru of [...DOM.runs].sort((a, b) => b.N - a.N)) { if (!ru.n || done.has(ru.n) || !show(ru.d)) continue; done.add(ru.n); const i = Math.round(ru.N * 0.5), [a, b] = w2(ru.xs[i], ru.zs[i]), hl = q && normN(ru.n).includes(q);
       place(ru.n, a, b - 8, `${hl ? 800 : 700} ${hl ? 16 : 13}px Barlow Condensed, Arial`, TX[ru.d] || PC(ru.d)); }
-    if (NAV.route) { x.fillStyle = 'rgba(11,27,51,.58)'; x.fillRect(0, 0, c.width, c.height);   // atenúa todo salvo la ruta elegida
+    if (NAV.route) {   // el atenuado ya se dibujó antes de los nombres
       navTrace(x, w2); x.lineJoin = x.lineCap = 'round'; x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 9; x.stroke();
       x.strokeStyle = '#ffd400'; x.lineWidth = 5.5; x.stroke(); }
     if (DOM.cp) for (const li of DOM.cp) { const L = DOM.lifts[li], [a, b] = w2(L.A0.x, L.A0.z); x.beginPath(); x.arc(a, b, 8, 0, 6.29); x.fillStyle = li === DOM.cpLast ? '#22c55e' : '#7dd3a0'; x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 2.5; x.stroke(); x.fillStyle = '#fff'; x.font = '800 11px Arial'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('P', a, b + 0.5); }
