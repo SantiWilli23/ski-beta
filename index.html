@@ -38,6 +38,8 @@
   #sSpeed .unit { display: block; margin: 2px 0 0; font-size: 10px; color: rgba(255,255,255,.8); }
   #vTick { position: absolute; left: 0; right: 0; top: 86px; text-align: center; font: 800 12px/1 var(--num); letter-spacing: .06em; color: #ffd35a; opacity: 0; transition: opacity .25s; }
   #vTick.on { opacity: 1; }
+  #skiInd { position: absolute; left: 108px; top: 14px; width: 84px; height: 84px; display: none; pointer-events: none; }
+  body.domain:not(.riding) #skiInd { display: block; }
   #pose { position: absolute; left: 106px; top: 22px; width: 36px; height: 44px; }
   #pose svg { width: 36px; height: 44px; display: block; filter: drop-shadow(0 1px 2px rgba(4,14,34,.7)); }
   #poseTxt { position: absolute; left: 146px; top: 36px; font: italic 800 15px/1 var(--num); letter-spacing: .08em; white-space: nowrap; opacity: 0; transition: opacity .15s; }
@@ -380,6 +382,7 @@
     <div class="read"><b id="vSpeed">0</b><span class="unit">KM/H</span></div>
     <div id="vTick">+ VELOCIDAD</div>
   </div>
+  <canvas id="skiInd" width="168" height="168" aria-hidden="true"></canvas>
   <div id="pose" title="Postura">
     <svg viewBox="-18 -22 36 44" aria-hidden="true">
       <g id="poseG">
@@ -6114,7 +6117,7 @@
   let domHintT = 0;
   function domHint(t, d) { hintEl.textContent = t; domHintT = d; }
   function domNearLift(p) { for (const L of DOM.lifts) if (Math.hypot(p.x - L.A0.x, p.z - L.A0.z) < 20) return L; return null; }
-  function domNearRun(x, z) { const k = dCell(x, z); if (k < 0 || DG.bestR[k] < 0) return null; const rr = DOM.runs[DG.bestR[k]]; return { run: rr, on: !rr.minor && DG.bestD[k] < DG.bestW[k] + 1, conn: !!(rr.conn || rr.d === 'connection') && DG.bestD[k] < DG.bestW[k] + 1 }; }   // conn: sobre un camino de conexión (no cuenta como fuera de pista)
+  function domNearRun(x, z) { const k = dCell(x, z); if (k < 0 || DG.bestR[k] < 0) return null; const rr = DOM.runs[DG.bestR[k]]; return { run: rr, on: !rr.minor && DG.bestD[k] < DG.bestW[k] + 1, any: DG.bestD[k] < DG.bestW[k] + 1.5, conn: !!(rr.conn || rr.d === 'connection') && DG.bestD[k] < DG.bestW[k] + 1 }; }   // conn: sobre un camino de conexión (no cuenta como fuera de pista)
   // ---------- guardado (skiSaveVN1), pasaporte de pistas y récords ----------
   const SAVE_KEY = 'skiSaveVN1';
   const domImportant = () => DOM._imp || (DOM._imp = DOM.runs.filter(r => r.n && !r.minor && !r.free && !r.conn && r.d !== 'connection' && r.N > 20));
@@ -6442,13 +6445,20 @@
   }
   function navSetDest(n) { SND.ui('pick'); NAV.dest = n; NAV.pen = {}; NAV.tNext = 0; navPlan(); if (DOM.beam) { DOM.beam.visible = !!NAV.wp; if (NAV.wp) DOM.beam.position.set(NAV.wp.x, dH(NAV.wp.x, NAV.wp.z) + 22, NAV.wp.z); } navHud(); }
   const CARD = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+  // Cartel del HUD: cualquier pista (también secundarias y caminos). Histéresis corta: mantiene la pista anterior 0,5 s al pasar entre dos para no parpadear.
+  function navRunHyst(nr, now) {
+    const c = nr && (nr.on || nr.any) ? nr.run : null;
+    if (c) { if (!NAV.hRun || c === NAV.hRun || now - NAV.hAt > 500) { NAV.hRun = c; NAV.hAt = now; } }
+    else if (NAV.hRun && now - NAV.hAt > 500) NAV.hRun = null;
+    return NAV.hRun || null;
+  }
   function navHud() {
     const p = DOM.p; if (!p) return; const nr = domNearRun(p.x, p.z), now = performance.now();
     if (now - (NAV.fT || 0) > 300) { NAV.fT = now; let fr = null, bd = 28; for (const ru of DOM.freeRuns || []) for (let i = 0; i <= ru.N; i += 2) { const d = Math.hypot(ru.xs[i] - p.x, ru.zs[i] - p.z); if (d < bd) { bd = d; fr = ru; } } NAV.fr = fr; }
     if (now - (NAV.hT || 0) < 140) return; NAV.hT = now;
-    const brg = ((p.h * 180 / Math.PI) % 360 + 360) % 360, card = CARD[Math.round(brg / 45) % 8], run = nr && nr.on ? nr.run : null;
+    const brg = ((p.h * 180 / Math.PI) % 360 + 360) % 360, card = CARD[Math.round(brg / 45) % 8], run = navRunHyst(nr, now);
     const gX = (dH(p.x + 1, p.z) - dH(p.x - 1, p.z)) / 2, gZ = (dH(p.x, p.z + 1) - dH(p.x, p.z - 1)) / 2, sl = Math.round(Math.hypot(gX, gZ) * 100);
-    const where = run ? `<i style="background:${PC(run.d)}"></i>${run.n || (run.conn ? 'Camino de enlace' : 'Pista')} · ${PIST[run.d] ? PIST[run.d].n : ''}` : NAV.fr ? `<i style="background:${PC('freeride')}"></i>${NAV.fr.n} · freeride` : DOM.park && Math.hypot(p.x - DOM.park.x, p.z - DOM.park.z) < DOM.park.r ? `<i style="background:${PC('park')}"></i>Snowpark La Candonga · saltos` : '<i style="background:#fff"></i>Fuera de pista';
+    const where = run ? `<i style="background:${PC(run.d)}"></i>${run.n || (run.conn || run.d === 'connection' ? 'Camino' : 'Sin nombre')} · ${PIST[run.d] ? PIST[run.d].n : ''}` : NAV.fr ? `<i style="background:${PC('freeride')}"></i>${NAV.fr.n} · freeride` : DOM.park && Math.hypot(p.x - DOM.park.x, p.z - DOM.park.z) < DOM.park.r ? `<i style="background:${PC('park')}"></i>Snowpark La Candonga · saltos` : '<i style="background:#fff"></i>Fuera de pista';
     const sf = p.surf === 'powder' ? 'nieve polvo' : p.surf === 'crust' ? 'nieve dura' : 'nieve pisada';
     let h = `<b>${where}</b><span>${Math.round(brg)}° ${card} · ${sf} · pend. ${sl} %</span>`;
     if (NAV.dest != null) {
@@ -6459,6 +6469,35 @@
       h += arr + `<small>${(NAV.note && now < NAV.noteT ? NAV.note + ' · ' : '') + (NAV.text || '')}</small>`;
     } else h += '<small>' + domNextTxt(p) + '</small><small>Pulsa M: elige un destino en el mapa</small>';
     if (h !== NAV.html) { NAV.html = h; $('navTxt').innerHTML = h; }
+  }
+  // Indicador de esquís (vista desde arriba): separación, ángulo real de cada esquí (mandado + desvío), cuña y cercanía de puntas/colas al toque.
+  const SKI_IND = {};
+  function drawSkiInd(p) {
+    const cv = SKI_IND.cv || (SKI_IND.cv = $('skiInd')), g = SKI_IND.cx || (SKI_IND.cx = cv.getContext('2d'));
+    const real = DIFF === 'real', S = 36, Lm = SKI.len / 100, C = PH.SKI_C, P = PH.PIVOT, wd = p.wedge || 0;
+    let aL, aR, sL = 0, sR = 0, gmin = 9, tipNear = true;
+    if (real) { aL = p.aL || 0; aR = p.aR || 0; sL = p.sL || 0; sR = p.sR || 0; gmin = Math.min(p.tipGap, p.tailGap); tipNear = p.tipGap < p.tailGap; }
+    else { const t = clamp((p.lean || 0) + (p.pivot || 0) * 0.5, -1, 1) * 0.4; aL = t + wd * 0.2; aR = t - wd * 0.2; }
+    const k = real ? clamp(1 - (gmin - PH.TOUCH) / (PH.WARN - PH.TOUCH), 0, 1) : 0;
+    const col = k > 0.85 ? '#ff3b2b' : k > 0.3 ? '#ffb92e' : '#ffffff';
+    SKI_IND.col = col;
+    g.clearRect(0, 0, 168, 168); g.save(); g.scale(2, 2);
+    g.fillStyle = 'rgba(8,20,44,.5)'; g.beginPath(); g.arc(42, 42, 41, 0, 6.2832); g.fill();
+    g.strokeStyle = k > 0.85 ? '#ff3b2b' : k > 0.3 ? '#ffb92e' : 'rgba(255,255,255,.35)'; g.lineWidth = 1.5; g.stroke();
+    const by = 33;
+    for (let i = 0; i < 2; i++) {
+      const a = i ? aR : aL, x = 42 + (i ? C + sR : -C + sL) * S;
+      g.save(); g.translate(x, by); g.rotate(a);
+      const tp = -P * Lm * S, tl = (1 - P) * Lm * S, w = 2;
+      g.beginPath(); g.moveTo(0, tp - 2.5); g.quadraticCurveTo(w, tp + 1, w, tp + 5); g.lineTo(w, tl); g.lineTo(-w, tl); g.lineTo(-w, tp + 5); g.quadraticCurveTo(-w, tp + 1, 0, tp - 2.5); g.closePath();
+      g.fillStyle = col; g.globalAlpha = 0.95; g.fill(); g.globalAlpha = 1; g.lineWidth = 0.8; g.strokeStyle = 'rgba(4,14,34,.8)'; g.stroke();
+      g.fillStyle = '#ff6a2b'; g.fillRect(-w - 0.6, -2, 2 * w + 1.2, 4);   // bota / fijación
+      g.restore();
+    }
+    g.font = '800 9px Barlow Condensed, Arial'; g.textAlign = 'center';
+    if (k > 0.3) { g.fillStyle = col; g.fillText(tipNear ? 'PUNTAS' : 'COLAS', 42, 80); }
+    else { g.fillStyle = 'rgba(255,255,255,.85)'; const m = Math.round((aL + aR) / 2 * 57.3); g.fillText((wd > 0.5 ? 'CUÑA ' : '') + (!real && m ? m + '°' : ''), 42, 79); }
+    g.restore();
   }
   function drawMini() {
     if (!MAPC) return; const p = DOM.p, g = DG, mc = $('mini'), mx = mc.getContext('2d'), Z = 0.95;
@@ -6856,6 +6895,7 @@
     const kmh = Math.round(p.v * 3.6); { const rc_ = domRec(); if (kmh > rc_.vmax) rc_.vmax = kmh; } if (kmh !== hudKmh) { hudKmh = kmh; vSpeedEl.textContent = kmh; } gFill.style.strokeDashoffset = GAUGE * (1 - Math.min(1, p.v * 3.6 / KMH_MAX));
     setAlt(Math.round(ground + DY0).toLocaleString('es-CL') + ' m s. n. m.'); setAltDim(kmh > 70);   /* lo secundario se atenúa cuando vas rápido */
     NAV.tNext -= dt; if (NAV.tNext <= 0) { NAV.tNext = 1; if (NAV.dest != null) { navPlan(); if (DOM.beam) { DOM.beam.visible = !!NAV.wp; if (NAV.wp) DOM.beam.position.set(NAV.wp.x, dH(NAV.wp.x, NAV.wp.z) + 22, NAV.wp.z); } } }
+    if (document.body.classList.contains('domain') && !document.body.classList.contains('riding')) drawSkiInd(p);
     navHud(); DOM.miniT = (DOM.miniT || 0) - dt; if (DOM.miniT <= 0) { DOM.miniT = 1 / 15; drawMini(); }
     const L = domNearLift(p);
     if (L && p.fallT <= 0 && !p.air) { hintEl.textContent = 'G: subir en ' + L.l.n + ' (' + L.altB.toLocaleString('es-CL') + ' m)'; hintEl.classList.add('on'); }

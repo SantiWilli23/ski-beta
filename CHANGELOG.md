@@ -7,6 +7,11 @@ Notas:
 - Las versiones **v46** y **v50 a v54** no tienen entrada propia en ese README (los parches v49 a v52 se mencionan dentro de v44, y v53 y v54 dentro de v45).
 - Los números de los archivos de parche (`patch_v*.js`) **no coinciden** con los números de versión del README. Los parches no se incluyen en este repositorio.
 
+## Fase 2: HUD (dominio)
+
+- Indicador de esquís (`#skiInd`, `drawSkiInd`): canvas 84x84 a la derecha del velocímetro, vista desde arriba con separación, ángulo real de cada esquí, cuña y color ámbar/rojo cuando puntas o colas se acercan al toque (Experta). En Normal muestra cuña y ángulo de giro.
+- Cartel de pista del HUD: ahora muestra todas las pistas (también secundarias y caminos; sin nombre = "Sin nombre", caminos = "Camino") con color de dificultad e histéresis de 0,5 s (`navRunHyst`). No cambia la señalización 3D ni `navPlan`.
+
 ## Fase 1: física y controles (dominio)
 
 - Constantes de física del dominio agrupadas en el objeto `PH` (`index.html`, junto a `xpStep`); ganchos de prueba en `PH.dbg` (null = juego normal).
