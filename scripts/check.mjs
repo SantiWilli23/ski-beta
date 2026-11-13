@@ -53,7 +53,7 @@ else {
 
 // 4. Privacidad y tamaño
 console.log('privacidad y tamaño');
-const skipDir = new Set(['node_modules', '.git', 'dist']);
+const skipDir = new Set(['node_modules', '.git', 'dist', 'worktrees']);
 const textExt = new Set(['.html', '.js', '.mjs', '.cjs', '.json', '.md', '.py', '.txt', '.yml', '.yaml']);
 const pathRe = /[A-Za-z]:\\Users\\/, mailRe = /[\w.+-]+@[A-Za-z][\w-]*(\.[A-Za-z][\w-]*)*\.[A-Za-z]{2,}\b/;
 const big = [], leaks = [];
