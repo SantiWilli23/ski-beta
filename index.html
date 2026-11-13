@@ -3840,21 +3840,29 @@
   // percha (Tres Puntas, Ballicas, Valle del Inca, La Candonga): caja del resorte, barra telescópica y platillo entre las piernas
   // vehículos de Tripo: la cabina roja, la silla y el platillo del arrastre (simplificados porque se repiten decenas de veces)
   const CARX = {};
+  // color único por tipo de andarivel (sin dato real de color: uno parejo por andarivel, el mismo de sus estaciones)
+  const CAR_COL = { gondola: 0xc9ced6, detach: 0x1f3a6b, fixed: 0x6f7c8c, percha: 0x2d6a4f };
   function newCar(type) {
     const key = type === 'gondola' ? 'car_gondola_roja' : type === 'percha' ? 'car_arrastre' : 'car_silla';
-    if (key in CARX) return CARX[key];
+    if (key in CARX) { const c0 = CARX[key]; return c0 && { geo: c0.geo, color: CAR_COL[type] || 0x8a96a6, map: null, rack: c0.rack }; }
     let out = null, mesh = null;
     if (NEW[key]) NEW[key].traverse(o => { if (o.isMesh && !mesh) mesh = o; });
     if (mesh) {
       const cfg = { car_gondola_roja: [2.7, 3.0, 2.7, Math.PI / 2], car_silla: [3.4, 4.4, 3.4, 0], car_arrastre: [0.45, 4.3, 0.45, 0] }[key];
       const g = mesh.geometry.clone();
       g.translate(0, -1, 0); g.scale(cfg[0], cfg[1], cfg[2]); g.rotateY(cfg[3]); g.translate(0, -0.1, 0);   // el gancho arriba queda en el cable
-      out = { geo: g, color: 0xffffff, map: mesh.material.map || null };
+      out = { geo: g, color: 0xffffff, map: null };
+      if (type === 'gondola') {   // esquís en el soporte exterior de la cabina: a los lados y fuera de la caja, sin atravesarla
+        g.computeBoundingBox(); const bb = g.boundingBox, yS = bb.min.y + (bb.max.y - bb.min.y) * 0.3, xo = Math.max(-bb.min.x, bb.max.x) + 0.1, rm = [], rd = [];
+        for (const sd of [-1, 1]) { for (const o of [0, 0.14]) rm.push(new THREE.BoxGeometry(0.09, 0.04, 1.9).translate(sd * (xo + 0.05 + o), yS, 0));
+          for (const zz of [-0.55, 0.55]) rd.push(new THREE.BoxGeometry(0.4, 0.07, 0.1).translate(sd * (xo + 0.1), yS - 0.06, zz)); }
+        out.rack = [[rm, 0xa3acb6], [rd, 0x252c36]].map(([a, c]) => ({ geo: THREE.BufferGeometryUtils.mergeBufferGeometries(a), color: c }));
+      }
     }
-    return CARX[key] = out;
+    CARX[key] = out; return out && { geo: out.geo, color: CAR_COL[type] || 0x8a96a6, map: null, rack: out.rack };
   }
   function carParts(type, seats = 4) {
-    const nc = newCar(type); if (nc) return [nc];
+    const nc = newCar(type); if (nc) return [{ geo: nc.geo, color: nc.color, map: null }].concat(nc.rack || []);
     const metal = [], paint = [], dark = [], glass = [];
     const B = (w, h, d, x, y, z, list) => list.push(new THREE.BoxGeometry(w, h, d).translate(x, y, z));
     const T = (r, h, x, y, z, list, rx = 0) => list.push(new THREE.CylinderGeometry(r, r, h, 8).rotateX(rx).translate(x, y, z));
@@ -3864,7 +3872,7 @@
       B(0.24, 0.6, 0.24, 0, -0.5, 0, paint);                // caja del resorte
       T(0.035, 1.4, 0, -1.45, 0, metal); T(0.025, 2.4, 0, -3.1, 0, metal);   // barra telescópica (dos tramos)
       paint.push(new THREE.CylinderGeometry(0.21, 0.24, 0.06, 16).translate(0, -4.32, 0));   // platillo
-      col = 0x2d6a4f;
+      col = CAR_COL.percha;
     } else if (type === 'gondola') {
       B(0.5, 0.28, 0.34, 0, -0.06, 0, dark);                // pinza
       B(0.12, 1.3, 0.12, 0, -0.75, 0, metal); B(0.12, 0.12, 0.9, 0, -1.38, -0.4, metal);   // brazo
@@ -3875,7 +3883,7 @@
       paint.push(new THREE.CylinderGeometry(0.97, 0.97, 0.06, 22).scale(1, 1, 0.93).translate(0, -1.62, 0));                         // aro del techo
       B(1.6, 0.1, 0.12, 0, -3.42, 0.6, dark);               // portaesquís
       for (const sd of [-1, 1]) { for (const o of [1.02, 1.16]) B(0.09, 0.04, 1.9, sd * o, -3.0, 0, metal); for (const zz of [-0.55, 0.55]) B(0.34, 0.07, 0.1, sd * 1.09, -3.0, zz, dark); }   // dos pares de esquís guardados afuera, a los lados, con sus soportes
-      col = 0xd6dbe2;
+      col = CAR_COL.gondola;
     } else {
       const det = type === 'detach', W = seats * 0.56 + 0.12;
       B(0.5, 0.25, 0.32, 0, -0.06, 0, dark);                // pinza (desembragable: más grande)
@@ -3890,7 +3898,7 @@
       // barra de seguridad (bajada al subir) y reposapiés
       XB(W * 0.96, 0, -1.5, 0.42); for (const sx of [-1, 1]) T(0.03, 0.75, sx * W * 0.48, -1.3, 0.05, metal, Math.PI / 2);
       if (det) { B(0.05, 0.6, 0.05, 0, -1.8, 0.45, metal); B(W * 0.8, 0.05, 0.22, 0, -2.45, 0.6, metal); }
-      col = det ? 0x1f3a6b : 0x7d8794;
+      col = det ? CAR_COL.detach : CAR_COL.fixed;
     }
     return [[metal, 0xa3acb6], [paint, col], [dark, 0x252c36], [glass, 0x3c5068]].filter(p => p[0].length)
       .map(([g, c]) => ({ geo: THREE.BufferGeometryUtils.mergeBufferGeometries(g), color: c }));
@@ -4455,7 +4463,7 @@
       const inQ = e.target && e.target.id === 'bigQ';
       if (e.code === 'KeyM' && !DOM.ride && !inQ) { bigToggle(); return; }
       if (DOM.big) { if (e.code === 'Escape') bigToggle(); return; }
-      if (DOM.ride) { if (['Space', 'Enter', 'Escape'].includes(e.code)) domEndRide(); return; }
+      if (DOM.ride) { if (['Space', 'Enter', 'Escape'].includes(e.code) && !(DOM.ride.L.type === 'percha' && e.code !== 'Escape')) domEndRide(); return; }
       if (e.code === 'KeyG') domBoard();
       if (e.code === 'Space' && DOM.p && !DOM.ride && !e.repeat) DOM.p.jumpTap = true;
       if (e.code === 'Escape' || e.code === 'KeyP') setPause(!paused);
@@ -5537,7 +5545,7 @@
     const nm = stationModel(type, big); if (nm) return nm;
     const g = new THREE.Group(), B = (w, h, d, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); g.add(o); return o; };
     const conc = stMat('conc', 0x9ea4ab), steel = stMat('steel', 0x5c6470), glass = stMat('glass', 0x2f4258), snowR = stMat('roof', 0xe8edf3), wood = stMat('wood', 0x7a5a3c), dark = stMat('dark', 0x252c36);
-    const paint = stMat('p' + type, { detach: 0x1f3a6b, fixed: 0x6f7c8c, gondola: 0xc9ced6, percha: 0x2d6a4f }[type] || 0x6f7c8c);
+    const paint = stMat('p' + type, CAR_COL[type] || 0x6f7c8c);
     const wheel = (r, y) => { const t = new THREE.Mesh(new THREE.TorusGeometry(r, 0.14, 8, 40), steel); t.rotation.x = Math.PI / 2; t.position.set(0, y, 0); g.add(t);
       for (let i = 0; i < 6; i++) { const sp = B(r * 2, 0.08, 0.08, 0, y, 0, steel); sp.rotation.y = i * Math.PI / 6; } B(0.5, 0.6, 0.5, 0, y, 0, dark); };
     // casetas de madera con techo a dos aguas y una caja naranja al lado (foto de la base de Ballicas); torre de andamio para los arrastres
@@ -6273,13 +6281,13 @@
     for (const p of carParts(L.type, L.l.seats)) { const m = new THREE.Mesh(p.geo, new THREE.MeshLambertMaterial({ color: p.color, map: p.map || null })); if (MODE === 'real') m.material = toReal(m.material); m.castShadow = true; rideCar.add(m); }
     rideCar.visible = true; document.body.classList.add('riding'); sndSync();
     $('rideBox').classList.remove('hide'); $('rideT').textContent = 'Subiendo en ' + L.l.n;
-    $('rideS').textContent = `${L.l.k} · ${L.l.len.toLocaleString('es-CL')} m · de ${L.altA.toLocaleString('es-CL')} a ${L.altB.toLocaleString('es-CL')} m · ${L.type === 'percha' ? 'A / D: equilibrio' : 'Espacio: saltar'}`;
+    $('rideS').textContent = `${L.l.k} · ${L.l.len.toLocaleString('es-CL')} m · de ${L.altA.toLocaleString('es-CL')} a ${L.altB.toLocaleString('es-CL')} m · ${L.type === 'percha' ? 'A / D: endereza los esquís' : 'Espacio: saltar'}`;
   }
   function skiVis(v) { skier.traverse(o => { if (!o.isMesh) return; const src = o.userData.outlineOf || o, m = [].concat(src.material)[0]; if (m && /^(Skis|SkiEdge|SkiBase|Binding|SkiOrange|SkiNavy|Poles|Grip)$/.test(m.name)) o.visible = v; }); }
   function balUI(show, th) {
     let e = $('balBox');
     if (!e) { e = document.createElement('div'); e.id = 'balBox'; e.style.cssText = 'position:fixed;left:50%;bottom:215px;transform:translateX(-50%);width:340px;z-index:6;pointer-events:none;text-align:center;font:800 14px/1.2 Barlow Condensed,Arial,sans-serif;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.7);letter-spacing:.05em';
-      e.innerHTML = '<div>EQUILIBRIO · A / D para mantener los pies rectos</div><div style="position:relative;height:14px;margin-top:6px;border-radius:9px;background:rgba(10,24,50,.65);border:1px solid rgba(255,255,255,.5);overflow:hidden"><i style="position:absolute;left:41%;width:18%;top:0;bottom:0;background:rgba(80,220,120,.45)"></i><b id="balMk" style="position:absolute;top:1px;bottom:1px;width:10px;margin-left:-5px;border-radius:6px;background:#ffb03a"></b></div>'; document.body.appendChild(e); }
+      e.innerHTML = '<div>EQUILIBRIO · A / D: corrige los esquís antes de que se crucen</div><div style="position:relative;height:14px;margin-top:6px;border-radius:9px;background:rgba(10,24,50,.65);border:1px solid rgba(255,255,255,.5);overflow:hidden"><i style="position:absolute;left:41%;width:18%;top:0;bottom:0;background:rgba(80,220,120,.45)"></i><b id="balMk" style="position:absolute;top:1px;bottom:1px;width:10px;margin-left:-5px;border-radius:6px;background:#ffb03a"></b></div>'; document.body.appendChild(e); }
     e.style.display = show ? 'block' : 'none';
     if (show) { const mk = $('balMk'); mk.style.left = (50 + Math.max(-1, Math.min(1, th)) * 45) + '%'; mk.style.background = Math.abs(th) > 0.7 ? '#ff4b3a' : '#ffb03a'; }
   }
@@ -6406,13 +6414,17 @@
     const R = DOM.ride, L = R.L; R.t += dt; const f = Math.min(1, R.t / R.dur), e = f < 0.05 ? f * f / 0.1 : f > 0.95 ? 1 - (1 - f) * (1 - f) / 0.1 : f;
     const q = L.at(e * L.len), perch = L.type === 'percha', gond = L.type === 'gondola', sx = -q.uz, sz = q.ux;
     const cx_ = q.x + sx * L.gap, cz_ = q.z + sz * L.gap, gy = dH(cx_, cz_), cy = L.cableY(e * L.len);
-    let py, pitch = 0, roll = 0, balT = 0;
+    let py, pitch = 0, roll = 0, balT = 0; const B_ = perch ? R.b : null;
     if (gond && !R.sk) { R.sk = 1; skiVis(false); }   /* en la cabina los esquís van guardados afuera */
     if (perch) {   /* arrastre: hay que mantener los pies rectos con A / D; si te inclinas demasiado, te caes */
-      const B = R.b || (R.b = { th: 0, w: 0, bad: 0, tt: 0 }); B.tt += dt;
-      const ramp = Math.min(1, B.tt / 2.5), u = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), nz_ = Math.sin(B.tt * 1.3 + 0.7) * 0.9 + Math.sin(B.tt * 2.9 + 2.1) * 0.7 + Math.sin(B.tt * 5.3) * 0.35;
-      B.w += ((B.th * 2.2 + nz_ * 2.0 * ramp) + u * 5) * dt; B.w -= B.w * 1.6 * dt; B.th = Math.max(-1.3, Math.min(1.3, B.th + B.w * dt)); balT = B.th;
-      B.bad = Math.abs(B.th) > 1 ? B.bad + dt : Math.max(0, B.bad - dt); balUI(true, B.th);
+      // cada esquí (dL, dR) se desvía solo (ruido distinto en cada uno, más una parte común) y A / D los corrige; si cualquiera pasa del límite más de 0,4 s, te caes
+      const B = R.b || (R.b = { dL: 0, dR: 0, wL: 0, wR: 0, bad: 0, tt: 0 }); B.tt += dt;
+      const ramp = Math.min(1, B.tt / 2.5), u = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), t_ = B.tt;
+      const nc_ = Math.sin(t_ * 1.3 + 0.7) * 0.9 + Math.sin(t_ * 2.9 + 2.1) * 0.7 + Math.sin(t_ * 5.3) * 0.35, nl_ = Math.sin(t_ * 2.1 + 1.9) * 0.5 + Math.sin(t_ * 4.3) * 0.3, nr_ = Math.sin(t_ * 1.7 + 4.2) * 0.5 + Math.sin(t_ * 3.7 + 0.5) * 0.3;
+      B.wL += (((B.dR - B.dL) * 4 + B.dL * 2.2 + (nc_ + nl_ * 0.8) * 2.0 * ramp) + u * 5) * dt; B.wL -= B.wL * 1.6 * dt; B.dL = Math.max(-1.3, Math.min(1.3, B.dL + B.wL * dt));
+      B.wR += (((B.dL - B.dR) * 4 + B.dR * 2.2 + (nc_ + nr_ * 0.8) * 2.0 * ramp) + u * 5) * dt; B.wR -= B.wR * 1.6 * dt; B.dR = Math.max(-1.3, Math.min(1.3, B.dR + B.wR * dt));
+      const worst_ = Math.abs(B.dL) > Math.abs(B.dR) ? B.dL : B.dR; balT = (B.dL + B.dR) / 2;
+      B.bad = Math.abs(worst_) > 1 ? B.bad + dt : Math.max(0, B.bad - dt); balUI(true, worst_);
       if (B.bad > 0.4) { skiVis(true); balUI(false, 0); DOM.ride = null; rideCar.visible = false; document.body.classList.remove('riding'); $('rideBox').classList.add('hide');
         const p = DOM.p; Object.assign(p, { x: cx_, z: cz_, v: 0, fallT: 2.6, air: false, vy: 0, spin: 0, h: Math.atan2(-q.ux, q.uz), yy: dH(cx_, cz_), cam: null }); snapCam = true;
         domHint('Te caíste del arrastre · M: vuelve al checkpoint o esquía hasta la base', 7); return; } }
@@ -6423,11 +6435,16 @@
     } else { py = gond ? cy - 3.1 : cy - 2.2; rideCar.position.set(cx_, cy, cz_); rideCar.scale.set(1, 1, 1); }
     rideCar.rotation.set(0, q.yaw, perch ? 0 : Math.sin(time * 1.3) * 0.03);
     skier.scale.set(1, 1, 1); skier.position.set(cx_, py, cz_); skier.rotation.order = 'YXZ'; skier.rotation.set(pitch, q.yaw + Math.PI, roll); flipG.rotation.set(0, 0, 0); flipG.position.y = 0.85;
-    const sit = !perch; domAnim(dt, perch ? { phase: 'ski', v: 2, speedK: 0.05, slope: 0, skate: 0, deep: 0.2, bump: Math.sin(R.t * 8) * 0.2, tuck: 0.1, lean: balT } : { phase: 'idle', squat: sit ? 1 : 0, tuck: sit ? 1 : 0, pt: R.t });
+    const sit = !perch; domAnim(dt, perch ? { phase: 'ski', v: 2, speedK: 0.05, slope: 0, skate: 0, deep: 0.2, bump: Math.sin(R.t * 8) * 0.2, tuck: 0.1, lean: balT, skiL: B_ ? B_.dL * 0.35 : 0, skiR: B_ ? B_.dR * 0.35 : 0 } : { phase: 'idle', squat: sit ? 1 : 0, tuck: sit ? 1 : 0, pt: R.t });
+    if (perch) {   // arrastre: la cámara va en los pies, detrás y a poca altura, mirando las puntas de los esquís
+      dv.a.set(cx_ - q.ux * 1.5, py + 0.75, cz_ - q.uz * 1.5); dv.a.y = Math.max(dv.a.y, dH(dv.a.x, dv.a.z) + 0.55);
+      camera.position.copy(dv.a); camera.up.set(0, 1, 0); camera.lookAt(cx_ + q.ux * 3.2, py + 0.12, cz_ + q.uz * 3.2); camera.fov = 72; camera.updateProjectionMatrix();
+    } else {
     const ang = Math.sin(R.t * 0.18) * 0.45, back = 4.6, sd = 6 + Math.cos(R.t * 0.13) * 1.5;
     dv.a.set(cx_, py + 1.4, cz_); dv.a.x += -q.ux * back * Math.cos(ang) + sx * (sd + back * Math.sin(ang)); dv.a.z += -q.uz * back * Math.cos(ang) + sz * (sd + back * Math.sin(ang));
     dv.a.y = Math.max(dv.a.y + 0.8, dH(dv.a.x, dv.a.z) + 1.5);
     camera.position.copy(dv.a); camera.up.set(0, 1, 0); camera.lookAt(cx_ + q.ux * 5, py + 1, cz_ + q.uz * 5); camera.fov = 58; camera.updateProjectionMatrix();
+    }
     sun.position.set(cx_, py, cz_).addScaledVector(SUN_DIR, 150); sun.target.position.set(cx_, py, cz_);
     domBackground(); setAlt(Math.round(L.altA + (L.altB - L.altA) * e).toLocaleString('es-CL') + ' m s. n. m.'); $('rideBar').style.width = (f * 100) + '%';
     hintEl.classList.remove('on'); if (f >= 1) domEndRide();
@@ -7089,7 +7106,7 @@
   setDiff(savedDiff === 'real' ? 'real' : 'normal');
   // defineProperties (no Object.assign): así los getters siguen vivos y devuelven el valor actual
   Object.defineProperties(window.__ski, Object.getOwnPropertyDescriptors({ setDiff, SK, FALL, RUN, GATES, hit, obstacles, cam, gY, cx, lineX, hw, slopeAt, bank,
-    camBlocked, TREE_DIM, COLL, CAMC, DOM, bigToggle, bigDraw, navSetDest, NAV, PIST, domClear, get clOn() { return clOn; }, set clOn(v) { clOn = v; }, skier, flipG, startDomain, domainStep, dH, rideStep, startRide, get ride() { return RIDE; }, bg: { mountains, mountainsReal, clouds, cloudsReal, sky, get skyReal() { return skyReal; } },
+    camBlocked, TREE_DIM, COLL, CAMC, DOM, bigToggle, bigDraw, navSetDest, NAV, PIST, domClear, get clOn() { return clOn; }, set clOn(v) { clOn = v; }, skier, flipG, startDomain, domainStep, domBoard, dH, rideStep, startRide, get ride() { return RIDE; }, bg: { mountains, mountainsReal, clouds, cloudsReal, sky, get skyReal() { return skyReal; } },
     get quality() { return quality; }, get qMode() { return qMode; }, setQuality: setQualityMode, domRespawn, SND, sndSync, get errN() { return errN; }, get slowN() { return slowN; },
     get diff() { return DIFF; }, get balance() { return balance; }, set balance(b) { balance = b; }, get dangerT() { return dangerT; },
     get touched() { return touched; }, set touched(b) { touched = b; }, get t() { return t; },
@@ -7107,7 +7124,7 @@
     const press = b => {
       b.classList.add('on'); const k = b.dataset.k, a = b.dataset.a;
       try { if (!SND.ctx) SND.init(); if (SND.ctx && SND.ctx.state === 'suspended') SND.ctx.resume(); } catch (e) {}
-      if (k) { if (k === 'Space') { if (DOM.on && DOM.ride) { domEndRide(); return; } if (DOM.on && DOM.p && !DOM.big && !DOM.shop) DOM.p.jumpTap = true; } if (!keys[k]) hit[k] = true; keys[k] = true; }
+      if (k) { if (k === 'Space') { if (DOM.on && DOM.ride) { if (DOM.ride.L.type !== 'percha') domEndRide(); return; } if (DOM.on && DOM.p && !DOM.big && !DOM.shop) DOM.p.jumpTap = true; } if (!keys[k]) hit[k] = true; keys[k] = true; }
       else if (a === 'board') { if (DOM.on && !paused && !DOM.big && !DOM.shop) domBoard(); }
       else if (a === 'map') { if (DOM.on && !paused && !DOM.ride && !DOM.shop) bigToggle(); }
     };
