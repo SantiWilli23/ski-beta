@@ -7,6 +7,17 @@ Notas:
 - Las versiones **v46** y **v50 a v54** no tienen entrada propia en ese README (los parches v49 a v52 se mencionan dentro de v44, y v53 y v54 dentro de v45).
 - Los números de los archivos de parche (`patch_v*.js`) **no coinciden** con los números de versión del README. Los parches no se incluyen en este repositorio.
 
+## Fase 3.1: animación procedural del esquiador (dominio)
+
+- `makeSkierAnim` (`index.html`): todas las entradas pasan por muelles críticamente amortiguados (`damp`, solución exacta, estable con cualquier dt) en vez de lerp por frame: tuck, aire, agarre, cuña, esfuerzo, inclinación, desvío, velocidad y los pesos de fase (reposo, salida, meta, perder el equilibrio, suelo, levantarse).
+- Inclinación por física: ángulo = atan(v·ω / g) x 0,65, tope 40°, más el cuerpo (Q/E) en Experta. Se reparte en cadera hacia dentro del giro (rodar la pelvis y desplazarla), torso contrarrotado hacia fuera, cabeza nivelada, canteo en los tobillos y rodillas hacia el interior; la pierna exterior queda más extendida y la interior más flexionada.
+- Rodillas y cadera más bajas con la velocidad y el tuck (cadera atrás); la pelvis cuelga de un muelle subamortiguado excitado por la aceleración vertical (`p.vy`): absorbe baches y aterrizajes.
+- Cuña: rodillas hacia dentro, pies algo más separados y botas con canto interno, siguiendo `p.wedge` (Normal y Experta).
+- Desvío de esquís (`p.dL`, `p.dR`, Experta): las rodillas y los tobillos siguen la deriva de cada esquí y, según el esfuerzo de corregir, la cadera baja y los brazos se abren un poco.
+- Subida (`p.effort`): torso adelante, cadera baja, patinaje y bastones más marcados y más lentos.
+- Largo de pierna: la pelvis baja lo justo para que ninguna pierna pase del 96,5 % de su largo (`LEG_CAP`) y el IK recorta el objetivo como última red. Medido en pruebas: máximo 0,865 del largo.
+- `domAnim` recibe además `om`, `body`, `dL`, `dR`, `wedgeK`, `vy` y `real`. Para pruebas: `window.__skiAnim.dbg` (`reach`, `drop`) y `window.__skiAnim.springs`. No cambian teclas ni física.
+
 ## Fase 2: HUD (dominio)
 
 - Indicador de esquís (`#skiInd`, `drawSkiInd`): canvas 84x84 a la derecha del velocímetro, vista desde arriba con separación, ángulo real de cada esquí, cuña y color ámbar/rojo cuando puntas o colas se acercan al toque (Experta). En Normal muestra cuña y ángulo de giro.

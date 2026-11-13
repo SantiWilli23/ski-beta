@@ -38,3 +38,7 @@ Los modelos antiguos se cambian en `models/old/<nombre>.wasm`; después `npm run
 ## Pruebas de física del dominio
 
 Con `window.__ski`: `__skiFreeze = true`, `startDomain(true)`, fijar `PH.dbg.along` (tan de la pendiente), `PH.dbg.surf` ('groomed' | 'powder' | 'crust'), `PH.dbg.conn`, y llamar `domainStep(1/60)` mientras se reponen `p.x`, `p.z`. Tabla de velocidades antes/después: ver CHANGELOG, "Fase 1".
+
+## Pruebas de animación del esquiador
+
+Con `__skiFreeze = true` se llama `domainStep(1/60)` en bucle (reponiendo `p.x`, `p.z`, `p.h`) con teclas en `__ski.keys` y `PH.dbg.along`; después `__skiHold = true`, se coloca `camera` junto a `__ski.skier` y se hace `__ski.render()`. En la tarjeta del navegador integrado hay que esperar 1-2 s antes de capturar (la imagen llega con retraso). `__skiAnim.dbg.reach` da la fracción del largo de pierna usada (debe quedar bajo 0,965).

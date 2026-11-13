@@ -3376,6 +3376,13 @@
     // estado del terreno suavizado: patinar en el llano, nieve honda, cara empinada, baches, compresiones, cuerpo adelante/atrás
     let skateW = 0, deepW = 0, steepS = 0, bumpS = 0, compS = 0, foreS = 0, skP = 0, deepP = 0;
     const W = { idle: 0, start: 0, finish: 0, lose: 0, down: 0, getup: 0 };   // peso de cada fase de animación
+    // Fase 3.1: todas las entradas pasan por muelles críticamente amortiguados (solución exacta, estable con cualquier dt)
+    const SP = {};
+    const damp = (k, tgt, w, dt, init) => { const s = SP[k] || (SP[k] = { x: init != null ? init : tgt, v: 0 }); const d = s.x - tgt, e = Math.exp(-w * dt), t = (s.v + w * d) * dt; s.x = tgt + (d + t) * e; s.v = (s.v - w * t) * e; return s.x; };
+    const clampN = (x, a, b) => Math.max(a, Math.min(b, x));
+    const AB = { x: 0, v: 0 }; let prevVy = 0;   // absorción: muelle subamortiguado de la pelvis
+    const LEG_CAP = 0.965;   // fracción máxima del largo de pierna que el IK puede usar
+    const dbg = { reach: [0, 0], cap: [0, 0], lean: 0, abs: 0, drop: 0 };
 
     function rotModel(bone, axis, ang) {          // gira un hueso alrededor de un eje del modelo (no del hueso)
       model.getWorldQuaternion(qm);
@@ -3414,6 +3421,7 @@
     const modelDir = d => v().copy(d).applyQuaternion(model.getWorldQuaternion(qq())).normalize();
 
     return {
+      dbg, springs: SP,
       update(dt, st) {
         names.forEach(n => { b[n].quaternion.copy(rest[n].q); b[n].position.copy(rest[n].p); });
         model.updateMatrixWorld(true);
@@ -3423,45 +3431,88 @@
         const amp = 1 - st.fall;                      // al caer, la animación de esquiar se apaga
         const turn = st.turn, aturn = Math.abs(turn);
         pumpPhase += dt * (3 + 5 * aturn) * (heavy ? 0.7 : 1);
-        armPhase += dt * (1.6 + 2.2 * st.speedK) * (st.v > 0.6 ? 1 : 0) * (heavy ? 0.75 : 1);
+        armPhase += dt * (1.6 + 2.2 * st.speedK) * (st.v > 0.6 ? 1 : 0) * (heavy ? 0.75 : 1) * (1 - 0.4 * clampN(st.effort || 0, 0, 1));
         idleT += dt; flutterT += dt;
         // pesos de cada fase (se mezclan con suavidad para que no haya cortes)
         const want = { idle: phase === 'idle' ? 1 : 0, start: phase === 'start' ? 1 : 0, finish: phase === 'finish' ? 1 : 0,
                        lose: phase === 'fall' && st.fallPhase === 'lose' ? 1 : 0, down: phase === 'fall' && st.fallPhase === 'down' ? 1 : 0, getup: phase === 'getup' ? 1 : 0 };
-        for (const k in W) W[k] += (want[k] - W[k]) * Math.min(1, dt * (k === 'lose' || k === 'down' ? 14 : 6));
-        const ease = (cur, tgt, r) => cur + (tgt - cur) * Math.min(1, dt * r);
-        skateW = ease(skateW, st.skate || 0, 4); deepW = ease(deepW, (st.deep || 0) * amp, 3);
-        steepS = ease(steepS, Math.max(0, Math.min(1, ((st.slope || 0) - 0.2) / 0.25)) * amp, 2);
-        bumpS = ease(bumpS, (st.bump || 0) * amp, 10); compS = ease(compS, (st.comp || 0) * amp, 6); foreS = ease(foreS, (st.fore || 0) * amp, 7);
-        skP += dt * 5.2 * (skateW > 0.05 ? 1 : 0); deepP += dt * (4.5 + 3 * st.speedK);
-        airS = ease(airS, st.air || 0, 9); grabS = ease(grabS, st.grab || 0, 9);
+        for (const k in W) W[k] = clampN(damp('W' + k, want[k], k === 'lose' || k === 'down' ? 14 : 6, dt, W[k]), 0, 1);
+        const ease = (cur, tgt, r, id) => damp(id, tgt, r, dt, cur);
+        const eff = damp('eff', clampN(st.effort || 0, 0, 1) * amp, 3, dt);                 // esfuerzo de subida (0..1)
+        skateW = ease(skateW, st.skate || 0, 4, 'skate'); deepW = ease(deepW, (st.deep || 0) * amp, 3, 'deep');
+        steepS = ease(steepS, Math.max(0, Math.min(1, ((st.slope || 0) - 0.2) / 0.25)) * amp, 2, 'steep');
+        bumpS = ease(bumpS, (st.bump || 0) * amp, 10, 'bump'); compS = ease(compS, (st.comp || 0) * amp, 6, 'comp'); foreS = ease(foreS, (st.fore || 0) * amp, 7, 'fore');
+        skP += dt * 5.2 * (skateW > 0.05 ? 1 : 0) * (1 - 0.3 * eff); deepP += dt * (4.5 + 3 * st.speedK);
+        airS = ease(airS, st.air || 0, 12, 'air'); grabS = ease(grabS, st.grab || 0, 12, 'grab');
+        // ---- física -> postura. Inclinación: ángulo = atan(a_lat / g) con a_lat = v * omega (factor 0,65, tope 40 grados); en Experta suma el cuerpo (Q/E)
+        const vv = st.v || 0, real = !!st.real;
+        const leanT = clampN(0.65 * Math.atan(vv * (st.om || 0) / 9.81), -0.70, 0.70) + turn * 0.1 * (1 - Math.min(1, vv / 5)) + (real ? (st.body || 0) * 0.16 : 0);
+        const L = damp('lean', clampN(leanT, -0.70, 0.70) * amp * (1 - 0.7 * airS), 7, dt), aL_ = Math.abs(L);   // L > 0: curva a la derecha del jugador (lado +x del modelo)
+        const wk = damp('wedge', clampN(st.wedgeK != null ? st.wedgeK : (st.brake ? 1 : 0), 0, 1) * amp, 9, dt);       // cuña (0..1)
+        const dLf = damp('dL', (st.dL || 0) * amp, 12, dt), dRf = damp('dR', (st.dR || 0) * amp, 12, dt);                // desvío suavizado de cada esquí
+        const corr = damp('corr', clampN((Math.abs(dLf) + Math.abs(dRf)) / 0.16, 0, 1), 6, dt);                           // esfuerzo de corregir
+        const spd = damp('spd', clampN(vv / 24, 0, 1) * amp, 2.5, dt);                                                    // velocidad suavizada (rodillas)
+        // absorción vertical: la pelvis cuelga de un muelle subamortiguado excitado por la aceleración vertical (baches, aterrizajes)
+        { const vy = st.vy || 0; let az = dt > 1e-4 ? clampN((vy - prevVy) / dt, -45, 45) : 0; prevVy = vy; if (st.air || phase !== 'ski') az = 0;
+          const w0 = 13, z0 = 0.55, n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n;
+          for (let i = 0; i < n; i++) { AB.v += (-w0 * w0 * AB.x - 2 * z0 * w0 * AB.v - az * 0.55) * h; AB.x += AB.v * h; AB.x = clampN(AB.x, -0.12, 0.05); } }
+        const absY = AB.x * amp;
 
         // ---- cadera: baja con la flexión y se va hacia el interior de la curva
         // la cara empinada pide postura más baja y agresiva; los baches y los cambios de pendiente se absorben con las rodillas
         const flex = (0.1 + 0.34 * st.speedK + 0.18 * aturn + (st.brake ? 0.18 : 0) + aturn * 0.14 * pBounce * Math.sin(pumpPhase)
                       + steepS * 0.22 + Math.max(0, bumpS) * 0.9 + Math.max(0, compS) * 0.3) * amp * pFlex;
         const tuck = (st.tuck || 0) * amp;
-        tuckS += (tuck - tuckS) * Math.min(1, dt * 3);
+        tuckS = damp('tuck', tuck, 4.5, dt, tuckS);
         const shift = st.wR != null ? (st.wR - st.wL) * 0.08 : 0;
         // respiración en la salida, empuje con bastones al arrancar, sentadilla al levantarse
         const breathe = Math.sin(idleT * (heavy ? 1.3 : 1.8)) * 0.012 * (1 + heavy) * W.idle;
         const pushC = Math.sin(pt * Math.PI * 2 / (heavy ? 1.0 : 0.8));               // ciclo del empuje con los dos bastones
+        // ---- objetivos de los pies (modelo): se calculan antes que la pelvis para limitar el largo de pierna
+        const hasSki = st.skiL != null, wedge = hasSki ? st.skiL - st.skiR : (st.brake ? 0.44 : 0);
+        const FT = {};
+        for (const S of ['L', 'R']) {
+          const s = S === 'L' ? 1 : -1;                     // L está en +x del modelo = esquí DERECHO del jugador
+          const a = hasSki ? (s > 0 ? st.skiR : st.skiL) : (st.brake ? -s * 0.22 : 0);   // + = punta a la derecha
+          const inside = Math.min(1.4, Math.max(0, L * s) / 0.5);
+          const foot = v().copy(restM['Foot' + S]);
+          foot.z -= inside * 0.08 * amp;                    // el pie interior va un poco adelante
+          foot.x += s * (0.05 * Math.max(0, wedge) * amp + 0.06 * wk);    // cuña: colas abiertas, pies separados
+          // perdiendo el equilibrio una pierna se despega; tumbado, las piernas se abren un poco
+          foot.y += W.lose * Math.max(0, Math.sin(pt * 13 + (s > 0 ? 0 : 2))) * 0.12;
+          foot.x += s * 0.06 * W.down;
+          if (st.fallStyle === 'split') foot.x += s * 0.24 * Math.max(W.down, W.lose * 0.7);   // esquís cruzados: piernas abiertas
+          // patinar en el llano: cada pierna empuja hacia fuera y atrás por turnos y la otra se recoge (más marcado al subir con esfuerzo)
+          const sk = Math.sin(skP + (s > 0 ? 0 : Math.PI)), skE = 1 + 0.4 * eff;
+          foot.x += s * 0.12 * skE * Math.max(0, sk) * skateW; foot.z += 0.14 * skE * Math.max(0, sk) * skateW; foot.y += 0.07 * skE * Math.max(0, -sk) * skateW;
+          // nieve honda: rodillas arriba, una y otra
+          foot.y += Math.max(0, Math.sin(deepP + (s > 0 ? 0 : Math.PI))) * 0.1 * deepW;
+          foot.y += (0.16 + 0.2 * grabS) * airS; foot.z += 0.05 * airS; footT[S].copy(foot);   // en el aire se recogen las piernas (más si agarras el esquí)
+          FT[S] = { foot, a, s };
+        }
         const pel = v().copy(restM.Pelvis);
-        pel.y -= flex * 0.07 + tuckS * 0.05 + sq * 0.36 + W.start * 0.05 * Math.max(0, pushC) - breathe;
-        pel.x += (turn * 0.1 + shift) * amp + Math.sin(skP) * 0.06 * skateW;   // cadera al interior de la curva pel.z += flex * 0.03 + tuckS * 0.03 + sq * 0.12;
+        pel.y -= flex * 0.07 + tuckS * 0.085 + spd * 0.05 + aL_ * 0.08 + wk * 0.03 + eff * 0.045 + corr * 0.025 + sq * 0.36 + W.start * 0.05 * Math.max(0, pushC) - breathe;
+        pel.y += absY;
+        pel.x += shift * amp + Math.sin(L) * 0.5 + (dLf + dRf) * 0.25 + Math.sin(skP) * 0.06 * skateW;   // cadera hacia el interior de la curva
+        pel.z += (tuckS * 0.04 + spd * 0.025) * amp - eff * 0.04;                     // en tuck/velocidad la cadera atrás; subiendo, el cuerpo adelante
+        // largo de pierna: la pelvis baja lo justo para que ninguna pierna pase del 96,5 % de su largo (la rodilla nunca se bloquea)
+        { dbg.drop = 0;
+          for (let it = 0; it < 3; it++) { let worst = 0;
+            for (const S of ['L', 'R']) { const cap = LEG_CAP * (LEG[S][0] + LEG[S][1]) / worldScale; worst = Math.max(worst, t1.copy(restM['Thigh' + S]).sub(restM.Pelvis).add(pel).distanceTo(FT[S].foot) - cap); }
+            if (worst <= 0) break; pel.y -= worst; dbg.drop += worst; } }   // cadera al interior de la curva pel.z += flex * 0.03 + tuckS * 0.03 + sq * 0.12;
         pel.z -= foreS * 0.07; pel.y -= Math.max(0, -foreS) * 0.06;                     // adelante sobre las puntas / atrás sentado
         pel.y += Math.abs(Math.sin(deepP)) * 0.04 * deepW;                              // nieve honda: el cuerpo rebota
         if (W.finish && pr.celebrate === 'pecho') pel.y += Math.abs(Math.sin(pt * 6)) * 0.03 * W.finish;   // el yeti bota de alegría
         b.Pelvis.position.copy(b.Pelvis.parent.worldToLocal(toWorld(pel)));
         b.Pelvis.updateMatrixWorld(true);
         rotModel(b.Pelvis, Y, -turn * 0.22 * amp);    // la cadera acompaña a los esquís
-        rotModel(b.Pelvis, Z, -turn * 0.12 * amp);
+        rotModel(b.Pelvis, Z, -L * 0.7);              // cadera inclinada hacia dentro del giro (angulación: el torso lo compensa abajo)
 
         // ---- torso: se inclina hacia adelante, contrarrota hacia la pendiente y compensa la inclinación
         rotModel(b.Spine, X, -(0.08 + flex * 0.55) * amp - tuckS * 0.28 - sq * 0.55 - W.start * 0.28 * Math.max(0, -pushC) + breathe * 3
-                             - foreS * 0.24 - steepS * 0.1 + Math.max(0, bumpS) * 0.35);
+                             - foreS * 0.24 - steepS * 0.1 + Math.max(0, bumpS) * 0.35 - spd * 0.12 * amp - aL_ * 0.05 - eff * 0.3 - corr * 0.04);
         rotModel(b.Chest, Y, (turn * 0.32 + st.hrel * 0.35) * amp);
-        rotModel(b.Chest, Z, turn * 0.2 * amp);
+        rotModel(b.Chest, Z, L * 0.55 + dLf * 0.4 + dRf * 0.4);   // el torso se contrarrota hacia fuera: queda casi vertical mientras la cadera cae hacia dentro
         // la ropa y el cuerpo vibran un poco con el viento y la velocidad (sin tapar el gesto)
         const fl = (Math.sin(flutterT * 31) * 0.6 + Math.sin(flutterT * 47 + 1.3) * 0.4) * st.speedK * amp;
         rotModel(b.Chest, Z, fl * 0.014); rotModel(b.Spine, X, Math.sin(flutterT * 2.3) * 0.02 * amp); rotModel(b.Spine, X, -0.3 * grabS);
@@ -3470,29 +3521,19 @@
         if (W.getup > 0.01 && pt > 1.15) { const k = Math.sin((pt - 1.15) * 30) * 0.12 * Math.max(0, 1 - (pt - 1.15) / 0.45); rotModel(b.Chest, Y, k); rotModel(b.Head, Z, k * 1.3); }
         const look = W.idle * Math.sin(idleT * 0.6) * 0.45;                            // en la salida mira la pista
         rotModel(b.Head, Y, -(turn * 0.18 + st.hrel * 0.2) * amp + look);
+        rotModel(b.Head, Z, L * 0.15);                    // la cabeza se mantiene nivelada con el horizonte
         rotModel(b.Head, X, flex * 0.25 * amp + tuckS * 0.22 + sq * 0.35 - (pr.celebrate === 'pecho' ? 0.45 * W.finish : 0));
 
         // ---- piernas: cada pie gira su esquí por separado (cuña, paralelo, tijera); esquí interior adelantado
-        const hasSki = st.skiL != null, wedge = hasSki ? st.skiL - st.skiR : (st.brake ? 0.44 : 0);
         for (const S of ['L', 'R']) {
-          const s = S === 'L' ? 1 : -1;                     // L está en +x del modelo = esquí DERECHO del jugador
-          const a = hasSki ? (s > 0 ? st.skiR : st.skiL) : (st.brake ? -s * 0.22 : 0);   // + = punta a la derecha
-          const inside = Math.max(0, turn * s);
-          const foot = v().copy(restM['Foot' + S]);
-          foot.z -= inside * 0.08 * amp;                    // el pie interior va un poco adelante
-          foot.x += s * 0.05 * Math.max(0, wedge) * amp;    // cuña: colas abiertas, pies separados
-          // perdiendo el equilibrio una pierna se despega; tumbado, las piernas se abren un poco
-          foot.y += W.lose * Math.max(0, Math.sin(pt * 13 + (s > 0 ? 0 : 2))) * 0.12;
-          foot.x += s * 0.06 * W.down;
-          if (st.fallStyle === 'split') foot.x += s * 0.24 * Math.max(W.down, W.lose * 0.7);   // esquís cruzados: piernas abiertas
-          // patinar en el llano: cada pierna empuja hacia fuera y atrás por turnos y la otra se recoge
-          const sk = Math.sin(skP + (s > 0 ? 0 : Math.PI));
-          foot.x += s * 0.12 * Math.max(0, sk) * skateW; foot.z += 0.14 * Math.max(0, sk) * skateW; foot.y += 0.07 * Math.max(0, -sk) * skateW;
-          // nieve honda: rodillas arriba, una y otra
-          foot.y += Math.max(0, Math.sin(deepP + (s > 0 ? 0 : Math.PI))) * 0.1 * deepW;
-          foot.y += (0.16 + 0.2 * grabS) * airS; foot.z += 0.05 * airS; footT[S].copy(foot);   // en el aire se recogen las piernas (más si agarras el esquí)
-          ik(b['Thigh' + S], b['Shin' + S], b['Foot' + S], toWorld(foot), modelDir(v().set(s * 0.15, 0, -1)), LEG[S][0], LEG[S][1]);
-          qa.setFromAxisAngle(Z, -(turn * 0.55 + (st.lean || 0) * 0.12) * amp);
+          const { foot, a, s } = FT[S], dS = s > 0 ? dRf : dLf;
+          // rodillas: hacia dentro en cuña, hacia el interior de la curva al angular y siguiendo la deriva del esquí (corrección)
+          const pole = modelDir(v().set(s * (0.15 - 0.6 * wk) + Math.sin(L) * 0.9 + dS * 2.2, 0, -1));
+          const target = toWorld(foot), rootW = b['Thigh' + S].getWorldPosition(t2), tot = LEG[S][0] + LEG[S][1];
+          const dist = t3.subVectors(target, rootW).length(); dbg.reach[s > 0 ? 0 : 1] = dist / tot; dbg.cap[s > 0 ? 0 : 1] = LEG_CAP;
+          if (dist > LEG_CAP * tot) target.copy(rootW).addScaledVector(t3, LEG_CAP * tot / dist);   // última red: nunca se estira del todo
+          ik(b['Thigh' + S], b['Shin' + S], b['Foot' + S], target, pole, LEG[S][0], LEG[S][1]);
+          qa.setFromAxisAngle(Z, -(L * 0.8 + (st.lean || 0) * 0.12 * amp) + s * 0.2 * wk + dS * 0.6);   // canteo: el tobillo se inclina con la curva, cuña con cantos internos
           qb.setFromAxisAngle(Y, -(a * amp + s * 0.38 * skateW));   // al patinar los esquís se abren en V
           setModelQ(b['Foot' + S], qa.multiply(qb).multiply(restMQ['Foot' + S]));
         }
@@ -3501,8 +3542,9 @@
         for (const S of ['L', 'R']) {
           const s = S === 'L' ? 1 : -1;
           const c = Math.sin(armPhase + (s > 0 ? 0 : Math.PI));
-          const plant = Math.max(0, c) * (0.45 + 1.1 * Math.max(0, turn * s)) * (1 - 0.6 * st.speedK) * amp * (1 - tuckS) * pArms;
+          const plant = Math.max(0, c) * (0.45 + 1.1 * Math.max(0, turn * s)) * (1 - 0.6 * st.speedK) * amp * (1 - tuckS) * pArms * (1 + 0.8 * eff);
           const hand = v().copy(restM['Hand' + S]);
+          hand.z -= 0.05 * eff; hand.y -= 0.03 * eff; hand.x += s * 0.045 * corr;   // subiendo: manos más adelante y bajas; corrigiendo los esquís: brazos algo abiertos
           hand.z -= 0.05 + 0.08 * plant - 0.05 * Math.max(0, -c) * amp * pArms + tuckS * 0.1;   // adelante al clavar, atrás al soltar
           hand.y -= 0.04 * plant + flex * 0.05 + tuckS * 0.07;
           hand.x -= s * (0.03 * st.speedK + tuckS * 0.05);                // a más velocidad, manos más juntas
@@ -6287,6 +6329,7 @@
   }
   function domAnim(dt, o) {
     const anim = MODE === 'real' && skierAnimReal ? skierAnimReal : skierAnim;
+    if (anim) window.__skiAnim = anim;
     if (anim) anim.update(dt, Object.assign({ turn: 0, speedK: 0, v: 0, brake: false, fall: 0, hrel: 0, squat: 0, fallPhase: '', prof: SKIN.anim, phase: 'ski', pt: 0, fallStyle: '',
       skiL: 0, skiR: 0, wL: 0.5, wR: 0.5, lean: 0, tuck: 0, air: 0, grab: 0, bal: 0, fore: 0, slope: 0, skate: 0, deep: 0, bump: 0, comp: 0 }, o));
   }
@@ -6855,7 +6898,7 @@
     flipG.rotation.set(-0.3 * downK - (p.air ? (p.flip || 0) : (p.flipR || 0)), 0, 1.45 * downK); flipG.position.y = 0.85 - 0.5 * downK;
     const speedK = Math.min(1, p.v / VREF), chat = sf.kind === 'crust' ? Math.min(1, p.v / 14) : 0;
     domAnim(dt, { turn, speedK, v: p.v, brake: p.skid > 0.3 || p.wedge > 0.3, fall: downK, hrel: p.skid * 0.9, squat, fallPhase, phase: p.fallT > 0 ? (fallPhase === 'getup' ? 'getup' : 'fall') : 'ski',
-      pt: 2.8 - p.fallT, fallStyle: p.fallT > 0 ? 'side' : '', bal: p.bal, skiL: DIFF === 'real' ? p.aL : PH.WEDGE_ANG * p.wedge, skiR: DIFF === 'real' ? p.aR : -PH.WEDGE_ANG * p.wedge, lean: p.lean, tuck: p.air ? Math.max(0.6, p.tuck) : p.tuck, slope: along, skate: p.poling ? 1 + 0.5 * p.effort : 0, effort: p.effort, deep: pw, bump: chat * Math.sin(time * 38) * 0.35, air: p.air ? 1 : 0, grab: p.air ? (p.grab || 0) : 0, grabK: p.grabK || '' });
+      pt: 2.8 - p.fallT, fallStyle: p.fallT > 0 ? 'side' : '', bal: p.bal, skiL: DIFF === 'real' ? p.aL : PH.WEDGE_ANG * p.wedge, skiR: DIFF === 'real' ? p.aR : -PH.WEDGE_ANG * p.wedge, lean: p.lean, om, body: DIFF === 'real' ? p.body : 0, dL: DIFF === 'real' ? p.dL : 0, dR: DIFF === 'real' ? p.dR : 0, wedgeK: p.wedge, vy: p.vy, real: DIFF === 'real', tuck: p.air ? Math.max(0.6, p.tuck) : p.tuck, slope: along, skate: p.poling ? 1 + 0.5 * p.effort : 0, effort: p.effort, deep: pw, bump: chat * Math.sin(time * 38) * 0.35, air: p.air ? 1 : 0, grab: p.air ? (p.grab || 0) : 0, grabK: p.grabK || '' });
     trickLive(p);
     // nada del cuerpo bajo la nieve: se mide cada hueso con la pose de este fotograma y, si hace falta, se sube el esquiador
     { const cl = domClear(p.fallT > 0 || p.air ? 0 : (p.sink || 0), Math.min(1, Math.hypot(gx, gz)), clOn); DOM.cl = cl; if (clOn && cl.lift > 0.001) { skier.position.y += cl.lift; skier.updateMatrixWorld(true); } }
