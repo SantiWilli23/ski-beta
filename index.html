@@ -1073,8 +1073,8 @@
     ];
     for (const [li, L] of layers.entries()) {
       await vnTick();
-      const A = 1200, R = 40, pos = new Float32Array((A + 1) * (R + 1) * 3), idx = [];
-      const H = [];
+      const A = 1200, R = 40, NV = (A + 1) * (R + 1), pos = new Float32Array(NV * 3), idx = new Uint16Array(A * R * 6);
+      const H = new Float64Array(NV);
       for (let i = 0; i <= A; i++) {
         const th = i / A * Math.PI * 2, cx0 = Math.cos(th) * L.freq + L.seed, cy0 = Math.sin(th) * L.freq;
         // altura de la cresta: cumbres principales + subcumbres; el centro de la cresta se desplaza para que no sea un anillo perfecto
@@ -1086,19 +1086,20 @@
           const det = ridged(cx0 * 3 + u * 2.3, cy0 * 3 + u * 1.7, 4) - 0.35;                          // arrugas y canales
           const fine = ridged(cx0 * 9 + u * 6, cy0 * 9 + u * 4, 3) - 0.32;                              // aristas pequeñas y corredores de nieve
           const y = Math.max(0, crest * prof + det * crest * 0.16 * prof + fine * crest * 0.045 * prof);
-          pos.set([Math.cos(th) * r, y - 35 - sink, Math.sin(th) * r], (i * (R + 1) + j) * 3);
-          H.push(y / L.peak);
+          const pi = i * (R + 1) + j, pk = pi * 3;
+          pos[pk] = Math.cos(th) * r; pos[pk + 1] = y - 35 - sink; pos[pk + 2] = Math.sin(th) * r;
+          H[pi] = y / L.peak;
         }
       }
-      for (let i = 0; i < A; i++) for (let j = 0; j < R; j++) {
+      for (let i = 0, q = 0; i < A; i++) for (let j = 0; j < R; j++, q += 6) {
         const a = i * (R + 1) + j, b = a + R + 1;
-        idx.push(a, b, a + 1, b, b + 1, a + 1);
+        idx[q] = a; idx[q + 1] = b; idx[q + 2] = a + 1; idx[q + 3] = b; idx[q + 4] = b + 1; idx[q + 5] = a + 1;
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      geo.setIndex(idx);
+      geo.setIndex(new THREE.BufferAttribute(idx, 1));
       geo.computeVertexNormals();
-      const nor = geo.attributes.normal, col = new Float32Array(pos.length);
+      const nor = geo.attributes.normal, na = nor.array, col = new Float32Array(pos.length);
       rockC.setHex(L.rock);
       // Iluminación "pintada" en los vértices (material sin luces): luz de la izquierda un poco de frente,
       // así las caras que miran a la cámara tienen volumen (lado iluminado cálido / lado en sombra azul).
@@ -1107,7 +1108,7 @@
       for (let v = 0; v < nor.count; v++) {
         const x = pos[v * 3], z = pos[v * 3 + 2], hf = H[v];
         // la normal se pasa al marco "mirando hacia el centro" (el anillo rodea a la cámara)
-        nv.set(nor.getX(v), nor.getY(v), nor.getZ(v));
+        nv.set(na[v * 3], na[v * 3 + 1], na[v * 3 + 2]);
         const th = Math.atan2(z, x), rot = -th - Math.PI / 2;   // gira para que esta parte del anillo quede "delante"
         const lx = nv.x * Math.cos(rot) - nv.z * Math.sin(rot), lz = nv.x * Math.sin(rot) + nv.z * Math.cos(rot);
         const ny = Math.abs(nv.y), n = fbm(x * 0.006 + L.seed, z * 0.006, 4);   // manchas grandes: sin rayas columna a columna
@@ -1123,7 +1124,7 @@
         light.copy(shadowTint).lerp(warm, Math.min(1, d * 1.15));
         tmp.multiply(light).multiplyScalar(0.62 + 0.42 * Math.min(1, hf * 1.4 + 0.3));   // valles algo más oscuros
         tmp.lerp(hazeC, Math.min(0.85, L.haze + (1 - Math.min(1, hf * 1.6)) * 0.3));       // perspectiva aérea + bruma en el valle
-        col.set([tmp.r, tmp.g, tmp.b], v * 3);
+        col[v * 3] = tmp.r; col[v * 3 + 1] = tmp.g; col[v * 3 + 2] = tmp.b;
       }
       geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
       const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
@@ -2110,7 +2111,7 @@
           rockB = new THREE.Color(0x8c6c52).convertSRGBToLinear(), forest = new THREE.Color(0x26332b).convertSRGBToLinear(), c = new THREE.Color();
     for (const [li, L] of layers.entries()) {
       await vnTick();
-      const A = 1500, R = 52, pos = new Float32Array((A + 1) * (R + 1) * 3), idx = [], H = [];
+      const A = 1500, R = 52, NV = (A + 1) * (R + 1), pos = new Float32Array(NV * 3), idx = new Uint32Array(A * R * 6), H = new Float64Array(NV);
       for (let i = 0; i <= A; i++) {
         const th = i / A * Math.PI * 2, cx0 = Math.cos(th) * L.freq + L.seed, cy0 = Math.sin(th) * L.freq;
         const crest = vnCrest(th, li, L.base + (L.peak - L.base) * Math.pow(ridged(cx0, cy0, 5), 1.6) * (0.55 + 0.45 * fbm(cx0 * 0.5 + 9, cy0 * 0.5, 2))), sink = vnSink(th, li);
@@ -2122,16 +2123,17 @@
           const micro = ridged(cx0 * 29 + u * 17, cy0 * 29 + u * 13, 3) - 0.3;                        // detalle de roca que se ve de cerca
           let y = Math.max(0, crest * prof + det * crest * 0.3 * prof + fine * crest * 0.08 * prof + micro * crest * 0.022 * prof);
           y += Math.sin(y * 0.45 + fbm(cx0 * 4, u * 3, 2) * 3) * 0.6 * prof;   // escalones de estratos
-          pos.set([Math.cos(th) * r, y - 35 - sink, Math.sin(th) * r], (i * (R + 1) + j) * 3);
-          H.push(y / L.peak);
+          const pi = i * (R + 1) + j, pk = pi * 3;
+          pos[pk] = Math.cos(th) * r; pos[pk + 1] = y - 35 - sink; pos[pk + 2] = Math.sin(th) * r;
+          H[pi] = y / L.peak;
         }
       }
-      for (let i = 0; i < A; i++) for (let j = 0; j < R; j++) { const a = i * (R + 1) + j, b = a + R + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+      for (let i = 0, q = 0; i < A; i++) for (let j = 0; j < R; j++, q += 6) { const a = i * (R + 1) + j, b = a + R + 1; idx[q] = a; idx[q + 1] = b; idx[q + 2] = a + 1; idx[q + 3] = b; idx[q + 4] = b + 1; idx[q + 5] = a + 1; }
       const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
-      const nor = geo.attributes.normal, col = new Float32Array(pos.length);
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setIndex(new THREE.BufferAttribute(idx, 1)); geo.computeVertexNormals();
+      const nor = geo.attributes.normal, na = nor.array, col = new Float32Array(pos.length);
       for (let v = 0; v < nor.count; v++) {
-        const x = pos[v * 3], z = pos[v * 3 + 2], y = pos[v * 3 + 1] + 35, hf = H[v], ny = Math.abs(nor.getY(v)), n = fbm(x * 0.03 + L.seed, z * 0.03, 3);
+        const x = pos[v * 3], z = pos[v * 3 + 2], y = pos[v * 3 + 1] + 35, hf = H[v], ny = Math.abs(na[v * 3 + 1]), n = fbm(x * 0.03 + L.seed, z * 0.03, 3);
         const strata = 0.5 + 0.5 * Math.sin(y * 0.9 + n * 4);
         const rock = c.copy(rockA).lerp(rockB, strata * 0.6 + n * 0.3).multiplyScalar(0.85 + 0.3 * fbm(x * 0.11, z * 0.11, 2));
         // la nieve se sostiene en pendientes suaves y por encima de la cota; las paredes quedan de roca
@@ -2139,7 +2141,7 @@
         const s = Math.max(0, Math.min(1, hold)) * Math.min(1, hf * 3 + 0.25);
         c.lerp(snowC, Math.max(s, vnGlacier(Math.atan2(z, x), li) * Math.min(1, Math.max(0, (hf - 0.3) * 3.5))));
         if (false && hf < 0.04 + n * 0.08 && ny > 0.7) c.lerp(forest, 0.45 + n * 0.2);   // bosque abajo en la cercana (sin franja negra)
-        col.set([c.r, c.g, c.b], v * 3);
+        col[v * 3] = c.r; col[v * 3 + 1] = c.g; col[v * 3 + 2] = c.b;
       }
       geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
       const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, envMapIntensity: 0.9 }));
