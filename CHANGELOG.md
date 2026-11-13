@@ -7,6 +7,49 @@ Notas:
 - Las versiones **v46** y **v50 a v54** no tienen entrada propia en ese README (los parches v49 a v52 se mencionan dentro de v44, y v53 y v54 dentro de v45).
 - Los números de los archivos de parche (`patch_v*.js`) **no coinciden** con los números de versión del README. Los parches no se incluyen en este repositorio.
 
+## Fase 4: pistas principales, secundarias y caminos (dominio)
+
+- `buildDomain` (`index.html`): cada pista lleva ahora `main` (principal) y `minor` (secundaria). Principal = nombre en la lista de abajo; nieve de pista (cinta pisada, balizas, banderolas, pórtico, carteles, aviso de pendiente, esquiadores de adorno) y pista para `domNearRun.on`. Secundaria (`minor`) = cualquier otra pista con trazado de pista, **también las sin nombre** (antes solo las con nombre): misma forma, nieve fuera de pista, sin cinta, balizas, banderolas ni pórtico, y `domSurface` la trata como polvo/costra (giro x0,45, la cuña no gira). Los caminos (`conn` o dificultad `connection`) y los freeride no son principales ni secundarios.
+- Caminos: siguen planos pero ya no llevan cinta pisada ni el rebaje de 30 cm bajo ella (se ven con la nieve del terreno). La física no cambió: `domNearRun().conn` y `on` siguen verdaderos, la superficie cuenta como pista, el giro es normal y la cuña funciona. El corte de vallas (`touches`) ahora usa ancho de la pista cruzada + 6 m (antes + 3) y revisa todos los puntos (antes uno de cada dos). No se tocó el perfil transversal de la rejilla.
+- Snow Park: no existe como pista con nombre en los datos. Se bautiza "Snow Park" el trazado sin nombre (intermedia en OSM, 368 m, 72 m de desnivel) que sale de la cima de La Candonga y termina en su base; es principal y el grafo ya lo une con La Candonga y con Tap. Los 6 saltos siguen alrededor de `DOM.park` (se rehacen en la fase 5).
+- Nuevas principales respecto de antes: Snow Park y La Oficina. `sol` solo coincide exacto ("Sol", "Sol 1", "Sol 2"); "Tango 2" sigue secundaria.
+
+| Pedido | Nombre en los datos | Principal |
+|---|---|---|
+| Prado | solo andarivel (no hay pista) | no aplica |
+| Polka | Polka | sí |
+| Cuando / Cuando 2 | Cuando (2 tramos, mismo nombre) | sí |
+| Candonga | solo andarivel | no aplica |
+| Snow Park | no existía; creada desde el trazado sin nombre Candonga arriba a abajo | sí |
+| Tap / Tap 2 | Tap (no hay "Tap 2") | sí |
+| Andes Express | solo andarivel | no aplica |
+| Eclipse, La Momia | Eclipse, Momia | sí |
+| Retorno Alto, Medio, Bajo | Retorno Alto, Retorno Medio, Retorno Bajo | sí |
+| Sol 1 | Sol 1 (2 tramos) y Sol | sí |
+| Sol 2 | Sol 2, pero en los datos es freeride (`PIST_OVR`) | no (freeride) |
+| Can Can | Can Can | sí |
+| Milonga, Tango 1 | Milonga, Tango 1 | sí |
+| Tango 2 | Tango 2 | no (secundaria) |
+| Lazo | Lazo | sí |
+| Valle del Inca (andarivel): Adrenalina, Cascada, Pirca | Adrenalina, Cascada, Pirca | sí |
+| La Oficina | La Oficina | sí |
+| Ancla | solo andarivel | no aplica |
+| Tres Puntas: Vals, Shake, Twist | Vals, Shake, Twist | sí |
+| Ballicas ("Balinca") | solo andarivel "Ballicas" | no aplica |
+| El Beso | El Beso | sí |
+
+Total: 25 pistas principales (23 nombres), 77 secundarias, 26 caminos. Las demás con nombre (Luna, Samba, Ronda, Piuquenes, Pioneros, etc.) quedan secundarias.
+
+### Medidas (Normal, 30 pasos, v = 12 m/s, D mantenida; `domainStep(1/60)`)
+
+| Sitio | Superficie | Giro sin cuña (rad) | Giro con cuña (rad) |
+|---|---|---|---|
+| Principal (Eclipse / Polka / Snow Park) | groomed | 0,76 / 0,73 / 0,84 | 1,06 |
+| Secundaria (Luna / Samba) | powder | 0,22 | 0,004 (la cuña no gira) |
+| Camino (Camino Bajo) | groomed | 0,76 | 1,06 |
+
+72 de las 77 secundarias dan polvo/costra en su punto medio; las otras 5 (sin nombre, junto a La Candonga) caen dentro del radio de 360 m del parque, que sigue pisado a propósito. `DOM.reach()`: llegadas de andarivel sin salida 0 antes y después; sin salida al final de pista: 2 sin nombre antes, 0 después (ahora son secundarias y no se cuentan); pistas principales sin entrada: Twist, Shake y Cuando igual que antes. Alcance desde Vaivén y Góndola por el grafo: 75/154 nodos antes y después (el grafo no cambió). `tools/audit.js` (25 muestras, semilla 7, `penAfter` = 0 en todas las pruebas antes y después, modos `on` y `off`). Con Valle del Inca el grafo no une Lazo (su final queda a 452 m de la base): pendiente. Vallas: 0 postes de camino a menos de ancho + 6 m de otra pista.
+
 ## Fase 3.1: animación procedural del esquiador (dominio)
 
 - `makeSkierAnim` (`index.html`): todas las entradas pasan por muelles críticamente amortiguados (`damp`, solución exacta, estable con cualquier dt) en vez de lerp por frame: tuck, aire, agarre, cuña, esfuerzo, inclinación, desvío, velocidad y los pesos de fase (reposo, salida, meta, perder el equilibrio, suelo, levantarse).

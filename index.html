@@ -5649,6 +5649,10 @@
           A.xs = A.xs.concat(B.xs); A.zs = A.zs.concat(B.zs); A.ys = A.ys.concat(B.ys); if (!A.n) A.d = B.d; A.n = A.n || B.n; A.hw = HWD[A.d] || A.hw; raw.splice(bi, 1); merged = true; } }
     }
     for (let i = raw.length - 1; i >= 0; i--) if (raw[i].xs.length < 15) raw.splice(i, 1);
+    // ---- Snow Park: no existe como pista con nombre en los datos; se bautiza el trazado sin nombre que baja de la cima de La Candonga hasta su base (termina a menos de 40 m de la estación baja)
+    { const L = lifts.find(l => /Candonga/.test(l.l.n)); if (L) { const b = L.T[0], t = L.T[L.T.length - 1]; let best = null, bd = 1e9;
+        for (const r of raw) { if (r.n || r.conn || r.d === 'freeride' || r.d === 'connection') continue; const e = r.xs.length - 1, de = Math.hypot(r.xs[e] - b[0], r.zs[e] - b[1]), ds = Math.hypot(r.xs[0] - t[0], r.zs[0] - t[1]); if (de < 40 && ds < 200 && de + ds < bd) { bd = de + ds; best = r; } }
+        if (best) best.n = 'Snow Park'; } }
     // ---- cada base de andarivel recibe una plataforma plana a la altura de la pista que llega, con un camino corto que la une;
     //      cada llegada, una plataforma con salida hacia la pista más cercana (así nunca se queda uno en un hoyo)
     const PLAT = [];
@@ -5690,8 +5694,8 @@
       for (let i = 0; i <= n; i++) { const a = Math.max(0, i - 1), b = Math.min(n, i + 1), dx = r.xs[b] - r.xs[a], dz = r.zs[b] - r.zs[a], dl = Math.hypot(dx, dz) || 1; tx[i] = dx / dl; tz[i] = dz / dl; }
       const ri0 = runs.length, hws = new Float32Array(n + 1); let hm = 0;
       for (let i = 0; i <= n; i++) { hws[i] = r.conn || r.d === 'connection' ? r.hw : r.hw * (0.74 + 0.52 * fbm(i * 0.025 + ri0 * 13.7, ri0 * 5.3 + 2, 2)); hm = Math.max(hm, hws[i]); }
-      const minor = !!r.n && !r.conn && r.d !== 'connection' && r.d !== 'freeride' && !/^(polka|cuando|tap|eclipse|momia|la momia|retorno (alto|medio|bajo)|sol|sol [12]|can can|milonga|tango 1|lazo|adrenalina|cascada|pirca|vals|shake|twist|el beso)$/.test(r.n.trim().toLowerCase());
-      runs.push({ n: r.n, d: r.d, hw: r.hw, hws, hwMax: hm, free: r.d === 'freeride', minor, N: n, xs: Float32Array.from(r.xs), zs: Float32Array.from(r.zs), ys: Float32Array.from(r.ys), tx, tz, conn: !!r.conn });
+      const isC = !!r.conn || r.d === 'connection', main = !!r.n && !isC && r.d !== 'freeride' && /^(polka|cuando|tap|eclipse|momia|la momia|retorno (alto|medio|bajo)|sol|sol [12]|can can|milonga|tango 1|lazo|adrenalina|cascada|pirca|vals|shake|twist|el beso|la oficina|snow park)$/.test(normN(r.n)), minor = !main && !isC && r.d !== 'freeride';   // main = pista principal (nieve de pista y señalización); minor = secundaria, también las sin nombre (nieve fuera de pista); los caminos y los freeride no son ni una ni otra
+      runs.push({ n: r.n, d: r.d, hw: r.hw, hws, hwMax: hm, free: r.d === 'freeride', minor, main, N: n, xs: Float32Array.from(r.xs), zs: Float32Array.from(r.zs), ys: Float32Array.from(r.ys), tx, tz, conn: !!r.conn });
     }
     DOM.runs = runs;
     // ---- datos de cada pista: largo, desnivel, pendiente media y máxima (para carteles, mapa y auditoría)
@@ -5776,11 +5780,11 @@
       const snowC = new THREE.Color(0xf0f0f1), coolC = new THREE.Color(0xc6d1e6), hollowC = new THREE.Color(0xa2b4d8), rkA = new THREE.Color(0x7d4f3b), rkB = new THREE.Color(0x55494a), rkC = new THREE.Color(0x965f48), shC = new THREE.Color(0x93a8d6), c = new THREE.Color();
       for (let j = 0; j < nz; j++) {
         for (let q = 0; q < nx; q++) {
-          const k = j * nx + q, x = gx0 + q * DCELL, z = gz0 + j * DCELL; pos[k * 3] = x; pos[k * 3 + 1] = H[k] - (DG.bestR[k] >= 0 && !runs[DG.bestR[k]].free && !runs[DG.bestR[k]].minor ? 0.3 * (1 - smr(DG.bestW[k] + 0.5, DG.bestW[k] + 5, DG.bestD[k])) : 0); pos[k * 3 + 2] = z; uv[k * 2] = x / 16;   // bajo la cinta de la pista el terreno queda 30 cm más abajo: así no se cruzan a distancia (profundidad)
+          const k = j * nx + q, x = gx0 + q * DCELL, z = gz0 + j * DCELL; pos[k * 3] = x; pos[k * 3 + 1] = H[k] - (DG.bestR[k] >= 0 && !runs[DG.bestR[k]].free && runs[DG.bestR[k]].main ? 0.3 * (1 - smr(DG.bestW[k] + 0.5, DG.bestW[k] + 5, DG.bestD[k])) : 0); pos[k * 3 + 2] = z; uv[k * 2] = x / 16;   // bajo la cinta de la pista el terreno queda 30 cm más abajo: así no se cruzan a distancia (profundidad)
           uv[k * 2] = x / 16; uv[k * 2 + 1] = z / 16;
           const kk = Math.min(N - 2, Math.max(1, k)), gX = (H[Math.min(N - 1, kk + 1)] - H[kk - 1]) / (2 * DCELL), gZ = (H[Math.min(N - 1, kk + nx)] - H[Math.max(0, kk - nx)]) / (2 * DCELL), st = Math.hypot(gX, gZ);
           const lap = (H[Math.max(0, k - 1)] + H[Math.min(N - 1, k + 1)] + H[Math.max(0, k - nx)] + H[Math.min(N - 1, k + nx)]) / 4 - H[k];
-          const n = fbm(x * 0.02 + 5, z * 0.02, 3), n2 = fbm(x * 0.09, z * 0.09, 2), onP = DG.bestR[k] >= 0 && DG.bestD[k] < DG.bestW[k] + 3 && !runs[DG.bestR[k]].minor;
+          const n = fbm(x * 0.02 + 5, z * 0.02, 3), n2 = fbm(x * 0.09, z * 0.09, 2), onP = DG.bestR[k] >= 0 && DG.bestD[k] < DG.bestW[k] + 3 && runs[DG.bestR[k]].main;
           const altK = smr(3300, 3650, H[k] + DY0);   // arriba la nieve es más lisa y limpia
           c.copy(snowC).lerp(coolC, Math.min(0.75, Math.max(0, 0.58 - n) * 1.1) * (1 - 0.5 * altK));
           if (lap > 0) c.lerp(hollowC, Math.min(0.5, lap * 0.25)); // hondonadas: nieve acumulada, más azul
@@ -5792,7 +5796,7 @@
           c.multiplyScalar(0.97 + 0.06 * n * (1 - 0.75 * altK));
           { /* tráfico: junto a las bases y llegadas de andariveles y a los lados de las pistas importantes, la nieve queda removida por muchos esquiadores (surcos y manchas más oscuras); lejos de eso, casi intacta */
             let trf = 0; for (const Lf of lifts) { for (const q of [Lf.platB, Lf.platT]) { const d = Math.hypot(x - q.x, z - q.z); if (d < 90) trf = Math.max(trf, 1 - d / 90); } }
-            if (DG.bestR[k] >= 0 && !runs[DG.bestR[k]].minor && !runs[DG.bestR[k]].free) { const ed = DG.bestD[k] - DG.bestW[k]; if (ed > 0 && ed < 45) trf = Math.max(trf, 0.55 * (1 - ed / 45)); }
+            if (DG.bestR[k] >= 0 && runs[DG.bestR[k]].main) { const ed = DG.bestD[k] - DG.bestW[k]; if (ed > 0 && ed < 45) trf = Math.max(trf, 0.55 * (1 - ed / 45)); }
             trf *= 1 - 0.7 * altK;
             if (trf > 0 && !onP && rk < 0.4) { const tk = smr(0.5, 0.78, fbm(x * 0.2 + z * 0.04, z * 0.2 - x * 0.04, 2)); c.multiplyScalar(1 - 0.16 * trf * tk); c.lerp(coolC, 0.18 * trf * tk); } }
           const lit = shadowG(x, z), nl = Math.max(0, gX * SUN_DIR.x + gZ * SUN_DIR.z) * 0; // la luz directa ya sombrea por orientación; aquí solo las sombras proyectadas
@@ -5877,7 +5881,7 @@
         return u + v <= 1 ? H[a] + (H[a + 1] - H[a]) * u + (H[b] - H[a]) * v : H[b + 1] + (H[a + 1] - H[b + 1]) * (1 - v) + (H[b] - H[b + 1]) * (1 - u); };
       const A = 8, pos = [], uvs = [], idx = [], cols = [], cc = new THREE.Color(), ce = new THREE.Color(0xc2cbd9), cw = new THREE.Color(0xe9edf2), poleSpots = []; DOM.bannerSpots = []; let base = 0;
       for (const ru of runs) {
-        if (ru.free || ru.minor) continue;                       // los itinerarios freeride y las pistas menores no se pisan
+        if (!ru.main) continue;                                  // solo las pistas principales llevan cinta pisada; secundarias, caminos y freeride quedan con nieve fuera de pista
         const rLift = (runs.indexOf(ru) % 12) * 0.005;           // cada pista a una altura un poco distinta: donde se cruzan o se juntan gana siempre una (antes se peleaban y salían parches)
         for (let i = 0; i <= ru.N; i++) {
           const hwi = ru.hws[i];
@@ -5911,11 +5915,11 @@
       const posts = [], rails = [], archP = [], archB = [], hitP = [];
       const fence = pts => { for (let i = 0; i < pts.length; i++) { posts.push(pts[i]); hitP.push(pts[i]); if (i) rails.push([pts[i - 1], pts[i]]); } };
       const side = (ru, i0, i1, step, off) => { const out = []; for (let i = i0; i <= i1; i += step) out.push([ru.xs[i] - ru.tz[i] * off, ru.zs[i] + ru.tx[i] * off]); return out; };
-      const touches = (ru, px, pz) => { for (const q of runs) { if (q === ru) continue; for (let j = 0; j <= q.N; j += 2) { const dx = q.xs[j] - px, dz = q.zs[j] - pz, rr = q.hws[j] + 3; if (dx * dx + dz * dz < rr * rr) return true; } } return false; };
+      const touches = (ru, px, pz) => { for (const q of runs) { if (q === ru) continue; for (let j = 0; j <= q.N; j++) { const dx = q.xs[j] - px, dz = q.zs[j] - pz, rr = q.hws[j] + 6; if (dx * dx + dz * dz < rr * rr) return true; } } return false; };
       for (const ru of runs) { if (!(ru.conn || ru.d === 'connection')) continue; for (const sd of [-1, 1]) { let seg = []; for (const q of side(ru, 0, ru.N, 2, sd * (ru.hws[0] + 0.9))) { if (touches(ru, q[0], q[1])) { if (seg.length) fence(seg); seg = []; } else seg.push(q); } if (seg.length) fence(seg); } }
       // pórtico: dos postes del color de la pista y una viga con ancho de 14 m como máximo; desde cada poste, una valla hasta el borde de la pista
       const seenA = new Set();
-      for (const ru of runs) { if (!ru.n || ru.free || ru.minor || ru.conn || ru.d === 'connection' || ru.N < 40 || seenA.has(ru.n)) continue; seenA.add(ru.n);
+      for (const ru of runs) { if (!ru.main || ru.N < 40 || seenA.has(ru.n)) continue; seenA.add(ru.n);
         const i = 3, w = Math.min(7, ru.hws[i] * 0.5), pa = [ru.xs[i] - ru.tz[i] * w, ru.zs[i] + ru.tx[i] * w], pb = [ru.xs[i] + ru.tz[i] * w, ru.zs[i] - ru.tx[i] * w];
         archP.push([pa, ru.d], [pb, ru.d]); archB.push([pa, pb, ru.d]); hitP.push(pa, pb);
         for (const sd of [-1, 1]) { const e = [ru.xs[i] - ru.tz[i] * sd * (ru.hws[i] + 0.9), ru.zs[i] + ru.tx[i] * sd * (ru.hws[i] + 0.9)], p0 = sd < 0 ? pa : pb, n = 4, line = []; for (let k = 0; k <= n; k++) line.push([p0[0] + (e[0] - p0[0]) * k / n, p0[1] + (e[1] - p0[1]) * k / n]); fence(line); } }
@@ -5958,7 +5962,7 @@
     }
     {
       let sd = 191; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
-      const cand = runs.filter(q => !q.free && !q.minor && !q.conn && q.N > 20);
+      const cand = runs.filter(q => q.main && q.N > 20);
       const geo = THREE.BufferGeometryUtils.mergeBufferGeometries([new THREE.BoxGeometry(0.46, 1.0, 0.34).translate(0, 0.95, 0), new THREE.SphereGeometry(0.17, 6, 5).translate(0, 1.62, 0), new THREE.BoxGeometry(0.34, 0.05, 1.6).translate(0, 0.05, 0)]);
       const NS = 320, m = new THREE.MeshLambertMaterial({ color: 0xffffff }), im = new THREE.InstancedMesh(geo, m, NS), o = new THREE.Object3D(), pal = [0xe63946, 0x1d6fe0, 0xf4a300, 0x1fa34a, 0x111827, 0xd1d5db, 0xff5ca8, 0x7c3aed];
       for (let i = 0; i < NS; i++) { const ru = cand[Math.floor(r() * cand.length)], k = 2 + Math.floor(r() * (ru.N - 4)), off = (r() * 2 - 1) * ru.hws[k] * 0.8, x = ru.xs[k] - ru.tz[k] * off, z = ru.zs[k] + ru.tx[k] * off;
@@ -6059,7 +6063,7 @@
           c.fillStyle = warn ? '#151515' : ln.h ? '#ffb03a' : ln.sub ? '#b6c4dc' : '#fff'; c.font = `${ln.h || ln.big ? 800 : 700} ${ln.big ? 40 : ln.sub ? 25 : 29}px ${FONT}`; c.textBaseline = 'middle'; c.fillText(ln.t, tx, cy, 500 - tx); yy += lh; } });
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, fog: true })); sp.scale.set(wM, wM * H0 / 512, 1); sp.position.set(x, y, z); DOM.group.add(sp); (DOM.sprites || (DOM.sprites = [])).push(sp); return sp;
     };
-    const byName = {}; for (const ru of runs) if (ru.n && !ru.minor && (!byName[ru.n] || ru.N > byName[ru.n].N)) byName[ru.n] = ru;
+    const byName = {}; for (const ru of runs) if (ru.n && (ru.main || ru.conn || ru.d === 'connection') && (!byName[ru.n] || ru.N > byName[ru.n].N)) byName[ru.n] = ru;
     // inicio de la pista: cartel grande con el color, la dificultad, el largo, el desnivel y la pendiente media
     for (const nm in byName) { const ru = byName[nm], st = DOM.stat[nm], P = PIST[ru.d] || PIST.novice, i = Math.min(ru.N, 5), hw = ru.hws[i] + 4;
       const l3 = ru.free ? '⚠ Sin pisar ni patrullar · riesgo de avalancha' : ru.conn || ru.d === 'connection' ? `${fm(st.len)} m · casi plano` : `${fm(st.len)} m · ${fm(st.drop)} m de desnivel · pend. media ${pc(st.avg)}`;
