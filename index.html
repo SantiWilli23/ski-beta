@@ -2858,14 +2858,71 @@
       for (const s of [1, -1]) shape(V(HC.x + s * hr.x * 0.13, HC.y - hr.y * 0.46, HC.z - hr.z * 0.99), V(s * 0.5, 0, -1), UP, 0.014 * hs, 0.012 * hs, 0.006 * hs, 0.03); }   // aletas de la nariz
 
     // ---- extraer la superficie del volumen (rejilla fina) y esculpir el relieve
+    // rejilla de vértices: acelera "qué vértices hay cerca de un punto" (relieve esculpido)
+    function vGrid(P, nv, cs) {
+      let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9;
+      for (let v = 0; v < nv; v++) { const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+      const gx = Math.floor((x1 - x0) / cs) + 1, gy = Math.floor((y1 - y0) / cs) + 1, gz = Math.floor((z1 - z0) / cs) + 1, cellOf = new Int32Array(nv), start = new Int32Array(gx * gy * gz + 1);
+      for (let v = 0; v < nv; v++) { const c = Math.floor((P[v * 3] - x0) / cs) + gx * (Math.floor((P[v * 3 + 1] - y0) / cs) + gy * Math.floor((P[v * 3 + 2] - z0) / cs)); cellOf[v] = c; start[c + 1]++; }
+      for (let c = 0; c < gx * gy * gz; c++) start[c + 1] += start[c];
+      const fill = start.slice(0, -1), items = new Int32Array(nv); for (let v = 0; v < nv; v++) items[fill[cellOf[v]]++] = v;
+      return { query(cx, cy, cz, R, cb) {
+        const i0 = Math.max(0, Math.floor((cx - R - x0) / cs)), i1 = Math.min(gx - 1, Math.floor((cx + R - x0) / cs)), j0 = Math.max(0, Math.floor((cy - R - y0) / cs)), j1 = Math.min(gy - 1, Math.floor((cy + R - y0) / cs)),
+          q0 = Math.max(0, Math.floor((cz - R - z0) / cs)), q1 = Math.min(gz - 1, Math.floor((cz + R - z0) / cs)), R2 = R * R;
+        for (let q = q0; q <= q1; q++) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const c = i + gx * (j + gy * q);
+          for (let k = start[c]; k < start[c + 1]; k++) { const v = items[k], dx = P[v * 3] - cx, dy = P[v * 3 + 1] - cy, dz = P[v * 3 + 2] - cz; if (dx * dx + dy * dy + dz * dz <= R2) cb(v); } }
+      } };
+    }
+    // forma dueña de un punto (la de menor d; con empate gana la primera). Por celdas de 4 cm solo se miran las formas cuya caja queda a menos de 5 cm;
+    // si el mejor resultado no es claramente pequeño (<1 cm) se recorren todas, como antes.
+    function makeOwner(PR, dOwn, P) {
+      const CS = 0.04, NEAR = 0.05, n = PR.length; let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9;
+      for (let v = 0; v < P.length; v += 3) { if (P[v] < x0) x0 = P[v]; if (P[v] > x1) x1 = P[v]; if (P[v + 1] < y0) y0 = P[v + 1]; if (P[v + 1] > y1) y1 = P[v + 1]; if (P[v + 2] < z0) z0 = P[v + 2]; if (P[v + 2] > z1) z1 = P[v + 2]; }
+      const gx = Math.floor((x1 - x0) / CS) + 1, gy = Math.floor((y1 - y0) / CS) + 1, gz = Math.floor((z1 - z0) / CS) + 1, cache = new Array(gx * gy * gz);
+      const full = (x, y, z) => { let best = 1e9, bi = 0; for (let i = 0; i < n; i++) { const d = dOwn(i, x, y, z); if (d < best) { best = d; bi = i; } } return bi; };
+      return (x, y, z) => {
+        const i = Math.floor((x - x0) / CS), j = Math.floor((y - y0) / CS), q = Math.floor((z - z0) / CS);
+        if (i < 0 || j < 0 || q < 0 || i >= gx || j >= gy || q >= gz) return full(x, y, z);
+        const c = i + gx * (j + gy * q); let L = cache[c];
+        if (!L) { L = cache[c] = []; const cx0 = x0 + i * CS, cy0 = y0 + j * CS, cz0 = z0 + q * CS;
+          for (let k = 0; k < n; k++) { const p = PR[k], dx = Math.max(p.lo.x - (cx0 + CS), cx0 - p.hi.x, 0), dy = Math.max(p.lo.y - (cy0 + CS), cy0 - p.hi.y, 0), dz = Math.max(p.lo.z - (cz0 + CS), cz0 - p.hi.z, 0);
+            if (Math.sqrt(dx * dx + dy * dy + dz * dz) <= NEAR) L.push(k); } }
+        let best = 1e9, bi = 0; for (let m = 0; m < L.length; m++) { const k = L[m], d = dOwn(k, x, y, z); if (d < best) { best = d; bi = k; } }
+        return best < 0.01 ? bi : full(x, y, z);
+      };
+    }
     function buildFigure(PR, SHAPES, opt = {}) {
       PR.sort((a, b) => (a.sub ? 1 : 0) - (b.sub ? 1 : 0));
       const field = makeField(PR), body = !!opt.body;
       const lo = V(9, 9, 9), hi = V(-9, -9, -9); PR.forEach(p => { if (!p.sub) { lo.min(p.lo); hi.max(p.hi); } });
       const cell = opt.cell || 0.0085; lo.subScalar(cell * 2); hi.addScalar(cell * 2);
       const nx = Math.ceil((hi.x - lo.x) / cell) + 1, ny = Math.ceil((hi.y - lo.y) / cell) + 1, nz = Math.ceil((hi.z - lo.z) / cell) + 1;
-      const Fv = new Float32Array(nx * ny * nz), I = (i, j, q) => i + nx * (j + ny * q);
-      for (let j = 0; j < ny; j++) { const y = lo.y + j * cell; for (let q = 0; q < nz; q++) { const z = lo.z + q * cell; for (let i = 0; i < nx; i++) Fv[I(i, j, q)] = field(lo.x + i * cell, y, z); } }
+      const I = (i, j, q) => i + nx * (j + ny * q), F64 = new Float64Array(nx * ny * nz).fill(1e9);
+      {
+        // Misma cuenta que antes en cada punto (las formas se aplican en el mismo orden y f en doble precisión); lo que cambia es que
+        // un bloque de 8x8x8 puntos se salta una forma solo si su caja queda a más distancia (por debajo, con margen) que el MÁXIMO REAL de f del bloque + kb.
+        const BS = 8, bnx = Math.ceil(nx / BS), bny = Math.ceil(ny / BS), bnz = Math.ceil(nz / BS), Fmax = new Float64Array(bnx * bny * bnz).fill(1e9), EPS = 1e-9;
+        for (const p of PR) {
+          const plx = p.lo.x, ply = p.lo.y, plz = p.lo.z, phx = p.hi.x, phy = p.hi.y, phz = p.hi.z, kb = p.kb, sub = !!p.sub, pd = p.d;
+          for (let bq = 0; bq < bnz; bq++) for (let bj = 0; bj < bny; bj++) for (let bi = 0; bi < bnx; bi++) {
+            const bk = bi + bnx * (bj + bny * bq), i0 = bi * BS, j0 = bj * BS, q0 = bq * BS, i1 = Math.min(i0 + BS, nx) - 1, j1 = Math.min(j0 + BS, ny) - 1, q1 = Math.min(q0 + BS, nz) - 1;
+            const gx = Math.max(plx - (lo.x + i1 * cell), lo.x + i0 * cell - phx, 0), gy = Math.max(ply - (lo.y + j1 * cell), lo.y + j0 * cell - phy, 0), gz = Math.max(plz - (lo.z + q1 * cell), lo.z + q0 * cell - phz, 0);
+            const bdB = Math.sqrt(gx * gx + gy * gy + gz * gz) - EPS;
+            if (sub ? bdB > kb : bdB > Fmax[bk] + kb) continue;
+            let mx = -Infinity;
+            for (let q = q0; q <= q1; q++) { const z = lo.z + q * cell; for (let j = j0; j <= j1; j++) { const y = lo.y + j * cell; let k = I(i0, j, q);
+              for (let i = i0; i <= i1; i++, k++) {
+                const x = lo.x + i * cell; let f = F64[k];
+                const dx = Math.max(plx - x, x - phx, 0), dy = Math.max(ply - y, y - phy, 0), dz = Math.max(plz - z, z - phz, 0), bd = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                if (sub) { if (bd <= kb) f = -smin(-f, pd(x, y, z), kb); }
+                else if (!(bd > f + kb)) f = smin(f, pd(x, y, z), kb);
+                F64[k] = f; if (f > mx) mx = f;
+              } } }
+            Fmax[bk] = mx;
+          }
+        }
+      }
+      const Fv = Float32Array.from(F64);
       // superficie: un vértice por celda que corta la piel (media de los cruces de sus aristas) y una cara por arista cortada
       const cx_ = nx - 1, cy_ = ny - 1, C = (i, j, q) => i + cx_ * (j + cy_ * q), cv = new Int32Array(cx_ * cy_ * (nz - 1)).fill(-1), pos = [];
       const EG = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]], val = new Float32Array(8);
@@ -2896,21 +2953,27 @@
       }
       const nv = pos.length / 3, P = new Float32Array(pos), nb = Array.from({ length: nv }, () => []);
       for (let t = 0; t < idx.length; t += 3) for (let e = 0; e < 3; e++) { const a = idx[t + e], b = idx[t + (e + 1) % 3]; if (!nb[a].includes(b)) { nb[a].push(b); nb[b].push(a); } }
+      const nbS = new Int32Array(nv + 1); for (let v = 0; v < nv; v++) nbS[v + 1] = nbS[v] + nb[v].length;
+      const nbL = new Int32Array(nbS[nv]); for (let v = 0; v < nv; v++) { const N = nb[v]; for (let k = 0; k < N.length; k++) nbL[nbS[v] + k] = N[k]; }
       // alisado Taubin: quita el escalonado de la rejilla sin encoger la figura
       const tmp = new Float32Array(P.length);
       for (let it = 0; it < (opt.smooth || 14); it++) {
         const lam = it % 2 ? -0.53 : 0.5;
-        for (let v = 0; v < nv; v++) { const N = nb[v]; if (!N.length) { for (let c = 0; c < 3; c++) tmp[v * 3 + c] = P[v * 3 + c]; continue; }
-          for (let c = 0; c < 3; c++) { let m = 0; for (const u of N) m += P[u * 3 + c]; tmp[v * 3 + c] = P[v * 3 + c] + lam * (m / N.length - P[v * 3 + c]); } }
+        for (let v = 0; v < nv; v++) { const s0 = nbS[v], s1 = nbS[v + 1], len = s1 - s0; if (!len) { for (let c = 0; c < 3; c++) tmp[v * 3 + c] = P[v * 3 + c]; continue; }
+          for (let c = 0; c < 3; c++) { let m = 0; for (let k = s0; k < s1; k++) m += P[nbL[k] * 3 + c]; tmp[v * 3 + c] = P[v * 3 + c] + lam * (m / len - P[v * 3 + c]); } }
         P.set(tmp);
       }
       let g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setIndex(idx); g.computeVertexNormals();
       // relieve esculpido
       const Nn = g.attributes.normal, disp = new Float32Array(nv), p = V(), dl = V();
-      for (const b of SHAPES) for (let v = 0; v < nv; v++) {
-        dl.set(P[v * 3] - b.c.x, P[v * 3 + 1] - b.c.y, P[v * 3 + 2] - b.c.z);
-        const e = (dl.dot(b.up) / b.ry) ** 2 + (dl.dot(b.side) / b.rx) ** 2 + (dl.dot(b.n) / b.rn) ** 2;
-        if (e < 9) disp[v] += b.h * Math.exp(-e);
+      const G = vGrid(P, nv, 0.03);
+      for (const b of SHAPES) {
+        const Rb = 3 * Math.sqrt(b.rx * b.rx + b.ry * b.ry + b.rn * b.rn) * (1 + 1e-6) + 1e-9;   // e < 9 obliga a |dl| < 3·sqrt(rx²+ry²+rn²) (la base up/side/n es ortonormal)
+        G.query(b.c.x, b.c.y, b.c.z, Rb, v => {
+          dl.set(P[v * 3] - b.c.x, P[v * 3 + 1] - b.c.y, P[v * 3 + 2] - b.c.z);
+          const e = (dl.dot(b.up) / b.ry) ** 2 + (dl.dot(b.side) / b.rx) ** 2 + (dl.dot(b.n) / b.rn) ** 2;
+          if (e < 9) disp[v] += b.h * Math.exp(-e);
+        });
       }
       for (let v = 0; v < nv; v++) for (let c = 0; c < 3; c++) P[v * 3 + c] += Nn.array[v * 3 + c] * disp[v];
       // los vértices pegados al plano del bajo de la chaqueta se alinean con él: el cambio de prenda queda en línea recta
@@ -2928,7 +2991,8 @@
       // dueño de cada vértice: la forma más cercana (da la prenda y los huesos candidatos)
       const own = new Int16Array(nv);
       const dOwn = (i, x, y, z) => { const d = PR[i].d(x, y, z); return opt.absOwner ? Math.abs(d) : d; };
-      for (let v = 0; v < nv; v++) { let best = 1e9, bi = 0; for (let i = 0; i < PR.length; i++) { const d = dOwn(i, P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); if (d < best) { best = d; bi = i; } } own[v] = bi; }
+      const ownerOf = makeOwner(PR, dOwn, P);
+      for (let v = 0; v < nv; v++) own[v] = ownerOf(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]);
       // pesos: distancia a los huesos candidatos y luego alisados por la malla (rodillas, codos y cintura se doblan en curva)
       const NB = skel.bones.length, Wd = new Float32Array(nv * NB);
       for (let v = 0; v < nv; v++) {
@@ -2936,14 +3000,20 @@
         for (const bn of bones) { const d = segD(p, SEG[bn]), w = 1 / Math.pow(d * d + 4e-4, 2.5); Wd[v * NB + BI[bn]] += w; tot += w; }
         for (const bn of bones) Wd[v * NB + BI[bn]] /= tot;
       }
-      const Wt = new Float32Array(Wd.length);
+      const Wt = new Float32Array(Wd.length), WW = Math.ceil(NB / 32), msk = new Int32Array(nv * WW), msk2 = new Int32Array(nv * WW), macc = new Float64Array(NB);
+      for (let v = 0; v < nv; v++) for (let c = 0; c < NB; c++) if (Wd[v * NB + c] !== 0) msk[v * WW + (c >> 5)] |= 1 << (c & 31);
       for (let it = 0; it < 6; it++) {
-        for (let v = 0; v < nv; v++) { const N = nb[v]; for (let c = 0; c < NB; c++) { let m = 0; for (const u of N) m += Wd[u * NB + c]; Wt[v * NB + c] = N.length ? Wd[v * NB + c] * 0.5 + 0.5 * m / N.length : Wd[v * NB + c]; } }
-        Wd.set(Wt);
+        for (let v = 0; v < nv; v++) {
+          const s0 = nbS[v], s1 = nbS[v + 1], len = s1 - s0;
+          if (!len) { for (let c = 0; c < NB; c++) Wt[v * NB + c] = Wd[v * NB + c]; for (let w = 0; w < WW; w++) msk2[v * WW + w] = msk[v * WW + w]; continue; }
+          for (let w = 0; w < WW; w++) { let mm = msk[v * WW + w]; for (let k = s0; k < s1; k++) mm |= msk[nbL[k] * WW + w]; msk2[v * WW + w] = mm; }
+          for (let w = 0; w < WW; w++) { let mm = msk2[v * WW + w]; while (mm) { const bit = 31 - Math.clz32(mm & -mm); mm &= mm - 1; const c = w * 32 + bit; let m = 0; for (let k = s0; k < s1; k++) m += Wd[nbL[k] * NB + c]; Wt[v * NB + c] = Wd[v * NB + c] * 0.5 + 0.5 * m / len; } }
+        }
+        Wd.set(Wt); msk.set(msk2);
       }
-      const si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4), ord = [...Array(NB).keys()];
+      const si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4), ord = [...Array(NB).keys()]; let wb = 0; const wcmp = (a, b) => Wd[wb + b] - Wd[wb + a];
       for (let v = 0; v < nv; v++) {
-        ord.sort((a, b) => Wd[v * NB + b] - Wd[v * NB + a]); let tot = 0;
+        wb = v * NB; ord.sort(wcmp); let tot = 0;
         for (let j = 0; j < 4; j++) tot += Wd[v * NB + ord[j]];
         for (let j = 0; j < 4; j++) { si[v * 4 + j] = ord[j]; sw[v * 4 + j] = Wd[v * NB + ord[j]] / tot; }
       }
@@ -2953,7 +3023,7 @@
       for (let t = 0; t < idx.length; t += 3) {
         const a = idx[t], b = idx[t + 1], c = idx[t + 2];
         const x = (P[a * 3] + P[b * 3] + P[c * 3]) / 3, y = (P[a * 3 + 1] + P[b * 3 + 1] + P[c * 3 + 1]) / 3, z = (P[a * 3 + 2] + P[b * 3 + 2] + P[c * 3 + 2]) / 3;
-        let best = 1e9, bi = 0; for (let i = 0; i < PR.length; i++) { const d = dOwn(i, x, y, z); if (d < best) { best = d; bi = i; } }
+        const bi = ownerOf(x, y, z);
         let mat = PR[bi].mat;
         if (opt.rim != null && y < opt.rim) mat = 'Vent';
         if (body) {
