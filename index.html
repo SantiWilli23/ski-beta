@@ -5109,9 +5109,14 @@
     const rollT = -turnVis * 0.035 + (dangerT > 0 ? -Math.sign(balance) * 0.06 : 0) + sh * 0.25;
     cam.roll += (rollT - cam.roll) * Math.min(1, dt * 6);
     camera.rotateZ(clamp(cam.roll, -0.139, 0.139));
-    const fovT = 60 + 12 * clamp((P.v * 3.6 - 60) / 40, 0, 1) - 6 * sm01(cam.push);   // por encima de 60 km/h se abre un poco
+    // velocidad percibida (carrera): como en el modo dominio, la pendiente suma; FOV, vibración y líneas escalan con ella (sin motion blur)
+    const rSp = smr(25, 120, P.v * 3.6 * (1 + 0.8 * smr(0.10, 0.50, Math.abs(sl)))); DOM.rSp = (DOM.rSp || 0) + (rSp - (DOM.rSp || 0)) * (1 - Math.exp(-dt * 4));
+    const fovT = 60 + 16 * DOM.rSp * RMK() - 6 * sm01(cam.push);
     cam.fov += (fovT - cam.fov) * Math.min(1, dt * 3);
+    if (DOM.rSp > 0.05 && state === 'playing') { const tt = performance.now() / 1000, shk = 0.04 * DOM.rSp * DOM.rSp * RMK(); camera.position.x += Math.sin(tt * 61) * shk; camera.position.y += Math.sin(tt * 47 + 1) * shk; }
     camera.fov = cam.fov; camera.updateProjectionMatrix();
+    if (DOM.sfxEl) DOM.sfxEl.style.opacity = state === 'playing' ? (0.5 * smr(0.30, 0.90, DOM.rSp) * RMK()).toFixed(3) : 0;
+    else if (DOM.rSp > 0.3) { const e = document.createElement('div'); e.style.cssText = 'position:fixed;inset:-6%;pointer-events:none;z-index:4;opacity:0;background:repeating-conic-gradient(from 0deg at 50% 50%,rgba(255,255,255,0) 0deg 2.6deg,rgba(255,255,255,.6) 3deg 3.3deg,rgba(255,255,255,0) 3.8deg 6.4deg,rgba(255,255,255,.35) 6.6deg 6.8deg,rgba(255,255,255,0) 7.2deg 11deg);-webkit-mask-image:radial-gradient(ellipse at center,transparent 52%,#000 100%);mask-image:radial-gradient(ellipse at center,transparent 52%,#000 100%)'; document.body.appendChild(e); DOM.sfxEl = e; }
     camera.getWorldPosition(camW);
     downhill.set(Math.sin(P.h), -sl, -Math.cos(P.h)).normalize();
 
@@ -6937,6 +6942,7 @@
       camera.updateProjectionMatrix();
       { const hot = sp > 0.6; if (hot !== DOM.hotS) { DOM.hotS = hot; $('sSpeed').classList.toggle('hot', hot); } }
       if (SND.ctx) SND.wind(sp);
+      if (sp > 0.25 && !p.air) { DOM.snowAcc = (DOM.snowAcc || 0) + dt * 40 * sp * RMK(); const nn_ = Math.floor(DOM.snowAcc); if (nn_ > 0) { DOM.snowAcc -= nn_; for (let k = 0; k < Math.min(nn_, 4); k++) { const a_ = Math.random() * 6.283, r_ = 3 + Math.random() * 5; emitSpray(p.x + fx * (6 + Math.random() * 6) + Math.cos(a_) * r_, p.z + fz * (6 + Math.random() * 6) + Math.sin(a_) * r_, -fx * p.v * 0.9, -fz * p.v * 0.9, 1, 1.4); } } }   /* copos que pasan hacia la cámara */
       if (!DOM.sfxEl) { const e = document.createElement('div'); e.style.cssText = 'position:fixed;inset:-6%;pointer-events:none;z-index:4;opacity:0;background:repeating-conic-gradient(from 0deg at 50% 50%,rgba(255,255,255,0) 0deg 2.6deg,rgba(255,255,255,.6) 3deg 3.3deg,rgba(255,255,255,0) 3.8deg 6.4deg,rgba(255,255,255,.35) 6.6deg 6.8deg,rgba(255,255,255,0) 7.2deg 11deg);-webkit-mask-image:radial-gradient(ellipse at center,transparent 52%,#000 100%);mask-image:radial-gradient(ellipse at center,transparent 52%,#000 100%)'; document.body.appendChild(e); DOM.sfxEl = e; }
       DOM.sfxEl.style.opacity = (0.55 * smr(0.30, 0.90, sp) * RMK()).toFixed(3); setVig((0.9 * smr(0.5, 1, sp) * (MODE === 'real' ? 0.6 : 1) * (0.4 + 0.6 * RMK())).toFixed(2)); DOM.sfxA = ((DOM.sfxA || 0) + dt * (25 + 40 * sp)) % 360; DOM.sfxEl.style.transform = 'rotate(' + DOM.sfxA.toFixed(0) + 'deg) scale(' + (1 + 0.05 * Math.sin(tt * 25)).toFixed(3) + ')'; }
     sun.position.set(p.x, y, p.z).addScaledVector(SUN_DIR, 150); sun.target.position.set(p.x, y, p.z);
