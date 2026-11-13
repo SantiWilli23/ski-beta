@@ -34,3 +34,7 @@
 ## Cambiar un modelo
 
 Los modelos antiguos se cambian en `models/old/<nombre>.wasm`; después `npm run build:models` regenera `models/models.js` (`node scripts/build-models-js.mjs --check` compara sin escribir). Si cambia el orden o la lista, hay que actualizar `models/old/keys.json` y `OLD_KEYS` en `index.html`.
+
+## Pruebas de física del dominio
+
+Con `window.__ski`: `__skiFreeze = true`, `startDomain(true)`, fijar `PH.dbg.along` (tan de la pendiente), `PH.dbg.surf` ('groomed' | 'powder' | 'crust'), `PH.dbg.conn`, y llamar `domainStep(1/60)` mientras se reponen `p.x`, `p.z`. Tabla de velocidades antes/después: ver CHANGELOG, "Fase 1".

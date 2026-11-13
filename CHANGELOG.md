@@ -7,6 +7,27 @@ Notas:
 - Las versiones **v46** y **v50 a v54** no tienen entrada propia en ese README (los parches v49 a v52 se mencionan dentro de v44, y v53 y v54 dentro de v45).
 - Los números de los archivos de parche (`patch_v*.js`) **no coinciden** con los números de versión del README. Los parches no se incluyen en este repositorio.
 
+## Fase 1: física y controles (dominio)
+
+- Constantes de física del dominio agrupadas en el objeto `PH` (`index.html`, junto a `xpStep`); ganchos de prueba en `PH.dbg` (null = juego normal).
+- Avance: en plano no avanzas solo; en pendiente bajas por gravedad (fricción estática: bajo ~2,5° parado = parado); se quitó el freno artificial sin W. W/↑ = agacharse (menos arrastre, algo más de gravedad). Bastones x2 en plano y subida; en subida el valor `p.effort` (0..1) cierra el campo de visión de la cámara y marca más el patinaje.
+- Fuera de pista: misma aceleración y misma velocidad punta que en pista; solo cuesta más girar (x0,45), la cuña no aporta giro, y en Experta además hace falta cuerpo. Los caminos de conexión no cuentan como fuera de pista (`nr.conn`).
+- Cuña: ahora con `E` (o `C`) en Normal; frena más al girar. Subir al andarivel pasa de `E` a `G`. Capa táctil: CUÑA usa `C`. Al bajar del andarivel sales con un pequeño impulso.
+- Experta: `Q`/`E` inclinan el cuerpo; sin cuerpo bajo 45 km/h giras x0,6 y desde 45 km/h aumenta la inestabilidad. A más de 45 km/h los esquís se desvían solos (ruido de baja frecuencia en ángulo y separación). Se quitó la caída por "girar fuerte": ahora solo se cae si las puntas se juntan o los esquís se cruzan (distancia entre puntas y entre colas según el largo de esquís). `C` = cuña asistida.
+- Normal: la cuña visual estaba invertida (colas juntas); ahora las puntas van hacia dentro. En Normal no se añadió desvío de esquís.
+
+### Medidas de velocidad (km/h, Normal, pista, `window.__ski` con `PH.dbg`, 60 pasos/s)
+
+| Caso | Antes (2 s / 5 s) | Después (2 s / 5 s) |
+|---|---|---|
+| Plano, sin W | 0 / 0 | 0 / 0 |
+| Plano, W | 10,6 / 17,7 | 18,0 / 24,5 |
+| 10°, sin W | 0,2 / 0,2 | 10,4 / 18,9 |
+| 10°, W | 12,4 / 24,5 | 12,3 / 24,5 |
+| 20°, sin W | 0,4 / 0,4 | 19,8 / 30,3 |
+| 20°, W | 24,0 / 40,9 | 23,8 / 40,9 |
+| Plano, W, polvo / costra (antes) | 3,7 / 4,5 y 9,2 / 15,4 | 18,0 / 24,5 (igual que pista) |
+
 ## v31–v42 (mundo abierto)
 
 - Pantalla de carga con barra y consejos; el teclado se bloquea hasta terminar.
