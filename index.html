@@ -1970,6 +1970,14 @@
     pr.receiveShadow = true; VIS.real.add(pr); pr.material.userData.piste = true; snowShader(pr.material, true);
   }
 
+  {   // 7.1: la nieve del modo hiperrealista es la del estilizado (mismo relieve, colores y texturas; se pasan a lineal para que la salida sRGB devuelva los mismos tonos)
+    const same = (real, styl) => { const m = styl.material.clone(), prev = m.onBeforeCompile;
+      m.onBeforeCompile = (sh, rr) => { if (prev) prev(sh, rr); sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));'); };
+      m.customProgramCacheKey = () => 'snowSame'; m.needsUpdate = true; real.material = m; real.geometry = styl.geometry; };
+    const rm = VIS.real.children.filter(o => o.isMesh && o.material.isMeshStandardMaterial && o.material.vertexColors);
+    const sg = VIS.stylized.children.find(o => o.geometry === groundGeo), sp = VIS.stylized.children.find(o => o.geometry === pisteGeo);
+    for (const o of rm) { if (o.material.userData.piste) same(o, sp); else if (o.material.map === looseReal.map) same(o, sg); }
+  }
   await vnYield("realx");
   // ENTORNO HIPERREALISTA CARGADO DE DETALLE (solo en este estilo, todo instanciado):
   // rocas con nieve encima, matorrales y abetos jóvenes asomando, ramitas y hierba seca saliendo de la nieve, tocones y
@@ -5789,8 +5797,9 @@
           uv[k * 2] = x / 16; uv[k * 2 + 1] = z / 16;
           const kk = Math.min(N - 2, Math.max(1, k)), gX = (H[Math.min(N - 1, kk + 1)] - H[kk - 1]) / (2 * DCELL), gZ = (H[Math.min(N - 1, kk + nx)] - H[Math.max(0, kk - nx)]) / (2 * DCELL), st = Math.hypot(gX, gZ);
           const lap = (H[Math.max(0, k - 1)] + H[Math.min(N - 1, k + 1)] + H[Math.max(0, k - nx)] + H[Math.min(N - 1, k + nx)]) / 4 - H[k];
+=======
           const n = fbm(x * 0.02 + 5, z * 0.02, 3), n2 = fbm(x * 0.09, z * 0.09, 2), onP = DG.bestR[k] >= 0 && DG.bestD[k] < DG.bestW[k] + 3 && runs[DG.bestR[k]].main;
-          const altK = smr(3300, 3650, H[k] + DY0);   // arriba la nieve es más lisa y limpia
+          const altK = smr(3150, 3500, H[k] + DY0);   // arriba la nieve es más lisa y limpia
           c.copy(snowC).lerp(coolC, Math.min(0.75, Math.max(0, 0.58 - n) * 1.1) * (1 - 0.5 * altK));
           if (lap > 0) c.lerp(hollowC, Math.min(0.5, lap * 0.25)); // hondonadas: nieve acumulada, más azul
           // roca: pendientes fuertes, crestas barridas por el viento y paredes; en parches (no todo o nada)
@@ -5798,12 +5807,13 @@
           if (onP) rk = 0; rk = Math.min(1, rk); rockK[k] = rk;
           if (rk > 0) { c.lerp(n2 > 0.55 ? rkC : n > 0.5 ? rkA : rkB, rk * 0.92); c.multiplyScalar((0.92 + 0.14 * fbm(x * 0.2, z * 0.2, 2)) * (0.84 + 0.2 * Math.sin((H[k] + DY0) * 0.55 + n * 7))); }   /* estratos horizontales en la roca */
           if (DG.bestR[k] >= 0) { const ed = DG.bestD[k] - DG.bestW[k]; if (ed > 0 && ed < 5) c.multiplyScalar(0.8 + 0.2 * ed / 5); if (ed > 0 && ed < 40 && !onP) { c.lerp(coolC, 0.25 * (1 - ed / 40)); c.multiplyScalar(0.96); } }
-          c.multiplyScalar(0.97 + 0.06 * n * (1 - 0.75 * altK));
+          c.multiplyScalar(0.97 + 0.06 * n * (1 - 0.9 * altK));
           { /* tráfico: junto a las bases y llegadas de andariveles y a los lados de las pistas importantes, la nieve queda removida por muchos esquiadores (surcos y manchas más oscuras); lejos de eso, casi intacta */
-            let trf = 0; for (const Lf of lifts) { for (const q of [Lf.platB, Lf.platT]) { const d = Math.hypot(x - q.x, z - q.z); if (d < 90) trf = Math.max(trf, 1 - d / 90); } }
-            if (DG.bestR[k] >= 0 && runs[DG.bestR[k]].main) { const ed = DG.bestD[k] - DG.bestW[k]; if (ed > 0 && ed < 45) trf = Math.max(trf, 0.55 * (1 - ed / 45)); }
-            trf *= 1 - 0.7 * altK;
-            if (trf > 0 && !onP && rk < 0.4) { const tk = smr(0.5, 0.78, fbm(x * 0.2 + z * 0.04, z * 0.2 - x * 0.04, 2)); c.multiplyScalar(1 - 0.16 * trf * tk); c.lerp(coolC, 0.18 * trf * tk); } }
+=======
+            let trf = 0; for (const Lf of lifts) { for (const q of [Lf.platB, Lf.platT]) { const d = Math.hypot(x - q.x, z - q.z); if (d < 120) trf = Math.max(trf, 1 - d / 120); } }
+            if (DG.bestR[k] >= 0 && runs[DG.bestR[k]].main) { const ed = DG.bestD[k] - DG.bestW[k]; if (ed > 0 && ed < 60) trf = Math.max(trf, 0.7 * (1 - ed / 60)); }
+            trf *= 1 - 0.85 * altK;
+            if (trf > 0 && !onP && rk < 0.4) { const tk = smr(0.5, 0.78, fbm(x * 0.2 + z * 0.04, z * 0.2 - x * 0.04, 2)); c.multiplyScalar(1 - 0.22 * trf * tk); c.lerp(coolC, 0.24 * trf * tk); } }
           const lit = shadowG(x, z), nl = Math.max(0, gX * SUN_DIR.x + gZ * SUN_DIR.z) * 0; // la luz directa ya sombrea por orientación; aquí solo las sombras proyectadas
           { const kS = (1 - lit) * 0.6; c.r += (shC.r * c.r - c.r) * kS; c.g += (shC.g * c.g - c.g) * kS; c.b += (shC.b * c.b - c.b) * kS; }
           col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
@@ -5838,7 +5848,7 @@
     // ---- montañas lejanas del mismo relieve (El Plomo incluido): malla gruesa que cubre todo el recorte, algo por debajo de la fina
     {
       const FC = 96, D = DEM, fx0 = D.x0 + 3 * D.mpp, fz0 = D.z0 + 3 * D.mpp, fnx = Math.floor((D.w - 7) * D.mpp / FC), fnz = Math.floor((D.h - 7) * D.mpp / FC), FN = fnx * fnz;
-      const pos = new Float32Array(FN * 3), col = new Float32Array(FN * 3), idx = new Uint32Array((fnx - 1) * (fnz - 1) * 6), c = new THREE.Color(), snowC = new THREE.Color(0xf4f6fa), rkA = new THREE.Color(0x645850), rkB = new THREE.Color(0x4f4a4a), dirt = new THREE.Color(0x7a766f), shC = new THREE.Color(0x8296c6), glac = new THREE.Color(0xe6eef8);
+      const pos = new Float32Array(FN * 3), col = new Float32Array(FN * 3), idx = new Uint32Array((fnx - 1) * (fnz - 1) * 6), c = new THREE.Color(), snowC = new THREE.Color(0xe4e7ee), rkA = new THREE.Color(0x645850), rkB = new THREE.Color(0x4f4a4a), dirt = new THREE.Color(0x7a766f), shC = new THREE.Color(0x8296c6), glac = new THREE.Color(0xe6eef8);
       for (let j = 0; j < fnz; j++) {
         for (let q = 0; q < fnx; q++) {
           const k = j * fnx + q, x = fx0 + q * FC, z = fz0 + j * FC, h = demL(x, z), hx_ = demL(x + 48, z) - demL(x - 48, z), hz_ = demL(x, z + 48) - demL(x, z - 48), st = Math.hypot(hx_, hz_) / 96;
@@ -5855,7 +5865,7 @@
       }
       let t = 0; for (let j = 0; j < fnz - 1; j++) for (let q = 0; q < fnx - 1; q++) { const a = j * fnx + q, b = a + fnx; idx[t++] = a; idx[t++] = b; idx[t++] = a + 1; idx[t++] = b; idx[t++] = b + 1; idx[t++] = a + 1; }
       const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setIndex(new THREE.BufferAttribute(idx, 1)); geo.computeVertexNormals();
-      const m = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 1, specular: 0x000000, emissive: 0x20242a });
+      const m = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 1, specular: 0x000000, emissive: 0x0c0e12 });   /* 7.2: antes casi blanca y plana (emisiva alta); ahora cerca del tono de la nieve del terreno fino */
       const mesh = new THREE.Mesh(geo, m); mesh.frustumCulled = false; DOM.group.add(mesh); DOM.mats.push({ o: mesh, styl: m, snow: 1.1 });
     }
     await vnYield('real: montañas');
@@ -6650,13 +6660,13 @@
     const T = DOM.tr;
     T.fade -= dt; if (T.fade <= 0) { T.fade = 0.5; for (let i = 0; i < DTR; i++) if (T.k[i] > 0) T.im.setColorAt(i, trailCol.copy(WHITE).lerp(TRAIL_TINT[MODE][T.s[i]], T.k[i] * (1 - smr(70, 320, Math.hypot(T.x[i] - p.x, T.z[i] - p.z))))); T.im.instanceColor.needsUpdate = true; }
     if (air || p.fallT > 0 || p.v < 1.5) return;
-    T.acc += p.v * dt; if (T.acc < 0.6) return; T.acc = 0;
+    T.acc += p.v * dt; if (T.acc < (onP ? 0.5 : 0.9)) return; T.acc = 0;
     const soft = onP ? 0 : 1, skid = Math.max(p.skid || 0, (p.wedge || 0) * 0.5), rx = Math.cos(p.h), rz = Math.sin(p.h);
     dtrN.set(-gx, 1, -gz).normalize(); dtrQ.setFromUnitVectors(dtrUp, dtrN); dtrQ2.setFromAxisAngle(dtrY, -p.h); dtrQ.multiply(dtrQ2);
     for (const side of [-0.13, 0.13]) {
-      const x = p.x + rx * side, z = p.z + rz * side, width = (soft ? 0.3 : 0.085) * (1 + 1.8 * skid + 1.5 * (p.slip || 0)) * (0.9 + Math.random() * 0.2);
-      dummy.position.set(x, dH(x, z) + (soft ? 0.05 : 0.1), z); dummy.quaternion.copy(dtrQ); dummy.scale.set(width / 0.12, 1, 0.95 * (1 - 0.3 * skid)); dummy.updateMatrix();
-      T.i = (T.i + 1) % DTR; T.im.setMatrixAt(T.i, dummy.matrix); T.x[T.i] = x; T.z[T.i] = z; T.s[T.i] = soft; T.k[T.i] = (soft ? 1 : 0.45) * (0.85 + Math.random() * 0.3);
+      const x = p.x + rx * side, z = p.z + rz * side, width = (soft ? 0.44 : 0.06) * (1 + 1.8 * skid + 1.5 * (p.slip || 0)) * (0.9 + Math.random() * 0.2);
+      dummy.position.set(x, dH(x, z) + (soft ? 0.04 : 0.1), z); dummy.quaternion.copy(dtrQ); dummy.scale.set(width / 0.12, 1, (soft ? 1.4 : 0.75) * (1 - 0.3 * skid)); dummy.updateMatrix();
+      T.i = (T.i + 1) % DTR; T.im.setMatrixAt(T.i, dummy.matrix); T.x[T.i] = x; T.z[T.i] = z; T.s[T.i] = soft; T.k[T.i] = (soft ? 1 : 0.4) * (0.85 + Math.random() * 0.3);
       T.im.setColorAt(T.i, trailCol.copy(WHITE).lerp(TRAIL_TINT[MODE][soft], T.k[T.i]));
     }
     T.im.instanceMatrix.needsUpdate = true; T.im.instanceColor.needsUpdate = true;
