@@ -3845,6 +3845,14 @@
   const CARX = {};
   // color único por tipo de andarivel (sin dato real de color: uno parejo por andarivel, el mismo de sus estaciones)
   const CAR_COL = { gondola: 0xc9ced6, detach: 0x1f3a6b, fixed: 0x6f7c8c, percha: 0x2d6a4f };
+  // material toon de los andariveles; userData.fin dice qué acabado PBR le toca en el modo realista (ver toReal)
+  const liftCache = new Map();
+  function liftMat(color, kind, map = null) {
+    const key = kind + '|' + color + '|' + (map ? map.uuid : '');
+    let m = liftCache.get(key);
+    if (!m) { m = new THREE.MeshToonMaterial({ color, map, gradientMap: TOON_RAMP }); m.userData.fin = kind; liftCache.set(key, m); }
+    return m;
+  }
   function newCar(type) {
     const key = type === 'gondola' ? 'car_gondola_roja' : type === 'percha' ? 'car_arrastre' : 'car_silla';
     if (key in CARX) { const c0 = CARX[key]; return c0 && { geo: c0.geo, color: CAR_COL[type] || 0x8a96a6, map: null, rack: c0.rack }; }
@@ -3859,13 +3867,13 @@
         g.computeBoundingBox(); const bb = g.boundingBox, yS = bb.min.y + (bb.max.y - bb.min.y) * 0.3, xo = Math.max(-bb.min.x, bb.max.x) + 0.1, rm = [], rd = [];
         for (const sd of [-1, 1]) { for (const o of [0, 0.14]) rm.push(new THREE.BoxGeometry(0.09, 0.04, 1.9).translate(sd * (xo + 0.05 + o), yS, 0));
           for (const zz of [-0.55, 0.55]) rd.push(new THREE.BoxGeometry(0.4, 0.07, 0.1).translate(sd * (xo + 0.1), yS - 0.06, zz)); }
-        out.rack = [[rm, 0xa3acb6], [rd, 0x252c36]].map(([a, c]) => ({ geo: THREE.BufferGeometryUtils.mergeBufferGeometries(a), color: c }));
+        out.rack = [[rm, 0xa3acb6, 'metal'], [rd, 0x252c36, 'dark']].map(([a, c, kind]) => ({ geo: THREE.BufferGeometryUtils.mergeBufferGeometries(a), color: c, kind }));
       }
     }
     CARX[key] = out; return out && { geo: out.geo, color: CAR_COL[type] || 0x8a96a6, map: null, rack: out.rack };
   }
   function carParts(type, seats = 4) {
-    const nc = newCar(type); if (nc) return [{ geo: nc.geo, color: nc.color, map: null }].concat(nc.rack || []);
+    const nc = newCar(type); if (nc) return [{ geo: nc.geo, color: nc.color, map: null, kind: type === 'gondola' || type === 'detach' ? 'paint' : 'metal' }].concat(nc.rack || []);
     const metal = [], paint = [], dark = [], glass = [];
     const B = (w, h, d, x, y, z, list) => list.push(new THREE.BoxGeometry(w, h, d).translate(x, y, z));
     const T = (r, h, x, y, z, list, rx = 0) => list.push(new THREE.CylinderGeometry(r, r, h, 8).rotateX(rx).translate(x, y, z));
@@ -3903,8 +3911,8 @@
       if (det) { B(0.05, 0.6, 0.05, 0, -1.8, 0.45, metal); B(W * 0.8, 0.05, 0.22, 0, -2.45, 0.6, metal); }
       col = det ? CAR_COL.detach : CAR_COL.fixed;
     }
-    return [[metal, 0xa3acb6], [paint, col], [dark, 0x252c36], [glass, 0x3c5068]].filter(p => p[0].length)
-      .map(([g, c]) => ({ geo: THREE.BufferGeometryUtils.mergeBufferGeometries(g), color: c }));
+    return [[metal, 0xa3acb6, 'metal'], [paint, col, 'paint'], [dark, 0x252c36, 'dark'], [glass, 0x3c5068, 'glass']].filter(p => p[0].length)
+      .map(([g, c, kind]) => ({ geo: THREE.BufferGeometryUtils.mergeBufferGeometries(g), color: c, kind }));
   }
 
   // ---------- teleférico ----------
@@ -3915,8 +3923,8 @@
   const liftYAt = zz => { const k = Math.round(zz / 20) * 20; if (!liftYTab.has(k)) liftYTab.set(k, bank(liftX(k), k) + (PERCHA ? 5.2 : 9.5)); return liftYTab.get(k); };
   const liftY = z => { const a = Math.floor(z / 20) * 20, f = (z - a) / 20; return liftYAt(a) * (1 - f) + liftYAt(a + 20) * f; };
   {
-    const pm = new THREE.MeshLambertMaterial({ color: 0x4b5563 });
-    const cm = new THREE.MeshLambertMaterial({ color: 0x1f2937 });
+    const pm = liftMat(0x4b5563, 'steel');
+    const cm = liftMat(0x1f2937, 'cable');
     const towerGeos = [], cableGeos = [], m4 = new THREE.Matrix4();
     for (let z = 50; HAS_LIFT && z > -LENGTH - 90; z -= 20) {
       const lx = liftX(z), ly = liftY(z);
@@ -3940,9 +3948,8 @@
       world.add(towers, new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(cableGeos), cm));
     }
   }
-  const chairMat = new THREE.MeshLambertMaterial({ color: 0xe8412c });
   // silla de 4, 3 o 2 plazas según el andarivel; en las perchas, un platillo al final de una barra
-  const chairParts = carParts(CAR_T, CAR_SEATS).map(p => new THREE.InstancedMesh(p.geo, new THREE.MeshLambertMaterial({ color: p.color, map: p.map || null }), NCH * 2));
+  const chairParts = carParts(CAR_T, CAR_SEATS).map(p => new THREE.InstancedMesh(p.geo, liftMat(p.color, p.kind, p.map), NCH * 2));
   chairParts.forEach(m => { m.frustumCulled = false; m.castShadow = true; world.add(m); });
   const d2 = new THREE.Object3D();
   function updateLift(time) {
@@ -4079,7 +4086,7 @@
     const towers = []; for (let t = 0; t <= LEN; t += 95) towers.push(t);
     const topY = t => { let i = 0; while (i < towers.length - 2 && towers[i + 1] < t) i++; const a = towers[i], b = towers[i + 1], f = (t - a) / (b - a);
       const ya = gp(a).y + (i === 0 ? 7 : 12), yb = gp(b).y + 12; return ya + (yb - ya) * f - 1.4 * 4 * f * (1 - f); };
-    const pm = new THREE.MeshLambertMaterial({ color: 0x5c6470 }), cm = new THREE.MeshLambertMaterial({ color: 0x20262e });
+    const pm = liftMat(0x5c6470, 'steel'), cm = liftMat(0x20262e, 'cable');
     const tg = [], cg = [];
     for (let k = 1; k < towers.length; k++) { const p = gp(towers[k]), h = topY(towers[k]) + 0.8 - p.y;
       tg.push(new THREE.CylinderGeometry(0.3, 0.5, h, 8).translate(p.x, p.y + h / 2, p.z), new THREE.BoxGeometry(5.6, 0.35, 0.5).rotateY(Math.atan2(dir.x, dir.z) + Math.PI / 2).translate(p.x, p.y + h, p.z)); }
@@ -4096,7 +4103,7 @@
     world.add(new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(tg), pm), new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(cg), cm));
     // cabinas de 6 plazas (color sin dato: gris neutro), separadas ~36 m, a 5 m/s
     const NC = Math.floor(LEN / 36) * 2;
-    const cabParts = carParts('gondola').map(p => new THREE.InstancedMesh(p.geo, new THREE.MeshLambertMaterial({ color: p.color, map: p.map || null }), NC));
+    const cabParts = carParts('gondola').map(p => new THREE.InstancedMesh(p.geo, liftMat(p.color, p.kind, p.map), NC));
     cabParts.forEach(m => { m.castShadow = true; m.frustumCulled = false; world.add(m); });
     const o3 = new THREE.Object3D(), yaw = Math.atan2(dir.x, dir.z);
     VN_GONDOLA = { gp, topY, LEN, side, dir, yaw };
@@ -4368,11 +4375,19 @@
     [].concat(o.material).forEach(m => { if (m.map) sharedTex.add(m.map); });
   });
   // los objetos compartidos (arcos, carteles, banderas, edificios, público...) pasan a PBR en el modo realista
+  const FIN = {
+    paint: { roughness: 0.35, metalness: 0.2, clearcoat: 1 }, metal: { roughness: 0.3, metalness: 0.85 }, dark: { roughness: 0.55, metalness: 0.3 },
+    glass: { roughness: 0.05, metalness: 0, transparent: true, opacity: 0.55 }, steel: { roughness: 0.45, metalness: 0.6 }, cable: { roughness: 0.5, metalness: 0.6 },
+  };
   function toReal(m) {
     if (Array.isArray(m)) return m.map(toReal);
     if (realCache.has(m)) return realCache.get(m);
     const col = m.color ? m.color.clone().convertSRGBToLinear() : new THREE.Color(1, 1, 1);
     let r;
+    if (m.userData.fin) {   // sillas, góndolas, torres y cables: cada acabado con su brillo
+      r = new THREE.MeshPhysicalMaterial(Object.assign({ color: col, map: m.map || null }, FIN[m.userData.fin]));
+      realCache.set(m, r); return r;
+    }
     if (m.isMeshBasicMaterial) { r = m.clone(); r.color = col; }
     else {
       const [rough, metal] = pbrOf(m.name);
@@ -4415,6 +4430,7 @@
         s.o.instanceColor.needsUpdate = true;
       }
     }
+    rideCar.children.forEach(m => { const styl = m.userData.styl; m.material = real ? toReal(styl) : styl; });   // cambio de estilo a mitad de un viaje
     if (trail.instanceColor) { for (let i = 0; i < TR; i++) if (trailK[i] > 0) trailColor(i); trail.instanceColor.needsUpdate = true; }
     LANES.forEach(l => { l.m.material.opacity = l.opacity * (real ? 1.8 : 1); });
     sharedTex.forEach(tx => { tx.encoding = real ? THREE.sRGBEncoding : THREE.LinearEncoding; tx.needsUpdate = true; });
@@ -5265,7 +5281,7 @@
     const speed = { gondola: 5, detach: 5, fixed: 2.3, percha: 3 }[l.type] || 4;
     RIDE = { l, t: 0, gond, z0: -LENGTH - 80, z1: 40, dur: Math.max(16, Math.min(30, l.len / speed * 0.11)) };
     while (rideCar.children.length) rideCar.remove(rideCar.children[0]);
-    for (const p of carParts(l.type, l.seats || 4)) { const m = new THREE.Mesh(p.geo, new THREE.MeshLambertMaterial({ color: p.color, map: p.map || null })); m.castShadow = true; rideCar.add(m); }
+    for (const p of carParts(l.type, l.seats || 4)) { const m = new THREE.Mesh(p.geo, liftMat(p.color, p.kind, p.map)); m.userData.styl = m.material; m.castShadow = true; rideCar.add(m); }
     if (MODE === 'real') rideCar.children.forEach(m => { m.material = toReal(m.material); });
     rideCar.visible = true; state = 'ride'; document.body.classList.add('riding'); setPlaying(false); VN.open = false; VN.node = l.from;
     ['msg', 'results', 'vnMap', 'count'].forEach(id => $(id).classList.add('hide')); $('count').textContent = '';
@@ -6057,9 +6073,9 @@
         for (const sg of gs) for (const dd of (type === 'percha' ? [0] : [-0.8, 0, 0.8])) tg.push(new THREE.CylinderGeometry(0.2, 0.2, 0.1, 12).rotateZ(Math.PI / 2).translate(sg, 0, dd).applyMatrix4(R).translate(T[i][0], gT[i] + hT[i] + 0.05, T[i][1])); }
       const step = type === 'percha' ? 12 : 10; for (let s = 0; s < tot; s += step) { const s2 = Math.min(tot, s + step), a = at(s), b = at(s2);
         for (const sg of gs) { const sx = -a.uz, sz = a.ux; cg.push(tubeGeo(new V3(a.x + sx * sg, cableY(s), a.z + sz * sg), new V3(b.x + sx * sg, cableY(s2), b.z + sz * sg), 0.04, 4)); } }
-      const pm = new THREE.MeshLambertMaterial({ color: 0x5c6470 }), cm = new THREE.MeshLambertMaterial({ color: 0x1f262e });
+      const pm = liftMat(0x5c6470, 'steel'), cm = liftMat(0x1f262e, 'cable');
       if (tg.length) { const tw = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(tg), pm); tw.castShadow = true; DOM.group.add(tw); DOM.mats.push({ o: tw, styl: pm }); }
-      if (tg2.length) { const om = new THREE.MeshLambertMaterial({ color: 0xd9472b }), tb = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(tg2), om); DOM.group.add(tb); DOM.mats.push({ o: tb, styl: om }); }
+      if (tg2.length) { const om = liftMat(0xd9472b, 'paint'), tb = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(tg2), om); DOM.group.add(tb); DOM.mats.push({ o: tb, styl: om }); }
       const cb = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(cg), cm); DOM.group.add(cb); DOM.mats.push({ o: cb, styl: cm });
       if (T.length > 2) { const n = T.length - 2, im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), contactMat(), n), o = new THREE.Object3D(); const sz = type === 'percha' ? 4 : 6.5;
         for (let i = 1; i < T.length - 1; i++) { o.position.set(T[i][0], gT[i] + 0.06, T[i][1]); o.scale.set(sz, 1, sz); o.updateMatrix(); im.setMatrixAt(i - 1, o.matrix); } im.frustumCulled = false; im.renderOrder = 1; DOM.group.add(im); DOM.mats.push({ o: im, styl: im.material }); }
@@ -6075,7 +6091,7 @@
         DOM.shopDoor = { x: L.shop.x + Math.sin(L.shop.yaw) * 5.5, z: L.shop.z + Math.cos(L.shop.yaw) * 5.5 }; }
       // vehículos
       const sp = { gondola: 36, detach: 30, fixed: 16, percha: 14 }[type], speed = LIFT_SPEED[type], NC = Math.max(4, Math.floor(tot / sp)) * 2;
-      const parts = carParts(type, L.l.seats).map(p => { const m = new THREE.MeshLambertMaterial({ color: p.color, map: p.map || null }), im = new THREE.InstancedMesh(p.geo, m, NC); im.castShadow = true; im.frustumCulled = false; DOM.group.add(im); DOM.mats.push({ o: im, styl: m }); return im; });
+      const parts = carParts(type, L.l.seats).map(p => { const m = liftMat(p.color, p.kind, p.map), im = new THREE.InstancedMesh(p.geo, m, NC); im.castShadow = true; im.frustumCulled = false; DOM.group.add(im); DOM.mats.push({ o: im, styl: m }); return im; });
       DOM.lifts.push(Object.assign(L, { at, cableY, gap, hgt, parts, NC, sp, speed, p0, p1, A0: { x: p0.x, z: p0.z }, B0: { x: p1.x, z: p1.z }, len: tot, yawB, yawT, altA: Math.round(gT[0] + DY0), altB: Math.round(gT[gT.length - 1] + DY0) }));
       await vnTick();
     }
@@ -6289,8 +6305,8 @@
       if (r.n && !r.conn && !inc[i]) o.runsNoEntry.push(r.n); });
     return o;
   }
-  function rideClear() {   // quita las mallas del vehículo y libera sus materiales (las geometrías vienen en caché compartida: no se tocan)
-    while (rideCar.children.length) { const m = rideCar.children[0]; rideCar.remove(m); [].concat(m.material || []).forEach(x => { try { x.dispose(); } catch (e) {} }); }
+  function rideClear() {   // quita las mallas del vehículo (geometrías y materiales vienen en caché compartida: no se liberan)
+    while (rideCar.children.length) rideCar.remove(rideCar.children[0]);
   }
   function domBoard() {
     const L = domNearLift(DOM.p); if (!L || DOM.ride || DOM.p.air) return;
@@ -6298,7 +6314,7 @@
     if (!(DOM.cp && DOM.cp.has(DOM.lifts.indexOf(L)))) SND.ui('cp'); (DOM.cp = DOM.cp || new Set()).add(DOM.lifts.indexOf(L)); DOM.cpLast = DOM.lifts.indexOf(L);   // checkpoint: la base del último andarivel que tomaste (el mapa permite volver)
     DOM.trk = null; domSave();
     rideClear();
-    for (const p of carParts(L.type, L.l.seats)) { const m = new THREE.Mesh(p.geo, new THREE.MeshLambertMaterial({ color: p.color, map: p.map || null })); if (MODE === 'real') m.material = toReal(m.material); m.castShadow = true; rideCar.add(m); }
+    for (const p of carParts(L.type, L.l.seats)) { const m = new THREE.Mesh(p.geo, liftMat(p.color, p.kind, p.map)); m.userData.styl = m.material; if (MODE === 'real') m.material = toReal(m.material); m.castShadow = true; rideCar.add(m); }
     rideCar.visible = true; document.body.classList.add('riding'); sndSync();
     $('rideBox').classList.remove('hide'); $('rideT').textContent = 'Subiendo en ' + L.l.n;
     $('rideS').textContent = `${L.l.k} · ${L.l.len.toLocaleString('es-CL')} m · de ${L.altA.toLocaleString('es-CL')} a ${L.altB.toLocaleString('es-CL')} m · ${L.type === 'percha' ? 'A / D: endereza los esquís' : 'Espacio: saltar'}`;
