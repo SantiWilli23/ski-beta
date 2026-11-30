@@ -3108,16 +3108,16 @@
       const yAt = u => yb + 0.002 + (u > 0.83 ? 0.095 * Math.pow((u - 0.83) / 0.17, 2.1) : 0) + (u < 0.06 ? 0.022 * ((0.06 - u) / 0.06) ** 2 : 0);
       const thick = u => 0.017 * (1 - 0.55 * Math.max(0, (u - 0.8) / 0.2)) * (1 - 0.4 * Math.max(0, (0.1 - u) / 0.1));
       const zAt = u => z0 - u * L;
-      const strip = (u0, u1, f) => { const pos = [], idx = []; let n = 0;
-        for (const u of us.filter(u => u >= u0 - 1e-6 && u <= u1 + 1e-6)) { const [a, b] = f(u); pos.push(a.x, a.y, a.z, b.x, b.y, b.z); if (n) { const p = (n - 1) * 2; idx.push(p, p + 1, p + 2, p + 1, p + 3, p + 2); } n++; }
-        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); return g; };
+      const strip = (u0, u1, f, uv) => { const pos = [], uvs = [], idx = []; let n = 0;
+        for (const u of us.filter(u => u >= u0 - 1e-6 && u <= u1 + 1e-6)) { const [a, b] = f(u); pos.push(a.x, a.y, a.z, b.x, b.y, b.z); if (uv) uvs.push(u, 0, u, 1); if (n) { const p = (n - 1) * 2; idx.push(p, p + 1, p + 2, p + 1, p + 3, p + 2); } n++; }
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); g.setIndex(idx); return g; };
       const top = (u, k = 1, lift = 0) => [V(xc - half(u) * k, yAt(u) + thick(u) + lift, zAt(u)), V(xc + half(u) * k, yAt(u) + thick(u) + lift, zAt(u))];
-      add('SkiNavy', strip(0, 1, u => top(u)), FBn);                                                                                 // superficie
+      add('SkiNavy', strip(0, 1, u => top(u), true), FBn, true);                                                                     // superficie
       add('SkiBase', strip(0, 1, u => [V(xc + half(u), yAt(u), zAt(u)), V(xc - half(u), yAt(u), zAt(u))]), FBn);                  // suela
       add('SkiEdge', strip(0, 1, u => [V(xc - half(u), yAt(u), zAt(u)), V(xc - half(u), yAt(u) + thick(u), zAt(u))]), FBn);        // cantos
       add('SkiEdge', strip(0, 1, u => [V(xc + half(u), yAt(u) + thick(u), zAt(u)), V(xc + half(u), yAt(u), zAt(u))]), FBn);
-      add('SkiOrange', strip(0.3, 0.62, u => top(u, 0.22, 0.0009)), FBn);                                                              // franja central
-      add('SkiOrange', strip(0.74, 0.8, u => top(u, 0.98, 0.0009)), FBn);                                                              // banda de la punta
+      add('SkiOrange', strip(0.3, 0.62, u => top(u, 0.22, 0.0015)), FBn);                                                              // franja central
+      add('SkiOrange', strip(0.74, 0.8, u => top(u, 0.98, 0.0015)), FBn);                                                              // banda de la punta
       // fijación: placa bajo la bota, talonera (con palanca), puntera y frenos
       const bzf = bt.min.z, bzb = bt.max.z, ys = yAt(0.45) + thick(0.45);
       add('Binding', rbox(V(xc, ys + 0.008, (bzf + bzb) / 2), hwS * 1.5, 0.016, (bzb - bzf) * 1.05, 0.005), FBn);
@@ -3245,6 +3245,27 @@
       sm.bind(skel, src.bindMatrix); sm.castShadow = true; sm.frustumCulled = false; sm.userData.many = true;
       body.add(sm); made.push(sm);
       if (!real) { const ol = new THREE.SkinnedMesh(g, mkOutline()); ol.bind(skel, src.bindMatrix); ol.frustumCulled = false; body.add(ol); sm.userData.outline = ol; ol.userData.outlineOf = sm; }
+    }
+    // esquís: la franja naranja va apenas sobre la superficie; se le da prioridad de profundidad y no proyecta sombra sobre ella
+    if (orig.SkiOrange) { const sm = made.find(m => m.name === 'Body_SkiOrange');
+      if (sm) { Object.assign(sm.material, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }); sm.castShadow = false; } }
+    // gráfico de la superficie (blanco y grises: el color del material, que cambian las skins y los diseños, lo tiñe)
+    const skiTop = orig.SkiNavy && made.find(m => m.name === 'Body_SkiNavy');
+    if (skiTop) {
+      let c = buildBody.skiCanvas;
+      if (!c) {
+        c = buildBody.skiCanvas = document.createElement('canvas'); c.width = 1024; c.height = 128;
+        const x = c.getContext('2d'); x.fillStyle = '#ffffff'; x.fillRect(0, 0, 1024, 128);
+        // x del dibujo = de la cola (0) a la punta (1024); los chevrones apuntan a la punta
+        x.strokeStyle = '#c9ced6'; x.lineWidth = 14; x.lineJoin = 'miter';
+        for (const px of [660, 692, 724, 850, 882, 914]) { x.beginPath(); x.moveTo(px, 0); x.lineTo(px + 36, 64); x.lineTo(px, 128); x.stroke(); }
+        // texto angostado: en el esquí el lienzo se estira unas dos veces a lo largo
+        x.translate(175, 66); x.scale(0.47, 1); x.fillStyle = '#9aa2ae'; x.font = 'italic 800 88px "Barlow Condensed", "Arial Narrow", sans-serif';
+        x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('SKI BETA', 0, 0);
+      }
+      const t = new THREE.CanvasTexture(c); t.anisotropy = 4; t.encoding = real ? THREE.sRGBEncoding : THREE.LinearEncoding;
+      t.flipY = false;   // v = 0 (lado izquierdo) es la fila de arriba del lienzo: así el texto no sale en espejo
+      skiTop.material.map = t; skiTop.material.needsUpdate = true;
     }
     // las piezas originales del cuerpo se apagan; de la empuñadura se quita lo que colgaba de la cabeza
     for (const name in orig) if (!BODY_KEEP.has(name)) { orig[name].userData.replaced = true; orig[name].visible = false; if (orig[name].userData.outline) orig[name].userData.outline.visible = false; }
