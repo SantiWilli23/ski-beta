@@ -3877,25 +3877,62 @@
   }
   function newCar(type) {
     const key = type === 'gondola' ? 'car_gondola_roja' : type === 'percha' ? 'car_arrastre' : 'car_silla';
-    if (key in CARX) { const c0 = CARX[key]; return c0 && { geo: c0.geo, color: CAR_COL[type] || 0x8a96a6, map: null, rack: c0.rack }; }
-    let out = null, mesh = null;
-    if (NEW[key]) NEW[key].traverse(o => { if (o.isMesh && !mesh) mesh = o; });
-    if (mesh) {
-      const cfg = { car_gondola_roja: [2.7, 3.0, 2.7, Math.PI / 2], car_silla: [3.4, 4.4, 3.4, 0], car_arrastre: [0.45, 4.3, 0.45, 0] }[key];
-      const g = mesh.geometry.clone();
-      g.translate(0, -1, 0); g.scale(cfg[0], cfg[1], cfg[2]); g.rotateY(cfg[3]); g.translate(0, -0.1, 0);   // el gancho arriba queda en el cable
-      out = { geo: g, color: 0xffffff, map: null };
-      if (type === 'gondola') {   // esquís en el soporte exterior de la cabina: a los lados y fuera de la caja, sin atravesarla
-        g.computeBoundingBox(); const bb = g.boundingBox, yS = bb.min.y + (bb.max.y - bb.min.y) * 0.3, xo = Math.max(-bb.min.x, bb.max.x) + 0.1, rm = [], rd = [];
-        for (const sd of [-1, 1]) { for (const o of [0, 0.14]) rm.push(new THREE.BoxGeometry(0.09, 0.04, 1.9).translate(sd * (xo + 0.05 + o), yS, 0));
-          for (const zz of [-0.55, 0.55]) rd.push(new THREE.BoxGeometry(0.4, 0.07, 0.1).translate(sd * (xo + 0.1), yS - 0.06, zz)); }
-        out.rack = [[rm, 0xa3acb6, 'metal'], [rd, 0x252c36, 'dark']].map(([a, c, kind]) => ({ geo: THREE.BufferGeometryUtils.mergeBufferGeometries(a), color: c, kind }));
+    const wrap = c0 => c0 && { geo: c0.geo, color: CAR_COL[type] || 0x8a96a6, map: null, rack: c0.rack, parts: c0.parts };
+    if (key in CARX) return wrap(CARX[key]);
+    let out = null; const metas = [];
+    const cfg = { car_gondola_roja: [2.7, 3.0, 2.7, Math.PI / 2], car_silla: [3.4, 4.4, 3.4, 0], car_arrastre: [0.45, 4.3, 0.45, 0] }[key];
+    const fit = g => { g.translate(0, -1, 0); g.scale(cfg[0], cfg[1], cfg[2]); g.rotateY(cfg[3]); g.translate(0, -0.1, 0); };   // el gancho arriba queda en el cable
+    const mkRack = bb => {   // esquís en el soporte exterior de la cabina: a los lados y fuera de la caja, sin atravesarla
+      const yS = bb.min.y + (bb.max.y - bb.min.y) * 0.3, xo = Math.max(-bb.min.x, bb.max.x) + 0.1, rm = [], rd = [];
+      for (const sd of [-1, 1]) { for (const o of [0, 0.14]) rm.push(new THREE.BoxGeometry(0.09, 0.04, 1.9).translate(sd * (xo + 0.05 + o), yS, 0));
+        for (const zz of [-0.55, 0.55]) rd.push(new THREE.BoxGeometry(0.4, 0.07, 0.1).translate(sd * (xo + 0.1), yS - 0.06, zz)); }
+      return [[rm, 0xa3acb6, 'metal'], [rd, 0x252c36, 'dark']].map(([a, c, kind]) => ({ geo: THREE.BufferGeometryUtils.mergeBufferGeometries(a), color: c, kind }));
+    };
+    if (NEW[key]) {
+      NEW[key].updateMatrixWorld(true);
+      const inv = new THREE.Matrix4().copy(NEW[key].matrixWorld).invert();
+      NEW[key].traverse(o => { if (o.isMesh && o.geometry) metas.push(o); });
+      // geometría clonada con su matriz relativa a la raíz y atributos normalizados (position/normal/uv) para poder fusionar
+      const prep = o => {
+        const g = o.geometry.clone();
+        g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+        if (!g.attributes.normal) g.computeVertexNormals();
+        if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+        for (const n of Object.keys(g.attributes)) if (n !== 'position' && n !== 'normal' && n !== 'uv') g.deleteAttribute(n);
+        g.clearGroups(); return g;
+      };
+      const groups = new Map();
+      for (const o of metas) {
+        const mt = Array.isArray(o.material) ? o.material[0] : o.material, map = (mt && mt.map) || null;
+        const glass = mt && (mt.transparent || mt.opacity < 1 || /glass|vidri|window|ventan/i.test(mt.name || ''));
+        const kind = glass ? 'glass' : (type === 'gondola' || type === 'detach' ? 'paint' : 'metal');
+        const k = kind + '|' + (map ? map.uuid : '');
+        if (!groups.has(k)) groups.set(k, { kind, map, list: [] });
+        groups.get(k).list.push(prep(o));
+      }
+      let parts = [];
+      for (const gr of groups.values()) {
+        const mg = gr.list.length > 1 ? THREE.BufferGeometryUtils.mergeBufferGeometries(gr.list) : gr.list[0];
+        if (!mg) { parts = null; break; }
+        parts.push({ geo: mg, kind: gr.kind, map: gr.map });
+      }
+      if (parts && parts.length) {
+        parts.forEach(p => fit(p.geo));
+        out = { geo: parts[0].geo, color: 0xffffff, map: null, parts };
+        if (type === 'gondola') { const bb = new THREE.Box3(); parts.forEach(p => { p.geo.computeBoundingBox(); bb.union(p.geo.boundingBox); }); out.rack = mkRack(bb); }
+      } else if (metas.length) {   // fusión imposible: comportamiento anterior (primera malla)
+        const g = metas[0].geometry.clone(); fit(g);
+        out = { geo: g, color: 0xffffff, map: null };
+        if (type === 'gondola') { g.computeBoundingBox(); out.rack = mkRack(g.boundingBox); }
       }
     }
-    CARX[key] = out; return out && { geo: out.geo, color: CAR_COL[type] || 0x8a96a6, map: null, rack: out.rack };
+    CARX[key] = out; return wrap(out);
   }
   function carParts(type, seats = 4) {
-    const nc = newCar(type); if (nc) return [{ geo: nc.geo, color: nc.color, map: null, kind: type === 'gondola' || type === 'detach' ? 'paint' : 'metal' }].concat(nc.rack || []);
+    const nc = newCar(type); if (nc) {
+      const base = nc.parts ? nc.parts.map(p => ({ geo: p.geo, color: p.map ? 0xffffff : nc.color, map: p.map, kind: p.kind })) : [{ geo: nc.geo, color: nc.color, map: null, kind: type === 'gondola' || type === 'detach' ? 'paint' : 'metal' }];
+      return base.concat(nc.rack || []);
+    }
     const metal = [], paint = [], dark = [], glass = [];
     const B = (w, h, d, x, y, z, list) => list.push(new THREE.BoxGeometry(w, h, d).translate(x, y, z));
     const T = (r, h, x, y, z, list, rx = 0) => list.push(new THREE.CylinderGeometry(r, r, h, 8).rotateX(rx).translate(x, y, z));
@@ -4407,7 +4444,7 @@
     const col = m.color ? m.color.clone().convertSRGBToLinear() : new THREE.Color(1, 1, 1);
     let r;
     if (m.userData.fin) {   // sillas, góndolas, torres y cables: cada acabado con su brillo
-      if (m.userData.fin === 'paint') col.multiplyScalar(0.55);   // las carrocerías claras se quemaban contra la nieve
+      if (m.userData.fin === 'paint' && !m.map) col.multiplyScalar(0.55);   // las carrocerías claras se quemaban contra la nieve
       r = new THREE.MeshPhysicalMaterial(Object.assign({ color: col, map: m.map || null }, FIN[m.userData.fin]));
       realCache.set(m, r); return r;
     }
