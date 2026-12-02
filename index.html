@@ -1200,9 +1200,207 @@
         .replace('#include <skinning_vertex>', `#include <skinning_vertex>
           transformed += normalize(objectNormal) * (sin(windT * 23.0 + transformed.y * 41.0 + transformed.x * 23.0) * 0.6
                        + sin(windT * 37.0 + transformed.z * 29.0 - transformed.y * 17.0) * 0.4) * clothA;`); }); };
+  // ---------- NIEVE APLASTABLE: mapa de compresión en espacio mundo ----------
+  // Un solo pincel (surco + labios) dibuja en una textura RGBA8 toroidal que sigue al jugador: R = hundimiento, G = labio de nieve levantada, B = pulido.
+  // Las huellas del jugador y las huellas por defecto (guardadas en una rejilla de 32 m por capa 'race'/'dom') salen del MISMO pincel, así que se ven iguales.
+  // Los materiales de nieve leen el mapa (centro, +dx, +dz) para oscurecer el surco, aclarar los labios y desviar la normal.
+  // Sin WebGL2 ni EXT_blend_minmax (mezcla MAX) queda apagado y se usan los rectángulos de antes (SNOWC.setOn(false) también los devuelve).
+  const SNOWC = (() => {
+    const ok = !!renderer.capabilities.isWebGL2 || !!renderer.extensions.get('EXT_blend_minmax');
+    const mobile = (() => { try { return matchMedia('(pointer:coarse)').matches || Math.min(screen.width, screen.height) < 700; } catch (e) { return false; } })();
+    const S = { ok, on: ok, mobile, legacy: [], DEPTH: 0.1 };
+    const U = { uCmpTex: { value: null }, uCmpOrg: { value: new THREE.Vector2() }, uCmpUV0: { value: new THREE.Vector2() }, uCmpInv: { value: 1 / 50 }, uCmpTexel: { value: 1 / 512 },
+      uCmpTexW: { value: 0.1 }, uCmpK: { value: 0 }, uCmpOn: { value: ok ? 1 : 0 }, uCmpDepth: { value: S.DEPTH } };
+    S.U = U;
+    const TAU = Math.PI * 2, CAP = 3072, PLN = 8000, TWO = [[0, 0], [-1, 0], [0, -1], [-1, -1]];
+    // pincel: [semianchura del surco, hondura, labio, pulido] (0..1 salvo la anchura, en m)
+    const BR = { groom: [0.055, 0.4, 0.35, 0.6], powder: [0.2, 0.85, 0.75, 0.15] };
+    S.brush = (soft, carve = 0.4, skid = 0, slip = 0) => { const b = soft ? BR.powder : BR.groom, w = 1 + 1.6 * skid + 1.4 * slip + (soft ? 0 : 0.35 * carve);
+      return [b[0] * w, Math.min(1, b[1] * (1 + 0.15 * carve) * (1 - 0.2 * skid)), b[2] * (1 + 0.3 * skid), Math.min(1, b[3] + 0.3 * carve)]; };
+    S.BR = BR;
+    // ---- rejilla de segmentos por capa
+    const layers = {}, ck = (i, j) => (i + 8192) * 16384 + (j + 8192), CELL = 32;
+    S.layer = name => layers[name] || (layers[name] = { segs: [], grid: new Map(), pl: new Float32Array(PLN * 8), plN: 0, plH: 0 });
+    S.addSeg = (name, x0, z0, x1, z1, hw, d, l, p) => { const L = S.layer(name), id = L.segs.length / 8; L.segs.push(x0, z0, x1, z1, hw, d, l, p);
+      const k = ck(Math.floor((x0 + x1) / 64), Math.floor((z0 + z1) / 64)); let a = L.grid.get(k); if (!a) L.grid.set(k, a = []); a.push(id); };
+    // dos esquís paralelos siguiendo una línea central; bp = pincel; gauge = separación
+    S.track = (name, pts, bp, gauge = 0.26) => {
+      for (const sd of [-0.5, 0.5]) {
+        let prev = null;
+        for (let i = 0; i < pts.length; i++) {
+          const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)]; let tx = b[0] - a[0], tz = b[1] - a[1]; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
+          const q = [pts[i][0] - tz * gauge * sd, pts[i][1] + tx * gauge * sd];
+          if (prev) { const j = 0.85 + 0.3 * hash2(q[0] * 3.1, q[1] * 1.7); S.addSeg(name, prev[0], prev[1], q[0], q[1], bp[0], Math.min(1, bp[1] * j), bp[2], bp[3]); }
+          prev = q;
+        }
+      }
+    };
+    // ---- render target toroidal
+    let rt = null, n = 0, sizeM = 0, texW = 0, oX = 0, oZ = 0, curLayer = null, curName = '', need = true, fdx = 0, fdz = -1, ppx = 0, ppz = 0, havePrev = false, pend = [];
+    const mod = (a, m) => ((a % m) + m) % m;
+    const bg = new THREE.InstancedBufferGeometry();
+    bg.setAttribute('position', new THREE.Float32BufferAttribute([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0], 3)); bg.setIndex([0, 1, 2, 0, 2, 3]);
+    const aSeg = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 4), 4), aPar = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 4), 4);
+    aSeg.setUsage(THREE.DynamicDrawUsage); aPar.setUsage(THREE.DynamicDrawUsage); bg.setAttribute('aSeg', aSeg); bg.setAttribute('aPar', aPar); bg.instanceCount = 0;
+    const bU = { uOrg: { value: new THREE.Vector2() }, uInvSize: { value: 1 / 50 }, uUV0: { value: new THREE.Vector2() }, uOff: { value: new THREE.Vector2() }, uMinHW: { value: 0.1 } };
+    const bm = new THREE.ShaderMaterial({ uniforms: bU, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, side: THREE.DoubleSide,
+      vertexShader: `attribute vec4 aSeg; attribute vec4 aPar; uniform vec2 uOrg; uniform float uInvSize; uniform vec2 uUV0; uniform vec2 uOff; uniform float uMinHW;
+        varying vec2 vP; varying vec4 vAB; varying vec4 vPar;
+        void main() {
+          vec2 A = aSeg.xy - uOrg, B = aSeg.zw - uOrg; float hw = max(aPar.x, uMinHW), R = hw * 2.8 + 0.05;
+          vec2 d = B - A; float L = length(d); vec2 dir = L > 1e-4 ? d / L : vec2(1.0, 0.0); vec2 pp = vec2(-dir.y, dir.x);
+          vec2 P = mix(A - dir * R, B + dir * R, position.x) + pp * position.y * R;
+          vP = P; vAB = vec4(A, B); vPar = vec4(hw, aPar.yzw);
+          gl_Position = vec4((P * uInvSize + uUV0 + uOff) * 2.0 - 1.0, 0.0, 1.0);
+        }`,
+      fragmentShader: `varying vec2 vP; varying vec4 vAB; varying vec4 vPar;
+        void main() {
+          vec2 ba = vAB.zw - vAB.xy, pa = vP - vAB.xy; float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+          float u = length(pa - ba * h) / vPar.x;
+          float g = u < 1.0 ? 1.0 - u * u : 0.0;
+          float lp = vPar.z * exp(-pow((u - 1.4) / 0.5, 2.0)) * smoothstep(0.75, 1.15, u);
+          float po = vPar.w * (1.0 - smoothstep(0.5, 2.0, u));
+          gl_FragColor = vec4(vPar.y * g, lp, po, 1.0);
+        }` });
+    const bMesh = new THREE.Mesh(bg, bm); bMesh.frustumCulled = false;
+    const bScene = new THREE.Scene(); bScene.add(bMesh); const bCam = new THREE.Camera();
+    let cnt = 0, sPrevRT = null, sAC = true;
+    const sA = aSeg.array, sP = aPar.array;
+    function flush() {
+      if (!cnt) return;
+      aSeg.updateRange.count = cnt * 4; aPar.updateRange.count = cnt * 4; aSeg.needsUpdate = aPar.needsUpdate = true; bg.instanceCount = cnt;
+      for (const o of TWO) { bU.uOff.value.set(o[0], o[1]); renderer.render(bScene, bCam); }
+      cnt = 0;
+    }
+    function put(x0, z0, x1, z1, hw, d, l, p) {
+      if (cnt >= CAP) flush();
+      const i = cnt * 4; sA[i] = x0; sA[i + 1] = z0; sA[i + 2] = x1; sA[i + 3] = z1; sP[i] = hw; sP[i + 1] = d; sP[i + 2] = l; sP[i + 3] = p; cnt++;
+    }
+    const ccol = new THREE.Color();
+    function begin() { sPrevRT = renderer.getRenderTarget(); sAC = renderer.autoClear; renderer.autoClear = false; renderer.setRenderTarget(rt); }
+    function end() { flush(); rt.scissorTest = false; renderer.setRenderTarget(sPrevRT); renderer.autoClear = sAC; }
+    function scissor(px, py, w, h) { flush(); rt.scissor.set(px, py, w, h); rt.scissorTest = true; renderer.setRenderTarget(rt); }
+    function noScissor() { flush(); rt.scissorTest = false; renderer.setRenderTarget(rt); }
+    function clearAll() { renderer.getClearColor(ccol); const ca = renderer.getClearAlpha(); renderer.setClearColor(0x000000, 0); renderer.clear(true, false, false); renderer.setClearColor(ccol, ca); }
+    // recorre un rectángulo de texels absolutos [a0,a1)x[b0,b1) partido por el cierre toroidal
+    function pieces(a0, a1, b0, b1, cb) {
+      const xs = [], zs = [];
+      for (let a = a0; a < a1;) { const e = Math.min(a1, Math.floor(a / n) * n + n); xs.push([mod(a, n), e - a]); a = e; }
+      for (let b = b0; b < b1;) { const e = Math.min(b1, Math.floor(b / n) * n + n); zs.push([mod(b, n), e - b]); b = e; }
+      for (const x of xs) for (const z of zs) cb(x[0], z[0], x[1], z[1]);
+    }
+    function setUniforms() {
+      U.uCmpOrg.value.set(oX * texW, oZ * texW); bU.uOrg.value.copy(U.uCmpOrg.value);
+      U.uCmpUV0.value.set(mod(oX, n) / n, mod(oZ, n) / n); bU.uUV0.value.copy(U.uCmpUV0.value);
+    }
+    // vuelve a pintar en un rectángulo de texels los segmentos de la capa (por defecto y del jugador)
+    function repaint(a0, a1, b0, b1) {
+      const L = curLayer; if (!L) return;
+      const x0 = a0 * texW - 1.6, x1 = a1 * texW + 1.6, z0 = b0 * texW - 1.6, z1 = b1 * texW + 1.6, ids = [];
+      for (let i = Math.floor((x0 - 3) / CELL); i <= Math.floor((x1 + 3) / CELL); i++) for (let j = Math.floor((z0 - 3) / CELL); j <= Math.floor((z1 + 3) / CELL); j++) { const a = L.grid.get(ck(i, j)); if (a) for (const id of a) ids.push(id); }
+      const sg = L.segs, inR = (xa, za, xb, zb, hw) => Math.max(xa, xb) + hw > x0 && Math.min(xa, xb) - hw < x1 && Math.max(za, zb) + hw > z0 && Math.min(za, zb) - hw < z1;
+      pieces(a0, a1, b0, b1, (px, py, w, h) => {
+        scissor(px, py, w, h);
+        for (const id of ids) { const o = id * 8; if (inR(sg[o], sg[o + 1], sg[o + 2], sg[o + 3], sg[o + 4])) put(sg[o], sg[o + 1], sg[o + 2], sg[o + 3], sg[o + 4], sg[o + 5], sg[o + 6], sg[o + 7]); }
+        const c = Math.min(L.plN, PLN), pl = L.pl;
+        for (let i = 0; i < c; i++) { const o = i * 8; if (inR(pl[o], pl[o + 1], pl[o + 2], pl[o + 3], pl[o + 4])) put(pl[o], pl[o + 1], pl[o + 2], pl[o + 3], pl[o + 4], pl[o + 5], pl[o + 6], pl[o + 7]); }
+        flush();
+      });
+    }
+    function fullRebuild() {
+      begin(); noScissor(); clearAll(); repaint(oX, oX + n, oZ, oZ + n); end(); need = false;
+    }
+    function shiftTo(nx, nz) {
+      const dx = nx - oX, dz = nz - oZ;
+      if (Math.abs(dx) >= n * 0.9 || Math.abs(dz) >= n * 0.9) { oX = nx; oZ = nz; setUniforms(); fullRebuild(); return; }
+      const strips = [];
+      if (dx > 0) strips.push([oX + n, oX + n + dx, nz, nz + n]); else if (dx < 0) strips.push([nx, oX, nz, nz + n]);
+      if (dz > 0) strips.push([nx, nx + n, oZ + n, oZ + n + dz]); else if (dz < 0) strips.push([nx, nx + n, nz, oZ]);
+      oX = nx; oZ = nz; setUniforms();
+      begin();
+      for (const s of strips) pieces(s[0], s[1], s[2], s[3], (px, py, w, h) => { scissor(px, py, w, h); clearAll(); });
+      for (const s of strips) repaint(s[0], s[1], s[2], s[3]);
+      end();
+    }
+    function makeRT(nn, size) {
+      if (rt) rt.dispose();
+      n = nn; sizeM = size; texW = size / nn;
+      rt = new THREE.WebGLRenderTarget(n, n, { format: THREE.RGBAFormat, type: THREE.UnsignedByteType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, depthBuffer: false, stencilBuffer: false, generateMipmaps: false });
+      U.uCmpTex.value = rt.texture; U.uCmpInv.value = bU.uInvSize.value = 1 / size; U.uCmpTexel.value = 1 / n; U.uCmpTexW.value = texW; bU.uMinHW.value = texW * 1.25; need = true;
+    }
+    // calidad: escritorio en calidad alta 1024 px sobre 80 m; móvil o calidad media/baja 512 px sobre 50 m
+    S.setQuality = q => { const big = q === 2 && !mobile, nn = big ? 1024 : 512, size = big ? 80 : 50; if (ok && (!rt || n !== nn)) makeRT(nn, size); };
+    // una pasada de esquí: une la posición anterior de cada esquí con la actual (id 0/1)
+    const lastSki = [{ x: 0, z: 0, t: -1e9 }, { x: 0, z: 0, t: -1e9 }];
+    S.resetSki = () => { lastSki[0].t = lastSki[1].t = -1e9; };
+    S.ski = (id, x, z, bp) => {
+      const q = lastSki[id], now = performance.now();
+      if (now - q.t < 350) { const d = Math.hypot(x - q.x, z - q.z); if (d < 0.3) return; if (d < 4) S.stamp(q.x, q.z, x, z, bp); }
+      q.x = x; q.z = z; q.t = now;
+    };
+    S.stamp = (x0, z0, x1, z1, bp) => {
+      if (!S.on || !curLayer) return;
+      const j = 0.9 + Math.random() * 0.2, L = curLayer, o = (L.plH++ % PLN) * 8, pl = L.pl; L.plN = Math.min(PLN, L.plN + 1);
+      pl[o] = x0; pl[o + 1] = z0; pl[o + 2] = x1; pl[o + 3] = z1; pl[o + 4] = bp[0] * j; pl[o + 5] = Math.min(1, bp[1] * (0.9 + Math.random() * 0.2)); pl[o + 6] = bp[2]; pl[o + 7] = bp[3];
+      pend.push(o);
+    };
+    S.update = (name, px, pz) => {
+      if (!S.on || !rt) return;
+      const q = typeof quality === 'number' ? quality : 2, real = typeof MODE !== 'undefined' && MODE === 'real';
+      U.uCmpK.value = q > 0 && real ? 1 : 0;      // el relieve de normales solo en el hiperrealista y sin GPU lenta; el color del surco siempre
+      if (name !== curName) { curName = name; curLayer = S.layer(name); need = true; pend.length = 0; havePrev = false; }
+      if (havePrev) { const dx = px - ppx, dz = pz - ppz, l = Math.hypot(dx, dz); if (l > 0.03 && l < 30) { fdx += (dx / l - fdx) * 0.06; fdz += (dz / l - fdz) * 0.06; const m = Math.hypot(fdx, fdz) || 1; fdx /= m; fdz /= m; } }
+      ppx = px; ppz = pz; havePrev = true;
+      const half = sizeM / 2, tx = Math.round((px + fdx * 0.3 * half - half) / texW), tz = Math.round((pz + fdz * 0.3 * half - half) / texW);
+      if (need) { oX = tx; oZ = tz; setUniforms(); fullRebuild(); pend.length = 0; return; }
+      const ex = Math.abs(px - (oX + n / 2) * texW), ez = Math.abs(pz - (oZ + n / 2) * texW);
+      if (Math.max(Math.abs(tx - oX), Math.abs(tz - oZ)) > n * 0.08 || Math.max(ex, ez) > sizeM * 0.36) shiftTo(tx, tz);
+      if (pend.length) {
+        const pl = curLayer.pl, lo = oX * texW + 1.5, hi = (oX + n) * texW - 1.5, lz = oZ * texW + 1.5, hz = (oZ + n) * texW - 1.5; begin(); noScissor();
+        for (const o of pend) { const mx = (pl[o] + pl[o + 2]) / 2, mz = (pl[o + 1] + pl[o + 3]) / 2; if (mx > lo && mx < hi && mz > lz && mz < hz) put(pl[o], pl[o + 1], pl[o + 2], pl[o + 3], pl[o + 4], pl[o + 5], pl[o + 6], pl[o + 7]); }
+        end(); pend.length = 0;
+      }
+    };
+    S.setOn = b => { S.on = !!b && ok; U.uCmpOn.value = S.on ? 1 : 0; for (const o of S.legacy) o.visible = !S.on; if (S.on) { need = true; } };
+    S.addLegacy = o => { S.legacy.push(o); o.visible = !S.on; };
+    // ---- inyección en un material de nieve (Phong/Lambert); encadena el onBeforeCompile previo y suma su propia clave de programa
+    S.apply = m => {
+      if (!m || m._snowc) return; m._snowc = 1;
+      const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
+      m.onBeforeCompile = function (sh, r) {
+        if (prev) prev.call(this, sh, r);
+        Object.assign(sh.uniforms, U);
+        sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec2 vCmpR; uniform vec2 uCmpOrg;\nvoid main() {')
+          .replace('#include <project_vertex>', '#include <project_vertex>\nvCmpR = (modelMatrix * vec4(transformed, 1.0)).xz - uCmpOrg;');
+        const hasN = sh.fragmentShader.includes('#include <normal_fragment_maps>');
+        sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying vec2 vCmpR; uniform sampler2D uCmpTex; uniform vec2 uCmpUV0; uniform float uCmpInv; uniform float uCmpTexel; uniform float uCmpTexW; uniform float uCmpK; uniform float uCmpOn; uniform float uCmpDepth;\nvoid main() {')
+          .replace('#include <color_fragment>', `#include <color_fragment>
+          vec2 cmpU = vCmpR * uCmpInv + uCmpUV0;
+          float cmpEd = min(min(vCmpR.x, vCmpR.y), min(1.0 / uCmpInv - vCmpR.x, 1.0 / uCmpInv - vCmpR.y));
+          float cmpM = smoothstep(0.0, 0.07 / uCmpInv, cmpEd) * uCmpOn;
+          vec4 cmp0 = texture2D(uCmpTex, cmpU) * cmpM;
+          { vec3 cmpT = mix(vec3(1.0), vec3(0.66, 0.76, 0.92), clamp(cmp0.r * 1.8, 0.0, 1.0)) * (1.0 + cmp0.g * 0.15 + cmp0.b * 0.05);
+            diffuseColor.rgb *= pow(cmpT, vec3(/*CMPGAM*/1.0)); }`);
+        if (hasN) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          if (uCmpK > 0.0) {
+            vec4 cmpX = texture2D(uCmpTex, cmpU + vec2(uCmpTexel, 0.0)) * cmpM, cmpZ = texture2D(uCmpTex, cmpU + vec2(0.0, uCmpTexel)) * cmpM;
+            float cmpH0 = cmp0.g * 0.45 - cmp0.r, cmpGx = (cmpX.g * 0.45 - cmpX.r - cmpH0) * uCmpDepth / uCmpTexW, cmpGz = (cmpZ.g * 0.45 - cmpZ.r - cmpH0) * uCmpDepth / uCmpTexW;
+            normal = normalize(normal - (viewMatrix * vec4(cmpGx, 0.0, cmpGz, 0.0)).xyz * uCmpK * 1.3);
+          }`);
+      };
+      m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + 'cmp'; };
+      m.needsUpdate = true;
+    };
+    S.dbg = () => ({ rt, n, sizeM, texW, oX, oZ, curName, rebuild: () => fullRebuild() });
+    S.clearPlayer = name => { const L = S.layer(name); L.plN = 0; L.plH = 0; if (curName === name) need = true; };
+    S.setQuality(2);
+    return S;
+  })();
   function snowShader(m, real) {
+    const prevC = m.onBeforeCompile, prevK = m.customProgramCacheKey;   // encadenado: conserva el hook previo (p. ej. el del mapa de compresión)
     const lit = !m.isMeshLambertMaterial;   // Lambert no tiene normal por píxel: sin borde de luz
-    m.onBeforeCompile = sh => {
+    m.onBeforeCompile = function (sh, rr) {
+      if (prevC) prevC.call(this, sh, rr);
       sh.vertexShader = sh.vertexShader
         .replace('void main() {', 'varying vec3 vSnowW;\nvoid main() {')
         .replace('#include <project_vertex>', '#include <project_vertex>\nvSnowW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -1239,7 +1437,7 @@
             gl_FragColor.rgb += vec3(0.95, 0.97, 1.0) * g * ${real ? '0.75' : '0.55'} * (1.0 - smoothstep(6.0, 30.0, distance(vSnowW, cameraPosition)) * ${real ? '0.6' : '0.0'}); }
           #include <fog_fragment>`);
     };
-    m.customProgramCacheKey = () => 'snow' + (real ? 'R' : 'S') + (lit ? 'L' : '') + (m.userData.piste ? 'P' : 'O');
+    m.customProgramCacheKey = function () { return (prevK ? prevK.call(this) : '') + 'snow' + (real ? 'R' : 'S') + (lit ? 'L' : '') + (m.userData.piste ? 'P' : 'O'); };
   }
   const snowTint = m => snowShader(m, false);
   const BANK_W = 45;
@@ -1409,7 +1607,16 @@
   SNOW_MATS.push(piste.material, VIS.stylized.children.find(o => o.geometry === groundGeo).material);
 
   await vnYield("huellas");
-  // huellas de otros esquiadores ya marcadas en la pista: líneas dobles finas que serpentean
+  // huellas por defecto con el MISMO pincel que las del jugador (capa 'race'): carving en la pista y trazas anchas en los bordes
+  if (SNOWC.ok) {
+    for (let k = 0; k < 26; k++) {
+      const edge = k >= 20, x0 = (hash2(k, 3) * 2 - 1) * 12, amp = (edge ? 0.7 : 2) + hash2(k, 5) * (edge ? 1 : 4), wl = 18 + hash2(k, 7) * 22, ph = hash2(k, 9) * 6.28, sd = hash2(k, 15) < 0.5 ? -1 : 1;
+      const zStart = -hash2(k, 11) * Math.max(300, LENGTH - 900), zEnd = zStart - 250 - hash2(k, 13) * 650, pts = [];
+      for (let z = zStart; z > zEnd; z -= 2.5) pts.push([cx(z) + (edge ? sd * (hw(z) + 0.5 + hash2(k, 17) * 2.5) : x0) + Math.sin(z / wl * 6.28 + ph) * amp, z]);
+      SNOWC.track('race', pts, SNOWC.brush(edge, 0.5, 0, 0));
+    }
+  }
+  // (respaldo sin mezcla MAX) huellas de otros esquiadores ya marcadas en la pista: líneas dobles finas que serpentean
   {
     const verts = [], TR = 14;
     for (let k = 0; k < TR; k++) {
@@ -1429,9 +1636,9 @@
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
     const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x9cb1cf, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }));
-    VIS.stylized.add(m);
+    VIS.stylized.add(m); SNOWC.addLegacy(m);
     // en el modo realista las huellas son surcos grises muy tenues (sombra del surco, no una línea dibujada)
-    VIS.real.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x55657a, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide })));
+    { const m2 = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x55657a, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide })); VIS.real.add(m2); SNOWC.addLegacy(m2); }
   }
 
   await vnYield("bosque (instanciado) y obstá");
@@ -1867,6 +2074,7 @@
     bm.frustumCulled = false; bm.renderOrder = 1; world.add(bm);
     SNOW_MATS.push(driftMat);
     SNOW_MATS.forEach(snowTint);
+    SNOW_MATS.slice(0, 2).forEach(SNOWC.apply);   // pista y suelo: mapa de compresión
   }
 
   await vnYield("MODO HIPERREALISTA: bosque,");
@@ -1903,7 +2111,7 @@
   // Se crean directamente con la geometría y el material clonado del estilizado (antes se construía nieve PBR para luego descartarla).
   {
     const snowSame = styl => { const m = styl.material.clone(), prev = styl.material.onBeforeCompile, prevKey = styl.material.customProgramCacheKey;   // .clone() no copia onBeforeCompile ni la clave: se reasignan del original
-      m.onBeforeCompile = (sh, rr) => { if (prev) prev.call(styl.material, sh, rr); sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));'); };
+      m.onBeforeCompile = (sh, rr) => { if (prev) prev.call(styl.material, sh, rr); sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));').replace('/*CMPGAM*/1.0', '2.2'); };
       m.customProgramCacheKey = () => (prevKey ? prevKey.call(styl.material) : '') + 'snowSame'; m.needsUpdate = true;
       const o = new THREE.Mesh(styl.geometry, m); o.receiveShadow = true; VIS.real.add(o); return o; };
     if (groundGeo) snowSame(VIS.stylized.children.find(o => o.geometry === groundGeo));
@@ -3821,6 +4029,7 @@
     trail.setColorAt(i, trailCol.copy(WHITE).lerp(TRAIL_TINT[MODE][trailSoft[i]], f));
   }
   function clearTrail() {
+    SNOWC.clearPlayer('race'); SNOWC.resetSki();
     dummy.position.set(0, -9999, 0); dummy.scale.setScalar(0); dummy.updateMatrix();
     for (let i = 0; i < TR; i++) { trail.setMatrixAt(i, dummy.matrix); trailK[i] = 0; trail.setColorAt(i, WHITE); }
     dummy.scale.setScalar(1); trail.instanceMatrix.needsUpdate = true; trail.instanceColor.needsUpdate = true; trailI = 0;
@@ -3835,6 +4044,11 @@
   function stampTrail(yaws = [P.h, P.h]) {
     const rx = Math.cos(P.h), rz = Math.sin(P.h), s = slopeZ(P.z);
     const soft = Math.abs(P.x - cx(P.z)) > hw(P.z) - 1.5 ? 1 : 0, carve = Math.min(1, Math.abs(SK.aLat) / 10), skid = Math.max(SK.skid, SK.wedge * 0.5);
+    if (SNOWC.on) {   // pincel del mapa de compresión: el esquí de fuera de la curva va más cargado y corta más hondo
+      [-0.13, 0.13].forEach((side, i) => { const outer = SK.aLat > 0 ? (i === 0 ? 1 : 0) : SK.aLat < 0 ? (i === 1 ? 1 : 0) : 0.5, bp = SNOWC.brush(!!soft, carve, skid, 0); bp[1] = Math.min(1, bp[1] * (0.85 + 0.3 * outer * (0.4 + carve)));
+        SNOWC.ski(i, P.x + rx * side, P.z + rz * side, bp); });
+      return;
+    }
     [-0.13, 0.13].forEach((side, i) => {
       const x = P.x + rx * side, z = P.z + rz * side, w = i ? SK.wR : SK.wL;
       // el esquí de fuera de la curva va más cargado y corta más hondo
@@ -3851,7 +4065,7 @@
     });
     trail.instanceMatrix.needsUpdate = true; trail.instanceColor.needsUpdate = true;
   }
-  world.add(trail);
+  world.add(trail); SNOWC.addLegacy(trail);
 
   await vnYield("nieve levantada (puffs suave");
   // ---------- nieve levantada (puffs suaves) ----------
@@ -5399,7 +5613,7 @@
   const SH0 = sun.shadow.mapSize.x;
   // aplica un nivel de calidad: 2 alta (resolución y sombras completas), 1 media, 0 baja (sin sombras)
   function applyQuality(q) {
-    quality = q;
+    quality = q; SNOWC.setQuality(q);
     const pr = q === 2 ? Math.min(devicePixelRatio, 1.25) : 1;
     if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); if (composer) composer.setSize(innerWidth, innerHeight); }
     const ms = DOM.on ? [1024, 2048, 4096][q] : q === 2 ? SH0 : 1024;
@@ -5509,6 +5723,7 @@
     try {
       const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now;
       if (!paused && !window.__skiFreeze) { if (ms <= 250 && !document.hidden) adapt(ms); if (DOM.on) domainStep(dt); else if (state === 'ride') rideStep(dt); else step(dt); }   // __skiFreeze: congela la imagen para pruebas desde la consola
+      { const sp = DOM.on ? DOM.p : P; if (SNOWC.on && sp && Number.isFinite(sp.x) && Number.isFinite(sp.z)) SNOWC.update(DOM.on ? 'dom' : 'race', sp.x, sp.z); }   // mapa de compresión: solo se redibuja con trazos nuevos o desplazamiento
       if (!window.__skiHold) { if (composer && MODE === 'real' && quality === 2) composer.render(); else renderer.render(scene, camera); }   // __skiHold: deja en pantalla una imagen hecha a mano (pruebas)
       errN = 0; if (++okN > 90) { okN = 90; hideCrash(); }
     } catch (e) {
@@ -6032,7 +6247,7 @@
         g.putImageData(img, 0, 0); }, 3.6);
       const map = powder.map, nmap = powder.normalMap; map.repeat.set(0.75, 0.75); nmap.repeat.set(0.75, 0.75);
       const m = new THREE.MeshPhongMaterial({ color: 0xf6f3ec, vertexColors: true, map, normalMap: nmap, normalScale: new THREE.Vector2(1.1, 1.1), shininess: 2, specular: 0x080a0d });
-      DOM.terrainMat = m;
+      DOM.terrainMat = m; SNOWC.apply(m);
       const mesh = new THREE.Mesh(geo, m); mesh.receiveShadow = true; mesh.frustumCulled = false; DOM.group.add(mesh); DOM.mats.push({ o: mesh, styl: m, snow: 1.05 });
     }
     DG.rockK = rockK;
@@ -6073,7 +6288,7 @@
       }
       if (pos.length) {
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
-        const km = DOM.terrainMat.clone(); const mesh = new THREE.Mesh(g, km); mesh.receiveShadow = true; mesh.frustumCulled = false; DOM.group.add(mesh); DOM.mats.push({ o: mesh, styl: km, snow: 1.05 });
+        const km = DOM.terrainMat.clone(); SNOWC.apply(km); const mesh = new THREE.Mesh(g, km); mesh.receiveShadow = true; mesh.frustumCulled = false; DOM.group.add(mesh); DOM.mats.push({ o: mesh, styl: km, snow: 1.05 });
         const pole = new THREE.CylinderGeometry(0.04, 0.04, 2.4, 6).translate(0, 1.2, 0), flag = new THREE.BoxGeometry(0.6, 0.35, 0.03).translate(0.32, 2.1, 0), pm2 = new THREE.MeshLambertMaterial({ color: 0xff6a1a });
         const g2 = THREE.BufferGeometryUtils.mergeBufferGeometries([pole, flag]), im = new THREE.InstancedMesh(g2, pm2, flags.length), o = new THREE.Object3D();
         flags.forEach(([x, y, z], i) => { o.position.set(x, y, z); o.updateMatrix(); im.setMatrixAt(i, o.matrix); }); im.frustumCulled = false; DOM.group.add(im); DOM.mats.push({ o: im, styl: pm2 });
@@ -6107,7 +6322,39 @@
       g.setIndex(new THREE.BufferAttribute(base > 65000 ? new Uint32Array(idx) : new Uint16Array(idx), 1));
       // normales suaves: pendiente del terreno medida a 5 m (así la cinta no se ve como parches angulosos claros y oscuros)
       { const nm = new Float32Array(pos.length), e = 5; for (let v = 0; v < pos.length; v += 3) { const x = pos[v], z = pos[v + 2], gx = (dH(x + e, z) - dH(x - e, z)) / (2 * e), gz = (dH(x, z + e) - dH(x, z - e)) / (2 * e), l = Math.hypot(gx, 1, gz); nm[v] = -gx / l; nm[v + 1] = 1 / l; nm[v + 2] = -gz / l; } g.setAttribute('normal', new THREE.BufferAttribute(nm, 3)); }
-      const mesh = new THREE.Mesh(g, pm); mesh.receiveShadow = true; mesh.frustumCulled = false; DOM.group.add(mesh); DOM.mats.push({ o: mesh, styl: pm, snow: 0.85 });
+      const mesh = new THREE.Mesh(g, pm); mesh.receiveShadow = true; mesh.frustumCulled = false; DOM.group.add(mesh); SNOWC.apply(pm); DOM.mats.push({ o: mesh, styl: pm, snow: 0.85 });
+      // ---- huellas por defecto del dominio: el MISMO pincel que usa el jugador (SNOWC.brush), guardadas en una rejilla de 32 m y repintadas al entrar en el mapa de compresión
+      if (SNOWC.ok) {
+        const TAUc = Math.PI * 2, trace = (ru, i0, Ltr, f0, amp, wl, ph, soft, carve) => {
+          const sp = Math.max(1, ru.len / ru.N), cn = Math.min(ru.N - i0 - 1, Math.ceil(Ltr / sp)), pts = []; let s = 0;
+          for (let i = i0; i < i0 + cn; i++) for (const t of [0, 0.5]) {
+            const xx = ru.xs[i] + (ru.xs[i + 1] - ru.xs[i]) * t, zz = ru.zs[i] + (ru.zs[i + 1] - ru.zs[i]) * t, tx = ru.tx[i] + (ru.tx[i + 1] - ru.tx[i]) * t, tz = ru.tz[i] + (ru.tz[i + 1] - ru.tz[i]) * t, hwi = ru.hws[i] + (ru.hws[i + 1] - ru.hws[i]) * t;
+            const lim = Math.max(0.4, hwi - 1.4), off = Math.max(-lim, Math.min(lim, f0 + amp * Math.sin(s / wl * TAUc + ph))); pts.push([xx - tz * off, zz + tx * off]); s += sp * 0.5;
+          }
+          if (pts.length > 2) SNOWC.track('dom', pts, SNOWC.brush(soft, carve, 0, 0));
+        };
+        runs.forEach((ru, ri) => {
+          if (ru.N < 8 || ru.conn) return;
+          if (ru.main) { const nT = 6 + Math.floor(hash2(ri, 41) * 7);   // pistas principales: carving, 6-12 trazas con el seno de la carrera
+            for (let k = 0; k < nT; k++) { const q = ri * 17 + k, hwm = ru.hws[Math.floor(ru.N / 2)]; trace(ru, Math.floor(hash2(q, 43) * Math.max(1, ru.N - 40)), 120 + hash2(q, 47) * 300, (hash2(q, 53) * 2 - 1) * hwm * 0.6, 2 + hash2(q, 59) * 4, 18 + hash2(q, 61) * 22, hash2(q, 67) * 6.28, false, 0.5); } }
+          else if (ru.minor || ru.free) { const nT = 2 + Math.floor(hash2(ri, 71) * 3);   // secundarias y freeride: pocas trazas anchas de polvo
+            for (let k = 0; k < nT; k++) { const q = ri * 19 + k; trace(ru, Math.floor(hash2(q, 73) * Math.max(1, ru.N - 30)), 80 + hash2(q, 79) * 140, (hash2(q, 83) * 2 - 1) * 2, 3 + hash2(q, 89) * 5, 24 + hash2(q, 97) * 30, hash2(q, 101) * 6.28, true, 0.4); } }
+        });
+        for (const Lf of lifts) for (const P of [Lf.platB, Lf.platT]) {   // bases y llegadas de andarivel: trazas cruzadas en todas direcciones
+          if (!P) continue; const nT = P === Lf.platB ? 16 : 8;
+          for (let k = 0; k < nT; k++) { const q = P.x * 0.31 + P.z * 0.17 + k * 7.3, a = hash2(q, 103) * TAUc, ca = Math.cos(a), sa = Math.sin(a), len = 14 + hash2(q, 107) * 22, bend = (hash2(q, 109) * 2 - 1) * 2.2,
+              c0x = P.x + (hash2(q, 113) * 2 - 1) * 16, c0z = P.z + (hash2(q, 127) * 2 - 1) * 16, pts = [];
+            for (let u = -len / 2; u <= len / 2; u += 2) { const b = Math.sin((u / len + 0.5) * Math.PI) * bend; pts.push([c0x + ca * u - sa * b, c0z + sa * u + ca * b]); }
+            SNOWC.track('dom', pts, SNOWC.brush(hash2(q, 131) < 0.3, 0.3, 0, 0)); }
+        }
+        for (const k of DOM.kick) {   // saltos del Snow Park: líneas de entrada (y algo de salida) alineadas con cada rampa
+          for (let l = 0; l < 3; l++) { const t0 = (l - 1) * 0.4 * k.w + (hash2(k.x + l, k.z) - 0.5) * 0.6, pts = [];
+            for (let s = -k.L - 16; s <= -2; s += 2) { const t = t0 + Math.sin(s * 0.35 + l) * 0.35; pts.push([k.x + k.ux * s - k.uz * t, k.z + k.uz * s + k.ux * t]); }
+            SNOWC.track('dom', pts, SNOWC.brush(false, 0.2, 0, 0)); }
+          for (let l = 0; l < 2; l++) { const t0 = (l - 0.5) * 0.5 * k.w, pts = []; for (let s = 3; s <= 16; s += 2) { const t = t0 + Math.sin(s * 0.4 + l) * 0.5; pts.push([k.x + k.ux * s - k.uz * t, k.z + k.uz * s + k.ux * t]); }
+            SNOWC.track('dom', pts, SNOWC.brush(false, 0.3, 0.1, 0)); }
+        }
+      }
       // balizas: cada dificultad con su color (verde, azul, roja, negra); los postes de las banderolas, más altos
       const groups = {}, tall = {}; for (const q of poleSpots) (groups[q[3]] || (groups[q[3]] = [])).push(q);
       for (const b of DOM.bannerSpots) (tall[b.ru.d] || (tall[b.ru.d] = [])).push([b.x, b.y, b.z]);
@@ -6343,7 +6590,7 @@
     mountains.visible = false; mountainsReal.visible = false;
     const real = MODE === 'real';
     for (const m of DOM.mats) {
-      if (real && !m.real) { if (!m.snow) m.real = toReal(m.styl); else { /* la nieve en el modo realista se ve igual que en el estilizado: mismo material y colores (se pasan a lineal para que la salida sRGB devuelva los mismos tonos) */ m.real = m.styl.clone(); const pv = m.styl.onBeforeCompile, pk = m.styl.customProgramCacheKey; m.real.customProgramCacheKey = () => (pk ? pk.call(m.styl) : '') + 'snowSame'; m.real.onBeforeCompile = (sh, rr) => { if (pv) pv.call(m.styl, sh, rr); sh.fragmentShader = sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));"); }; m.real.needsUpdate = true; } }
+      if (real && !m.real) { if (!m.snow) m.real = toReal(m.styl); else { /* la nieve en el modo realista se ve igual que en el estilizado: mismo material y colores (se pasan a lineal para que la salida sRGB devuelva los mismos tonos) */ m.real = m.styl.clone(); const pv = m.styl.onBeforeCompile, pk = m.styl.customProgramCacheKey; m.real.customProgramCacheKey = () => (pk ? pk.call(m.styl) : '') + 'snowSame'; m.real.onBeforeCompile = (sh, rr) => { if (pv) pv.call(m.styl, sh, rr); sh.fragmentShader = sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));").replace("/*CMPGAM*/1.0", "2.2"); }; m.real.needsUpdate = true; } }
       m.o.material = real ? m.real : m.styl;
     }
     if (real) { renderer.toneMappingExposure = 0.55; fogReal.density = 0.00003; }
@@ -6877,7 +7124,13 @@
   const DTR = 3200, dtrQ = new THREE.Quaternion(), dtrQ2 = new THREE.Quaternion(), dtrUp = new THREE.Vector3(0, 1, 0), dtrN = new THREE.Vector3(), dtrY = new THREE.Vector3(0, 1, 0);
   function domTrail(dt, onP, air, gx, gz) {
     const p = DOM.p;
-    if (!DOM.tr) { const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.12, 0.95).rotateX(-Math.PI / 2), trailMat, DTR); im.frustumCulled = false; im.renderOrder = 2; dummy.position.set(0, -9999, 0); dummy.scale.setScalar(0); dummy.updateMatrix(); for (let i = 0; i < DTR; i++) { im.setMatrixAt(i, dummy.matrix); im.setColorAt(i, WHITE); } dummy.scale.setScalar(1); DOM.group.add(im); DOM.tr = { im, i: 0, acc: 0, fade: 0, x: new Float32Array(DTR), z: new Float32Array(DTR), k: new Float32Array(DTR), s: new Uint8Array(DTR) }; }
+    if (SNOWC.on) {   // mismo pincel que las huellas por defecto: fino y pulido en pista, ancho y hondo en polvo, más ancho al derrapar
+      if (air || p.fallT > 0 || p.v < 1.5) { SNOWC.resetSki(); return; }
+      const skid = Math.max(p.skid || 0, (p.wedge || 0) * 0.5), rx = Math.cos(p.h), rz = Math.sin(p.h), bp = SNOWC.brush(!onP, 0.35, skid, p.slip || 0);
+      [-0.13, 0.13].forEach((side, i) => SNOWC.ski(i, p.x + rx * side, p.z + rz * side, bp));
+      return;
+    }
+    if (!DOM.tr) { const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.12, 0.95).rotateX(-Math.PI / 2), trailMat, DTR); im.frustumCulled = false; im.renderOrder = 2; dummy.position.set(0, -9999, 0); dummy.scale.setScalar(0); dummy.updateMatrix(); for (let i = 0; i < DTR; i++) { im.setMatrixAt(i, dummy.matrix); im.setColorAt(i, WHITE); } dummy.scale.setScalar(1); DOM.group.add(im); SNOWC.addLegacy(im); DOM.tr = { im, i: 0, acc: 0, fade: 0, x: new Float32Array(DTR), z: new Float32Array(DTR), k: new Float32Array(DTR), s: new Uint8Array(DTR) }; }
     const T = DOM.tr;
     T.fade -= dt; if (T.fade <= 0) { T.fade = 0.5; for (let i = 0; i < DTR; i++) if (T.k[i] > 0) T.im.setColorAt(i, trailCol.copy(WHITE).lerp(TRAIL_TINT[MODE][T.s[i]], T.k[i] * (1 - smr(70, 320, Math.hypot(T.x[i] - p.x, T.z[i] - p.z))))); T.im.instanceColor.needsUpdate = true; }
     if (air || p.fallT > 0 || p.v < 1.5) return;
@@ -7317,6 +7570,7 @@
     get diff() { return DIFF; }, get balance() { return balance; }, set balance(b) { balance = b; }, get dangerT() { return dangerT; },
     get touched() { return touched; }, set touched(b) { touched = b; }, get t() { return t; },
     get falls() { return falls; }, get crashes() { return crashes; }, get score() { return score; } }));
+  window.__ski.snowc = SNOWC;
   Object.defineProperties(window.__ski, { PH: { get: () => PH }, XP: { get: () => XP }, xpStep: { get: () => xpStep }, xpH: { get: () => xpH }, xpFell: { get: () => xpFell, set: v => { xpFell = v; } } });
   { let qs = 'auto'; try { qs = localStorage.getItem('skiQ') || 'auto'; } catch (e) {} setQualityMode(['0', '1', '2'].includes(qs) ? qs : 'auto', false); }
   // ---------- capa táctil: escribe en keys{} las mismas teclas del juego y llama a las mismas funciones ----------
