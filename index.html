@@ -1175,8 +1175,8 @@
   // VIENTO: un reloj y una intensidad compartidos por los árboles, las banderas, la nieve que vuela y la ropa del esquiador
   const WIND = { t: { value: 0 }, k: { value: 1 }, cloth: { value: 0 } };
   const chainCompile = (m, key, f) => { const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
-    m.onBeforeCompile = (sh, r) => { if (prev) prev(sh, r); f(sh); };
-    m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : '') + key; m.needsUpdate = true; };
+    m.onBeforeCompile = function (sh, r) { if (prev) prev.call(this, sh, r); f(sh); };
+    m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + key; }; m.needsUpdate = true; };
   // árboles: se mecen más arriba que abajo, con rachas que recorren el bosque (instanciado: cada árbol con su fase)
   const addSway = m => { if (!m || m.userData.sway) return; m.userData.sway = true;
     chainCompile(m, 'sway', sh => { sh.uniforms.windT = WIND.t; sh.uniforms.windK = WIND.k;
@@ -2327,14 +2327,14 @@
   // borde de luz fría (luz del cielo que rodea la silueta): da forma y volumen a la ropa sin añadir piezas
   function rimLight(m, color, power, k) {
     const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;   // encadena lo que ya hubiera (tela ondeante, viento)
-    m.onBeforeCompile = (sh, r) => {
-      if (prev) prev.call(m, sh, r);
+    m.onBeforeCompile = function (sh, r) {
+      if (prev) prev.call(this, sh, r);
       sh.fragmentShader = sh.fragmentShader.replace('#include <output_fragment>', `
         { vec3 nV = normalize(normal); float rim = pow(1.0 - clamp(dot(nV, normalize(vViewPosition)), 0.0, 1.0), ${power.toFixed(1)});
           outgoingLight += vec3(${color.map(c => c.toFixed(3)).join(',')}) * rim * ${k.toFixed(2)}; }
         #include <output_fragment>`);
     };
-    m.customProgramCacheKey = () => (prevKey ? prevKey.call(m) : '') + 'rim' + power + k + color.join(',');
+    m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + 'rim' + power + k + color.join(','); };
     m.needsUpdate = true;
   }
   if (M.skier) {
@@ -3021,6 +3021,7 @@
         for (let j = 0; j < 4; j++) { si[v * 4 + j] = ord[j]; sw[v * 4 + j] = Wd[v * NB + ord[j]] / tot; }
       }
       g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+      let vgrp = null, vwn = null, seamPer = null;   // grupo dominante, su peso y el periodo de U de cada grupo (para cerrar la costura de atan2)
       if (body) {
         // UV del tejido (solo atributo nuevo; vértices, índices y pesos no se tocan). Tronco: cilindro alrededor del eje vertical con
         // proyección plana en hombros y cuello (la normal mira arriba); brazos y piernas: cilindro alrededor de la cadena de huesos
@@ -3036,6 +3037,7 @@
         const CH = [null, mkChain(['UpperArmL', 'ForearmL', 'HandL'], V(0, 1, 0)), mkChain(['UpperArmR', 'ForearmR', 'HandR'], V(0, 1, 0)),
           mkChain(['ThighL', 'ShinL', 'FootL'], V(1, 0, 0)), mkChain(['ThighR', 'ShinR', 'FootR'], V(-1, 0, 0))];
         const RAD = [0.17, 0.05, 0.05, 0.07, 0.07], TILE = 10;   // un mosaico de la textura = 10 cm
+        seamPer = RAD.map(r => 2 * Math.PI * r * TILE); vgrp = new Int8Array(nv); vwn = new Float32Array(nv);
         const UV = new Float32Array(nv * 2), Nrm = g.attributes.normal.array, q = V(), r = V(), uvg = [0, 0], cz0 = J.Spine.z, sm01 = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
         for (let v = 0; v < nv; v++) {
           const px = P[v * 3], py = P[v * 3 + 1], pz = P[v * 3 + 2]; let su = 0, sv = 0, sg = 0;
@@ -3053,6 +3055,7 @@
             }
             su += uvg[0] * w; sv += uvg[1] * w; sg += w;
           }
+          { let bg = 0; for (let gi = 1; gi < 5; gi++) if (wgt[gi] > wgt[bg]) bg = gi; vgrp[v] = bg; vwn[v] = sg ? wgt[bg] / sg : 0; }
           UV[v * 2] = sg ? su / sg * TILE : 0; UV[v * 2 + 1] = sg ? sv / sg * TILE : 0;
         }
         g.setAttribute('uv', new THREE.BufferAttribute(UV, 2));
@@ -3077,7 +3080,37 @@
       const all = []; g.clearGroups();
       byMat.forEach((list, m) => { g.addGroup(all.length, list.length, m); for (const v of list) all.push(v); });
       g.setIndex(all);
-      return { g, mats, verts: nv, hem: { rx: hx, z: (hz0 + hz1) / 2, rz: (hz1 - hz0) / 2 } };
+      let nvOut = nv;
+      if (body && vgrp) {
+        // costura de atan2 (U salta un periodo): los triángulos que la cruzan interpolaban todo el ancho de la textura. Se duplican SOLO
+        // los vértices del lado bajo de esos triángulos (mismos position/normal/skin, U + periodo*peso del grupo) y se redirigen sus índices.
+        const uvA = g.attributes.uv.array, dup = new Map(), src = []; let cnt = nv;
+        for (let t = 0; t < all.length; t += 3) {
+          const tv = [all[t], all[t + 1], all[t + 2]], cn = [0, 0, 0, 0, 0]; let wm = 0;
+          for (const v of tv) { cn[vgrp[v]]++; wm += vwn[v] / 3; }
+          let gr = vgrp[tv[0]]; for (let gi = 0; gi < 5; gi++) if (cn[gi] > cn[gr]) gr = gi;
+          if (wm < 0.2) continue;
+          const us = tv.map(v => uvA[v * 2]), umax = Math.max(...us), thr = 0.4 * seamPer[gr] * wm;
+          if (umax - Math.min(...us) <= thr) continue;
+          for (let e = 0; e < 3; e++) {
+            if (us[e] >= umax - thr) continue;
+            const v = tv[e], key = v + '|' + gr; let d = dup.get(key);
+            if (d === undefined) { d = cnt++; dup.set(key, d); src.push(v, seamPer[gr] * (vgrp[v] === gr ? vwn[v] : wm)); }
+            all[t + e] = d;
+          }
+        }
+        if (cnt > nv) {
+          const ext = (name, n) => { const a = g.attributes[name], A = a.array, B = new A.constructor(cnt * n); B.set(A);
+            for (let k = 0; k < src.length; k += 2) { const d = nv + k / 2, v = src[k]; for (let c = 0; c < n; c++) B[d * n + c] = A[v * n + c]; }
+            return B; };
+          const posB = ext('position', 3), nrmB = ext('normal', 3), uvB = ext('uv', 2), siB = ext('skinIndex', 4), swB = ext('skinWeight', 4);
+          for (let k = 0; k < src.length; k += 2) uvB[(nv + k / 2) * 2] += src[k + 1];
+          g.setAttribute('position', new THREE.BufferAttribute(posB, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nrmB, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uvB, 2));
+          g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(siB, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(swB, 4));
+          g.setIndex(all); nvOut = cnt;
+        }
+      }
+      return { g, mats, verts: nvOut, hem: { rx: hx, z: (hz0 + hz1) / 2, rz: (hz1 - hz0) / 2 } };
     }
     const FIG = buildFigure(PR, SHAPES, { body: true });
     // bajo de la chaqueta: anillo ajustado a la sección real de la figura en el plano donde cambia de prenda
@@ -3274,7 +3307,7 @@
         t.minFilter = THREE.LinearMipmapLinearFilter; t.encoding = real ? THREE.sRGBEncoding : THREE.LinearEncoding;
         return buildBody.fab[key] = t;
       };
-      const fabMats = new Map();
+      const fabMats = buildBody.fabMats || (buildBody.fabMats = new WeakMap());   // una copia por material original: no se crean más en cada llamada
       const figMat = n => {
         const m0 = (orig[n] || orig.Shirt).material;
         if (!/^(Shirt|Pants|JacketSeam)$/.test(n) || m0.map) return m0;
@@ -3944,7 +3977,7 @@
   }
   function newCar(type) {
     const key = type === 'gondola' ? 'car_gondola_roja' : type === 'percha' ? 'car_arrastre' : 'car_silla';
-    const wrap = c0 => c0 && { geo: c0.geo, color: CAR_COL[type] || 0x8a96a6, map: null, rack: c0.rack, parts: c0.parts };
+    const wrap = c0 => c0 && { geo: c0.geo, color: CAR_COL[type] || 0x8a96a6, map: null, rack: c0.rack, parts: c0.parts && c0.parts.map(p => p.kind === 'body' ? { ...p, kind: (type === 'gondola' || type === 'detach') ? 'paint' : 'metal' } : p) };
     if (key in CARX) return wrap(CARX[key]);
     let out = null; const metas = [];
     const cfg = { car_gondola_roja: [2.7, 3.0, 2.7, Math.PI / 2], car_silla: [3.4, 4.4, 3.4, 0], car_arrastre: [0.45, 4.3, 0.45, 0] }[key];
@@ -3972,7 +4005,7 @@
       for (const o of metas) {
         const mt = Array.isArray(o.material) ? o.material[0] : o.material, map = (mt && mt.map) || null;
         const glass = mt && (mt.transparent || mt.opacity < 1 || /glass|vidri|window|ventan/i.test(mt.name || ''));
-        const kind = glass ? 'glass' : (type === 'gondola' || type === 'detach' ? 'paint' : 'metal');
+        const kind = glass ? 'glass' : 'body';   // paint/metal se resuelve por type en wrap (la caché es común a silla y detach)
         const k = kind + '|' + (map ? map.uuid : '');
         if (!groups.has(k)) groups.set(k, { kind, map, list: [] });
         groups.get(k).list.push(prep(o));
