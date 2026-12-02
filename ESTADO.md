@@ -1,7 +1,8 @@
 <!-- estado-proyecto -->
-**Pedido:** mejorar los modelos 3D (plan cruzado entre varias IAs).
-**Hecho:** brillo en andariveles, esquís y antiparras; subido a GitHub. Plan nuevo en `PLAN-MODELOS.md`.
-**Probado:** `npm run check`; carga sin errores; capturas con cámara forzada en los dos estilos.
-**Sin probar:** jugando: parpadeo en movimiento, cambio de estilo durante un viaje, skins/yeti, rendimiento y móvil.
-**Siguiente paso:** aprobar fases de `PLAN-MODELOS.md` antes de programar.
+**Pedido:** nieve realmente aplastable (huellas por defecto iguales a las del jugador), mejorar el diseño general y arreglar el realismo de Tres Puntas.
+**Hecho:** fases 2 y 3 de `PLAN-MODELOS.md` (góndolas, sillas, ropa) y sus correcciones, subidas a GitHub. Consultadas 4 IAs; plan de nieve/Tres Puntas/diseño listo, sin programar.
+**Plan:** F0 formato común de huellas (`domTrail`) + fábrica `snowShader`; luego en paralelo 1A nieve (mapa de compresión toroidal RGBA8 + pincel MAX, respaldo a rectángulos si no hay `EXT_blend_minmax`; 512 px/≈50 m móvil, 1024 px/80 m escritorio), 1B Tres Puntas (J-bar Poma: torres en nodos OSM, torre en el codo, cable con comba, subida y retorno, barra solo con esquiador, estaciones distintas), 1C diseño (ACES, sombras azuladas, cámara, HUD, techos nevados); F2 integrar huella del andarivel y mezcla roca/nieve.
+**Datos Tres Puntas:** J-bar Poma individual, 1630 m, 460 m de desnivel, 3210→3670 m, 720 p/h, 3 m/s (skiresort.info); el código usa 1650 m y 3235 m.
+**Sin probar:** jugando (góndola, silla, skins, móvil, rendimiento).
+**Siguiente paso:** el usuario aprueba ("ya"); un agente por fase en su worktree.
 **Verificar:** `npm run check`; `npm run serve` (puerto 8791).
