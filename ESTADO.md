@@ -6,5 +6,6 @@
 **Sin probar:** jugando (góndola, silla, skins, móvil, rendimiento).
 **Rama modelos-lift:** Tres Puntas realista hecho (torres en nodos OSM, torre de ángulo, cable recto con comba, dos líneas, platillo con barra extensible, estaciones motriz/retorno y caseta de vigías; carrera con rama de percha). Sin ver en modo real ni en carrera.
 **Fusionado en main (sin subir):** nieve compresible (`SNOWC`, un pincel para jugador y huellas por defecto), Tres Puntas y presets de hora/ventanas cálidas. `npm run check` y carga sin errores.
-**Siguiente paso:** fase 2 (huella bajo el andarivel, mezcla roca/nieve), probar jugando (modo real, carrera, móvil) y decidir el push.
+**Fase 2 (rama modelos-f2b):** huella compactada bajo la subida de Tres Puntas y mezcla roca/nieve por pendiente en el terreno del dominio (`DOM.rockU`: 0,65 estilizado, 0,92 real). La pantalla negra en modo real no se reprodujo.
+**Siguiente paso:** fusionar modelos-f2b, probar jugando (modo real, carrera, móvil) y decidir el push.
 **Verificar:** `npm run check`; `npm run serve` (puerto 8791).

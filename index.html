@@ -6348,6 +6348,24 @@
         g.putImageData(img, 0, 0); }, 3.6);
       const map = powder.map, nmap = powder.normalMap; map.repeat.set(0.75, 0.75); nmap.repeat.set(0.75, 0.75);
       const m = new THREE.MeshPhongMaterial({ color: 0xf6f3ec, vertexColors: true, map, normalMap: nmap, normalScale: new THREE.Vector2(1.1, 1.1), shininess: 2, specular: 0x080a0d });
+      // ---- roca volcánica / nieve según la pendiente (normal en mundo): paredes empinadas en roca gris oscura, llanos en nieve; uRockK baja la mezcla en el estilizado
+      DOM.rockU = { value: 0.65 };
+      m.onBeforeCompile = sh => {
+        sh.uniforms.uRockK = DOM.rockU;
+        sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vRockN; varying vec3 vRockW;\nvoid main() {')
+          .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvRockN = mat3(modelMatrix) * objectNormal;')
+          .replace('#include <project_vertex>', '#include <project_vertex>\nvRockW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+        sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec3 vRockN; varying vec3 vRockW; uniform float uRockK;
+          float rkH(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+          float rkN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(rkH(i), rkH(i + vec2(1.0, 0.0)), f.x), mix(rkH(i + vec2(0.0, 1.0)), rkH(i + vec2(1.0, 1.0)), f.x), f.y); }
+          void main() {`)
+          .replace('#include <color_fragment>', `#include <color_fragment>
+          { float rkA = rkN(vRockW.xz * 0.07), rkB = rkN(vec2(vRockW.x + vRockW.z, vRockW.y * 3.0) * 0.16);
+            float rkM = smoothstep(0.14, 0.28, 1.0 - normalize(vRockN).y + (rkA - 0.5) * 0.09 + (rkB - 0.5) * 0.05);
+            vec3 rkC = mix(vec3(0.27, 0.25, 0.25), vec3(0.45, 0.41, 0.39), rkB * 0.65 + rkA * 0.35);
+            diffuseColor.rgb = mix(diffuseColor.rgb, pow(rkC, vec3(/*ROCKGAM*/1.0)), rkM * uRockK); }`);
+      };
+      m.customProgramCacheKey = () => 'domRock';
       DOM.terrainMat = m; SNOWC.apply(m);
       const mesh = new THREE.Mesh(geo, m); mesh.receiveShadow = true; mesh.frustumCulled = false; DOM.group.add(mesh); DOM.mats.push({ o: mesh, styl: m, snow: 1.05 });
     }
@@ -6581,6 +6599,11 @@
       const cableY = s => { const q = at(s); if (type === 'percha') return ch[q.i] * (1 - q.f) + ch[q.i + 1] * q.f - 4 * q.f * (1 - q.f) * pSag(cum[q.i + 1] - cum[q.i]);
         const span = cum[q.i + 1] - cum[q.i]; return (gT[q.i] + hT[q.i]) * (1 - q.f) + (gT[q.i + 1] + hT[q.i + 1]) * q.f - 4 * q.f * (1 - q.f) * Math.min(2.8, span * 0.014); };
       const p0 = at(0), p1 = at(tot), yawB = p0.yaw, yawT = p1.yaw;
+      if (real0 && SNOWC.ok) {   // Tres Puntas: huella compactada por donde sube el esquiador, paralela al cable (mismo pincel que las demás huellas)
+        const line = (dl, wob, ph) => { const pts = []; for (let s = 2; s <= tot - 2; s += 1.5) { const q = at(s), o = gap + PL.off + dl + wob * Math.sin(s * 0.21 + ph) + wob * 0.6 * Math.sin(s * 0.067 + ph * 2); pts.push([q.x + q.lx * o, q.z + q.lz * o]); } return pts; };
+        SNOWC.track('dom', line(0, 0.02, 0), SNOWC.brush(false, 0.2, 1, 1));            // franja pisada
+        for (let k = 0; k < 3; k++) SNOWC.track('dom', line((k - 1) * 0.07, 0.06, k * 2.1), SNOWC.brush(false, 0.4, 0, 0));   // surcos de las pasadas
+      }
       // torres y cable
       const tg = [], tg2 = [], cg = [], gs = [-gap, gap];
       for (let i = 1; i < T.length - 1; i++) {
@@ -6706,9 +6729,10 @@
     mountains.visible = false; mountainsReal.visible = false;
     const real = MODE === 'real';
     for (const m of DOM.mats) {
-      if (real && !m.real) { if (!m.snow) m.real = toReal(m.styl); else { /* la nieve en el modo realista se ve igual que en el estilizado: mismo material y colores (se pasan a lineal para que la salida sRGB devuelva los mismos tonos) */ m.real = m.styl.clone(); const pv = m.styl.onBeforeCompile, pk = m.styl.customProgramCacheKey; m.real.customProgramCacheKey = () => (pk ? pk.call(m.styl) : '') + 'snowSame'; m.real.onBeforeCompile = (sh, rr) => { if (pv) pv.call(m.styl, sh, rr); sh.fragmentShader = sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));").replace("/*CMPGAM*/1.0", "2.2"); }; m.real.needsUpdate = true; } }
+      if (real && !m.real) { if (!m.snow) m.real = toReal(m.styl); else { /* la nieve en el modo realista se ve igual que en el estilizado: mismo material y colores (se pasan a lineal para que la salida sRGB devuelva los mismos tonos) */ m.real = m.styl.clone(); const pv = m.styl.onBeforeCompile, pk = m.styl.customProgramCacheKey; m.real.customProgramCacheKey = () => (pk ? pk.call(m.styl) : '') + 'snowSame'; m.real.onBeforeCompile = (sh, rr) => { if (pv) pv.call(m.styl, sh, rr); sh.fragmentShader = sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));").replace("/*CMPGAM*/1.0", "2.2").replace("/*ROCKGAM*/1.0", "2.2"); }; m.real.needsUpdate = true; } }
       m.o.material = real ? m.real : m.styl;
     }
+    if (DOM.rockU) DOM.rockU.value = real ? 0.92 : 0.65;
     if (real) { renderer.toneMappingExposure = 0.55; fogReal.density = 0.00003; }
     renderer.domElement.style.filter = real ? 'contrast(1.1) saturate(1.15) brightness(0.93)' : 'contrast(1.06) saturate(1.15) brightness(0.97)';   // un poco menos de brillo en todo el juego
     hemi.intensity = real ? 0.4 : 0.8; sun.intensity = real ? 3.0 : 1.1; sun.color.setHex(0xffe6c6); hemi.color.setHex(real ? 0x8fb0e6 : 0xb4cbf6); hemi.groundColor.setHex(real ? 0xbcc6d6 : 0xd0d7ea);   // relleno moderado: las sombras son azuladas, no negras, y la luz del norte modela el relieve
