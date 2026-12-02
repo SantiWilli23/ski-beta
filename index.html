@@ -4835,6 +4835,20 @@
     stylized: { spray: [0.42, 0.62], flakes: [0.22, 0.9], dust: 0.09 },
     real: { spray: [0.34, 0.5], flakes: [0.035, 0.5], dust: 0.035 },
   };
+  // hora del día: tiñe luz solar, hemisférica, niebla y fondo sobre los valores base de cada estilo (el mediodía no cambia nada)
+  const TOD = { mediodia: null, manana: { sun: 0xffd6c4, sunK: 0.92, hemi: 0xa9bde8, fog: 0xc9d6ee, mix: 0.35 }, dorada: { sun: 0xffb872, sunK: 0.88, hemi: 0xc2b0d8, fog: 0xf0d2b8, mix: 0.4 } };
+  const todBase = { styl: fogStyl.color.clone(), bg: bgStyl.clone(), real: fogReal.color.clone() };
+  let todName = 'mediodia'; try { todName = localStorage.getItem('skiTOD') || 'mediodia'; } catch (e) {}
+  if (TOD[todName] === undefined) todName = 'mediodia';
+  function applyTOD() {
+    if (DOM.on) return;
+    fogStyl.color.copy(todBase.styl); bgStyl.copy(todBase.bg); fogReal.color.copy(todBase.real);
+    const t = TOD[todName]; if (!t) return;
+    sun.color.lerp(new THREE.Color(t.sun), 0.7); sun.intensity *= t.sunK; hemi.color.lerp(new THREE.Color(t.hemi), 0.6);
+    const fc = new THREE.Color(t.fog);
+    fogReal.color.lerp(fc, t.mix); fogStyl.color.lerp(fc, t.mix); bgStyl.lerp(fc, t.mix);
+  }
+  window.__setTOD = n => { todName = TOD[n] !== undefined ? n : 'mediodia'; try { localStorage.setItem('skiTOD', todName); } catch (e) {} applyMode(MODE, false); };
   function applyMode(mode, save) {
     MODE = mode === 'real' ? 'real' : 'stylized';
     const real = MODE === 'real';
@@ -4854,6 +4868,7 @@
     fill.intensity = real ? 0.5 : 0.1; rim.intensity = real ? 0.9 : 0.18;
     sun.color.setHex(real ? 0xffe3c4 : 0xffeedd); sun.intensity = real ? 3.3 : 0.92;
     sun.shadow.radius = real ? 2 : 3;
+    applyTOD();
     for (const s of shared) {
       s.o.material = real ? (s.real || (s.real = toReal(s.styl))) : s.styl;
       if (s.ic) {   // colores por instancia (camisetas del público) también a lineal
@@ -5991,7 +6006,10 @@
     const B = (w, h, d, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); g.add(o); return o; };
     B(11, 0.4, 9, 0, 0.2, 0, conc); B(10, 4, 8, 0, 2.4, 0, wood);
     for (const sg of [-1, 1]) { const r = B(6.4, 0.25, 9.4, sg * 2.6, 5.6, 0, roofD); r.rotation.z = -sg * 0.5; B(6.5, 0.1, 9.6, sg * 2.62, 5.8, 0, snowR).rotation.z = -sg * 0.5; }
-    B(1.6, 2.6, 0.12, 0, 1.8, 4.05, woodD); B(2.4, 1.6, 0.12, -3.2, 2.6, 4.05, glass); B(2.4, 1.6, 0.12, 3.2, 2.6, 4.05, glass); B(1.2, 3, 1.2, -3.4, 6.4, -2, conc);
+    B(1.6, 2.6, 0.12, 0, 1.8, 4.05, woodD); const lit = STM.shopLit || (STM.shopLit = new THREE.MeshBasicMaterial({ color: 0xffc66e }));   // ventanas con luz cálida
+    for (const sx of [-3.2, 3.2]) { B(2.7, 1.9, 0.1, sx, 2.6, 4.04, woodD); B(2.4, 1.6, 0.12, sx, 2.6, 4.07, lit); B(0.1, 1.6, 0.14, sx, 2.6, 4.1, woodD); }
+    B(10.4, 0.18, 0.9, 0, 4.5, 4.35, snowR);   // alero con nieve sobre la fachada
+    B(1.2, 3, 1.2, -3.4, 6.4, -2, conc);
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.3), new THREE.MeshBasicMaterial({ map: bannerTex(512, 112, (c, w, h) => { c.fillStyle = '#1f2a3d'; c.fillRect(0, 0, w, h); c.fillStyle = '#ffb03a'; c.font = '800 54px "Barlow Condensed", Arial Narrow, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('TALLER DE ESQUÍS', w / 2, h / 2 + 2); }) }));
     sign.position.set(0, 4.5, 4.2); g.add(sign);
     for (let i = 0; i < 4; i++) { const sk = B(0.12, 2.6, 0.04, 4.4 + i * 0.25, 1.5, 4.0, i % 2 ? stMat('skA', 0xe8412c) : stMat('skB', 0x1f4fd1)); sk.rotation.x = 0.12; }
