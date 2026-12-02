@@ -5,5 +5,6 @@
 **Datos Tres Puntas:** J-bar Poma individual, 1630 m, 460 m de desnivel, 3210→3670 m, 720 p/h, 3 m/s (skiresort.info); el código usa 1650 m y 3235 m.
 **Sin probar:** jugando (góndola, silla, skins, móvil, rendimiento).
 **Rama modelos-lift:** Tres Puntas realista hecho (torres en nodos OSM, torre de ángulo, cable recto con comba, dos líneas, platillo con barra extensible, estaciones motriz/retorno y caseta de vigías; carrera con rama de percha). Sin ver en modo real ni en carrera.
-**Siguiente paso:** fusionar modelos-nieve, modelos-lift y modelos-look y probar jugando.
+**Fusionado en main (sin subir):** nieve compresible (`SNOWC`, un pincel para jugador y huellas por defecto), Tres Puntas y presets de hora/ventanas cálidas. `npm run check` y carga sin errores.
+**Siguiente paso:** fase 2 (huella bajo el andarivel, mezcla roca/nieve), probar jugando (modo real, carrera, móvil) y decidir el push.
 **Verificar:** `npm run check`; `npm run serve` (puerto 8791).
