@@ -5,5 +5,6 @@
 **Sin probar:** jugando con teclado, modo carrera de la percha, móvil, rendimiento, respaldo sin `EXT_blend_minmax`.
 **Supuestos:** motriz arriba, colores gris/óxido de Tres Puntas.
 **Pendiente:** botón para los presets de hora (`__setTOD`); fases 1, 4 y 5 de `PLAN-MODELOS.md`.
-**Siguiente paso:** probar jugando y decidir el push.
+**Diseño (esta tanda):** el botón EMPEZAR del menú queda fijo abajo (antes se cortaba con 600 px de alto); el menú tiene margen para el crédito.
+**Siguiente paso:** preguntar diseño a Perplexity, ChatGPT, Gemini y AI Studio; probar jugando y decidir el push.
 **Verificar:** `npm run check`; `npm run serve` (puerto 8791).
