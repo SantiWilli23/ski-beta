@@ -6159,14 +6159,30 @@
     const PLAT = [];
     const nearPt = (x, z, maxD, startsOnly) => { let best = null, bd = maxD; for (const r of raw) for (let i = 0; i < r.xs.length; i += 2) { if (startsOnly && i > 6) break; const d = Math.hypot(r.xs[i] - x, r.zs[i] - z); if (d < bd) { bd = d; best = { x: r.xs[i], z: r.zs[i], y: r.ys[i], d }; } } return best; };
     const mkConn = (ax, az, ay, bx, bz, by) => { const len = Math.hypot(bx - ax, bz - az), n = Math.max(3, Math.round(len / 4)), xs = [], zs = [], ys = []; for (let i = 0; i <= n; i++) { const f = i / n; xs.push(ax + (bx - ax) * f); zs.push(az + (bz - az) * f); ys.push(ay + (by - ay) * f); } return { n: '', d: 'connection', hw: 9, xs, zs, ys, conn: true }; };
+    // plataforma de cada estación (base y cima); las que se pisan entre sí se resuelven antes de aplanar el terreno
+    const dir01 = (a, b) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / d, (b[1] - a[1]) / d]; };
+    const baseSpec = L => { const T = L.T, u = dir01(T[0], T[1]), x = T[0][0] - u[0] * 8, z = T[0][1] - u[1] * 8, n = nearPt(x, z, 260, false);
+      return { L, base: true, x, z, y: n ? n.y - 0.012 * n.d : demH(x, z), r: L.type === 'gondola' ? 38 : L.type === 'percha' ? 24 : 30, b: 34, n }; };
+    const topSpec = L => { const T = L.T, e = T.length - 1, u = dir01(T[e - 1], T[e]), x = T[e][0] + u[0] * 12, z = T[e][1] + u[1] * 12, n = nearPt(x, z, 320, true);
+      return { L, base: false, x, z, y: Math.max(demH(x, z), n ? n.y + 0.012 * n.d : -1e9), r: L.type === 'gondola' ? 34 : L.type === 'percha' ? 28 : 30, b: 30, n }; };
+    const specs = lifts.flatMap(L => [baseSpec(L), topSpec(L)]);
+    const foot = S => { const T = S.L.T, e = T.length - 1, a = S.base ? T[0] : T[e], u = dir01(a, S.base ? T[1] : T[e - 1]); return [-4, 2, 8, 14].flatMap(s => [-4, 0, 4].map(l => [a[0] + u[0] * s - u[1] * l, a[1] + u[1] * s + u[0] * l])); };
+    const warp = (S, Q) => Math.max(...foot(S).map(p => Math.abs(Q.y - S.y) * (1 - smr(Q.r, Q.r + Q.b, Math.hypot(p[0] - Q.x, p[1] - Q.z)))));   // cuánto deforma la plataforma Q el suelo de la estación S
+    for (let i = 0; i < specs.length; i++) for (let j = i + 1; j < specs.length; j++) {
+      const A = specs[i], B = specs[j]; if (A.L === B.L || Math.hypot(A.x - B.x, A.z - B.z) > 62) continue;
+      if (Math.abs(A.y - B.y) < 2) { A.y = B.y = (A.y + B.y) / 2; continue; }   // casi al mismo nivel: una sola explanada
+      const M = A.base ? i : B.base ? j : -1; if (M < 0 || warp(A, B) < 1.2) continue;   // B se aplana después y manda sobre A
+      const S = specs[M], O = M === i ? B : A, L = S.L, u = dir01(L.T[0], L.T[1]);   // la base se corre unos metros hacia atrás por el eje de su línea
+      for (let k = 0; k < 18 && (warp(S, O) > 1.2 || (M === j && warp(O, S) > 1.2)); k++) { L.T = L.T.slice(); L.T[0] = [L.T[0][0] - u[0] * 2, L.T[0][1] - u[1] * 2]; Object.assign(S, baseSpec(L)); }
+    }
     for (const L of lifts) {
-      const T = L.T, b0 = T[0], b1 = T[1], t0 = T[T.length - 1], t1 = T[T.length - 2], ub = Math.hypot(b1[0] - b0[0], b1[1] - b0[1]) || 1, ut = Math.hypot(t0[0] - t1[0], t0[1] - t1[1]) || 1;
-      const Cb = [b0[0] - (b1[0] - b0[0]) / ub * 8, b0[1] - (b1[1] - b0[1]) / ub * 8], Ct = [t0[0] + (t0[0] - t1[0]) / ut * 12, t0[1] + (t0[1] - t1[1]) / ut * 12];
-      const nb = nearPt(Cb[0], Cb[1], 260, false), yb = nb ? nb.y - 0.012 * nb.d : demH(Cb[0], Cb[1]);
-      PLAT.push({ x: Cb[0], z: Cb[1], y: yb, r: L.type === 'gondola' ? 38 : L.type === 'percha' ? 20 : 30, b: 34 }); L.platB = { x: Cb[0], z: Cb[1], y: yb };
+      const T = L.T, b0 = T[0], b1 = T[1], ub = Math.hypot(b1[0] - b0[0], b1[1] - b0[1]) || 1;
+      for (let i = 1; i < T.length; i++) L.cum[i] = L.cum[i - 1] + Math.hypot(T[i][0] - T[i - 1][0], T[i][1] - T[i - 1][1]); L.tot = L.cum[T.length - 1];
+      const B_ = specs.find(q => q.L === L && q.base), Tp = specs.find(q => q.L === L && !q.base);
+      const Cb = [B_.x, B_.z], Ct = [Tp.x, Tp.z], nb = B_.n, yb = B_.y, nt = Tp.n, yt = Tp.y;
+      PLAT.push({ x: Cb[0], z: Cb[1], y: yb, r: B_.r, b: B_.b }); L.platB = { x: Cb[0], z: Cb[1], y: yb };
       if (nb && nb.d > 28) raw.push(mkConn(nb.x, nb.z, nb.y, Cb[0], Cb[1], yb));
-      const nt = nearPt(Ct[0], Ct[1], 320, true), yt = Math.max(demH(Ct[0], Ct[1]), nt ? nt.y + 0.012 * nt.d : -1e9);
-      PLAT.push({ x: Ct[0], z: Ct[1], y: yt, r: L.type === 'gondola' ? 30 : 22, b: 30 }); L.platT = { x: Ct[0], z: Ct[1], y: yt };
+      PLAT.push({ x: Ct[0], z: Ct[1], y: yt, r: Tp.r, b: Tp.b }); L.platT = { x: Ct[0], z: Ct[1], y: yt };
       if (nt && nt.d > 24) raw.push(mkConn(Ct[0], Ct[1], yt, nt.x, nt.z, nt.y));
       if (/Andes Express/.test(L.l.n)) {   // taller de esquís: a un costado de la base del Andes Express, con la puerta hacia la línea
         const ux = (b1[0] - b0[0]) / ub, uz = (b1[1] - b0[1]) / ub, rx = uz, rz = -ux, hx = Cb[0] + rx * 36 - ux * 2, hz = Cb[1] + rz * 36 - uz * 2;
@@ -6544,25 +6560,34 @@
     await vnYield('real: rocas');
     // ---- andariveles: estaciones, torres, cable y vehículos
     for (const L of lifts) {
-      const type = L.type, T = L.T, cum = L.cum, tot = L.tot, real0 = L.l.len === 1630 && type === 'percha', gap = type === 'gondola' ? 2.4 : type === 'percha' ? 1.0 : 1.5, hgt = type === 'gondola' ? 13 : type === 'percha' ? 5.2 : 9.5;
-      const gT = T.map(p => dH(p[0], p[1])); let hT = T.map(() => hgt);
-      if (type !== 'percha') for (let it = 0; it < 4; it++) for (let i = 0; i < T.length - 1; i++) {         // el cable no toca el terreno entre torres
-        for (let u = 0.1; u < 1; u += 0.1) { const x = T[i][0] + (T[i + 1][0] - T[i][0]) * u, z = T[i][1] + (T[i + 1][1] - T[i][1]) * u, c = (gT[i] + hT[i]) * (1 - u) + (gT[i + 1] + hT[i + 1]) * u - 3 * 4 * u * (1 - u);
-          if (c - dH(x, z) < 7) { hT[i] = Math.min(26, hT[i] + 1.5); hT[i + 1] = Math.min(26, hT[i + 1] + 1.5); } } }
+      const type = L.type, T = L.T.slice(), real0 = L.l.len === 1630 && type === 'percha', gap = type === 'gondola' ? 2.4 : type === 'percha' ? 1.0 : 1.95, hgt = type === 'gondola' ? 13 : type === 'percha' ? 5.2 : 9.5;
+      const cum = L.cum.slice(), tot = L.tot, sag = sp => type === 'percha' ? pSag(sp) : Math.min(2.8, sp * 0.014), need = type === 'percha' ? 4.4 : 7, side = type === 'percha' ? gap + PL.off : gap;
+      // cada estación se apoya a la altura típica (mediana) del terreno bajo su huella y el cable termina justo en su rueda
+      const stY = (a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l, v = []; for (let lx = -gap - 2; lx <= gap + 2.01; lx += (gap + 2) / 2) for (let lz = -2; lz <= 16; lz += 2) v.push(dH(a[0] + uz * lx + ux * lz, a[1] - ux * lx + uz * lz)); v.sort((p, q) => p - q); return v[v.length >> 1]; };
+      const yB = stY(T[0], T[1]), yT = stY(T[T.length - 1], T[T.length - 2]);
+      const gT = T.map(p => dH(p[0], p[1])), ch = T.map((p, i) => i === 0 ? yB - 0.2 + hgt : i === T.length - 1 ? yT - 0.2 + hgt : gT[i] + hgt);
+      // holgura bajo el vehículo a los dos lados de la línea: suben las torres intermedias (nunca las de estación) y, si no basta, se añade una torre
+      for (let it = 0, moved = true; moved && it < 80; it++) { moved = false;
+        for (let i = 0; i < T.length - 1; i++) { const a = T[i], b = T[i + 1], sp = cum[i + 1] - cum[i], nx_ = -(b[1] - a[1]) / (sp || 1), nz_ = (b[0] - a[0]) / (sp || 1), n = Math.max(2, Math.ceil(sp / 2));
+          let def = 0.05, u = -1;
+          for (let k = 1; k < n; k++) { const f = k / n, x = a[0] + (b[0] - a[0]) * f, z = a[1] + (b[1] - a[1]) * f, d = need + Math.max(dH(x + nx_ * side, z + nz_ * side), dH(x - nx_ * side, z - nz_ * side)) - (ch[i] * (1 - f) + ch[i + 1] * f - 4 * f * (1 - f) * sag(sp)); if (d > def) { def = d; u = f; } }
+          if (u < 0) continue;
+          const m0 = i > 0, m1 = i + 1 < T.length - 1, w0 = m0 ? 1 - u : 0, w1 = m1 ? u : 0, s2 = w0 * w0 + w1 * w1, d0 = s2 ? def * w0 / s2 : 0, d1 = s2 ? def * w1 / s2 : 0;
+          if ((s2 < 0.3 || ch[i] + d0 - gT[i] > 26 || ch[i + 1] + d1 - gT[i + 1] > 26) && sp >= 16) {
+            const f = Math.max(8 / sp, Math.min(1 - 8 / sp, u)), q = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], g = dH(q[0], q[1]);
+            T.splice(i + 1, 0, q); gT.splice(i + 1, 0, g); ch.splice(i + 1, 0, Math.max(g + need, ch[i] * (1 - f) + ch[i + 1] * f + def)); cum.splice(i + 1, 0, cum[i] + sp * f); moved = true; break; }
+          if (s2) { ch[i] += d0; ch[i + 1] += d1; moved = true; }
+        } }
+      L.T = T; L.cum = cum;
       const seg = s => { let i = 0; while (i < T.length - 2 && cum[i + 1] < s) i++; return i; };
       const at = s => { s = Math.max(0, Math.min(tot, s)); const i = seg(s), f = (s - cum[i]) / Math.max(1e-6, cum[i + 1] - cum[i]), dx = T[i + 1][0] - T[i][0], dz = T[i + 1][1] - T[i][1], dl = Math.hypot(dx, dz) || 1;
         const lx = type === 'percha' ? NL[i][0] * (1 - f) + NL[i + 1][0] * f : -dz / dl, lz = type === 'percha' ? NL[i][1] * (1 - f) + NL[i + 1][1] * f : dx / dl;   // lx, lz: lado de la línea (en la percha, normal con inglete en cada torre)
         return { x: T[i][0] + dx * f, z: T[i][1] + dz * f, ux: dx / dl, uz: dz / dl, yaw: Math.atan2(dx / dl, dz / dl), i, f, lx, lz }; };
-      // percha: el cable va recto entre torres (nodos del trazado) a altura variable, con una comba suave; sube lo justo para librar las lomas
+      // percha: el cable va recto entre torres (nodos del trazado) a altura variable, con una comba suave
       const NL = T.map((p, i) => { const dr = (a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1; return [dx / l, dz / l]; };
         const d1 = dr(T[Math.max(0, i - 1)], T[i === 0 ? 1 : i]), d2 = dr(T[i === T.length - 1 ? i - 1 : i], T[Math.min(T.length - 1, i + 1)]), n1 = [-d1[1], d1[0]], n2 = [-d2[1], d2[0]], k = 1 + n1[0] * n2[0] + n1[1] * n2[1];
         return [(n1[0] + n2[0]) / k, (n1[1] + n2[1]) / k]; });
-      const ch = T.map((p, i) => i === 0 ? L.platB.y + hgt - 0.2 : i === T.length - 1 ? L.platT.y + hgt - 0.2 : gT[i] + hgt + 0.3);
-      if (type === 'percha') for (let it = 0; it < 12; it++) for (let i = 0; i < T.length - 1; i++) { const sp = cum[i + 1] - cum[i];
-        for (let u = 0.1; u < 1; u += 0.1) { const x = T[i][0] + (T[i + 1][0] - T[i][0]) * u, z = T[i][1] + (T[i + 1][1] - T[i][1]) * u;
-          if (ch[i] * (1 - u) + ch[i + 1] * u - 4 * u * (1 - u) * pSag(sp) - dH(x, z) < 4.4) { if (i > 0) ch[i] += 0.4; if (i + 1 < T.length - 1) ch[i + 1] += 0.4; } } }
-      const cableY = s => { const q = at(s); if (type === 'percha') return ch[q.i] * (1 - q.f) + ch[q.i + 1] * q.f - 4 * q.f * (1 - q.f) * pSag(cum[q.i + 1] - cum[q.i]);
-        const span = cum[q.i + 1] - cum[q.i]; return (gT[q.i] + hT[q.i]) * (1 - q.f) + (gT[q.i + 1] + hT[q.i + 1]) * q.f - 4 * q.f * (1 - q.f) * Math.min(2.8, span * 0.014); };
+      const cableY = s => { const q = at(s); return ch[q.i] * (1 - q.f) + ch[q.i + 1] * q.f - 4 * q.f * (1 - q.f) * sag(cum[q.i + 1] - cum[q.i]); };
       const p0 = at(0), p1 = at(tot), yawB = p0.yaw, yawT = p1.yaw;
       if (real0 && SNOWC.ok) {   // Tres Puntas: huella compactada por donde sube el esquiador, paralela al cable (mismo pincel que las demás huellas)
         const line = (dl, wob, ph) => { const pts = []; for (let s = 2; s <= tot - 2; s += 1.5) { const q = at(s), o = gap + PL.off + dl + wob * Math.sin(s * 0.21 + ph) + wob * 0.6 * Math.sin(s * 0.067 + ph * 2); pts.push([q.x + q.lx * o, q.z + q.lz * o]); } return pts; };
@@ -6575,15 +6600,15 @@
         if (type === 'percha') { const a = T[i - 1], b = T[i], c = T[i + 1], u1 = [b[0] - a[0], b[1] - a[1]], u2 = [c[0] - b[0], c[1] - b[1]], l1 = Math.hypot(u1[0], u1[1]) || 1, l2 = Math.hypot(u2[0], u2[1]) || 1,
             ang = Math.acos(Math.max(-1, Math.min(1, (u1[0] * u2[0] + u1[1] * u2[1]) / (l1 * l2)))), yw = Math.atan2(u1[0] / l1 + u2[0] / l2, u1[1] / l1 + u2[1] / l2);
           perchTowerGeo(tg, tg2, b[0], b[1], gT[i], ch[i], yw, gap, ang > 0.17); continue; }   // torre de ángulo (poste doble) si el cable gira más de ~10°
-        const q = at(cum[i]), R = new THREE.Matrix4().makeRotationY(q.yaw), gy = gT[i] - 0.4, h = hT[i] + 0.6, rr = type === 'percha' ? [0.15, 0.24] : type === 'detach' ? [0.36, 0.58] : [0.28, 0.45];
+        const q = at(cum[i]), R = new THREE.Matrix4().makeRotationY(q.yaw), gy = gT[i] - 0.4, h = ch[i] - gT[i] + 0.9, rr = type === 'percha' ? [0.15, 0.24] : type === 'detach' ? [0.36, 0.58] : [0.28, 0.45];
         tg.push(new THREE.CylinderGeometry(rr[0], rr[1], h, 10).translate(T[i][0], gy + h / 2, T[i][1]));
         tg2.push(new THREE.CylinderGeometry(rr[1] * 1.12, rr[1] * 1.18, 3.4, 10).translate(T[i][0], gy + 1.7, T[i][1]));   // como en las fotos: la base de cada torre es roja-naranja
-        tg.push(new THREE.CylinderGeometry(0.21, 0.21, gap * 2 + 1.2, 10).rotateZ(Math.PI / 2).applyMatrix4(new THREE.Matrix4().makeRotationY(q.yaw + Math.PI / 2)).translate(T[i][0], gT[i] + hT[i] + 0.5, T[i][1]));
-        for (const sg of gs) for (const dd of (type === 'percha' ? [0] : [-0.8, 0, 0.8])) tg.push(new THREE.CylinderGeometry(0.2, 0.2, 0.1, 12).rotateZ(Math.PI / 2).translate(sg, 0, dd).applyMatrix4(R).translate(T[i][0], gT[i] + hT[i] + 0.05, T[i][1])); }
+        tg.push(new THREE.CylinderGeometry(0.21, 0.21, gap * 2 + 1.2, 10).rotateZ(Math.PI / 2).applyMatrix4(R).translate(T[i][0], ch[i] + 0.5, T[i][1]));
+        for (const sg of gs) for (const dd of (type === 'percha' ? [0] : [-0.8, 0, 0.8])) tg.push(new THREE.CylinderGeometry(0.2, 0.2, 0.1, 12).rotateZ(Math.PI / 2).translate(sg, 0, dd).applyMatrix4(R).translate(T[i][0], ch[i] - 0.24, T[i][1])); }
       if (type === 'percha') { for (let i = 0; i < T.length - 1; i++) { const sp = cum[i + 1] - cum[i], m = Math.max(4, Math.ceil(sp / 8));
         for (const sg of gs) { let prev = null; for (let k = 0; k <= m; k++) { const f = k / m, v = new V3(T[i][0] + (T[i + 1][0] - T[i][0]) * f + (NL[i][0] * (1 - f) + NL[i + 1][0] * f) * sg, ch[i] * (1 - f) + ch[i + 1] * f - 4 * f * (1 - f) * pSag(sp), T[i][1] + (T[i + 1][1] - T[i][1]) * f + (NL[i][1] * (1 - f) + NL[i + 1][1] * f) * sg); if (prev) cg.push(tubeGeo(prev, v, 0.045, 4)); prev = v; } } } }
-      const step = 10; if (type !== 'percha') for (let s = 0; s < tot; s += step) { const s2 = Math.min(tot, s + step), a = at(s), b = at(s2);
-        for (const sg of gs) { const sx = -a.uz, sz = a.ux; cg.push(tubeGeo(new V3(a.x + sx * sg, cableY(s), a.z + sz * sg), new V3(b.x + sx * sg, cableY(s2), b.z + sz * sg), 0.04, 4)); } }
+      if (type !== 'percha') for (let i = 0; i < T.length - 1; i++) { const sp = cum[i + 1] - cum[i], m = Math.max(1, Math.ceil(sp / 10)), a = T[i], b = T[i + 1], sx = -(b[1] - a[1]) / (sp || 1), sz = (b[0] - a[0]) / (sp || 1);   // el cable pasa justo por cada torre
+        for (const sg of gs) { let prev = null; for (let k = 0; k <= m; k++) { const f = k / m, v = new V3(a[0] + (b[0] - a[0]) * f + sx * sg, ch[i] * (1 - f) + ch[i + 1] * f - 4 * f * (1 - f) * sag(sp), a[1] + (b[1] - a[1]) * f + sz * sg); if (prev) cg.push(tubeGeo(prev, v, 0.04, 4)); prev = v; } } }
       const pm = liftMat(0x5c6470, 'steel'), cm = liftMat(0x1f262e, 'cable');
       if (tg.length) { const tw = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(tg), pm); tw.castShadow = true; DOM.group.add(tw); DOM.mats.push({ o: tw, styl: pm }); }
       if (tg2.length) { const om = type === 'percha' ? liftMat(0x8d9094, 'steel') : liftMat(0xd9472b, 'paint'), tb = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(tg2), om); DOM.group.add(tb); DOM.mats.push({ o: tb, styl: om }); }
@@ -6592,7 +6617,7 @@
         for (let i = 1; i < T.length - 1; i++) { o.position.set(T[i][0], gT[i] + 0.06, T[i][1]); o.scale.set(sz, 1, sz); o.updateMatrix(); im.setMatrixAt(i - 1, o.matrix); } im.frustumCulled = false; im.renderOrder = 1; DOM.group.add(im); DOM.mats.push({ o: im, styl: im.material }); }
       // estaciones
       for (const [pp, big, yaw] of [[p0, true, yawB], [p1, false, yawT + Math.PI]]) {
-        const st = domStation(type, big, gap, hgt, { custom: real0, vig: !big && real0 }), y = (big ? L.platB : L.platT).y;
+        const st = domStation(type, big, gap, hgt, { custom: real0, vig: !big && real0 }), y = big ? yB : yT;
         st.position.set(pp.x, y - 0.2, pp.z); st.rotation.y = yaw;
         st.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; DOM.mats.push({ o, styl: o.material }); } }); DOM.group.add(st);
         { const cs = contactShadow(st, yaw, 1.3); DOM.group.add(cs); DOM.mats.push({ o: cs, styl: cs.material }); }
@@ -6603,7 +6628,7 @@
       // vehículos
       const sp = { gondola: 36, detach: 30, fixed: 16, percha: 15 }[type], speed = LIFT_SPEED[type], NC = Math.max(4, Math.floor(tot / sp)) * 2;
       const parts = carParts(type, L.l.seats).map(p => { const m = liftMat(p.color, p.kind, p.map), im = new THREE.InstancedMesh(p.geo, m, NC); im.userData.pm = p.pm; im.castShadow = true; im.frustumCulled = false; DOM.group.add(im); DOM.mats.push({ o: im, styl: m }); return im; });
-      DOM.lifts.push(Object.assign(L, { at, cableY, gap, hgt, parts, NC, sp, speed, p0, p1, A0: { x: p0.x, z: p0.z }, B0: { x: p1.x, z: p1.z }, len: tot, yawB, yawT, altA: real0 ? 3210 : Math.round(gT[0] + DY0), altB: real0 ? 3670 : Math.round(gT[gT.length - 1] + DY0) }));   // Tres Puntas: 3210 → 3670 m (datos de skiresort.info)
+      DOM.lifts.push(Object.assign(L, { at, cableY, gap, hgt, yB, yT, parts, NC, sp, speed, p0, p1, A0: { x: p0.x, z: p0.z }, B0: { x: p1.x, z: p1.z }, len: tot, yawB, yawT, altA: real0 ? 3210 : Math.round(gT[0] + DY0), altB: real0 ? 3670 : Math.round(gT[gT.length - 1] + DY0) }));   // Tres Puntas: 3210 → 3670 m (datos de skiresort.info)
       await vnTick();
     }
     await vnYield('real: andariveles');
