@@ -7,6 +7,6 @@
 **Supuestos:** motriz arriba, colores gris/óxido de Tres Puntas.
 **Pendiente:** botón para los presets de hora (`__setTOD`); fases 1, 4 y 5 de `PLAN-MODELOS.md`.
 **Diseño (esta tanda):** el botón EMPEZAR del menú queda fijo abajo (antes se cortaba con 600 px de alto); el menú tiene margen para el crédito; la sección Controles es desplegable (cerrada por defecto, `<details>`).
-**Andariveles (rama de trabajo, sin fusionar):** F1-F6 hechas (circuito cerrado, cable en la rueda y holgura, sillas propias, asiento/embarque/bajada, choques, carrera igual).
+**Andariveles (en main, sin subir):** F1-F6 hechas (circuito cerrado, cable en la rueda y holgura, sillas propias, asiento/embarque/bajada, choques, carrera igual).
 **Siguiente paso:** probarlo con teclado y revisar; pendiente: silla en el andén queda ~6 m sobre la nieve.
 **Verificar:** `npm run check`; `npm run serve` (puerto 8791).
