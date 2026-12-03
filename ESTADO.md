@@ -6,6 +6,6 @@
 **Sin probar:** jugando con teclado, modo carrera de la percha, móvil, rendimiento, respaldo sin `EXT_blend_minmax`.
 **Supuestos:** motriz arriba, colores gris/óxido de Tres Puntas.
 **Pendiente:** botón para los presets de hora (`__setTOD`); fases 1, 4 y 5 de `PLAN-MODELOS.md`.
-**Diseño (esta tanda):** el botón EMPEZAR del menú queda fijo abajo (antes se cortaba con 600 px de alto); el menú tiene margen para el crédito.
+**Diseño (esta tanda):** el botón EMPEZAR del menú queda fijo abajo (antes se cortaba con 600 px de alto); el menú tiene margen para el crédito; la sección Controles es desplegable (cerrada por defecto, `<details>`).
 **Siguiente paso:** probar jugando fuera de pista (huella propia vs. por defecto) y decidir el push.
 **Verificar:** `npm run check`; `npm run serve` (puerto 8791).
