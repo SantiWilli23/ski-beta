@@ -6859,10 +6859,11 @@
   const vehTau = (L, i) => (((L.clock + i * L.period / L.NC) % L.period) + L.period) % L.period;
   function domBoard() {
     const L = domNearLift(DOM.p); if (!L || DOM.ride || DOM.p.air) return;
+    { const dx = DOM.p.x - L.A0.x, dz = DOM.p.z - L.A0.z; if (dx * L.p0.lx + dz * L.p0.lz < -(L.gap + 2.5) && Math.hypot(dx, dz) > 6) { domHint('Entra al andén por el lado de subida o por detrás de la estación', 4); return; } }   // por el lado de bajada no se sube
     // te toca el próximo vehículo real que llegue al punto de embarque (2 m delante de la rueda de abajo)
     const tauB = L.tauOf(2); let i = 0, w0 = 1e9; for (let k = 0; k < L.NC; k++) { const w = (tauB - vehTau(L, k) + L.period) % L.period; if (w < w0) { w0 = w; i = k; } }
     const dur = Math.max(14, Math.min(75, L.len / L.speed / 11)), total = L.tauOf(L.len - 2) - tauB;
-    DOM.ride = { L, i, t: 0, tr: 0, w0, c0: L.clock, tauB, total, k: Math.max(1, total / dur), on: false };
+    DOM.ride = { L, i, t: 0, tr: 0, w0, c0: L.clock, tauB, total, k: Math.max(1, total / dur), on: false, from: { x: DOM.p.x, z: DOM.p.z }, yaw: L.yawB, out: 0 };
     if (!(DOM.cp && DOM.cp.has(DOM.lifts.indexOf(L)))) SND.ui('cp'); (DOM.cp = DOM.cp || new Set()).add(DOM.lifts.indexOf(L)); DOM.cpLast = DOM.lifts.indexOf(L);   // checkpoint: la base del último andarivel que tomaste (el mapa permite volver)
     DOM.trk = null; domSave();
     document.body.classList.add('riding'); sndSync();
@@ -6891,11 +6892,22 @@
     Object.assign(p, { x: sp.x, z: sp.z, h: sp.h, v: 0, lean: 0, pivot: 0, wedge: 0, skid: 0, tuck: 0, fallT: 0, cam: null, air: false, vy: 0, yy: dH(sp.x, sp.z), spin: 0, jumpReq: 0, airT: 0 });
     DOM.trk = null; snapCam = true; SND.ui('tp'); domHint('De vuelta en la base · esquía hasta la Góndola y pulsa G para subir', 6);
   }
+  // llegada: te levantas y sales deslizando hasta pasada la estación
+  const domExit = L => ({ x: L.B0.x + L.p1.ux * 14 + L.p1.lx * (L.gap + 1.5), z: L.B0.z + L.p1.uz * 14 + L.p1.lz * (L.gap + 1.5) });
+  function domGetOff(R, dt) {
+    const L = R.L, s = skier.position; if (!R.off) { R.off = { x: s.x, y: s.y, z: s.z }; L.rate = 1; skiVis(true); balUI(false, 0); } R.on = false;
+    R.out += dt; const w = Math.min(1, R.out / 1.4), E = domExit(L), x = R.off.x + (E.x - R.off.x) * w * w * (2 - w), z = R.off.z + (E.z - R.off.z) * w * w * (2 - w), d = sm01(w / 0.6), y = R.off.y + (dH(x, z) - R.off.y) * d;
+    const yaw = Math.atan2(E.x - R.off.x, E.z - R.off.z); R.yaw += Math.atan2(Math.sin(yaw - R.yaw), Math.cos(yaw - R.yaw)) * (1 - Math.exp(-dt * 6));
+    skier.position.set(x, y, z); skier.rotation.set(0, R.yaw + Math.PI, 0);
+    domAnim(dt, { phase: 'ski', v: 3, speedK: 0.08, squat: Math.max(0, 0.5 - w), pt: R.t });
+    dv.a.set(x - L.p1.ux * 6 + L.p1.lx * 5, y + 2.6, z - L.p1.uz * 6 + L.p1.lz * 5); dv.a.y = Math.max(dv.a.y, dH(dv.a.x, dv.a.z) + 1.5); camera.position.lerp(dv.a, 1 - Math.exp(-dt * 5)); camera.up.set(0, 1, 0); camera.lookAt(x, y + 1, z); domBackground();
+    if (w >= 1) domEndRide();
+  }
   function domEndRide() {
     const R = DOM.ride; if (!R) return; skiVis(true); balUI(false, 0); DOM.ride = null; R.L.rate = 1; document.body.classList.remove('riding'); $('rideBox').classList.add('hide'); sndSync();
     // te bajas arriba, pasada la estación, mirando a la pista más cercana que sale de ahí
     const L = R.L; let best = null, bd = 1e9; for (const ru of DOM.runs) { const d = Math.hypot(ru.xs[0] - L.B0.x, ru.zs[0] - L.B0.z); if (d < bd) { bd = d; best = ru; } }
-    const hx = L.p1.ux, hz = L.p1.uz; Object.assign(DOM.p, { x: L.B0.x + hx * 16, z: L.B0.z + hz * 16, v: 1.5, effort: 0, cL: 0, cR: 0, fallT: 0, air: false, vy: 0, spin: 0 });
+    const hx = L.p1.ux, hz = L.p1.uz, E = domExit(L); Object.assign(DOM.p, { x: E.x, z: E.z, v: 3, effort: 0, cL: 0, cR: 0, fallT: 0, air: false, vy: 0, spin: 0 });
     DOM.p.yy = dH(DOM.p.x, DOM.p.z);
     DOM.p.h = best && bd < 450 ? Math.atan2(best.xs[Math.min(8, best.N)] - DOM.p.x, -(best.zs[Math.min(8, best.N)] - DOM.p.z)) : Math.atan2(hx, -hz); snapCam = true;
     domHint(best && bd < 450 && best.n ? `${best.n} · ${L.altB.toLocaleString('es-CL')} m` : L.altB.toLocaleString('es-CL') + ' m', 6);
@@ -7001,7 +7013,8 @@
   function domRide(dt, time) {
     const R = DOM.ride, L = R.L; R.t += dt;
     const g = L.clock - R.c0 - R.w0; R.on = g >= 0;
-    if (R.on) { R.tr += dt; L.rate = 1 + (R.k - 1) * Math.min(1, R.tr / 2.5) * Math.max(0, Math.min(1, (R.total - g) / (R.k * 1.5))); }
+    if (g >= R.total) { domGetOff(R, dt); return; }
+    if (R.on) { R.tr += dt; L.rate = 1 + (R.k - 1) * Math.max(0, Math.min(1, (R.tr - 0.8) / 2.5)) * Math.max(0, Math.min(1, (R.total - g) / (R.k * 1.5))); }
     const v = L.pose(L.uOf(R.on ? vehTau(L, R.i) : R.tauB)), s_ = g >= R.total ? L.len : Math.min(L.len, v.s), f = Math.max(0, Math.min(1, g / R.total)), e = s_ / L.len;
     const q = v.q, perch = L.type === 'percha', gond = L.type === 'gondola', sx = -q.uz, sz = q.ux;
     const pOff = perch ? PL.off : 0, cx_ = v.x + q.lx * pOff, cz_ = v.z + q.lz * pOff, gy = dH(cx_, cz_), cy = v.y;   // percha: el platillo va PL.off hacia afuera del cable
@@ -7023,9 +7036,17 @@
     if (perch) {   // el esquiador se desliza por el relieve: sigue la nieve bajo sus esquís, con algo de traqueteo
       py = gy; const gX = (dH(cx_ + 1, cz_) - dH(cx_ - 1, cz_)) / 2, gZ = (dH(cx_, cz_ + 1) - dH(cx_, cz_ - 1)) / 2, al = gX * q.ux + gZ * q.uz, la = gX * sx + gZ * sz;
       pitch = -Math.atan(al) * 0.9 + Math.sin(R.t * 9) * 0.015; roll = Math.atan(la) * 0.7 + Math.sin(R.t * 6.5 + 1) * 0.03 + (DIFF === 'real' ? balT * 0.4 : 0);
-    } else py = !R.on ? gy : gond ? cy - 3.1 : cy - 2.2;
-    skier.scale.set(1, 1, 1); skier.position.set(cx_, py, cz_); skier.rotation.order = 'YXZ'; skier.rotation.set(pitch, q.yaw + Math.PI, roll); flipG.rotation.set(0, 0, 0); flipG.position.y = 0.85;
-    const sit = !perch && R.on; domAnim(dt, perch ? { phase: 'ski', v: 2, speedK: 0.05, slope: 0, skate: 0, deep: 0.2, bump: Math.sin(R.t * 8) * 0.2, tuck: 0.1, lean: B_ && DIFF === 'real' ? balT : 0, skiL: B_ && DIFF === 'real' ? B_.dL * 0.35 : 0, skiR: B_ && DIFF === 'real' ? B_.dR * 0.35 : 0 } : { phase: 'idle', squat: sit ? 1 : 0, tuck: sit ? 1 : 0, pt: R.t });
+    } else py = !R.on ? gy : gond ? cy - GOND.floor : cy - CHAIR.seat - 0.4;
+    R.yaw += Math.atan2(Math.sin(v.yaw - R.yaw), Math.cos(v.yaw - R.yaw)) * (1 - Math.exp(-dt * 5));   // el rumbo gira suave en las torres de ángulo
+    const sit = !perch && !gond && R.on, slot = sit && L.l.seats % 2 === 0 ? 0.28 : 0;   // en sillas de plazas pares te sientas a un lado del centro
+    let px = cx_ + Math.cos(v.yaw) * slot, pz = cz_ - Math.sin(v.yaw) * slot;
+    skier.scale.set(1, 1, 1); skier.position.set(px, py, pz); skier.rotation.order = 'YXZ'; skier.rotation.set(pitch, R.yaw + Math.PI, roll); flipG.rotation.set(0, 0, 0); flipG.position.y = 0.85;
+    domAnim(dt, perch ? { phase: 'ski', v: 2, speedK: 0.05, slope: 0, skate: 0, deep: 0.2, bump: Math.sin(R.t * 8) * 0.2, tuck: 0.1, lean: B_ && DIFF === 'real' ? balT : 0, skiL: B_ && DIFF === 'real' ? B_.dL * 0.35 : 0, skiR: B_ && DIFF === 'real' ? B_.dR * 0.35 : 0 } : { phase: 'idle', squat: sit ? 1 : 0, tuck: sit ? 1 : 0, pt: R.t });
+    if (sit) { const bn = clBn(); if (bn && bn.Pelvis) { skier.updateMatrixWorld(true); bn.Pelvis.getWorldPosition(clV); py = cy - CHAIR.seat + 0.14 - (clV.y - skier.position.y); } }   // la altura de asiento sale del propio modelo: la pelvis queda sobre el asiento
+    const wb = R.on ? sm01(R.tr / 0.8) : 0;   // al andén y a esperar; cuando llega tu vehículo, te sientas en 0,8 s
+    if (!R.on) { const w = sm01(R.t / Math.max(0.5, Math.min(1.2, R.w0))); px = R.from.x + (px - R.from.x) * w; pz = R.from.z + (pz - R.from.z) * w; py = dH(px, pz); }
+    else if (wb < 1 && !perch) { const b = L.pose(L.uOf(R.tauB)), bx = b.x + Math.cos(b.yaw) * slot, bz = b.z - Math.sin(b.yaw) * slot; px = bx + (px - bx) * wb; pz = bz + (pz - bz) * wb; py = dH(bx, bz) + (py - dH(bx, bz)) * wb; }
+    skier.position.set(px, py, pz);
     if (perch) {   // arrastre: la cámara va en los pies, detrás y a poca altura, mirando las puntas de los esquís
       dv.a.set(cx_ - q.ux * 1.5, py + 0.75, cz_ - q.uz * 1.5); dv.a.y = Math.max(dv.a.y, dH(dv.a.x, dv.a.z) + 0.55);
       camera.position.copy(dv.a); camera.up.set(0, 1, 0); camera.lookAt(cx_ + q.ux * 3.2, py + 0.12, cz_ + q.uz * 3.2); camera.fov = 72; camera.updateProjectionMatrix();
@@ -7037,7 +7058,7 @@
     }
     sun.position.set(cx_, py, cz_).addScaledVector(SUN_DIR, 150); sun.target.position.set(cx_, py, cz_);
     domBackground(); setAlt(Math.round(L.altA + (L.altB - L.altA) * e).toLocaleString('es-CL') + ' m s. n. m.'); $('rideBar').style.width = (f * 100) + '%';
-    hintEl.classList.remove('on'); if (g >= R.total) domEndRide();
+    hintEl.classList.remove('on');
   }
   // ---------- NAVEGACIÓN: mapa pequeño, mapa grande (M), guía de ruta ----------
   const NAV = { dest: null, route: null, tNext: 0, wp: null, text: '' };
