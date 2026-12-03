@@ -4169,10 +4169,31 @@
   const PL = { off: 0.3, top: 0.7, ret: 1.0, crotch: 0.95 };
   // silla: asiento a CHAIR.seat bajo el cable y reposapiés CHAIR.foot bajo el asiento; góndola: piso de la cabina a GOND.floor bajo el cable
   const CHAIR = { seat: 3.0, foot: 0.55 }, GOND = { floor: 2.8 };
-  // pose de las piezas de una percha que lleva un esquiador: la barra (pm 'bar') se alarga hasta la entrepierna y el platillo (pm 'plat') cuelga del final
-  function plPose(car, drop) {
-    const lb = Math.max(0.4, drop - PL.top);
-    for (const m of car.children) { const pm = m.userData.pm; if (pm === 'bar') { m.position.y = -PL.top; m.scale.y = lb; } else if (pm === 'plat') m.position.y = -PL.top - lb; }
+  // circuito cerrado de un andarivel de carrera (como en el dominio): u ∈ [0, 2·largo + 2π·gap) sube por un cable, media vuelta arriba, baja y media vuelta abajo.
+  // at(s) da el eje de la línea a s metros desde abajo: { x, y, z, ux, uz (subiendo), lx, lz (hacia el cable de subida) }
+  function liftLoop(len, gap, at, speed, vMin, N) {
+    const TURN = Math.PI * gap, PU = 2 * len + 2 * TURN;
+    const pose = u => { u = ((u % PU) + PU) % PU; const up = u < len, top = !up && u < len + TURN, down = !up && !top && u < 2 * len + TURN;
+      if (up || down) { const s = up ? u : len - (u - len - TURN), q = at(s), sg = up ? gap : -gap; return { s, x: q.x + q.lx * sg, y: q.y, z: q.z + q.lz * sg, yaw: Math.atan2(q.ux, q.uz) + (up ? 0 : Math.PI), q }; }
+      const s = top ? len : 0, q = at(s), a = (top ? u - len : u - 2 * len - TURN) / gap, sg = top ? 1 : -1, c = Math.cos(a), n = Math.sin(a);
+      return { s, x: q.x + sg * (q.lx * gap * c + q.ux * gap * n), y: q.y, z: q.z + sg * (q.lz * gap * c + q.uz * gap * n), yaw: Math.atan2(sg * (q.ux * c - q.lx * n), sg * (q.uz * c - q.lz * n)), q }; };
+    const vel = u => { const d = u < len ? Math.min(u, len - u) : u < len + TURN || u >= 2 * len + TURN ? 0 : Math.min(u - len - TURN, 2 * len + TURN - u); return vMin + (speed - vMin) * smr(5, 28, d); };
+    const NU = Math.ceil(PU / 0.5), du = PU / NU, tt = new Float64Array(NU + 1); for (let k = 0; k < NU; k++) tt[k + 1] = tt[k] + du / vel((k + 0.5) * du);
+    const period = tt[NU], tauOf = u => { const f = Math.max(0, Math.min(NU - 1e-6, u / du)), k = Math.floor(f); return tt[k] + (tt[k + 1] - tt[k]) * (f - k); };
+    const uOf = t => { t = ((t % period) + period) % period; let a = 0, b = NU; while (b - a > 1) { const m = (a + b) >> 1; if (tt[m] <= t) a = m; else b = m; } return (a + (t - tt[a]) / (tt[a + 1] - tt[a])) * du; };
+    const L = { len, gap, N, at, pose, uOf, tauOf, period, clock: 0, rate: 1, tPrev: null, mine: -1,
+      tick(time) { if (L.tPrev != null) L.clock += Math.max(0, Math.min(0.25, time - L.tPrev)) * L.rate; L.tPrev = time; },
+      tau: i => (((L.clock + i * period / N) % period) + period) % period };
+    return L;
+  }
+  // extremo de un andarivel de carrera: el cable da media vuelta en una rueda propia con su mástil (sg: 1 arriba, -1 abajo)
+  function liftEnd(tg, cg, q, gap, sg) {
+    const p = a => new V3(q.x + q.lx * gap * Math.cos(a) + sg * q.ux * gap * Math.sin(a), q.y, q.z + q.lz * gap * Math.cos(a) + sg * q.uz * gap * Math.sin(a));
+    for (let k = 0; k < 12; k++) cg.push(tubeGeo(p(k * Math.PI / 12), p((k + 1) * Math.PI / 12), 0.04, 4));
+    const gy = bank(q.x, q.z) - 0.4, h = Math.max(0.5, q.y - 0.12 - gy);
+    tg.push(new THREE.TorusGeometry(gap - 0.06, 0.07, 8, 32).rotateX(Math.PI / 2).translate(q.x, q.y - 0.12, q.z),
+      new THREE.BoxGeometry(2 * gap - 0.1, 0.08, 0.16).translate(q.x, q.y - 0.14, q.z), new THREE.BoxGeometry(0.16, 0.08, 2 * gap - 0.1).translate(q.x, q.y - 0.14, q.z),
+      new THREE.CylinderGeometry(0.16, 0.22, h, 10).translate(q.x, gy + h / 2, q.z));
   }
   // torre de teleski (Poma J-bar): poste tubular cónico sobre zapata de hormigón, cabezal con una viga y, por cada línea, un balancín con rodillos
   // (2; en las torres de ángulo, 3 y poste doble con arriostre). Se dibuja en coordenadas locales: z = rumbo del cable, x = a lo ancho.
@@ -4317,7 +4338,7 @@
   // altura del cable: sigue la ladera por la que va el telesilla (cada 20 m, interpolada)
   const liftYTab = new Map();
   const liftYAt = zz => { const k = Math.round(zz / 20) * 20; if (!liftYTab.has(k)) liftYTab.set(k, bank(liftX(k), k) + (PERCHA ? 5.2 : 9.5)); return liftYTab.get(k); };
-  const LG = PERCHA ? 1.0 : 1.5;   // medio ancho entre las dos líneas de cable (percha: ~2 m entre subida y retorno)
+  const LG = PERCHA ? 1.0 : 1.95;   // medio ancho entre las dos líneas de cable (percha: ~2 m entre subida y retorno)
   // percha (teleski): torres cada ~60 m; el cable va recto entre ellas (a altura variable, con una comba suave) y se alza lo justo para librar las lomas
   const pSag = sp => Math.min(1.6, sp * 0.014), PT = [];
   if (PERCHA && HAS_LIFT) {
@@ -4333,24 +4354,25 @@
     const pm = liftMat(0x4b5563, 'steel');
     const cm = liftMat(0x1f2937, 'cable');
     const towerGeos = [], cableGeos = [], concGeos = [], m4 = new THREE.Matrix4();
-    if (PERCHA) for (let k = 1; k < PT.length - 1; k++) perchTowerGeo(towerGeos, concGeos, liftX(PT[k].z), PT[k].z, PT[k].gy, PT[k].ch, trackHeading(PT[k].z), LG, false);
+    if (PERCHA) for (let k = 1; k < PT.length - 1; k++) perchTowerGeo(towerGeos, concGeos, liftX(PT[k].z), PT[k].z, PT[k].gy, PT[k].ch, Math.atan(cxd(PT[k].z)), LG, false);
     for (let z = 50; HAS_LIFT && z > -LENGTH - 90; z -= (PERCHA ? 10 : 20)) {
       const lx = liftX(z), ly = liftY(z);
       if (!PERCHA && ((Math.round(z) % 100) + 100) % 100 === 10) {   // Andes Express: una torre cada ~100 m (13 en la bajada)
-        const gy = bank(lx, z) - 0.5, h = ly + 0.6 - gy, R = m4.makeRotationY(trackHeading(z));
+        const gy = bank(lx, z) - 0.5, h = ly + 0.6 - gy, R = m4.makeRotationY(Math.atan(cxd(z)));
         const tr = CAR_T === 'detach' ? [0.36, 0.58] : PERCHA ? [0.15, 0.24] : [0.26, 0.42];
         towerGeos.push(new THREE.CylinderGeometry(tr[0], tr[1], h, 10).translate(lx, gy + h / 2, z));
-        for (const sx of [-1.5, 1.5]) for (const dz of (PERCHA ? [0] : [-0.8, 0, 0.8]))   // ruedas (poleas) por donde pasa el cable
-          towerGeos.push(new THREE.CylinderGeometry(0.2, 0.2, 0.1, 12).rotateZ(Math.PI / 2).translate(sx, 0, dz).applyMatrix4(R).translate(lx, ly + 0.05, z));
+        for (const sx of [-LG, LG]) for (const dz of (PERCHA ? [0] : [-0.8, 0, 0.8]))   // ruedas (poleas) bajo el cable
+          towerGeos.push(new THREE.CylinderGeometry(0.2, 0.2, 0.1, 12).rotateZ(Math.PI / 2).translate(sx, 0, dz).applyMatrix4(R).translate(lx, ly - 0.24, z));
         towerGeos.push(new THREE.CylinderGeometry(0.9, 0.9, 0.5, 10).translate(lx, gy + 0.2, z));                       // zapata
-        towerGeos.push(new THREE.BoxGeometry(4.2, 0.35, 0.45).applyMatrix4(R).translate(lx, ly + 0.5, z));               // cruceta
-        for (const sx of [-1.5, 1.5]) towerGeos.push(new THREE.BoxGeometry(0.5, 0.3, 2.4).applyMatrix4(new THREE.Matrix4().makeRotationY(trackHeading(z)).multiply(new THREE.Matrix4().makeTranslation(sx, 0, 0))).translate(lx, ly + 0.2, z));   // balancines
+        towerGeos.push(new THREE.BoxGeometry(2 * LG + 1.2, 0.35, 0.45).applyMatrix4(R).translate(lx, ly + 0.5, z));               // cruceta
+        for (const sx of [-LG, LG]) towerGeos.push(new THREE.BoxGeometry(0.5, 0.3, 2.4).applyMatrix4(new THREE.Matrix4().makeRotationY(Math.atan(cxd(z))).multiply(new THREE.Matrix4().makeTranslation(sx, 0, 0))).translate(lx, ly - 0.5, z));   // balancines
         towerGeos.push(new THREE.BoxGeometry(0.08, h * 0.9, 0.35).translate(0.42, 0, 0).applyMatrix4(R).translate(lx, gy + h * 0.47, z)); // escalerilla
       }
       // tramos de cable de 20 m que siguen la curva y la pendiente (todos en una sola malla)
-      const z2 = z - (PERCHA ? 10 : 20), lx2 = liftX(z2), ly2 = liftY(z2);
-      for (const dx of [-LG, LG]) cableGeos.push(tubeGeo(new V3(lx + dx, ly, z), new V3(lx2 + dx, ly2, z2), 0.04, 4));
+      for (let a = z; a > Math.max(z - (PERCHA ? 10 : 20), -LENGTH - 90) + 1e-6; a -= 10) { const b = Math.max(a - 10, -LENGTH - 90);
+        for (const dx of [-LG, LG]) cableGeos.push(tubeGeo(new V3(liftX(a) + dx, liftY(a), a), new V3(liftX(b) + dx, liftY(b), b), 0.04, 4)); }
     }
+    if (HAS_LIFT) for (const [z, sg] of [[50, 1], [-LENGTH - 90, -1]]) liftEnd(towerGeos, cableGeos, { x: liftX(z), y: liftY(z), z, ux: 0, uz: 1, lx: 1, lz: 0 }, LG, sg);
     if (towerGeos.length) {
       const towers = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(towerGeos), pm); towers.castShadow = true;
       world.add(towers, new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(cableGeos), cm));
@@ -4361,18 +4383,22 @@
   const chairParts = carParts(CAR_T, CAR_SEATS).map(p => { const im = new THREE.InstancedMesh(p.geo, liftMat(p.color, p.kind, p.map), NCH * 2); im.userData.pm = p.pm; return im; });
   chairParts.forEach(m => { m.frustumCulled = false; m.castShadow = true; world.add(m); });
   const d2 = new THREE.Object3D();
+  // línea de carrera: s = 0 abajo (z = -LENGTH-90) y sube hacia +z; percha: la subida va por -x, así el brazo (que sale hacia -x local) queda hacia afuera
+  const RLINE = HAS_LIFT ? (() => { const sp = PERCHA ? 3 : 4;
+    return liftLoop(LSPAN, LG, s => { const z = -LENGTH - 90 + s, d = s <= 0 || s >= LSPAN ? 0 : cxd(z), n = Math.hypot(d, 1); return { x: liftX(z), y: liftY(z), z, ux: d / n, uz: 1 / n, lx: PERCHA ? -1 : 1, lz: 0 }; },
+      sp, CAR_T === 'detach' ? 0.45 : CAR_T === 'gondola' ? 0.55 : sp, NCH * 2); })() : null;
   function updateLift(time) {
+    if (!RLINE) return; RLINE.tick(time);
     for (let i = 0; i < NCH * 2; i++) {
-      const up = i % 2 === 0, off = ((i >> 1) / NCH) * LSPAN, k = (off + time * (PERCHA ? 3 : 4)) % LSPAN;   // percha: 3 m/s (Poma J-bar)
-      const z = up ? -LENGTH - 90 + k : 50 - k;
-      const cy = liftY(z);
-      d2.position.set(liftX(z) + (PERCHA ? (up ? -LG : LG) : (up ? 1.5 : -1.5)), cy, z);   // percha: la subida va por -x, así el brazo (que sale hacia -x local) queda hacia afuera
-      if (PERCHA) {   // sin silla ni balanceo: pinza y brazo con el cable; la barra va recogida (el esquiador que sube lleva la suya, extendida)
-        d2.rotation.set(0, (up ? 0 : Math.PI) + trackHeading(z), 0); d2.scale.set(1, 1, 1);
-        for (const m of chairParts) { const pm = m.userData.pm; d2.position.y = pm === 'bar' ? cy - PL.top : pm === 'plat' ? cy - PL.top - PL.ret : cy; d2.scale.y = pm === 'bar' ? PL.ret : 1; d2.updateMatrix(); m.setMatrixAt(i, d2.matrix); }
+      const v = RLINE.pose(RLINE.uOf(RLINE.tau(i))), cy = v.y, mine = RLINE.mine === i;
+      d2.position.set(v.x, cy, v.z);
+      if (PERCHA) {   // sin silla ni balanceo: pinza y brazo con el cable; la barra va recogida (la que llevas se alarga hasta la entrepierna)
+        d2.rotation.set(0, v.yaw, 0); d2.scale.set(1, 1, 1);
+        const lb = mine ? Math.max(0.4, cy - (bank(v.x + v.q.lx * PL.off, v.z) + PL.crotch) - PL.top) : PL.ret;
+        for (const m of chairParts) { const pm = m.userData.pm; d2.position.y = pm === 'bar' ? cy - PL.top : pm === 'plat' ? cy - PL.top - lb : cy; d2.scale.y = pm === 'bar' ? lb : 1; d2.updateMatrix(); m.setMatrixAt(i, d2.matrix); }
         d2.scale.y = 1; continue;
       }
-      d2.rotation.set(0, (up ? 0 : Math.PI) + trackHeading(z), Math.sin(time * 1.3 + i) * 0.04);
+      d2.rotation.set(0, v.yaw, mine ? 0 : Math.sin(time * 1.3 + i) * 0.04);
       d2.updateMatrix();
       chairParts.forEach(m => m.setMatrixAt(i, d2.matrix));
     }
@@ -4499,15 +4525,24 @@
     for (let t = 0; t <= LEN; t += step) { const p = gp(t); pts.push(p); }
     // el cable va recto entre torres (cada ~100 m) colgando un poco: catenaria simple
     const towers = []; for (let t = 0; t <= LEN; t += 95) towers.push(t);
+    if (towers[towers.length - 1] < LEN) towers.push(LEN);   // abajo también termina a la altura de embarque
+    const th = towers.map(t => t === 0 || t === LEN ? 7 : 12), side = new V3(-dir.z, 0, dir.x);
     const topY = t => { let i = 0; while (i < towers.length - 2 && towers[i + 1] < t) i++; const a = towers[i], b = towers[i + 1], f = (t - a) / (b - a);
-      const ya = gp(a).y + (i === 0 ? 7 : 12), yb = gp(b).y + 12; return ya + (yb - ya) * f - 1.4 * 4 * f * (1 - f); };
+      const ya = gp(a).y + th[i], yb = gp(b).y + th[i + 1]; return ya + (yb - ya) * f - 1.4 * 4 * f * (1 - f); };
+    // holgura: bajo la cabina (2,92 m) quedan al menos 1,5 m a ambos lados; se sube la torre vecina o se añade una en el punto peor
+    for (let it = 0; it < 60; it++) { let worst = 0, wt = 0, wy = 0;
+      for (let t = 8; t <= LEN - 8; t++) { const p = gp(t); let g = -1e9; for (const o of [-3.66, -2.4, -1.14, 1.14, 2.4, 3.66]) g = Math.max(g, bank(p.x + side.x * o, p.z + side.z * o)); const d = g + 4.42 - topY(t); if (d > worst) { worst = d; wt = t; wy = g + 4.62 - p.y; } }
+      if (!worst) break;
+      let i = 0; while (i < towers.length - 2 && towers[i + 1] < wt) i++;
+      const k = wt - towers[i] < 8 && i > 0 ? i : towers[i + 1] - wt < 8 && i + 1 < towers.length - 1 ? i + 1 : -1;
+      if (k >= 0) th[k] += worst + 0.2; else { towers.splice(i + 1, 0, wt); th.splice(i + 1, 0, Math.max(7, wy + 1.4)); } }
     const pm = liftMat(0x5c6470, 'steel'), cm = liftMat(0x20262e, 'cable');
     const tg = [], cg = [];
-    for (let k = 1; k < towers.length; k++) { const p = gp(towers[k]), h = topY(towers[k]) + 0.8 - p.y;
+    for (let k = 1; k < towers.length - 1; k++) { const p = gp(towers[k]), h = topY(towers[k]) + 0.8 - p.y;
       tg.push(new THREE.CylinderGeometry(0.3, 0.5, h, 8).translate(p.x, p.y + h / 2, p.z), new THREE.BoxGeometry(5.6, 0.35, 0.5).rotateY(Math.atan2(dir.x, dir.z) + Math.PI / 2).translate(p.x, p.y + h, p.z)); }
-    const side = new V3(-dir.z, 0, dir.x);
     for (let t = 0; t < LEN; t += 10) for (const sg of [-2.4, 2.4]) {
       const a = gp(t), b = gp(t + 10); cg.push(tubeGeo(new V3(a.x + side.x * sg, topY(t), a.z + side.z * sg), new V3(b.x + side.x * sg, topY(t + 10), b.z + side.z * sg), 0.035, 4)); }
+    for (const [t, sg] of [[0, 1], [LEN, -1]]) liftEnd(tg, cg, { x: gp(t).x, y: topY(t), z: gp(t).z, ux: -dir.x, uz: -dir.z, lx: -side.x, lz: -side.z }, 2.4, sg);
     // estaciones: la de arriba (Bajo Zero) al lado de la meta
     const st = new THREE.Group(), stM = new THREE.MeshLambertMaterial({ color: 0xd9dde3 }), glassM = new THREE.MeshLambertMaterial({ color: 0x334155 });
     const body = new THREE.Mesh(new THREE.BoxGeometry(12, 6, 16), stM); body.position.y = 3;
@@ -4520,12 +4555,14 @@
     const NC = Math.floor(LEN / 36) * 2;
     const cabParts = carParts('gondola').map(p => new THREE.InstancedMesh(p.geo, liftMat(p.color, p.kind, p.map), NC));
     cabParts.forEach(m => { m.castShadow = true; m.frustumCulled = false; world.add(m); });
-    const o3 = new THREE.Object3D(), yaw = Math.atan2(dir.x, dir.z);
-    VN_GONDOLA = { gp, topY, LEN, side, dir, yaw };
+    const o3 = new THREE.Object3D();
+    const ln = liftLoop(LEN, 2.4, s => { const t = LEN - s, p = gp(t); return { x: p.x, y: topY(t), z: p.z, ux: -dir.x, uz: -dir.z, lx: -side.x, lz: -side.z }; }, 5, 0.55, NC);
+    VN_GONDOLA = { gp, topY, LEN, side, dir, ln };
     vnUpd.push(time => {
+      ln.tick(time);
       for (let i = 0; i < NC; i++) {
-        const down = i % 2 === 0, k = ((time * 5 + (i >> 1) * 36) % LEN), t = down ? k : LEN - k, sg = down ? 2.4 : -2.4, p = gp(t);
-        o3.position.set(p.x + side.x * sg, topY(t), p.z + side.z * sg); o3.rotation.set(0, yaw, 0); o3.updateMatrix();
+        const v = ln.pose(ln.uOf(ln.tau(i)));
+        o3.position.set(v.x, v.y, v.z); o3.rotation.set(0, v.yaw, 0); o3.updateMatrix();
         cabParts.forEach(m => m.setMatrixAt(i, o3.matrix));
       }
       cabParts.forEach(m => { m.instanceMatrix.needsUpdate = true; });
@@ -4861,7 +4898,6 @@
         s.o.instanceColor.needsUpdate = true;
       }
     }
-    rideCar.children.forEach(m => { const styl = m.userData.styl; m.material = real ? toReal(styl) : styl; });   // cambio de estilo a mitad de un viaje
     if (trail.instanceColor) { for (let i = 0; i < TR; i++) if (trailK[i] > 0) trailColor(i); trail.instanceColor.needsUpdate = true; }
     LANES.forEach(l => { l.m.material.opacity = l.opacity * (real ? 1.8 : 1); });
     sharedTex.forEach(tx => { tx.encoding = real ? THREE.sRGBEncoding : THREE.LinearEncoding; tx.needsUpdate = true; });
@@ -5702,60 +5738,71 @@
     bloom = new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.22, 0.4, 0.985); composer.addPass(bloom);
   }
   // ---------- SUBIDA EN ANDARIVEL (animación en 3D) ----------
-  // el esquiador va sentado en la silla (o de pie en la cabina, o arrastrado por la percha) desde la base hasta arriba;
+  // el esquiador va sentado en la silla (o de pie en la cabina, o arrastrado por la percha) desde la base hasta arriba, en un vehículo real de la línea;
   // la cámara lo acompaña de lado y un poco por detrás. Espacio salta la subida.
   let RIDE = null;
-  const rideCar = new THREE.Group(); rideCar.visible = false; world.add(rideCar);
   function startRide(l) {
-    const gond = l.type === 'gondola';
-    if (gond && !VN_GONDOLA) { vnOpen(); vnRide(l); return; }
+    const gond = l.type === 'gondola', ln = gond ? VN_GONDOLA && VN_GONDOLA.ln : RLINE;
+    if (!ln) { vnOpen(); vnRide(l); return; }
     const speed = { gondola: 5, detach: 5, fixed: 2.3, percha: 3 }[l.type] || 4;
-    RIDE = { l, t: 0, gond, z0: -LENGTH - 80, z1: 40, dur: Math.max(16, Math.min(30, l.len / speed * 0.11)) };
-    while (rideCar.children.length) rideCar.remove(rideCar.children[0]);
-    for (const p of carParts(l.type, l.seats || 4)) { const m = new THREE.Mesh(p.geo, liftMat(p.color, p.kind, p.map)); m.userData.styl = m.material; m.userData.pm = p.pm; m.castShadow = true; rideCar.add(m); }
-    if (MODE === 'real') rideCar.children.forEach(m => { m.material = toReal(m.material); });
-    rideCar.visible = true; state = 'ride'; document.body.classList.add('riding'); setPlaying(false); VN.open = false; VN.node = l.from;
+    // te toca el próximo vehículo que llegue al punto de embarque (2 m delante de la rueda de abajo); el reloj de toda la línea se acelera durante el viaje
+    const tauB = ln.tauOf(2); let i = 0, w0 = 1e9; for (let k = 0; k < ln.N; k++) { const w = (tauB - ln.tau(k) + ln.period) % ln.period; if (w < w0) { w0 = w; i = k; } }
+    const dur = Math.max(16, Math.min(30, l.len / speed * 0.11)), total = ln.tauOf(ln.len - 2) - tauB;
+    RIDE = { l, ln, gond, i, t: 0, tr: 0, w0, c0: ln.clock, tauB, total, k: Math.max(1, total / dur), on: false, yaw: ln.pose(2).yaw, out: 0 };
+    state = 'ride'; document.body.classList.add('riding'); setPlaying(false); VN.open = false; VN.node = l.from;
     ['msg', 'results', 'vnMap', 'count'].forEach(id => $(id).classList.add('hide')); $('count').textContent = '';
     $('rideBox').classList.remove('hide'); $('rideT').textContent = 'Subiendo en ' + l.n;
     $('rideS').textContent = `${l.k} · ${l.len.toLocaleString('es-CL')} m · de ${VN_NODES[l.from].n} a ${VN_NODES[l.to].n} · Espacio: saltar`;
     Object.assign(FALL, { t: 0, dur: 0, kind: '' }); flipG.rotation.set(0, 0, 0); flipG.position.y = 0.85;
   }
   function endRide() {
-    if (!RIDE) return; const l = RIDE.l; RIDE = null;
-    rideCar.visible = false; document.body.classList.remove('riding'); $('rideBox').classList.add('hide'); $('count').classList.remove('hide');
+    if (!RIDE) return; const R = RIDE, l = R.l; RIDE = null; R.ln.rate = 1; R.ln.mine = -1; skiVis(true);
+    document.body.classList.remove('riding'); $('rideBox').classList.add('hide'); $('count').classList.remove('hide');
     state = 'ready'; VN.node = l.to; snapCam = true; reset(false); vnOpen();
   }
-  const rideV = new THREE.Vector3(), rideTrav = new THREE.Vector3(), rideSide = new THREE.Vector3();
+  const rideV = new THREE.Vector3(), rideTrav = new THREE.Vector3(), rideSide = new THREE.Vector3(), ridePv = new THREE.Vector3();
   function rideStep(dt) {
-    const R = RIDE, time = performance.now() / 1000; R.t += dt;
-    const f = Math.min(1, R.t / R.dur), e = f < 0.06 ? f * f / 0.12 : f > 0.94 ? 1 - (1 - f) * (1 - f) / 0.12 : f;   // arranca y llega suave
-    let yaw, py;
-    if (R.gond) {
-      const G = VN_GONDOLA, tt = G.LEN * (1 - e), p = G.gp(tt);
-      rideV.set(p.x - G.side.x * 2.4, G.topY(tt), p.z - G.side.z * 2.4); yaw = G.yaw; rideTrav.set(-G.dir.x, 0, -G.dir.z);
-      py = rideV.y - 3.34;
-    } else {
-      const z = R.z0 + (R.z1 - R.z0) * e, pch = R.l.type === 'percha', x = liftX(z) + (pch ? -LG : 1.5);
-      rideV.set(x, liftY(z), z); yaw = trackHeading(z); rideTrav.set(Math.sin(yaw), 0, 1).normalize();
-      // silla: el esquiador baja al asiento del modelo de Tripo (1,3 m bajo el cable); arrastre: pisa el terreno con un leve balanceo
-      py = pch ? bank(x - PL.off, z) + 0.03 * Math.sin(R.t * 5.1) : rideV.y - 2.2 - 1.3;
+    const R = RIDE, L = R.ln, time = performance.now() / 1000; R.t += dt;
+    L.clock += dt * L.rate; L.tPrev = time;
+    const g = L.clock - R.c0 - R.w0, out = g >= R.total, pch = !R.gond && R.l.type === 'percha';
+    R.on = g >= 0 && !out;
+    if (R.on) { R.tr += dt; L.rate = 1 + (R.k - 1) * Math.max(0, Math.min(1, (R.tr - 0.8) / 2.5)) * Math.max(0, Math.min(1, (R.total - g) / (R.k * 1.5))); }
+    L.mine = R.on ? R.i : -1;
+    const f = Math.max(0, Math.min(1, g / R.total)), chair = !R.gond && !pch, sit = chair && R.on, slot = sit && (R.l.seats || 4) % 2 === 0 ? 0.28 : 0;
+    let px, py, pz, q;
+    if (!out) {
+      const v = L.pose(L.uOf(R.on ? L.tau(R.i) : R.tauB)); q = v.q;
+      const bx = v.x + (pch ? q.lx * PL.off : Math.cos(v.yaw) * slot), bz = v.z + (pch ? q.lz * PL.off : -Math.sin(v.yaw) * slot);   // percha: el platillo va PL.off hacia afuera del cable
+      px = bx; pz = bz; rideV.set(v.x, v.y, v.z);
+      py = pch ? bank(px, pz) + 0.03 * Math.sin(R.t * 5.1) : R.gond ? v.y - GOND.floor : v.y - CHAIR.seat - 0.4;
+      R.yaw += Math.atan2(Math.sin(v.yaw - R.yaw), Math.cos(v.yaw - R.yaw)) * (1 - Math.exp(-dt * 5));
+      if (R.gond && R.on && !R.sk) { R.sk = 1; skiVis(false); }   // en la cabina los esquís van guardados afuera
+    } else {   // llegada: te levantas y sales deslizando hasta pasada la estación
+      q = L.at(L.len);
+      if (!R.off) { R.off = { x: skier.position.x, y: skier.position.y, z: skier.position.z }; L.rate = 1; skiVis(true); }
+      R.out += dt; const w = Math.min(1, R.out / 1.4), side = L.gap + (R.gond ? 6 : 1.5), fw = R.gond ? 3 : 14;
+      const ex = q.x + q.ux * fw + q.lx * side, ez = q.z + q.uz * fw + q.lz * side, m = w * w * (2 - w);
+      px = R.off.x + (ex - R.off.x) * m; pz = R.off.z + (ez - R.off.z) * m; py = R.off.y + (bank(px, pz) - R.off.y) * sm01(w / 0.6);
+      const yaw = Math.atan2(ex - R.off.x, ez - R.off.z); R.yaw += Math.atan2(Math.sin(yaw - R.yaw), Math.cos(yaw - R.yaw)) * (1 - Math.exp(-dt * 6));
+      rideV.set(px, py + 3, pz);
     }
-    const pchR = !R.gond && R.l.type === 'percha', offX = pchR ? -PL.off : 0;   // el platillo va PL.off hacia afuera del cable: el esquiador lo sigue
-    if (pchR) plPose(rideCar, rideV.y - (py + PL.crotch));   // la barra se alarga hasta la entrepierna
-    rideCar.position.copy(rideV); rideCar.rotation.set(0, yaw, pchR ? 0 : Math.sin(time * 1.3) * 0.03);
-    skier.position.set(rideV.x + offX, py, rideV.z);
-    // subida a bordo: los primeros 2,2 s el esquiador viene desde el suelo, unos metros atrás, y se sube al asiento o toma la percha
-    const bi = 1 - smr(0, 2.2, R.t);
-    if (bi > 0 && !R.gond) { skier.position.x -= rideTrav.x * 4 * bi; skier.position.z -= rideTrav.z * 4 * bi; skier.position.y = bank(skier.position.x, skier.position.z) * bi + py * (1 - bi); }
-    skier.rotation.order = 'YXZ'; skier.rotation.set(R.l.type === 'percha' ? 0.12 : 0, yaw + Math.PI, 0);
-    P.x = rideV.x + offX; P.y = py; P.z = rideV.z; P.v = 0;
-    const anim = MODE === 'real' && skierAnimReal ? skierAnimReal : skierAnim, sit = !R.gond && R.l.type !== 'percha';
-    if (anim) anim.update(dt, { turn: 0, speedK: 0, v: 0, brake: false, fall: 0, hrel: 0, squat: sit ? 1 : 0, fallPhase: '', prof: SKIN.anim, phase: 'idle', pt: R.t,
-      fallStyle: '', skiL: 0, skiR: 0, wL: 0.5, wR: 0.5, lean: 0, tuck: sit ? 1 : 0, air: 0, grab: 0, bal: 0, fore: R.l.type === 'percha' ? -0.4 : 0, slope: 0, skate: 0, deep: 0, bump: 0, comp: 0 });
+    skier.scale.set(1, 1, 1); skier.rotation.order = 'YXZ'; skier.rotation.set(pch && R.on ? 0.12 : 0, R.yaw + Math.PI, 0); skier.position.set(px, py, pz);
+    const anim = MODE === 'real' && skierAnimReal ? skierAnimReal : skierAnim;
+    if (anim) anim.update(dt, { turn: 0, speedK: 0, v: out ? 3 : 0, brake: false, fall: 0, hrel: 0, squat: sit ? 1 : out ? Math.max(0, 0.5 - R.out / 1.4) : 0, fallPhase: '', prof: SKIN.anim, phase: out ? 'ski' : 'idle', pt: R.t,
+      fallStyle: '', skiL: 0, skiR: 0, wL: 0.5, wR: 0.5, lean: 0, tuck: sit ? 1 : 0, air: 0, grab: 0, bal: 0, fore: pch && R.on ? -0.4 : 0, slope: 0, skate: 0, deep: 0, bump: 0, comp: 0 });
+    if (sit) { const bn = clBn(); if (bn && bn.Pelvis) { skier.updateMatrixWorld(true); bn.Pelvis.getWorldPosition(ridePv); py = rideV.y - CHAIR.seat + 0.14 - (ridePv.y - skier.position.y); } }   // la altura de asiento sale del propio modelo
+    if (g < 0) {   // llegas andando al andén desde atrás y esperas tu vehículo
+      const w = sm01(R.t / Math.max(0.5, Math.min(1.2, R.w0))); px -= q.ux * 4 * (1 - w); pz -= q.uz * 4 * (1 - w); py = bank(px, pz);
+    } else if (R.on && !pch && R.tr < 0.8) {   // cuando llega, te subes en 0,8 s
+      const wb = sm01(R.tr / 0.8), b = L.pose(L.uOf(R.tauB)), bx = b.x + Math.cos(b.yaw) * slot, bz = b.z - Math.sin(b.yaw) * slot, gy = bank(bx, bz);
+      px = bx + (px - bx) * wb; pz = bz + (pz - bz) * wb; py = gy + (py - gy) * wb;
+    }
+    skier.position.set(px, py, pz);
+    P.x = px; P.y = py; P.z = pz; P.v = 0;
     // cámara: de lado y algo por detrás, girando despacio; mira al esquiador y hacia donde sube
-    rideSide.set(rideTrav.z, 0, -rideTrav.x);
+    rideTrav.set(q.ux, 0, q.uz); rideSide.set(q.uz, 0, -q.ux);
     const ang = Math.sin(R.t * 0.18) * 0.45, back = 4.2, sd = 6 + Math.cos(R.t * 0.13) * 1.5;
-    const cxp = py + 1.4, cam0 = v3a.set(rideV.x, cxp, rideV.z).addScaledVector(rideTrav, -back * Math.cos(ang)).addScaledVector(rideSide, sd + back * Math.sin(ang));
+    const cam0 = v3a.set(rideV.x, py + 1.4, rideV.z).addScaledVector(rideTrav, -back * Math.cos(ang)).addScaledVector(rideSide, sd + back * Math.sin(ang));
     cam0.y = Math.max(cam0.y + 0.8, bank(cam0.x, cam0.z) + 1.5);
     camera.position.copy(cam0); camera.up.set(0, 1, 0);
     camera.lookAt(v3b.set(rideV.x, py + 1, rideV.z).addScaledVector(rideTrav, 5));
@@ -5767,8 +5814,8 @@
     updateExtras(time, 0, 0); updateLod(rideV.z); updateFlakes(dt);
     WIND.t.value = time;
     const a0 = VN_NODES[R.l.from].alt, a1 = VN_NODES[R.l.to].alt;
-    setAlt(Math.round(a0 + (a1 - a0) * e).toLocaleString('es-CL') + ' m s. n. m.'); $('rideBar').style.width = (f * 100) + '%';
-    if (f >= 1) endRide();
+    setAlt(Math.round(a0 + (a1 - a0) * f).toLocaleString('es-CL') + ' m s. n. m.'); $('rideBar').style.width = (f * 100) + '%';
+    if (out && R.out >= 1.4) endRide();
   }
   let errN = 0, okN = 0, ctxLost = false;
   function showCrash(t) { let e = $('crash'); if (!e) { e = document.createElement('div'); e.id = 'crash'; e.innerHTML = '<span></span><button>Recargar</button>'; e.querySelector('button').onclick = () => location.reload(); document.body.appendChild(e); } e.firstChild.textContent = t + ' · '; e.style.display = 'block'; }
@@ -6737,7 +6784,7 @@
   }
   function domHide() {
     if (!DOM.on) return;
-    world.children.forEach(c => { c.visible = c === skier || c === camera || c === rideCar || c === DOM.group || c === spray; });
+    world.children.forEach(c => { c.visible = c === skier || c === camera || c === DOM.group || c === spray; });
     mountains.visible = false; mountainsReal.visible = false;
     const real = MODE === 'real';
     for (const m of DOM.mats) {
