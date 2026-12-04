@@ -189,7 +189,8 @@
   #msg .mFoot > button, #msg #mBtn { pointer-events: auto; margin: 0; font: 800 22px/1 var(--num); letter-spacing: .14em; text-transform: uppercase; padding: 18px 56px;
      border: 0; border-radius: 14px; background: linear-gradient(135deg, var(--accent2), var(--accent)); color: #fff; cursor: pointer; box-shadow: 0 12px 30px rgba(255,90,30,.42); }
   #msg .credits { position: absolute; bottom: 10px; opacity: .6; font-size: 12px; }
-  @media (max-width: 760px) { .mGrid { grid-template-columns: 1fr; } .ctl { columns: 1; } .mFoot { justify-content: center; } }
+  @media (max-width: 760px) { .mGrid { grid-template-columns: 1fr; } .ctl { columns: 1; } .mFoot { justify-content: center; gap: 10px; } .mFoot #mText { display: none; }
+    #msg .mFoot > button, #msg #mBtn, #msg .mFoot button { font-size: 17px; letter-spacing: .06em; padding: 14px 20px; } }
   /* menú */
   #msg { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 14px;
          background: radial-gradient(ellipse at 50% 40%, rgba(10,30,70,.25), rgba(6,18,44,.68)); backdrop-filter: blur(4px); }
@@ -264,7 +265,7 @@
   body.playing #gear:hover { cursor: pointer; }
   #gear:hover { background: rgba(20,40,80,.6); }
   #pause, #styleSel { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
-                      text-align: center; padding: 24px 16px; background: radial-gradient(ellipse at 50% 35%, rgba(10,28,64,.55), rgba(4,12,30,.86)); backdrop-filter: blur(6px); }
+                      text-align: center; padding: 24px 16px; overflow-y: auto; justify-content: safe center; touch-action: pan-y; background: radial-gradient(ellipse at 50% 35%, rgba(10,28,64,.55), rgba(4,12,30,.86)); backdrop-filter: blur(6px); }
   #pause h2 { margin: 0; font: italic 800 54px/1 var(--num); text-transform: uppercase; }
   #pause .pbtns { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
   #pause .pbtns button, #selOk { pointer-events: auto; font: 800 18px/1 var(--num); letter-spacing: .14em; text-transform: uppercase; padding: 15px 34px; border: 0;
@@ -336,7 +337,8 @@
                         background: linear-gradient(135deg, var(--accent2), var(--accent)); color: #fff; }
   #results .rb button.ghost { background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.35); }
   @media (max-width: 600px) {
-    .card .name { font-size: 22px; } .card .desc { font-size: 13px; }
+    .card .name { font-size: 20px; } .card .desc { font-size: 13px; }
+    #styleSel .cards { flex-wrap: nowrap; gap: 10px; } .card { flex-basis: 0; min-width: 0; }
     #sTime { top: 104px; } #vTime { font-size: 20px; }
     #poseTxt { display: none; }
   }
@@ -770,15 +772,20 @@
   if (THREE.GLTFLoader && /^https?:/.test(location.protocol)) {
     const ld = new THREE.GLTFLoader(), all = NEW_CRIT.concat(NEW_ST);
     for (const n of all) NEWP[n] = (async () => {
-      const ac = new AbortController(), to = setTimeout(() => ac.abort(), 25000);   // 25 s por archivo; si falla se usan las formas de siempre
+      const ac = new AbortController(); let idle = 0, tot = 0;
+      // se cancela tras 25 s SIN recibir datos (o 120 s en total). Se cuentan latidos, no reloj: mientras se genera el terreno la página está ocupada y ese rato no cuenta
+      const to = setInterval(() => { if (++idle > 25 || ++tot > 120) ac.abort(); }, 1000);
       try {
         // el artefacto solo sirve ciertos tipos de archivo: los GLB van con extensión .wasm (son datos binarios, no se ejecutan)
         const r = await fetch('models/' + n + '.wasm', { signal: ac.signal });
         if (!r.ok) throw new Error('HTTP ' + r.status);
-        const buf = await r.arrayBuffer();
+        const rd = r.body.getReader(), parts = [];
+        for (let c; !(c = await rd.read()).done; idle = 0) parts.push(c.value);
+        clearInterval(to);
+        const buf = await new Blob(parts).arrayBuffer();
         await new Promise(res => ld.parse(buf, '', g => { NEW[n] = g.scene; res(); }, () => res()));
       } catch (e) { console.warn('modelo 3D no cargado, se usa la forma de reserva:', n, e && e.message); }
-      finally { clearTimeout(to); }
+      finally { clearInterval(to); }
     })();
   }
   const newWait = names => Promise.all(names.map(n => NEWP[n]));
