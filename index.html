@@ -562,7 +562,7 @@
         <button data-style="stylized" role="radio">Estilizado premium</button><button data-style="real" role="radio">Hiperrealista</button>
       </div>
     </div>
-    <div class="cfgRow" style="margin-top:12px"><span class="cfgLbl">Calidad</span><div class="seg" id="pQual" role="radiogroup" aria-label="Calidad"><button data-q="auto" role="radio">Auto</button><button data-q="2" role="radio">Alta</button><button data-q="1" role="radio">Media</button><button data-q="0" role="radio">Baja</button></div></div>
+    <div class="cfgRow" style="margin-top:12px"><span class="cfgLbl">Calidad</span><div class="seg" id="pQual" role="radiogroup" aria-label="Calidad"><button data-q="auto" role="radio">Auto</button><button data-q="3" role="radio">Ultra</button><button data-q="2" role="radio">Alta</button><button data-q="1" role="radio">Media</button><button data-q="0" role="radio">Baja</button></div></div>
     <button class="linkBtn" id="pStyle">Ver y comparar los dos estilos</button>
     <div class="cfgSec" style="margin-top:16px">Sonido</div>
     <div class="cfgRow"><span class="cfgLbl">Efectos de nieve y avisos</span><div class="seg"><button id="pSnd" class="on">Sonido: sí</button></div></div>
@@ -1337,7 +1337,7 @@
       U.uCmpTex.value = rt.texture; U.uCmpInv.value = bU.uInvSize.value = 1 / size; U.uCmpTexel.value = 1 / n; U.uCmpTexW.value = texW; bU.uMinHW.value = texW * 1.5; need = true;
     }
     // calidad: escritorio en calidad alta 2048 px sobre 64 m; móvil o calidad media/baja 1024 px sobre 40 m
-    S.setQuality = q => { const big = q === 2 && !mobile, nn = big ? 2048 : 1024, size = big ? 64 : 40; if (ok && (!rt || n !== nn)) makeRT(nn, size); };
+    S.setQuality = q => { const big = q >= 2 && !mobile, nn = big ? 2048 : 1024, size = big ? 64 : 40; if (ok && (!rt || n !== nn)) makeRT(nn, size); };
     // una pasada de esquí: une la posición anterior de cada esquí con la actual (id 0/1)
     const lastSki = [{ x: 0, z: 0, t: -1e9 }, { x: 0, z: 0, t: -1e9 }];
     S.resetSki = () => { lastSki[0].t = lastSki[1].t = -1e9; };
@@ -4877,9 +4877,9 @@
     VIS.real.visible = SKYG.real.visible = real;
     if (skierStyl) skierStyl.visible = !real || !skierReal;
     if (skierReal) skierReal.visible = real;
-    renderer.toneMapping = real ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
     renderer.toneMappingExposure = real ? 0.62 : 1;
     renderer.outputEncoding = real ? THREE.sRGBEncoding : THREE.LinearEncoding;
+    syncOut();
     scene.fog = real ? fogReal : fogStyl;
     scene.background = real ? null : bgStyl;
     scene.environment = real ? envReal : null;
@@ -5704,16 +5704,17 @@
   // Calidad automática: si el equipo no llega a ~25 FPS, baja resolución y luego quita sombras.
   let last = performance.now(), slowAcc = 0, slowN = 0, quality = 2, qMode = 'auto';
   const SH0 = sun.shadow.mapSize.x;
-  // aplica un nivel de calidad: 2 alta (resolución y sombras completas), 1 media, 0 baja (sin sombras)
+  // aplica un nivel de calidad: 3 ultra (supermuestreo, sombras 4096, AO y rayos), 2 alta (bloom, resolución y sombras completas), 1 media (composer sin bloom), 0 baja (sin sombras ni composer)
   function applyQuality(q) {
     quality = q; SNOWC.setQuality(q);
-    const pr = q === 2 ? Math.min(devicePixelRatio, 1.25) : 1;
-    if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); if (composer) composer.setSize(innerWidth, innerHeight); }
-    const ms = DOM.on ? [1024, 2048, 4096][q] : q === 2 ? SH0 : 1024;
+    const pr = q === 3 ? Math.min(2, Math.max(devicePixelRatio, 1.5)) : q === 2 ? Math.min(devicePixelRatio, 1.25) : 1;   // Ultra: supermuestreo
+    if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); compSize(); }
+    const ms = DOM.on ? [1024, 2048, 4096, 4096][q] : q === 3 ? 4096 : q === 2 ? SH0 : 1024;
     if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
     const sh = q > 0;
     if (renderer.shadowMap.enabled !== sh) { renderer.shadowMap.enabled = sh; scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); }); }
-    if (DOM.rockCells) for (const c of DOM.rockCells) c.im.castShadow = q === 2;
+    if (DOM.rockCells) for (const c of DOM.rockCells) c.im.castShadow = q >= 2;
+    syncOut();
   }
   function setQualityMode(m, save) {
     qMode = m; slowAcc = slowN = 0;
@@ -5721,21 +5722,71 @@
     if (m !== 'auto') applyQuality(+m); else if (save !== false && quality !== 2) applyQuality(2);
     document.querySelectorAll('#pQual button').forEach(b => b.classList.toggle('on', b.dataset.q === m));
   }
+  let okRun = 0, upNeed = 4, upAt = -1e9;
   function adapt(frameMs) {
     if (qMode !== 'auto') return;
     slowAcc += frameMs; slowN++;
     if (slowN < 90) return;
     const avg = slowAcc / slowN; slowAcc = slowN = 0;
-    if (avg > 40 && quality === 2) applyQuality(1);
-    else if (avg > 40 && quality === 1) applyQuality(0);
+    if (avg > 40 && quality > 0) {   // baja; si acaba de subir y no aguantó, la próxima subida exige más ventanas buenas (sin oscilar)
+      if (performance.now() - upAt < 30000) upNeed = Math.min(64, upNeed * 2);
+      applyQuality(Math.min(quality, 2) - 1); okRun = 0;
+    } else if (avg < 18 && quality < 2) { if (++okRun >= upNeed) { applyQuality(quality + 1); upAt = performance.now(); okRun = 0; } }   // sube (nunca a Ultra) tras varias ventanas seguidas holgadas
+    else okRun = 0;
   }
   // al volver a la pestaña no hay un fotograma enorme que baje la calidad
   document.addEventListener('visibilitychange', () => { last = performance.now(); slowAcc = slowN = 0; sndSync(); });
-  // resplandor suave en el hiperrealista: la nieve al sol, los reflejos del casco y del hielo brillan
-  let composer = null, bloom = null;
-  if (THREE.EffectComposer && THREE.UnrealBloomPass) {
-    composer = new THREE.EffectComposer(renderer); composer.addPass(new THREE.RenderPass(scene, camera));
-    bloom = new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.22, 0.4, 0.985); composer.addPass(bloom);
+  // composer (Media en adelante, los dos estilos): escena en HDR con antialias, bloom contenido (Alta+) y UN pase final con la salida: tone mapping + sRGB (hiperrealista) o directa (estilizado),
+  // contraste/saturación, gradación (sombras frías, luces cálidas; la nieve blanca queda blanca), viñeta, nitidez y dithering. Baja dibuja directo (con filtro CSS).
+  let composer = null, bloom = null, grade = null;
+  if (THREE.EffectComposer && THREE.ShaderPass) {
+    const gl2 = renderer.capabilities.isWebGL2, sz = new THREE.Vector2(); renderer.getDrawingBufferSize(sz);
+    const rtO = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
+    const rt = gl2 ? new THREE.WebGLMultisampleRenderTarget(sz.x, sz.y, rtO) : new THREE.WebGLRenderTarget(sz.x, sz.y, rtO);
+    composer = new THREE.EffectComposer(renderer, rt); composer.addPass(new THREE.RenderPass(scene, camera));
+    if (THREE.UnrealBloomPass) {
+      bloom = new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.22, 0.4, 2.5); composer.addPass(bloom);
+      for (const t of [bloom.renderTargetBright].concat(bloom.renderTargetsHorizontal, bloom.renderTargetsVertical)) t.texture.type = THREE.HalfFloatType;
+    }
+    grade = new THREE.ShaderPass({
+      uniforms: { tDiffuse: { value: null }, px: { value: new THREE.Vector2() }, exposure: { value: 1 }, tone: { value: 0 }, srgb: { value: 0 }, contrast: { value: 1 }, sat: { value: 1 }, bright: { value: 1 }, vig: { value: 0.16 }, sharp: { value: 0.3 }, tint: { value: 1 } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `varying vec2 vUv; uniform sampler2D tDiffuse; uniform vec2 px; uniform float exposure, tone, srgb, contrast, sat, bright, vig, sharp, tint;
+        const mat3 AIn = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
+        const mat3 AOut = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
+        void main(){
+          vec3 c = texture2D(tDiffuse, vUv).rgb;
+          if (sharp > 0.0) { vec3 n = (texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb + texture2D(tDiffuse, vUv - vec2(px.x, 0.0)).rgb + texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb + texture2D(tDiffuse, vUv - vec2(0.0, px.y)).rgb) * 0.25; c += clamp((c - n) * sharp, -0.08, 0.08); }
+          c = max(c, 0.0) * exposure;
+          if (tone > 0.5) { c = AIn * (c / 0.6); c = (c * (c + 0.0245786) - 0.000090537) / (c * (0.983729 * c + 0.432951) + 0.238081); c = clamp(AOut * c, 0.0, 1.0); }
+          if (srgb > 0.5) c = mix(pow(c, vec3(0.41666)) * 1.055 - 0.055, c * 12.92, vec3(lessThanEqual(c, vec3(0.0031308))));
+          float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+          c = mix(vec3(l), c, sat);
+          c += tint * ((1.0 - smoothstep(0.0, 0.55, l)) * vec3(-0.012, 0.0, 0.022) + smoothstep(0.3, 0.55, l) * (1.0 - smoothstep(0.62, 0.8, l)) * vec3(0.014, 0.005, -0.012));
+          c = ((c - 0.5) * contrast + 0.5) * bright;
+          vec2 d = vUv - 0.5; c *= 1.0 - vig * dot(d, d) * 2.0;
+          c += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+          gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+        }`
+    }); composer.addPass(grade);
+  }
+  const useComp = () => !!composer && quality > 0;
+  // el composer sigue al renderer (tamaño CSS y proporción de píxeles)
+  function compSize() {
+    if (!composer) return;
+    composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight);
+    const pr = renderer.getPixelRatio(); grade.uniforms.px.value.set(1 / (innerWidth * pr), 1 / (innerHeight * pr));
+  }
+  // contraste / saturación / brillo de la salida (en el dominio, algo más fuertes que en la carrera)
+  const domOn = () => { try { return DOM.on; } catch (e) { return false; } };   // DOM se declara más abajo
+  const lookOf = () => domOn() ? (MODE === 'real' ? [1.1, 1.15, 0.93] : [1.06, 1.15, 0.97]) : (MODE === 'real' ? [1.05, 1.06, 1.07] : [1.03, 1.06, 1]);
+  // salida: con composer el renderer no hace tone mapping (lo hace el pase final); sin él (Baja) lo hace el renderer y el contraste va en un filtro CSS
+  function syncOut() {
+    const real = MODE === 'real', c = useComp(), tm = real && !c ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+    if (renderer.toneMapping !== tm) { renderer.toneMapping = tm; scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); }); }
+    const L = lookOf();
+    if (grade) { const U = grade.uniforms; U.tone.value = U.srgb.value = real ? 1 : 0; U.contrast.value = L[0]; U.sat.value = L[1]; U.bright.value = L[2]; if (bloom) { bloom.enabled = quality >= 2; bloom.threshold = real ? 4.5 : 1.4; bloom.strength = real ? 0.3 : 0.15; } }
+    renderer.domElement.style.filter = c ? '' : domOn() ? 'contrast(' + L[0] + ') saturate(' + L[1] + ') brightness(' + L[2] + ')' : '';
   }
   // ---------- SUBIDA EN ANDARIVEL (animación en 3D) ----------
   // el esquiador va sentado en la silla (o de pie en la cabina, o arrastrado por la percha) desde la base hasta arriba, en un vehículo real de la línea;
@@ -5829,7 +5880,7 @@
       const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now;
       if (!paused && !window.__skiFreeze) { if (ms <= 250 && !document.hidden) adapt(ms); if (DOM.on) domainStep(dt); else if (state === 'ride') rideStep(dt); else step(dt); }   // __skiFreeze: congela la imagen para pruebas desde la consola
       { const sp = DOM.on ? DOM.p : P; if (SNOWC.on && sp && Number.isFinite(sp.x) && Number.isFinite(sp.z)) SNOWC.update(DOM.on ? 'dom' : 'race', sp.x, sp.z); }   // mapa de compresión: solo se redibuja con trazos nuevos o desplazamiento
-      if (!window.__skiHold) { if (composer && MODE === 'real' && quality === 2) composer.render(); else renderer.render(scene, camera); }   // __skiHold: deja en pantalla una imagen hecha a mano (pruebas)
+      if (!window.__skiHold) { if (useComp()) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; composer.render(); } else renderer.render(scene, camera); }   // __skiHold: deja en pantalla una imagen hecha a mano (pruebas)
       errN = 0; if (++okN > 90) { okN = 90; hideCrash(); }
     } catch (e) {
       errN++; okN = 0; if (errN <= 3 || errN % 600 === 0) console.error('Error en el bucle del juego', e);
@@ -5837,7 +5888,7 @@
     }
   }
   addEventListener('resize', () => {
-    renderer.setSize(innerWidth, innerHeight); if (composer) composer.setSize(innerWidth, innerHeight);
+    renderer.setSize(innerWidth, innerHeight); compSize();
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   });
   await vnYield("pausa, selector de estilo y");
@@ -6603,7 +6654,7 @@
         const im = new THREE.InstancedMesh(geo, rm, arr.length); let cx = 0, cy = 0, cz = 0, rad = 0;
         for (const q of arr) { cx += q.x; cy += q.y; cz += q.z; } cx /= arr.length; cy /= arr.length; cz /= arr.length;
         arr.forEach((q, i) => { o.position.set(q.x, q.y, q.z); o.rotation.set(0, q.a, 0); o.scale.set(q.s * 1.3, q.s, q.s); o.updateMatrix(); im.setMatrixAt(i, o.matrix); rad = Math.max(rad, Math.hypot(q.x - cx, q.y - cy, q.z - cz) + q.s * 2.2); });
-        im.castShadow = quality === 2; im.receiveShadow = true; im.frustumCulled = false; DOM.group.add(im); DOM.mats.push({ o: im, styl: rm });
+        im.castShadow = quality >= 2; im.receiveShadow = true; im.frustumCulled = false; DOM.group.add(im); DOM.mats.push({ o: im, styl: rm });
         DOM.rockCells.push({ im, bs: new THREE.Sphere(new THREE.Vector3(cx, cy, cz), rad + 20) });
       }
     }
@@ -6793,7 +6844,7 @@
     }
     if (DOM.rockU) DOM.rockU.value = real ? 0.92 : 0.65;
     if (real) { renderer.toneMappingExposure = 0.55; fogReal.density = 0.00003; }
-    renderer.domElement.style.filter = real ? 'contrast(1.1) saturate(1.15) brightness(0.93)' : 'contrast(1.06) saturate(1.15) brightness(0.97)';   // un poco menos de brillo en todo el juego
+    syncOut();   // contraste/saturación: en el pase final (o filtro CSS en Baja)
     hemi.intensity = real ? 0.4 : 0.8; sun.intensity = real ? 3.0 : 1.1; sun.color.setHex(0xffe6c6); hemi.color.setHex(real ? 0x8fb0e6 : 0xb4cbf6); hemi.groundColor.setHex(real ? 0xbcc6d6 : 0xd0d7ea);   // relleno moderado: las sombras son azuladas, no negras, y la luz del norte modela el relieve
   }
   function startDomain(fresh) {
@@ -6805,7 +6856,7 @@
     clouds.scale.setScalar(12); sky.scale.setScalar(26); cloudsReal.scale.setScalar(26); if (skyReal) skyReal.scale.setScalar(420 * 26);
     camera.near = 0.5; camera.far = 40000; camera.updateProjectionMatrix(); fogStyl.near = 2500; fogStyl.far = 22000; fogReal.density = 0.00003;
     // sombras de los objetos: de una zona grande (±110 m), suaves; la luz de relleno sube para que no queden negras
-    Object.assign(sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 1, far: 420 }); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.radius = 6; { const ms_ = [1024, 2048, 4096][quality]; sun.shadow.mapSize.set(ms_, ms_); }
+    Object.assign(sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 1, far: 420 }); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.radius = 6; { const ms_ = [1024, 2048, 4096, 4096][quality]; sun.shadow.mapSize.set(ms_, ms_); }
     if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
     const L = DOM.lifts.find(q => /Bajo Zero/.test(q.l.n)) || DOM.lifts[0];
     const ang = Math.atan2(L.p0.ux, -L.p0.uz), bx = L.A0.x, bz = L.A0.z;
@@ -7793,13 +7844,13 @@
   // defineProperties (no Object.assign): así los getters siguen vivos y devuelven el valor actual
   Object.defineProperties(window.__ski, Object.getOwnPropertyDescriptors({ setDiff, SK, FALL, RUN, GATES, hit, obstacles, cam, gY, cx, lineX, hw, slopeAt, bank,
     camBlocked, TREE_DIM, COLL, CAMC, DOM, bigToggle, bigDraw, navSetDest, NAV, PIST, domClear, get clOn() { return clOn; }, set clOn(v) { clOn = v; }, skier, flipG, startDomain, domainStep, domBoard, dH, rideStep, startRide, get ride() { return RIDE; }, bg: { mountains, mountainsReal, clouds, cloudsReal, sky, get skyReal() { return skyReal; } },
-    get quality() { return quality; }, get qMode() { return qMode; }, setQuality: setQualityMode, domRespawn, SND, sndSync, get errN() { return errN; }, get slowN() { return slowN; },
+    get quality() { return quality; }, get gfx() { return { composer, bloom, grade, syncOut }; }, get qMode() { return qMode; }, setQuality: setQualityMode, domRespawn, SND, sndSync, get errN() { return errN; }, get slowN() { return slowN; },
     get diff() { return DIFF; }, get balance() { return balance; }, set balance(b) { balance = b; }, get dangerT() { return dangerT; },
     get touched() { return touched; }, set touched(b) { touched = b; }, get t() { return t; },
     get falls() { return falls; }, get crashes() { return crashes; }, get score() { return score; } }));
   window.__ski.snowc = SNOWC;
   Object.defineProperties(window.__ski, { PH: { get: () => PH }, XP: { get: () => XP }, xpStep: { get: () => xpStep }, xpH: { get: () => xpH }, xpFell: { get: () => xpFell, set: v => { xpFell = v; } } });
-  { let qs = 'auto'; try { qs = localStorage.getItem('skiQ') || 'auto'; } catch (e) {} setQualityMode(['0', '1', '2'].includes(qs) ? qs : 'auto', false); }
+  { let qs = 'auto'; try { qs = localStorage.getItem('skiQ') || 'auto'; } catch (e) {} setQualityMode(['0', '1', '2', '3'].includes(qs) ? qs : 'auto', false); }
   // ---------- capa táctil: escribe en keys{} las mismas teclas del juego y llama a las mismas funciones ----------
   {
     const el = $('touch'); let on = false;
