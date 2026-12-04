@@ -1,6 +1,6 @@
 # Plan: nieve con volumen y hoyos reales
 
-Estado: **propuesto, sin programar**. Técnica probada en una copia aparte (estilizado e hiperrealista).
+Estado: **programado**. Técnica probada en una copia aparte (estilizado e hiperrealista).
 
 ## Qué se verá
 | | Hoy | Después |

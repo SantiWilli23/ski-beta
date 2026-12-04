@@ -952,6 +952,7 @@
   scene.fog = new THREE.Fog(HAZE, 110, 560);
   // niebla (todos los materiales con niebla): perspectiva aérea (el color vira al azul con la distancia) y densidad por altura (más bruma abajo que arriba, respecto de la cámara)
   { const C = THREE.ShaderChunk, ed = (k, a, b) => { if (!C[k].includes(a)) throw new Error('chunk ' + k); C[k] = C[k].replace(a, b); };
+    C.premultiplied_alpha_fragment += ' gl_FragColor.rgb = clamp( gl_FragColor.rgb, 0.0, 40.0 );';   // un valor NaN o infinito no debe llegar al resplandor (mancharía media pantalla)
     ed('fog_pars_vertex', 'varying float fogDepth;', 'varying float fogDepth;\n\tvarying float vFogY;');
     ed('fog_vertex', 'fogDepth = - mvPosition.z;', 'fogDepth = - mvPosition.z; vFogY = cameraPosition.y + dot( mvPosition.xyz, viewMatrix[ 1 ].xyz );');
     ed('fog_pars_fragment', 'varying float fogDepth;', 'varying float fogDepth;\n\tvarying float vFogY;');
@@ -1235,11 +1236,11 @@
     const mobile = (() => { try { return matchMedia('(pointer:coarse)').matches || Math.min(screen.width, screen.height) < 700; } catch (e) { return false; } })();
     const S = { ok, on: ok, mobile, legacy: [], DEPTH: 0.22 };
     const U = { uCmpTex: { value: null }, uCmpOrg: { value: new THREE.Vector2() }, uCmpUV0: { value: new THREE.Vector2() }, uCmpInv: { value: 1 / 50 }, uCmpTexel: { value: 1 / 512 },
-      uCmpTexW: { value: 0.1 }, uCmpK: { value: 1 }, uCmpQ: { value: 2 }, uCmpSun: { value: SUN_DIR }, uCmpOn: { value: ok ? 1 : 0 }, uCmpDepth: { value: S.DEPTH } };
+      uCmpTexW: { value: 0.1 }, uCmpK: { value: 1 }, uCmpQ: { value: 2 }, uCmpSun: { value: SUN_DIR }, uCmpOn: { value: ok ? 1 : 0 }, uCmpDepth: { value: S.DEPTH }, uPatC: { value: new THREE.Vector2() }, uPatR: { value: 0 } };
     S.U = U;
-    const TAU = Math.PI * 2, CAP = 3072, PLN = 8000, TWO = [[0, 0], [-1, 0], [0, -1], [-1, -1]];
+    const TAU = Math.PI * 2, CAP = 3072, PLN = 16000, TWO = [[0, 0], [-1, 0], [0, -1], [-1, -1]];
     // pincel: [semianchura del surco, hondura, labio, pulido] (0..1 salvo la anchura, en m)
-    const BR = { groom: [0.055, 0.08, 0.06, 0.6], powder: [0.2, 0.85, 0.75, 0.15] };
+    const BR = { groom: [0.07, 0.2, 0.12, 0.6], powder: [0.155, 0.85, 0.35, 0.15] };
     S.brush = (soft, carve = 0.4, skid = 0, slip = 0) => { const b = soft ? BR.powder : BR.groom, w = 1 + 1.6 * skid + 1.4 * slip + (soft ? 0 : 0.35 * carve);
       return [b[0] * w, Math.min(1, b[1] * (1 + 0.15 * carve) * (1 - 0.2 * skid)), b[2] * (1 + 0.3 * skid), Math.min(1, b[3] + 0.3 * carve)]; };
     S.BR = BR;
@@ -1250,6 +1251,11 @@
       const k = ck(Math.floor((x0 + x1) / 64), Math.floor((z0 + z1) / 64)); let a = L.grid.get(k); if (!a) L.grid.set(k, a = []); a.push(id); };
     // dos esquís paralelos siguiendo una línea central; bp = pincel; gauge = separación
     S.track = (name, pts, bp, gauge = 0.26) => {
+      { const out = [];   // curvas redondas: cada tramo que gira se parte siguiendo la curva que pasa por los puntos
+        for (let i = 0; i < pts.length - 1; i++) { const a = pts[Math.max(0, i - 1)], b = pts[i], c = pts[i + 1], d = pts[Math.min(pts.length - 1, i + 2)], an = (u, v, w) => { const x1 = v[0] - u[0], z1 = v[1] - u[1], x2 = w[0] - v[0], z2 = w[1] - v[1]; return Math.abs(Math.atan2(x1 * z2 - z1 * x2, x1 * x2 + z1 * z2)); };
+          const k = Math.max(1, Math.min(5, Math.ceil(Math.max(an(a, b, c), an(b, c, d)) / 0.1)));
+          for (let j = 0; j < k; j++) { const t = j / k, t2 = t * t, t3 = t2 * t; out.push([0, 1].map(q => 0.5 * (2 * b[q] + (c[q] - a[q]) * t + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * t2 + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * t3))); } }
+        out.push(pts[pts.length - 1]); pts = out; }
       for (const sd of [-0.5, 0.5]) {
         let prev = null;
         for (let i = 0; i < pts.length; i++) {
@@ -1282,8 +1288,8 @@
         void main() {
           vec2 ba = vAB.zw - vAB.xy, pa = vP - vAB.xy; float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
           float u = length(pa - ba * h) / vPar.x;
-          float g = u < 1.0 ? 1.0 - u * u : 0.0;
-          float lp = vPar.z * exp(-pow((u - 1.4) / 0.5, 2.0)) * smoothstep(0.75, 1.15, u);
+          float g = 1.0 - smoothstep(0.0, 1.0, (u - 0.4) * vPar.x / max(0.95 * vPar.x, 0.085)), hl = length(ba), ho = dot(pa, ba) / max(hl, 0.001), ov = max(-ho, ho - hl);
+          float lp = vPar.z * exp(-pow((u - 1.4) / 0.5, 2.0)) * smoothstep(0.75, 1.15, u) * (1.0 - smoothstep(0.0, vPar.x, ov));   // sin labio delante ni detrás: no tapa el surco vecino
           float po = vPar.w * (1.0 - smoothstep(0.5, 2.0, u));
           gl_FragColor = vec4(vPar.y * g, lp, po, 1.0);
         }` });
@@ -1358,16 +1364,28 @@
     S.setQuality = q => { const big = q >= 2 && !mobile, nn = big ? 2048 : 1024, size = big ? 64 : 40; if (ok && (!rt || n !== nn)) makeRT(nn, size); };
     // una pasada de esquí: une la posición anterior de cada esquí con la actual (id 0/1)
     const lastSki = [{ x: 0, z: 0, t: -1e9 }, { x: 0, z: 0, t: -1e9 }];
-    S.resetSki = () => { lastSki[0].t = lastSki[1].t = -1e9; };
+    S.resetSki = () => { lastSki[0].t = lastSki[1].t = -1e9; S.lift(); };
     S.ski = (id, x, z, bp) => {
       const q = lastSki[id], now = performance.now();
       if (now - q.t < 350) { const d = Math.hypot(x - q.x, z - q.z); if (d < 0.3) return; if (d < 4) S.stamp(q.x, q.z, x, z, bp); }
       q.x = x; q.z = z; q.t = now;
     };
+    // esquí entero: (ax,az) cola, (bx,bz) punta. Marca solo si se movió, también parado o derrapando; si el salto entre imágenes es grande, une los dos tramos
+    const lastSeg = {};
+    S.skiSeg = (id, ax, az, bx, bz, bp) => {
+      const q = lastSeg[id] || (lastSeg[id] = { on: false, ax: 0, az: 0, bx: 0, bz: 0, d: 0 }), l = Math.hypot(bx - ax, bz - az) || 1, ux = (bx - ax) / l, uz = (bz - az) / l;
+      if (q.on) {
+        const mv = (x, z) => Math.abs(x * uz - z * ux) > 0.05 || Math.abs(x * ux + z * uz) > 0.25, dx = (ax + bx - q.ax - q.bx) / 2, dz = (az + bz - q.az - q.bz) / 2, d = Math.hypot(dx, dz);
+        if (!mv(ax - q.ax, az - q.az) && !mv(bx - q.bx, bz - q.bz) && bp[1] < q.d + 0.04) return;
+        if (d > l * 0.7 && d < 6) S.stamp((q.ax + q.bx) / 2, (q.az + q.bz) / 2, (ax + bx) / 2, (az + bz) / 2, bp);
+      }
+      S.stamp(ax, az, bx, bz, bp); q.on = true; q.ax = ax; q.az = az; q.bx = bx; q.bz = bz; q.d = bp[1];
+    };
+    S.lift = id => { if (id == null) for (const k in lastSeg) lastSeg[k].on = false; else if (lastSeg[id]) lastSeg[id].on = false; };
     S.stamp = (x0, z0, x1, z1, bp) => {
       if (!S.on || !curLayer) return;
-      const j = 0.9 + Math.random() * 0.2, L = curLayer, o = (L.plH++ % PLN) * 8, pl = L.pl; L.plN = Math.min(PLN, L.plN + 1);
-      pl[o] = x0; pl[o + 1] = z0; pl[o + 2] = x1; pl[o + 3] = z1; pl[o + 4] = bp[0] * j; pl[o + 5] = Math.min(1, bp[1] * (0.9 + Math.random() * 0.2)); pl[o + 6] = bp[2]; pl[o + 7] = bp[3];
+      const L = curLayer, o = (L.plH++ % PLN) * 8, pl = L.pl; L.plN = Math.min(PLN, L.plN + 1);
+      pl[o] = x0; pl[o + 1] = z0; pl[o + 2] = x1; pl[o + 3] = z1; pl[o + 4] = bp[0]; pl[o + 5] = Math.min(1, bp[1]); pl[o + 6] = bp[2]; pl[o + 7] = bp[3];
       pend.push(o);
     };
     S.update = (name, px, pz) => {
@@ -1395,20 +1413,23 @@
       m.onBeforeCompile = function (sh, r) {
         if (prev) prev.call(this, sh, r);
         Object.assign(sh.uniforms, U);
-        sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec2 vCmpR; varying vec3 vCmpW; varying vec3 vCmpN; uniform vec2 uCmpOrg;\nvoid main() {')
-          .replace('#include <project_vertex>', '#include <project_vertex>\nvCmpW = (modelMatrix * vec4(transformed, 1.0)).xyz; vCmpR = vCmpW.xz - uCmpOrg; vCmpN = mat3(modelMatrix) * objectNormal;');
+        sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec2 vCmpR; varying vec3 vCmpW; varying vec3 vCmpN; uniform vec2 uCmpOrg; uniform vec2 uPatC; uniform float uPatR;\nvoid main() {')
+          .replace('#include <project_vertex>', '#ifndef SNOWPATCH\nif (distance((modelMatrix * vec4(transformed, 1.0)).xz, uPatC) < uPatR - 12.5) transformed.y -= 2.5;\n#endif\n#include <project_vertex>\nvCmpW = (modelMatrix * vec4(transformed, 1.0)).xyz; vCmpR = vCmpW.xz - uCmpOrg; vCmpN = mat3(modelMatrix) * objectNormal;');
         if (!sh.fragmentShader.includes('#include <normal_fragment_maps>')) return;
         sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec2 vCmpR; varying vec3 vCmpW; varying vec3 vCmpN;
-          uniform sampler2D uCmpTex; uniform vec2 uCmpUV0; uniform float uCmpInv; uniform float uCmpTexel; uniform float uCmpTexW; uniform float uCmpK; uniform float uCmpQ; uniform vec3 uCmpSun; uniform float uCmpOn; uniform float uCmpDepth;
-          float cmpHt(vec2 u, float m) { vec4 c = texture2D(uCmpTex, u); return (c.g * 0.45 * (1.0 - smoothstep(0.05, 0.4, c.r)) - c.r) * uCmpDepth * m; }   // el labio no rellena un surco vecino
+          uniform sampler2D uCmpTex; uniform vec2 uCmpUV0; uniform float uCmpInv; uniform float uCmpTexel; uniform float uCmpTexW; uniform float uCmpK; uniform float uCmpQ; uniform vec3 uCmpSun; uniform float uCmpOn; uniform float uCmpDepth; uniform vec2 uPatC; uniform float uPatR; float cmpLim = 1.0;   // cmpLim: el hoyo no baja de la nieve que hay
+          float cmpHt(vec2 u, float m) { vec4 c = texture2D(uCmpTex, u); return max((c.g * 0.45 * (1.0 - smoothstep(0.05, 0.4, c.r)) - c.r) * uCmpDepth, -cmpLim) * m; }   // el labio no rellena un surco vecino
           float cmpSink(vec2 u, float m) { vec4 c = texture2D(uCmpTex, u); return max(c.r - c.g * 0.45 * (1.0 - smoothstep(0.05, 0.4, c.r)), 0.0) * smoothstep(0.12, 0.3, c.r) * uCmpDepth * m; }
           void main() {`)
           .replace('#include <color_fragment>', `#include <color_fragment>
+          #ifndef SNOWPATCH
+          if (distance(vCmpW.xz, uPatC) < uPatR - 0.6) discard;   // aquí manda la malla con volumen (SNOWP)
+          #endif
           vec2 cmpU = vCmpR * uCmpInv + uCmpUV0;
           float cmpEd = min(min(vCmpR.x, vCmpR.y), min(1.0 / uCmpInv - vCmpR.x, 1.0 / uCmpInv - vCmpR.y));
           float cmpM = smoothstep(0.0, 0.07 / uCmpInv, cmpEd) * uCmpOn;
           vec3 cmpN = normalize(vCmpN); float cmpNy = max(cmpN.y, 0.3);
-          if (uCmpQ > 1.5 && cmpM > 0.0) { // parallax en espacio mundo: el rayo de la camara baja hasta el fondo del surco de polvo
+          if (uCmpQ > 1.5 && cmpM > 0.0 && uPatR <= 0.0) { // parallax en espacio mundo: el rayo de la camara baja hasta el fondo del surco de polvo
             vec3 cmpV = vCmpW - cameraPosition; float cmpDist = length(cmpV); cmpV /= max(cmpDist, 0.0001);
             float cmpFade = 1.0 - smoothstep(18.0, 25.0, cmpDist);
             float cmpGap = cmpFade > 0.0 ? cmpSink(cmpU, cmpM) : 0.0;
@@ -1426,18 +1447,21 @@
           }`)
           .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           if (uCmpK > 0.0 && cmpM > 0.0) { // pendiente del surco por diferencias centrales
-            vec2 cmpDx = vec2(uCmpTexel, 0.0), cmpDz = vec2(0.0, uCmpTexel);
-            float cmpGx = (cmpHt(cmpU + cmpDx, cmpM) - cmpHt(cmpU - cmpDx, cmpM)) / (2.0 * uCmpTexW);
-            float cmpGz = (cmpHt(cmpU + cmpDz, cmpM) - cmpHt(cmpU - cmpDz, cmpM)) / (2.0 * uCmpTexW);
+            vec2 cmpDx = vec2(uCmpTexel * 1.5, 0.0), cmpDz = cmpDx.yx;
+            float cmpGx = (cmpHt(cmpU + cmpDx, cmpM) - cmpHt(cmpU - cmpDx, cmpM)) / (3.0 * uCmpTexW);
+            float cmpGz = (cmpHt(cmpU + cmpDz, cmpM) - cmpHt(cmpU - cmpDz, cmpM)) / (3.0 * uCmpTexW); { float cmpGk = 1.0 / (1.0 + 0.55 * length(vec2(cmpGx, cmpGz))); cmpGx *= cmpGk; cmpGz *= cmpGk; }
             normal = normalize(normal - (viewMatrix * vec4(cmpGx, 0.0, cmpGz, 0.0)).xyz * uCmpK * 1.15);
           }`)
           .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-          if (uCmpQ > 0.5 && cmpM > 0.0) { // sombra propia: se marcha el mapa de alturas hacia el sol
+          reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, vec3(dot(reflectedLight.indirectDiffuse, vec3(0.2126, 0.7152, 0.0722)) * 1.04), 0.55);   // la sombra de la nieve es clara y casi neutra, no azul
+          if (cmpM > 0.0) { float cmpA = clamp(-cmpHt(cmpU, cmpM) / 0.3, 0.0, 1.0); reflectedLight.directDiffuse *= 1.0 - 0.14 * cmpA; reflectedLight.indirectDiffuse *= 1.0 - vec3(0.38, 0.33, 0.25) * cmpA; }   // dentro del hoyo llega menos luz del cielo
+          float cmpFar = 1.0 - smoothstep(13.0, 20.0, distance(vCmpW, cameraPosition));
+          if (uCmpQ > 0.5 && cmpM > 0.0 && cmpFar > 0.0) { // sombra propia: se marcha el mapa de alturas hacia el sol
             float cmpLl = max(length(uCmpSun.xz), 0.001), cmpRise = dot(uCmpSun, cmpN) / cmpNy / cmpLl;
             if (cmpRise > 0.0) {
               vec2 cmpDir = uCmpSun.xz / cmpLl * uCmpInv; float cmpH0 = cmpHt(cmpU, cmpM), cmpLen = min(0.32 / cmpRise, 1.0), cmpSh = 0.0;
               for (int i = 1; i <= 7; i++) { float cmpD = cmpLen * float(i) / 7.0; cmpSh = max(cmpSh, smoothstep(0.006, 0.04, cmpHt(cmpU + cmpDir * cmpD, cmpM) - cmpH0 - cmpRise * cmpD)); }
-              reflectedLight.directDiffuse *= 1.0 - 0.85 * cmpSh; reflectedLight.directSpecular *= 1.0 - cmpSh;
+              cmpSh *= cmpFar; reflectedLight.directDiffuse *= 1.0 - 0.5 * cmpSh; reflectedLight.directSpecular *= 1.0 - cmpSh;
             }
           }`);
       };
@@ -1448,6 +1472,113 @@
     S.clearPlayer = name => { const L = S.layer(name); L.plN = 0; L.plH = 0; if (curName === name) need = true; };
     S.setQuality(2);
     return S;
+  })();
+  // ===== nieve con volumen: malla densa (celdas de 5 cm junto a los esquís) que sigue al esquiador y se hunde de verdad con el mapa de huellas de SNOWC.
+  // Dentro de ese círculo sustituye al terreno (celdas de 8 m, que no pueden tener hoyos). Una sola altura de nieve virgen, V(x,z), para dibujo, física, huellas y objetos.
+  const SNOWP = (() => {
+    const P = { ok: SNOWC.ok && !!renderer.capabilities.isWebGL2, on: true, VH: 0.42, DEPTH: 0.34, PISTE: 0.1, cur: null, F: {} };
+    if (P.ok) { SNOWC.DEPTH = P.DEPTH; SNOWC.U.uCmpDepth.value = P.DEPTH; }
+    const rel = (x, z) => 0.5 + 0.25 * (Math.sin(x * 0.35 + 1.7 * Math.sin(z * 0.17)) + Math.sin(z * 0.41 + 1.3 * Math.sin(x * 0.19)));
+    const bil = (f, A, x, z) => { let fx = (x - f.x0) / f.dx, fz = (z - f.z0) / f.dz; fx = Math.max(0, Math.min(f.nx - 1.001, fx)); fz = Math.max(0, Math.min(f.nz - 1.001, fz));
+      const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * f.nx + i; return (A[k] * (1 - u) + A[k + 1] * u) * (1 - v) + (A[k + f.nx] * (1 - u) + A[k + f.nx + 1] * u) * v; };
+    P.sdf = (f, x, z) => f && f.sdf ? bil(f, f.sdf, x, z) : -1;         // metros hasta el borde de la nieve pisada (negativo: dentro)
+    P.V = (f, x, z) => { if (!P.ok || !f || !f.sdf) return 0; const s = bil(f, f.sdf, x, z); if (s <= 0) return 0; return smr(0, 0.8, s) * (1 - smr(0.15, 0.6, f.rock ? bil(f, f.rock, x, z) : 0)) * (P.VH + 0.1 * (rel(x, z) - 0.5)); };
+    P.top = (f, x, z) => P.ok && f && f.sdf ? P.V(f, x, z) + (f.lift == null ? P.PISTE : f.lift) * (1 - smr(0, 1.5, bil(f, f.sdf, x, z))) : 0;   // superficie visible sobre la altura física
+    P.surf = (f, x, z) => bil(f, f.h, x, z) + P.top(f, x, z);
+    // rejilla de 5 anillos: cada uno dobla el tamaño de celda; partida en bloques para no dibujar lo que la cámara no ve
+    const NC = 128, HC = NC / 2, LV = 5, TL = 32, S0 = 0.05, rings = [];
+    function grid() {
+      if (rings.length) return rings;
+      for (let l = 0; l < LV; l++) {
+        const pos = new Float32Array((NC + 1) * (NC + 1) * 3), hole = l ? HC / 2 - 2 : 0; let t = 0;
+        for (let j = 0; j <= NC; j++) for (let i = 0; i <= NC; i++) { pos[t++] = i - HC; pos[t++] = l; pos[t++] = j - HC; }
+        const at = new THREE.BufferAttribute(pos, 3), tiles = [];
+        for (let bj = 0; bj < NC; bj += TL) for (let bi = 0; bi < NC; bi += TL) { const idx = [];
+          for (let j = bj; j < bj + TL; j++) for (let i = bi; i < bi + TL; i++) { const a = i - HC, b = j - HC; if (hole && a >= -hole && a + 1 <= hole && b >= -hole && b + 1 <= hole) continue;
+            const p = j * (NC + 1) + i, q = p + NC + 1; if ((i + j) & 1) idx.push(p, q, p + 1, q, q + 1, p + 1); else idx.push(p, q, q + 1, p, q + 1, p + 1); }   // diagonales alternas: un surco oblicuo no sale dentado
+          if (idx.length) tiles.push({ idx: new THREE.BufferAttribute(new Uint16Array(idx), 1), x: bi + TL / 2 - HC, z: bj + TL / 2 - HC, l }); }
+        rings.push({ at, tiles });
+      }
+      return rings;
+    }
+    const pack = (nx, nz) => Math.floor((nx * 0.5 + 0.5) * 4095 + 0.5) * 4096 + Math.floor((nz * 0.5 + 0.5) * 4095 + 0.5);
+    const GLSL_V = `
+        uniform highp sampler2D uPT; uniform sampler2D uPC; uniform vec4 uPOrg; uniform vec2 uPSz; uniform vec2 uPCen; uniform sampler2D uCmpTex; uniform vec2 uCmpUV0; uniform float uCmpInv; uniform float uCmpDepth; uniform float uCmpOn;
+        varying float vPS; varying vec4 vPB; varying float vPL;
+        vec3 pNrm(float w) { float a = floor(w / 4096.0); vec2 n = vec2(a, w - a * 4096.0) / 4095.0 * 2.0 - 1.0; return vec3(n.x, sqrt(max(1.0 - dot(n, n), 0.01)), n.y); }
+        void main() {
+          float pSz = 0.05 * exp2(position.y), pS2 = pSz * 2.0; vec2 pCn = floor(uPCen / pS2 + 0.5) * pS2;
+          vec2 pG = position.xz; float pMo = clamp((max(abs(pG.x), abs(pG.y)) - ${(HC - 14).toFixed(1)}) / 12.0, 0.0, 1.0);   // al borde del anillo los vértices impares se juntan con los pares del anillo siguiente
+          vec2 pW = pCn + (pG - mod(abs(pG), 2.0) * sign(pG) * pMo) * pSz;
+          vec2 pf = clamp((pW - uPOrg.xy) / uPSz, vec2(0.0), uPOrg.zw - 1.01); ivec2 pi = ivec2(floor(pf)); pf -= vec2(pi);
+          vec4 ta = texelFetch(uPT, pi, 0), tb = texelFetch(uPT, pi + ivec2(1, 0), 0), td = texelFetch(uPT, pi + ivec2(0, 1), 0), te = texelFetch(uPT, pi + ivec2(1, 1), 0);
+          vec4 wt = pf.x + pf.y <= 1.0 ? vec4(1.0 - pf.x - pf.y, pf.x, pf.y, 0.0) : vec4(0.0, 1.0 - pf.y, 1.0 - pf.x, pf.x + pf.y - 1.0);   // mismos triángulos que el terreno
+          float pTri = dot(wt, vec4(ta.x + ta.y, tb.x + tb.y, td.x + td.y, te.x + te.y));
+          float pBil = mix(mix(ta.x, tb.x, pf.x), mix(td.x, te.x, pf.x), pf.y);
+          float pD = mix(mix(ta.z, tb.z, pf.x), mix(td.z, te.z, pf.x), pf.y);
+          vec2 pGr = vec2(mix(tb.z - ta.z, te.z - td.z, pf.y), mix(td.z - ta.z, te.z - tb.z, pf.x)) / uPSz;
+          vec3 pN = normalize(pNrm(ta.w) * wt.x + pNrm(tb.w) * wt.y + pNrm(td.w) * wt.z + pNrm(te.w) * wt.w);
+          vec4 pC = texture2D(uPC, (clamp((pW - uPOrg.xy) / uPSz, vec2(0.0), uPOrg.zw - 1.0) + 0.5) / uPOrg.zw);
+          // nieve virgen: la MISMA cuenta que P.V en JS, con su pendiente
+          float pa = pW.x * 0.35 + 1.7 * sin(pW.y * 0.17), pb = pW.y * 0.41 + 1.3 * sin(pW.x * 0.19), pt = clamp(pD / 0.8, 0.0, 1.0);
+          float pRk = 1.0 - smoothstep(0.15, 0.6, pC.a), pE = pt * pt * (3.0 - 2.0 * pt), pH = 0.42 + 0.025 * (sin(pa) + sin(pb)), pVv = pE * pRk * pH;
+          vec2 pVg = pRk * (pH * 7.5 * pt * (1.0 - pt) * pGr + pE * 0.025 * vec2(cos(pa) * 0.35 + cos(pb) * 0.247 * cos(pW.x * 0.19), cos(pa) * 0.289 * cos(pW.y * 0.17) + cos(pb) * 0.41));
+          float pPi = 1.0 - smoothstep(0.0, 1.5, pD);
+          // hoyo: promedio de 4 lecturas, más abierto cuanto más lejos (sin destellos al pasar de un anillo a otro)
+          vec2 pU = (pW - uCmpOrg) * uCmpInv + uCmpUV0; float pQ = clamp(max(abs(pW.x - uPCen.x), abs(pW.y - uPCen.y)) * ${(1.25 / HC).toFixed(4)}, 0.055, 0.2) * 0.8 * uCmpInv;
+          vec4 pK = 0.25 * (texture2D(uCmpTex, pU + vec2(pQ, pQ * 0.4)) + texture2D(uCmpTex, pU + vec2(-pQ * 0.4, pQ)) + texture2D(uCmpTex, pU - vec2(pQ, pQ * 0.4)) + texture2D(uCmpTex, pU - vec2(-pQ * 0.4, pQ)));
+          vec2 pEd = min(pW - uCmpOrg, 1.0 / uCmpInv - (pW - uCmpOrg)); float pIn = smoothstep(0.0, 4.0, min(pEd.x, pEd.y)) * uCmpOn;
+          vPL = pVv + 0.07;
+          float pHt = max((pK.g * 0.45 * (1.0 - smoothstep(0.05, 0.4, pK.r)) - pK.r) * uCmpDepth, -vPL) * pIn;
+          float pF = 1.0 - smoothstep(uPatR - 7.0, uPatR - 0.8, distance(pW, uPatC));
+          vec3 pPos = vec3(pW.x, mix(mix(pTri, pBil + UPISTE, pPi), pBil + pVv + UPISTE * pPi + pHt, pF), pW.y);
+          vec3 pNt = pN; pN = normalize(pN - vec3(pVg.x, 0.0, pVg.y) * pF);
+          vPS = pD; vec2 pIc = floor(uPCen / pSz + 0.5) * pSz; vPB = position.y > 0.5 ? vec4(pIc - ${(HC / 2 - 0.2).toFixed(1)} * pSz, pIc + ${(HC / 2 - 0.2).toFixed(1)} * pSz) : vec4(1e9, 1e9, -1e9, -1e9);`;
+    // f: { x0, z0, dx, dz, nx, nz, h, sdf, rock, off (malla del terreno menos h), nrm, col (0..1), mat, uv (metros por repetición), parent, lift, H(x,z) }
+    P.build = (name, f) => {
+      if (!P.ok) return null;
+      P.F[name] = f; const N = f.nx * f.nz, T = new Float32Array(N * 4), C = new Uint8Array(N * 4), b8 = v => Math.max(0, Math.min(255, Math.round(v * 255)));
+      for (let k = 0; k < N; k++) { const o = k * 4; T[o] = f.h[k]; T[o + 1] = f.off[k]; T[o + 2] = f.sdf[k]; T[o + 3] = pack(f.nrm[k * 3], f.nrm[k * 3 + 2]);
+        C[o] = b8(f.col[k * 3]); C[o + 1] = b8(f.col[k * 3 + 1]); C[o + 2] = b8(f.col[k * 3 + 2]); C[o + 3] = f.rock ? b8(f.rock[k]) : 0; }
+      const tT = new THREE.DataTexture(T, f.nx, f.nz, THREE.RGBAFormat, THREE.FloatType), tC = new THREE.DataTexture(C, f.nx, f.nz, THREE.RGBAFormat, THREE.UnsignedByteType);
+      tT.internalFormat = 'RGBA32F'; tT.minFilter = tT.magFilter = THREE.NearestFilter; tC.minFilter = tC.magFilter = THREE.LinearFilter;
+      for (const t of [tT, tC]) { t.generateMipmaps = false; t.needsUpdate = true; }
+      const U = { uPT: { value: tT }, uPC: { value: tC }, uPOrg: { value: new THREE.Vector4(f.x0, f.z0, f.nx, f.nz) }, uPSz: { value: new THREE.Vector2(f.dx, f.dz) }, uPCen: { value: new THREE.Vector2() }, uPisN: { value: pisteMaps.normalMap }, uPisM: { value: pisteMaps.map } };
+      const base = f.mat, prev = base.onBeforeCompile, pk = base.customProgramCacheKey, mat = base.clone(), lift = f.lift == null ? P.PISTE : f.lift;
+      mat.defines = Object.assign({}, base.defines, { SNOWPATCH: 1, UPISTE: lift.toFixed(3) });
+      mat.vertexColors = true; mat.polygonOffset = false;
+      mat.onBeforeCompile = function (sh, r) {
+        if (prev) prev.call(base, sh, r); Object.assign(sh.uniforms, U);
+        sh.vertexShader = sh.vertexShader.replace('void main() {', GLSL_V)
+          .replace('#include <uv_vertex>', 'vUv = (uvTransform * vec3(' + (f.uvG || 'pW / 16.0') + ', 1.0)).xy;')
+          .replace('#include <color_vertex>', 'vColor = pC.rgb;').replace('#include <beginnormal_vertex>', 'vec3 objectNormal = pN;').replace('#include <begin_vertex>', 'vec3 transformed = pPos;');
+        sh.vertexShader = sh.vertexShader.replace('vRockN = mat3(modelMatrix) * objectNormal;', 'vRockN = pNt;');   // la roca depende del terreno, no del escalón de nieve
+        const pisK = 'smoothstep(-0.2, 0.7, vPS)';
+        sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying float vPS; varying vec4 vPB; varying float vPL; uniform sampler2D uPisN; uniform sampler2D uPisM;
+          vec4 pMix(sampler2D a, sampler2D b, vec2 u, vec2 v, float k) { vec2 ux = dFdx(u), uy = dFdy(u), vx = dFdx(v), vy = dFdy(v); if (k <= 0.0) return textureGrad(a, u, ux, uy); if (k >= 1.0) return textureGrad(b, v, vx, vy); return mix(textureGrad(a, u, ux, uy), textureGrad(b, v, vx, vy), k); }   // solo lee la textura que toca
+          void main() { if (distance(vCmpW.xz, uPatC) > uPatR) discard; if (vCmpW.x > vPB.x && vCmpW.z > vPB.y && vCmpW.x < vPB.z && vCmpW.z < vPB.w) discard; cmpLim = vPL;`)
+          .replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment.replace('texture2D( map, vUv )', `pMix(uPisM, map, vCmpW.xz / 9.0, vUv, ${pisK})`))
+          .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace(/texture2D\( normalMap, vUv \)\.xyz \* 2\.0 - 1\.0/g, `pMix(uPisN, normalMap, vCmpW.xz / 9.0, vUv, ${pisK}).xyz * 2.0 - 1.0`).replace('mapN.xy *= normalScale;', `mapN.xy *= normalScale * mix(1.9, 0.5, ${pisK});`));
+      };
+      mat.customProgramCacheKey = () => (pk ? pk.call(base) : '') + 'pat' + lift;
+      const tiles = [];
+      for (const R of grid()) for (const t of R.tiles) { const g = new THREE.BufferGeometry(); g.setAttribute('position', R.at); g.setIndex(t.idx); g.boundingSphere = new THREE.Sphere();
+        const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.matrixAutoUpdate = false; m.renderOrder = -1; m.raycast = () => {}; f.parent.add(m); tiles.push({ m, t }); }
+      f.U = U; f.tiles = tiles; f.styl = mat; f.patch = { set material(m) { for (const q of tiles) q.m.material = m; }, get material() { return tiles[0].m.material; }, get visible() { return true; } };
+      return f;
+    };
+    const R_ = () => { const d = SNOWC.dbg().sizeM; return d >= 60 ? 27 : 14; };
+    // se llama una vez por imagen: coloca el círculo, y las esferas de cada bloque para que la cámara descarte los que no ve
+    P.update = (name, x, z, h) => {
+      const f = P.ok && P.on ? P.F[name] : null, U = SNOWC.U;
+      if (P.cur && P.cur !== f) for (const q of P.cur.tiles) q.m.visible = false;
+      P.cur = f && f.tiles ? f : null; if (!P.cur) { U.uPatR.value = 0; return; }
+      const sx = Math.sin(h), sz = -Math.cos(h), cx = x - sx * 1.2, cz = z - sz * 1.2, R = R_(); f.U.uPCen.value.set(cx, cz); U.uPatC.value.set(x + sx * 4, z + sz * 4); U.uPatR.value = R;
+      const px = x + sx * 4, pz = z + sz * 4;
+      for (const q of f.tiles) { const s = S0 * (1 << q.t.l), bx = cx + q.t.x * s, bz = cz + q.t.z * s, hd = TL / 2 * s, dx = Math.max(0, Math.abs(bx - px) - hd - 2 * s), dz = Math.max(0, Math.abs(bz - pz) - hd - 2 * s);
+        q.m.visible = dx * dx + dz * dz < R * R; if (q.m.visible) { const b = q.m.geometry.boundingSphere; b.center.set(bx, f.H(bx, bz) + 0.2, bz); b.radius = hd * 1.65 + 0.8; } }
+    };
+    return P;
   })();
   function snowShader(m, real) {
     const prevC = m.onBeforeCompile, prevK = m.customProgramCacheKey;   // encadenado: conserva el hook previo (p. ej. el del mapa de compresión)
@@ -1468,21 +1599,16 @@
           diffuseColor.rgb *= mix(0.98, 1.0, macro);`)
         .replace('#include <fog_fragment>', `
           { float lum = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
-            ${real ? '' : `vec3 cool = gl_FragColor.rgb * vec3(0.80, 0.88, 1.07) + vec3(0.0, 0.012, 0.035);
+            ${real ? '' : `vec3 cool = gl_FragColor.rgb * vec3(0.95, 0.975, 1.02) + vec3(0.02, 0.025, 0.035);
             vec3 warm = gl_FragColor.rgb * vec3(1.04, 1.0, 0.93);
             gl_FragColor.rgb = min(mix(cool, warm, smoothstep(0.6, 0.95, lum)), vec3(0.975, 0.972, 0.955));`}
-            ${lit && !real ? 'gl_FragColor.rgb += vec3(0.05, 0.075, 0.12) * pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0);' : ''}
-            vec2 cell = floor(vSnowW.xz * ${real ? '26.0' : '8.0'});
-            float tw = sH(cell + floor(cameraPosition.xz * 0.35) * 1.7);
-            float g = step(${real ? '0.987' : '0.992'}, sH(cell * 1.31 + 5.0)) * step(0.55, tw) * smoothstep(${real ? '0.45, 0.75' : '0.6, 0.85'}, lum)
-                    * (1.0 - smoothstep(18.0, 55.0, distance(vSnowW, cameraPosition)));
-            gl_FragColor.rgb += vec3(0.95, 0.97, 1.0) * g * ${real ? '0.75' : '0.55'} * (1.0 - smoothstep(6.0, 30.0, distance(vSnowW, cameraPosition)) * ${real ? '0.6' : '0.0'}); }
+            ${lit && !real ? 'gl_FragColor.rgb += vec3(0.05, 0.075, 0.12) * pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0);' : ''} }
           #include <fog_fragment>`);
     };
     m.customProgramCacheKey = function () { return (prevK ? prevK.call(this) : '') + 'snow' + (real ? 'R' : 'S') + (lit ? 'L' : '') + (m.userData.piste ? 'P' : 'O'); };
   }
   const snowTint = m => snowShader(m, false);
-  // nieve: destellos finos que titilan con la cámara (cerca del jugador), sombra azulada muy leve SOLO en sombra y sombras de nubes que pasan despacio. Una llamada por material de nieve.
+  // nieve: destellos finos que titilan con la cámara (cerca del jugador) y sombras de nubes muy leves que pasan despacio. Una llamada por material de nieve.
   // SNK.q: 1 = destellos y nubes (Alta+); SNK.k = escala de la luz de la nieve (el hiperrealista trabaja en HDR lineal)
   const SNK = { q: { value: 1 }, k: { value: 1 } };
   function snowSparkle(m) {
@@ -1496,15 +1622,14 @@
             return mix(mix(spH(i), spH(i + vec2(1, 0)), f.x), mix(spH(i + vec2(0, 1)), spH(i + vec2(1, 1)), f.x), f.y); }
           void main() {`).replace('#include <fog_fragment>', `
           { float ln = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114)) / spK;
-            float shd = 1.0 - smoothstep(0.35, 0.75, ln);
-            gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * vec3(0.9, 0.97, 1.07) + vec3(0.0, 0.004, 0.016) * spK, 0.55 * shd);
             if (spQ > 0.5) {
               vec2 cp = vSpW.xz * 0.0045 + vec2(windT * 0.012, windT * 0.004);
               float cs = smoothstep(0.52, 0.72, spN(cp) * 0.6 + spN(cp * 2.3 + 4.0) * 0.4);
-              gl_FragColor.rgb *= 1.0 - 0.14 * cs * smoothstep(0.55, 0.9, ln);
-              vec2 gc = floor(vSpW.xz * 16.0); float h1 = spH(gc), h2 = spH(gc + 17.3), h3 = spH(gc + 41.7);
+              gl_FragColor.rgb *= 1.0 - 0.08 * cs * smoothstep(0.55, 0.9, ln);
+              vec2 gp = vSpW.xz * 14.0, gc = floor(gp); float h1 = spH(gc), h2 = spH(gc + 17.3), h3 = spH(gc + 41.7), gw = max(length(dFdx(gp)), length(dFdy(gp)));
               vec3 gn = normalize(vec3((h1 - 0.5) * 1.1, 1.0, (h2 - 0.5) * 1.1)), gh = normalize(normalize(cameraPosition - vSpW) + spSun);
-              float gs = pow(max(dot(gn, gh), 0.0), 220.0) * step(0.55, h3) * (1.0 - smoothstep(5.0, 18.0, distance(vSpW, cameraPosition))) * smoothstep(0.6, 0.9, ln);
+              float gs = pow(max(dot(gn, gh), 0.0), 220.0) * step(0.55, h3) * (1.0 - smoothstep(0.25, 0.6, gw)) * smoothstep(0.6, 0.9, ln)
+                * (1.0 - smoothstep(0.02, 0.05 + gw * 0.8, length(gp - gc - 0.3 - 0.4 * vec2(h2, h1))));   // grano redondo de un par de píxeles, no la celda entera
               gl_FragColor.rgb += vec3(1.0, 0.98, 0.94) * gs * 1.4 * spK; }
           }
           #include <fog_fragment>`);
@@ -2110,6 +2235,26 @@
     SNOW_MATS.forEach(snowTint); SNOW_MATS.forEach(snowSparkle);
     SNOW_MATS.slice(0, 2).forEach(SNOWC.apply);   // pista y suelo: mapa de compresión
   }
+  let raceSn = null;   // nieve con volumen de la carrera: rejilla fina del corredor de la pista, con el público, la salida y la llegada pisados
+  if (VN_HASH && SNOWP.ok && groundGeo) {
+    const dist = (x, z) => { const d = -z; let s = Math.abs(x - cx(z)) - hw(z); for (const f of FAN_ZONES) if ((x - cx(z)) * f.side > 0) s -= 10 * (1 - smr(12, 18, Math.abs(d - f.d))); return Math.max(-5, Math.min(30, s - 60 * (1 - smr(8, 30, d)) - 60 * smr(LENGTH - 45, LENGTH - 20, d))); };
+    const G = groundGeo.attributes.position, A = G.array, gw = 261, gh = 821, gx = W2 * 2 / 260, gz = L2 / 820, z00 = A[2];
+    const gCol = groundGeo.attributes.color.array, gNrm = groundGeo.attributes.normal.array;
+    for (let i = 0; i < G.count; i++) A[i * 3 + 1] += SNOWP.VH * smr(0, 6, dist(A[i * 3], A[i * 3 + 2]));   // el suelo lejano sube lo mismo que la nieve virgen
+    G.needsUpdate = true;
+    const X0 = -HALF_W - 100, Z0 = -LENGTH - 200, dx = 1.25, dz = 2, nx = Math.round(-2 * X0 / dx) + 1, nz = Math.round((60 - Z0) / dz) + 1, N = nx * nz;
+    const h = new Float32Array(N), off = new Float32Array(N), sdf = new Float32Array(N), nrm = new Float32Array(N * 3), col = new Float32Array(N * 3), pc = new THREE.Color(0xf8fafe);
+    for (let j = 0; j < nz; j++) { if (j % 60 === 59) await vnTick(); for (let i = 0; i < nx; i++) { const k = j * nx + i, x = X0 + i * dx, z = Z0 + j * dz; h[k] = bank(x, z); sdf[k] = dist(x, z);
+      const fx = Math.max(0, Math.min(gw - 1.01, (x + W2) / gx)), fz = Math.max(0, Math.min(gh - 1.01, (z - z00) / gz)), a = Math.floor(fx), b = Math.floor(fz), u = fx - a, v = fz - b, q = b * gw + a;
+      const w = u + v <= 1 ? [1 - u - v, u, v, 0] : [0, 1 - v, 1 - u, u + v - 1], mix = (T, o) => w[0] * T[q * 3 + o] + w[1] * T[q * 3 + 3 + o] + w[2] * T[(q + gw) * 3 + o] + w[3] * T[(q + gw) * 3 + 3 + o];
+      const inP = 1 - smr(-1, 0, Math.abs(x - cx(z)) - hw(z)); off[k] = Math.max(mix(A, 1), inP > 0.5 ? gY(z) + 0.02 : -1e9) - h[k];
+      col[k * 3] = mix(gCol, 0) + (pc.r - mix(gCol, 0)) * inP; col[k * 3 + 1] = mix(gCol, 1) + (pc.g - mix(gCol, 1)) * inP; col[k * 3 + 2] = mix(gCol, 2) + (pc.b - mix(gCol, 2)) * inP; } }
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const k = j * nx + i, a = (h[j * nx + Math.min(nx - 1, i + 1)] - h[j * nx + Math.max(0, i - 1)]) / (2 * dx), b = (h[Math.min(nz - 1, j + 1) * nx + i] - h[Math.max(0, j - 1) * nx + i]) / (2 * dz), l = Math.hypot(a, 1, b); nrm[k * 3] = -a / l; nrm[k * 3 + 1] = 1 / l; nrm[k * 3 + 2] = -b / l; }
+    const mat = VIS.stylized.children.find(o => o.geometry === groundGeo).material;
+    const f = { x0: X0, z0: Z0, dx, dz, nx, nz, h, off, sdf, nrm, col, mat, parent: world, lift: 0.02, H: (x, z) => bank(x, z), uvG: 'vec2(pW.x / ' + (W2 * 2).toFixed(1) + ' + 0.5, (' + z00.toFixed(2) + ' - pW.y) / ' + L2.toFixed(1) + ')' };
+    if (SNOWP.build('race', f)) { raceSn = f; const m = f.styl, pv = m.onBeforeCompile, pk = m.customProgramCacheKey; f.real = m.clone(); f.real.color.setRGB(0.86, 0.965, 1.2); f.real.defines = Object.assign({}, m.defines);   // realista: mismos tonos pasados a lineal
+      f.real.onBeforeCompile = (sh, rr) => { pv.call(m, sh, rr); sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));'); }; f.real.customProgramCacheKey = () => pk.call(m) + 'snowSame'; }
+  }
 
   await vnYield("MODO HIPERREALISTA: bosque,");
   // ---------- MODO HIPERREALISTA: bosque, rocas y matorral con modelos propios ----------
@@ -2144,9 +2289,9 @@
   // 7.1: la nieve del modo hiperrealista es la del estilizado (mismo relieve, colores y texturas; se pasan a lineal para que la salida sRGB devuelva los mismos tonos).
   // Se crean directamente con la geometría y el material clonado del estilizado (antes se construía nieve PBR para luego descartarla).
   {
-    const snowSame = styl => { const m = styl.material.clone(), prev = styl.material.onBeforeCompile, prevKey = styl.material.customProgramCacheKey;   // .clone() no copia onBeforeCompile ni la clave: se reasignan del original
+    const snowSame = styl => { const m = styl.material.clone(); m.defines = styl.material.defines ? Object.assign({}, styl.material.defines) : undefined; const prev = styl.material.onBeforeCompile, prevKey = styl.material.customProgramCacheKey;   // .clone() no copia onBeforeCompile ni la clave: se reasignan del original
       m.onBeforeCompile = (sh, rr) => { if (prev) prev.call(styl.material, sh, rr); sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));') };
-      m.customProgramCacheKey = () => (prevKey ? prevKey.call(styl.material) : '') + 'snowSame'; m.needsUpdate = true;
+      m.customProgramCacheKey = () => (prevKey ? prevKey.call(styl.material) : '') + 'snowSame'; m.needsUpdate = true; if (raceSn) m.color.setRGB(0.86, 0.965, 1.2);   /* compensa el sol cálido: nieve blanca */
       const o = new THREE.Mesh(styl.geometry, m); o.receiveShadow = true; VIS.real.add(o); return o; };
     if (groundGeo) snowSame(VIS.stylized.children.find(o => o.geometry === groundGeo));
     snowSame(VIS.stylized.children.find(o => o.geometry === pisteGeo));
@@ -4078,6 +4223,7 @@
   function stampTrail(yaws = [P.h, P.h]) {
     const rx = Math.cos(P.h), rz = Math.sin(P.h), s = slopeZ(P.z);
     const soft = Math.abs(P.x - cx(P.z)) > hw(P.z) - 1.5 ? 1 : 0, carve = Math.min(1, Math.abs(SK.aLat) / 10), skid = Math.max(SK.skid, SK.wedge * 0.5);
+    if (raceSn && SNOWC.on) return;   // la huella real la hace skiMark
     if (SNOWC.on) {   // pincel del mapa de compresión: el esquí de fuera de la curva va más cargado y corta más hondo
       [-0.13, 0.13].forEach((side, i) => { const outer = SK.aLat > 0 ? (i === 0 ? 1 : 0) : SK.aLat < 0 ? (i === 1 ? 1 : 0) : 0.5, bp = SNOWC.brush(!!soft, carve, skid, 0); bp[1] = Math.min(1, bp[1] * (0.85 + 0.3 * outer * (0.4 + carve)));
         SNOWC.ski(i, P.x + rx * side, P.z + rz * side, bp); });
@@ -4118,7 +4264,7 @@
   spray.frustumCulled = false; world.add(spray);
   let sprayI = 0;
   function emitSpray(x, z, vx, vz, n, up = 1) {
-    const y0 = DOM.on ? dH(x, z) : bank(x, z);
+    const y0 = DOM.on ? dS(x, z) : bank(x, z);
     for (let k = 0; k < n; k++) {
       const i = sprayI = (sprayI + 1) % N;
       sprayPos.set([x + (Math.random() - .5) * .4, y0 + 0.08, z + (Math.random() - .5) * .4], i * 3);
@@ -4133,7 +4279,7 @@
       sprayVel[i * 3 + 1] -= 9 * dt;
       for (let a = 0; a < 3; a++) sprayPos[i * 3 + a] += sprayVel[i * 3 + a] * dt;
       // el suelo baja con la pendiente: cada copo se posa sobre la nieve que tiene debajo
-      const fl = (DOM.on ? dH(sprayPos[i * 3], sprayPos[i * 3 + 2]) : gY(sprayPos[i * 3 + 2])) + 0.05;
+      const fl = (DOM.on ? dS(sprayPos[i * 3], sprayPos[i * 3 + 2]) : gY(sprayPos[i * 3 + 2])) + 0.05;
       if (sprayPos[i * 3 + 1] < fl) { sprayPos[i * 3 + 1] = fl; sprayVel[i * 3 + 1] = 0; }
     }
     sprayGeo.attributes.position.needsUpdate = true;
@@ -4872,7 +5018,7 @@
   const isStyleOwned = o => { for (let p = o; p; p = p.parent) if (p === VIS.stylized || p === VIS.real || p === SKYG.stylized || p === SKYG.real || p === skierStyl || p === skierReal) return true; return false; };
   const shared = [], sharedTex = new Set(), realCache = new Map();
   scene.traverse(o => {
-    if (!o.isMesh || isStyleOwned(o) || o === burst || o === trail) return;
+    if (!o.isMesh || isStyleOwned(o) || o === burst || o === trail || (raceSn && o.material === raceSn.styl)) return;
     shared.push({ o, styl: o.material, real: null, ic: o.instanceColor ? o.instanceColor.array.slice() : null });
     [].concat(o.material).forEach(m => { if (m.map) sharedTex.add(m.map); });
   });
@@ -4932,7 +5078,7 @@
     MODE = mode === 'real' ? 'real' : 'stylized';
     const real = MODE === 'real';
     VIS.stylized.visible = SKYG.stylized.visible = !real;
-    VIS.real.visible = SKYG.real.visible = real;
+    VIS.real.visible = SKYG.real.visible = real; if (raceSn) raceSn.patch.material = real ? raceSn.real : raceSn.styl;
     if (skierStyl) skierStyl.visible = !real || !skierReal;
     if (skierReal) skierReal.visible = real;
     renderer.toneMappingExposure = real ? 0.62 : 1;
@@ -5537,7 +5683,8 @@
 
     // ---------- esquiador: posición, inclinación en el giro, pendiente y caída ----------
     const speedK = Math.min(P.v / VREF, 1);
-    P.y = bank(P.x, P.z);
+    P.y = bank(P.x, P.z); const rTop = raceSn ? (x, z) => SNOWP.surf(raceSn, x, z) : null;
+    if (raceSn) P.y = rTop(P.x, P.z) - 0.045 - 0.2 * Math.min(1, SNOWP.V(raceSn, P.x, P.z) / SNOWP.VH);   // el esquí va en el fondo de su surco
     skier.position.set(P.x, P.y, P.z);
     // celebración en la meta con giro (skin Fiesta): salta y da una vuelta entera
     if (playing) startT += dt;
@@ -5588,6 +5735,7 @@
       skierUpper.rotation.z = upperBase.z - turnVis * 0.16;
     }
     skier.visible = !(P.safe > 0 && FALL.dur <= 0 && Math.floor(P.safe * 8) % 2);
+    if (raceSn && hop < 0.02) { skier.updateMatrixWorld(true); skiMark(rTop, SNOWP.V(raceSn, P.x, P.z) > 0.15, Math.max(SK.skid, SK.wedge * 0.5), 0, 0, false); }
     // puertas: la que toca, más alta y con brillo; las pasadas, apagadas
     { const now = performance.now() / 1000;
       GATES.forEach((g, i) => {
@@ -5810,13 +5958,20 @@
       for (const t of [bloom.renderTargetBright].concat(bloom.renderTargetsHorizontal, bloom.renderTargetsVertical)) t.texture.type = THREE.HalfFloatType;
     }
     grade = new THREE.ShaderPass({
-      uniforms: { tDiffuse: { value: null }, px: { value: new THREE.Vector2() }, exposure: { value: 1 }, tone: { value: 0 }, srgb: { value: 0 }, contrast: { value: 1 }, sat: { value: 1 }, bright: { value: 1 }, vig: { value: 0.16 }, sharp: { value: 0.3 }, tint: { value: 1 } },
+      uniforms: { tDiffuse: { value: null }, px: { value: new THREE.Vector2() }, exposure: { value: 1 }, tone: { value: 0 }, srgb: { value: 0 }, contrast: { value: 1 }, sat: { value: 1 }, bright: { value: 1 }, vig: { value: 0.16 }, sharp: { value: 0.3 }, tint: { value: 1 }, aa: { value: 0 } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `varying vec2 vUv; uniform sampler2D tDiffuse; uniform vec2 px; uniform float exposure, tone, srgb, contrast, sat, bright, vig, sharp, tint;
+      fragmentShader: `varying vec2 vUv; uniform sampler2D tDiffuse; uniform vec2 px; uniform float exposure, tone, srgb, contrast, sat, bright, vig, sharp, tint, aa;
+        vec3 T(vec2 u) { return texture2D(tDiffuse, u).rgb; } float Y(vec3 c) { float l = dot(c, vec3(0.299, 0.587, 0.114)); return l / (1.0 + l); }
         const mat3 AIn = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
         const mat3 AOut = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
         void main(){
-          vec3 c = texture2D(tDiffuse, vUv).rgb;
+          vec3 c = T(vUv);
+          if (aa > 0.5) {   // bordes suaves (FXAA) en Ultra, que no tiene MSAA
+            float nw = Y(T(vUv - px)), se = Y(T(vUv + px)), ne = Y(T(vUv + vec2(px.x, -px.y))), sw = Y(T(vUv + vec2(-px.x, px.y))), m = Y(c);
+            float lo = min(m, min(min(nw, ne), min(sw, se))), hi = max(m, max(max(nw, ne), max(sw, se)));
+            vec2 dr = vec2((sw + se) - (nw + ne), (nw + sw) - (ne + se)); dr = clamp(dr / (min(abs(dr.x), abs(dr.y)) + max((nw + ne + sw + se) * 0.03125, 0.0078)), -8.0, 8.0) * px;
+            vec3 a = 0.5 * (T(vUv - dr / 6.0) + T(vUv + dr / 6.0)), b = a * 0.5 + 0.25 * (T(vUv - dr * 0.5) + T(vUv + dr * 0.5)); float yb = Y(b);
+            if (hi - lo > max(0.03, hi * 0.1)) c = yb < lo || yb > hi ? a : b; }
           if (sharp > 0.0) { vec3 n = (texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb + texture2D(tDiffuse, vUv - vec2(px.x, 0.0)).rgb + texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb + texture2D(tDiffuse, vUv - vec2(0.0, px.y)).rgb) * 0.25; c += clamp((c - n) * sharp, -0.08, 0.08); }
           c = max(c, 0.0) * exposure;
           if (tone > 0.5) { c = AIn * (c / 0.6); c = (c * (c + 0.0245786) - 0.000090537) / (c * (0.983729 * c + 0.432951) + 0.238081); c = clamp(AOut * c, 0.0, 1.0); }
@@ -5870,8 +6025,8 @@
           if (sunK > 0.0) {
             vec2 st = (sunUV - vUv) / 14.0 * 0.9, uv = vUv + st * (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))));
             float acc = 0.0, w = 1.0;
-            for (int i = 0; i < 14; i++) { uv += st; acc += step(0.99995, texture2D(tDepth, uv).r) * w; w *= 0.93; }
-            c += vec3(1.0, 0.86, 0.62) * acc / 14.0 * sunK * rayK * (1.0 - smoothstep(0.0, 1.1, length(sunUV - vUv)) * 0.6);
+            for (int i = 0; i < 14; i++) { uv += st; acc += step(0.99995, texture2D(tDepth, uv).r) * w * (1.0 - smoothstep(0.03, 0.3, length((sunUV - uv) * vec2(1.6, 1.0)))); w *= 0.93; }
+            c += vec3(1.0, 0.86, 0.62) * acc / 14.0 * sunK * rayK * (1.0 - smoothstep(0.1, 0.8, length(sunUV - vUv)));
           }
           gl_FragColor = vec4(c, 1.0);
         }` });
@@ -5886,7 +6041,7 @@
       // sol en pantalla: dirección en el espacio de la cámara -> recorte; solo si está delante
       sv.copy(SUN_DIR).transformDirection(camera.matrixWorldInverse); const u = mixMat.uniforms;
       if (sv.z < -0.05) { sv.multiplyScalar(100).applyMatrix4(camera.projectionMatrix); u.sunUV.value.set(sv.x * 0.5 + 0.5, sv.y * 0.5 + 0.5); u.sunK.value = 1; } else u.sunK.value = 0;
-      u.tDiffuse.value = readBuffer.texture; u.tAO.value = aoRT.texture; u.tDepth.value = dt; u.aoK.value = MODE === 'real' ? 0.7 : 0.5; u.rayK.value = MODE === 'real' ? 0.35 : 0.18;
+      u.tDiffuse.value = readBuffer.texture; u.tAO.value = aoRT.texture; u.tDepth.value = dt; grade.uniforms.aa.value = 1; u.aoK.value = MODE === 'real' ? 0.7 : 0.5; u.rayK.value = MODE === 'real' ? 0.35 : 0.18;
       fsq.material = mixMat; rd.setRenderTarget(this.renderToScreen ? null : writeBuffer); fsq.render(rd);
     };
     composerU.addPass(ultraPass); if (bloom) composerU.addPass(bloom); composerU.addPass(grade);
@@ -5903,13 +6058,13 @@
   }
   // contraste / saturación / brillo de la salida (en el dominio, algo más fuertes que en la carrera)
   const domOn = () => { try { return DOM.on; } catch (e) { return false; } };   // DOM se declara más abajo
-  const lookOf = () => domOn() ? (MODE === 'real' ? [1.1, 1.15, 0.93] : [1.06, 1.15, 0.97]) : (MODE === 'real' ? [1.05, 1.06, 1.07] : [1.03, 1.06, 1]);
+  const lookOf = () => domOn() ? (MODE === 'real' ? [1.08, 1.1, 1] : [1.06, 1.15, 0.97]) : (MODE === 'real' ? [1.05, 1.06, 1.07] : [1.03, 1.06, 1]);
   // salida: con composer el renderer no hace tone mapping (lo hace el pase final); sin él (Baja) lo hace el renderer y el contraste va en un filtro CSS
   function syncOut() {
     const real = MODE === 'real', c = useComp(), tm = real && !c ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
     if (renderer.toneMapping !== tm) { renderer.toneMapping = tm; scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); }); }
     const L = lookOf();
-    if (grade) { const U = grade.uniforms; U.tone.value = U.srgb.value = real ? 1 : 0; U.contrast.value = L[0]; U.sat.value = L[1]; U.bright.value = L[2]; if (bloom) { bloom.enabled = quality >= 2; bloom.threshold = real ? 4.5 : 1.4; bloom.strength = real ? 0.3 : 0.15; } }
+    if (grade) { const U = grade.uniforms; U.aa.value = 0; U.tone.value = U.srgb.value = real ? 1 : 0; U.contrast.value = L[0]; U.sat.value = L[1]; U.bright.value = L[2]; if (bloom) { bloom.enabled = quality >= 2; bloom.threshold = real ? 4.5 : 1.4; bloom.strength = real ? 0.3 : 0.15; } }
     renderer.domElement.style.filter = c ? '' : domOn() ? 'contrast(' + L[0] + ') saturate(' + L[1] + ') brightness(' + L[2] + ')' : '';
   }
   // ---------- SUBIDA EN ANDARIVEL (animación en 3D) ----------
@@ -6003,7 +6158,7 @@
     try {
       const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now;
       if (!paused && !window.__skiFreeze) { if (ms <= 250 && !document.hidden) adapt(ms); if (DOM.on) domainStep(dt); else if (state === 'ride') rideStep(dt); else step(dt); }   // __skiFreeze: congela la imagen para pruebas desde la consola
-      { const sp = DOM.on ? DOM.p : P; if (SNOWC.on && sp && Number.isFinite(sp.x) && Number.isFinite(sp.z)) SNOWC.update(DOM.on ? 'dom' : 'race', sp.x, sp.z); }   // mapa de compresión: solo se redibuja con trazos nuevos o desplazamiento
+      { const sp = DOM.on ? DOM.p : P; if (SNOWC.on && sp && Number.isFinite(sp.x) && Number.isFinite(sp.z)) { const rd = DOM.on && DOM.ride, nm = DOM.on ? 'dom' : 'race', x = rd ? skier.position.x : sp.x, z = rd ? skier.position.z : sp.z; SNOWC.update(nm, x, z); SNOWP.update(nm, x, z, rd ? -skier.rotation.y : sp.h || 0); } }   // mapa de compresión: solo se redibuja con trazos nuevos o desplazamiento
       if (!window.__skiHold) { const ac = activeComp(); if (ac) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; ac.render(); } else renderer.render(scene, camera); }   // __skiHold: deja en pantalla una imagen hecha a mano (pruebas)
       errN = 0; if (++okN > 90) { okN = 90; hideCrash(); }
     } catch (e) {
@@ -6177,6 +6332,8 @@
     return h;
   }
   const dH = (x, z) => dBase(x, z) + kickAt(x, z);
+  // nieve virgen: dSdf = metros hasta el borde de la nieve pisada; dV = cuánta nieve hay encima de la pista; dS = superficie visible
+  const dSdf = (x, z) => DG && DG.sn ? SNOWP.sdf(DG.sn, x, z) : -1, dV = (x, z) => DG && DG.sn ? SNOWP.V(DG.sn, x, z) : 0, dS = (x, z) => dH(x, z) + (DG && DG.sn ? SNOWP.top(DG.sn, x, z) : 0);
   const dCell = (x, z) => { const g = DG, i = Math.round((x - g.x0) / DCELL), j = Math.round((z - g.z0) / DCELL); return i < 0 || j < 0 || i >= g.nx || j >= g.nz ? -1 : j * g.nx + i; };
   const dSlope = (x, z) => Math.hypot(dBase(x + 2, z) - dBase(x - 2, z), dBase(x, z + 2) - dBase(x, z - 2)) / 4;
 
@@ -6574,10 +6731,25 @@
             diffuseColor.rgb = mix(diffuseColor.rgb, pow(rkC, vec3(/*ROCKGAM*/1.0)), rkM * uRockK); }`);
       };
       m.customProgramCacheKey = () => 'domRock';
-      DOM.terrainMat = m; SNOWC.apply(m);
-      const mesh = new THREE.Mesh(geo, m); mesh.receiveShadow = true; mesh.frustumCulled = false; DOM.group.add(mesh); DOM.mats.push({ o: mesh, styl: m, snow: 1.05 });
+      DOM.terrainMat = m; SNOWC.apply(m); snowSparkle(m);
+      const mesh = new THREE.Mesh(geo, m); mesh.receiveShadow = true; mesh.frustumCulled = false; DOM.group.add(mesh); DOM.terrain = mesh; DOM.mats.push({ o: mesh, styl: m, snow: 1.05 });
     }
     DG.rockK = rockK;
+    // ---- dónde está pisada la nieve: distancia a las pistas principales, enlaces, saltos, parque, andenes y perchas (lo demás es nieve virgen, más alta)
+    {
+      const sdf = new Float32Array(N).fill(30);
+      const near = (x, z, R, f) => { const ci = (x - gx0) / DCELL, cj = (z - gz0) / DCELL, rc = R / DCELL; for (let j = Math.max(0, Math.ceil(cj - rc)); j <= Math.min(nz - 1, cj + rc); j++) for (let q = Math.max(0, Math.ceil(ci - rc)); q <= Math.min(nx - 1, ci + rc); q++) { const k = j * nx + q, d = f(gx0 + q * DCELL - x, gz0 + j * DCELL - z); if (d < sdf[k]) sdf[k] = d; } };
+      DG.disc = (x, z, r) => near(x, z, r + 30, (dx, dz) => Math.hypot(dx, dz) - r);
+      for (const ru of runs) { if (!(ru.main || ru.conn || ru.d === 'connection')) continue;
+        for (let i = 0; i <= ru.N; i++) { const tx = ru.tx[i], tz = ru.tz[i], w = Math.max(ru.hws[i], 6); near(ru.xs[i], ru.zs[i], w + 30, (dx, dz) => { const t = Math.max(-2.2, Math.min(2.2, dx * tx + dz * tz)); return Math.hypot(dx - t * tx, dz - t * tz) - w; }); } }
+      for (const P of PLAT) DG.disc(P.x, P.z, P.r);
+      for (const k of DOM.kick) DG.disc(k.x, k.z, k.L + 5);
+      if (DOM.park) DG.disc(DOM.park.x, DOM.park.z, DOM.park.r);
+      for (const L of lifts) if (L.type === 'percha') for (let i = 1; i < L.T.length; i++) { const a = L.T[i - 1], b = L.T[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(l / 6)); for (let k = 0; k <= n; k++) DG.disc(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n, 5.5); }
+      const rock = rockK.slice(); for (let k = 0; k < N; k++) rock[k] *= smr(4, 18, sdf[k]);   // junto a la pista, nieve: sin franja de tierra en el borde
+      DG.sn = { x0: gx0, z0: gz0, dx: DCELL, dz: DCELL, nx, nz, h: H, sdf, rock };
+      await vnTick();
+    }
     await vnYield('real: malla fina');
     // ---- montañas lejanas del mismo relieve (El Plomo incluido): malla gruesa que cubre todo el recorte, algo por debajo de la fina
     {
@@ -6605,17 +6777,17 @@
     await vnYield('real: montañas');
     // ---- saltos: mallas finas (1 m) que siguen la forma analítica; banderas naranjas en el borde
     {
-      const pos = [], idx = [], col = [], flags = []; let base = 0;
+      const pos = [], idx = [], col = [], uvK = [], flags = []; let base = 0;
       for (const k of DOM.kick) {
         const s0 = -k.L - 2, s1 = 8, nS = Math.round((s1 - s0) / 1), nT = Math.round(2 * (k.w + 2) / 1);
-        for (let a = 0; a <= nS; a++) for (let b = 0; b <= nT; b++) { const s = s0 + a, t = -k.w - 2 + b, x = k.x + k.ux * s - k.uz * t, z = k.z + k.uz * s + k.ux * t; pos.push(x, dH(x, z) + 0.06, z); const sh = 0.88 + 0.07 * Math.min(1, kickAt(x, z) / 1.5), kS = (1 - DOM.shadowG(x, z)) * 0.5, cool = 1 - 0.1 * kS; col.push(sh * (1 - 0.3 * kS), sh * (1 - 0.2 * kS), sh * cool + 0.04 * kS); }
+        for (let a = 0; a <= nS; a++) for (let b = 0; b <= nT; b++) { const s = s0 + a, t = -k.w - 2 + b, x = k.x + k.ux * s - k.uz * t, z = k.z + k.uz * s + k.ux * t; pos.push(x, dH(x, z) + (SNOWP.ok ? 0.12 : 0.06), z); uvK.push(x / 9 / pisteMaps.map.repeat.x, z / 9 / pisteMaps.map.repeat.y); const sh = 0.96 + 0.02 * Math.min(1, kickAt(x, z) / 1.5), kS = (1 - DOM.shadowG(x, z)) * 0.5, cool = 1 - 0.1 * kS; col.push(sh * (1 - 0.3 * kS), sh * (1 - 0.2 * kS), sh * cool + 0.04 * kS); }
         for (let a = 0; a < nS; a++) for (let b = 0; b < nT; b++) { const i0 = base + a * (nT + 1) + b, i1 = i0 + nT + 1; idx.push(i0, i0 + 1, i1, i1, i0 + 1, i1 + 1); }
         base += (nS + 1) * (nT + 1);
         for (const sg of [-1, 1]) { const x = k.x - k.uz * sg * (k.w * 0.8), z = k.z + k.ux * sg * (k.w * 0.8); flags.push([x, dH(x, z), z]); }
       }
       if (pos.length) {
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
-        const km = DOM.terrainMat.clone(); SNOWC.apply(km); const mesh = new THREE.Mesh(g, km); mesh.receiveShadow = true; mesh.frustumCulled = false; DOM.group.add(mesh); DOM.mats.push({ o: mesh, styl: km, snow: 1.05 });
+        const km = DOM.terrainMat.clone(); km.defines = { SNOWPATCH: 1 }; g.setAttribute('uv', new THREE.Float32BufferAttribute(uvK, 2)); km.map = pisteMaps.map; km.normalMap = pisteMaps.normalMap; km.normalScale = new THREE.Vector2(2.1, 2.1); SNOWC.apply(km); snowSparkle(km); const mesh = new THREE.Mesh(g, km); mesh.receiveShadow = true; mesh.frustumCulled = false; DOM.group.add(mesh); DOM.mats.push({ o: mesh, styl: km, snow: 1.05 });
         const pole = new THREE.CylinderGeometry(0.04, 0.04, 2.4, 6).translate(0, 1.2, 0), flag = new THREE.BoxGeometry(0.6, 0.35, 0.03).translate(0.32, 2.1, 0), pm2 = new THREE.MeshLambertMaterial({ color: 0xff6a1a });
         const g2 = THREE.BufferGeometryUtils.mergeBufferGeometries([pole, flag]), im = new THREE.InstancedMesh(g2, pm2, flags.length), o = new THREE.Object3D();
         flags.forEach(([x, y, z], i) => { o.position.set(x, y, z); o.updateMatrix(); im.setMatrixAt(i, o.matrix); }); im.frustumCulled = false; DOM.group.add(im); DOM.mats.push({ o: im, styl: pm2 });
@@ -6649,7 +6821,7 @@
       g.setIndex(new THREE.BufferAttribute(base > 65000 ? new Uint32Array(idx) : new Uint16Array(idx), 1));
       // normales suaves: pendiente del terreno medida a 5 m (así la cinta no se ve como parches angulosos claros y oscuros)
       { const nm = new Float32Array(pos.length), e = 5; for (let v = 0; v < pos.length; v += 3) { const x = pos[v], z = pos[v + 2], gx = (dH(x + e, z) - dH(x - e, z)) / (2 * e), gz = (dH(x, z + e) - dH(x, z - e)) / (2 * e), l = Math.hypot(gx, 1, gz); nm[v] = -gx / l; nm[v + 1] = 1 / l; nm[v + 2] = -gz / l; } g.setAttribute('normal', new THREE.BufferAttribute(nm, 3)); }
-      const mesh = new THREE.Mesh(g, pm); mesh.receiveShadow = true; mesh.frustumCulled = false; DOM.group.add(mesh); SNOWC.apply(pm); DOM.mats.push({ o: mesh, styl: pm, snow: 0.85 });
+      const mesh = new THREE.Mesh(g, pm); mesh.receiveShadow = true; mesh.frustumCulled = false; DOM.group.add(mesh); SNOWC.apply(pm); snowSparkle(pm); DOM.mats.push({ o: mesh, styl: pm, snow: 0.85 });
       // ---- huellas por defecto del dominio: el MISMO pincel que usa el jugador (SNOWC.brush), guardadas en una rejilla de 32 m y repintadas al entrar en el mapa de compresión
       if (SNOWC.ok) {
         const TAUc = Math.PI * 2, trace = (ru, i0, Ltr, f0, amp, wl, ph, soft, carve) => {
@@ -6739,7 +6911,7 @@
       if (topL) { const q = along(topL, topL.tot), px = -q.uz, pz = q.ux, hx = q.x + q.ux * 18 + px * 17, hz = q.z + q.uz * 18 + pz * 17, hy = dH(hx, hz), grp = new THREE.Group(), bx = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), c); m.position.set(x, y, z); grp.add(m); return m; };
         bx(6, 2.8, 3.8, wd, 0, 1.4, 0); bx(1.1, 1.9, 0.12, wm, -1.6, 0.95, 1.95); bx(1.5, 0.9, 0.1, new THREE.MeshLambertMaterial({ color: 0x2f4258 }), 1.4, 1.5, 1.95);
         for (const sg of [-1, 1]) { const r = bx(3.6, 0.16, 4.6, new THREE.MeshLambertMaterial({ color: 0x3b3f46 }), sg * 1.5, 3.05, 0); r.rotation.z = -sg * 0.38; } bx(6.4, 0.07, 4.9, new THREE.MeshLambertMaterial({ color: 0xe8edf3 }), 0, 3.5, 0); bx(2.8, 0.45, 0.1, new THREE.MeshLambertMaterial({ color: 0xc89a5a }), 0, 2.95, 1.95);
-        grp.position.set(hx, hy, hz); grp.rotation.y = Math.atan2(q.ux, q.uz) + Math.PI; DOM.group.add(grp); grp.traverse(m => { if (m.isMesh) DOM.mats.push({ o: m, styl: m.material }); });
+        DG.disc(hx, hz, 6); grp.position.set(hx, hy, hz); grp.rotation.y = Math.atan2(q.ux, q.uz) + Math.PI; DOM.group.add(grp); grp.traverse(m => { if (m.isMesh) DOM.mats.push({ o: m, styl: m.material }); });
         const ln = []; for (let k = -2; k <= 6; k++) ln.push([q.x + q.ux * (22 + k * 3.5) + px * 7, q.z + q.uz * (22 + k * 3.5) + pz * 7]); lines.push(ln); }
       for (const ln of lines) ln.forEach((p, i) => { posts.push(p); if (i) segs.push([ln[i - 1], p]); });
       if (posts.length) { const o = new THREE.Object3D(), mkI = (geo, n, m) => { const im = new THREE.InstancedMesh(geo, m, Math.max(1, n)); im.frustumCulled = false; im.castShadow = true; DOM.group.add(im); DOM.mats.push({ o: im, styl: m }); return im; };
@@ -6754,7 +6926,7 @@
       const geo = THREE.BufferGeometryUtils.mergeBufferGeometries([new THREE.BoxGeometry(0.46, 1.0, 0.34).translate(0, 0.95, 0), new THREE.SphereGeometry(0.17, 6, 5).translate(0, 1.62, 0), new THREE.BoxGeometry(0.34, 0.05, 1.6).translate(0, 0.05, 0)]);
       const NS = 320, m = new THREE.MeshLambertMaterial({ color: 0xffffff }), im = new THREE.InstancedMesh(geo, m, NS), o = new THREE.Object3D(), pal = [0xe63946, 0x1d6fe0, 0xf4a300, 0x1fa34a, 0x111827, 0xd1d5db, 0xff5ca8, 0x7c3aed];
       for (let i = 0; i < NS; i++) { const ru = cand[Math.floor(r() * cand.length)], k = 2 + Math.floor(r() * (ru.N - 4)), off = (r() * 2 - 1) * ru.hws[k] * 0.8, x = ru.xs[k] - ru.tz[k] * off, z = ru.zs[k] + ru.tx[k] * off;
-        o.position.set(x, dH(x, z), z); o.rotation.set(0, Math.atan2(ru.tx[k], ru.tz[k]) + (r() - 0.5) * 0.9, 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix); im.setColorAt(i, new THREE.Color(pal[Math.floor(r() * pal.length)])); }
+        o.position.set(x, dH(x, z) + (SNOWP.ok ? 0.1 : 0), z); o.rotation.set(0, Math.atan2(ru.tx[k], ru.tz[k]) + (r() - 0.5) * 0.9, 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix); im.setColorAt(i, new THREE.Color(pal[Math.floor(r() * pal.length)])); }
       im.instanceColor.needsUpdate = true; im.frustumCulled = false; im.castShadow = true; DOM.group.add(im); DOM.mats.push({ o: im, styl: m });
     }
     await vnYield('real: pistas pisadas');
@@ -6770,7 +6942,7 @@
         const rk = rockK[k], near = DG.bestR[k] >= 0 ? DG.bestD[k] - DG.bestW[k] : 99;
         if (near < 3 || r() > 0.015 + rk * rk * 1.0) continue;
         if (stationPts.some(q => Math.hypot(q[0] - x, q[1] - z) < 30)) continue;
-        const s = (0.5 + r() * r() * 2.6) * (0.8 + rk * 1.6); list.push({ x, z, s, y: dH(x, z) - 0.28 * s, a: r() * 6.28 });
+        const s = (0.5 + r() * r() * 2.6) * (0.8 + rk * 1.6); list.push({ x, z, s, y: dH(x, z) + dV(x, z) - 0.28 * s, a: r() * 6.28 });
       }
       // las rocas se reparten en celdas de 800 m (con 400 m salían ~200 celdas y subían las llamadas de dibujo); cada celda tiene su esfera y se oculta entera si queda fuera de la vista (domLifts)
       const cells = new Map(), o = new THREE.Object3D(); DOM.rockCells = [];
@@ -6843,7 +7015,7 @@
       if (tg2.length) { const om = type === 'percha' ? liftMat(0x8d9094, 'steel') : liftMat(0xd9472b, 'paint'), tb = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(tg2), om); DOM.group.add(tb); DOM.mats.push({ o: tb, styl: om }); }
       const cb = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(cg), cm); DOM.group.add(cb); DOM.mats.push({ o: cb, styl: cm });
       if (T.length > 2) { const n = T.length - 2, im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), contactMat(), n), o = new THREE.Object3D(); const sz = type === 'percha' ? 4 : 6.5;
-        for (let i = 1; i < T.length - 1; i++) { o.position.set(T[i][0], gT[i] + 0.06, T[i][1]); o.scale.set(sz, 1, sz); o.updateMatrix(); im.setMatrixAt(i - 1, o.matrix); } im.frustumCulled = false; im.renderOrder = 1; DOM.group.add(im); DOM.mats.push({ o: im, styl: im.material }); }
+        for (let i = 1; i < T.length - 1; i++) { o.position.set(T[i][0], gT[i] + dV(T[i][0], T[i][1]) + 0.06, T[i][1]); o.scale.set(sz, 1, sz); o.updateMatrix(); im.setMatrixAt(i - 1, o.matrix); } im.frustumCulled = false; im.renderOrder = 1; DOM.group.add(im); DOM.mats.push({ o: im, styl: im.material }); }
       // estaciones
       for (const [pp, big, yaw] of [[p0, true, yawB], [p1, false, yawT + Math.PI]]) {
         const st = domStation(type, big, gap, hgt, { custom: real0, vig: !big && real0 }), y = big ? yB : yT;
@@ -6930,6 +7102,19 @@
         sprite(lines, ex + ru.tz[ru.N] * hw, dH(ex, ez) + 3.5, ez - ru.tx[ru.N] * hw, 7); cnt++; } }
     DOM.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 70, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd400, transparent: true, opacity: 0.5, fog: false, side: THREE.DoubleSide, depthWrite: false }));
     DOM.beam.visible = false; DOM.group.add(DOM.beam);
+    // ---- nieve blanca y con volumen: el terreno lejano sube lo mismo que la nieve virgen y usa el mismo color que la malla cercana (no se nota dónde acaba)
+    {
+      const g = DOM.terrain.geometry, P = g.attributes.position, C = g.attributes.color, sn = DG.sn, off = new Float32Array(N);
+      for (let k = 0; k < N; k++) {
+        const rk = smr(0.15, 0.6, sn.rock[k]), kS = (1 - shadowG(P.array[k * 3], P.array[k * 3 + 2])) * 0.42, w = 0.88 * (1 - sn.rock[k]);
+        [0.98 * (1 - 0.28 * kS), 0.984 * (1 - 0.2 * kS), 0.992 * (1 - 0.06 * kS)].forEach((v, i) => { C.array[k * 3 + i] += (v - C.array[k * 3 + i]) * w; });
+        if (SNOWP.ok) P.array[k * 3 + 1] += SNOWP.VH * smr(0, 6, sn.sdf[k]) * (1 - rk);
+        off[k] = P.array[k * 3 + 1] - H[k];
+      }
+      P.needsUpdate = C.needsUpdate = true;
+      Object.assign(sn, { off, nrm: g.attributes.normal.array, col: C.array, uv: 16, mat: DOM.terrainMat, parent: DOM.group, H: dH });
+      if (SNOWP.build('dom', sn)) DOM.mats.push({ o: sn.patch, styl: sn.styl, snow: 1.05 });
+    }
   }
 
   // ---------- jugar el dominio ----------
@@ -6965,11 +7150,11 @@
     mountains.visible = false; mountainsReal.visible = false;
     const real = MODE === 'real';
     for (const m of DOM.mats) {
-      if (real && !m.real) { if (!m.snow) m.real = toReal(m.styl); else { /* la nieve en el modo realista se ve igual que en el estilizado: mismo material y colores (se pasan a lineal para que la salida sRGB devuelva los mismos tonos) */ m.real = m.styl.clone(); const pv = m.styl.onBeforeCompile, pk = m.styl.customProgramCacheKey; m.real.customProgramCacheKey = () => (pk ? pk.call(m.styl) : '') + 'snowSame'; m.real.onBeforeCompile = (sh, rr) => { if (pv) pv.call(m.styl, sh, rr); sh.fragmentShader = sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));").replace("/*ROCKGAM*/1.0", "2.2"); }; m.real.needsUpdate = true; } }
+      if (real && !m.real) { if (!m.snow) m.real = toReal(m.styl); else { /* la nieve en el modo realista se ve igual que en el estilizado: mismo material y colores (se pasan a lineal para que la salida sRGB devuelva los mismos tonos) */ m.real = m.styl.clone(); if (m.styl.defines) m.real.defines = Object.assign({}, m.styl.defines); const pv = m.styl.onBeforeCompile, pk = m.styl.customProgramCacheKey; m.real.customProgramCacheKey = () => (pk ? pk.call(m.styl) : '') + 'snowSame'; m.real.onBeforeCompile = (sh, rr) => { if (pv) pv.call(m.styl, sh, rr); sh.fragmentShader = sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));").replace("/*ROCKGAM*/1.0", "2.2"); }; m.real.needsUpdate = true; } }
       m.o.material = real ? m.real : m.styl;
     }
     if (DOM.rockU) DOM.rockU.value = real ? 0.92 : 0.65;
-    if (real) { renderer.toneMappingExposure = 0.55; fogReal.density = 0.00003; }
+    if (real) { renderer.toneMappingExposure = 0.72; fogReal.density = 0.00003; }
     syncOut();   // contraste/saturación: en el pase final (o filtro CSS en Baja)
     hemi.intensity = real ? 0.4 : 0.8; sun.intensity = real ? 3.0 : 1.1; sun.color.setHex(0xffe6c6); hemi.color.setHex(real ? 0x8fb0e6 : 0xb4cbf6); hemi.groundColor.setHex(real ? 0xbcc6d6 : 0xd0d7ea);   // relleno moderado: las sombras son azuladas, no negras, y la luz del norte modela el relieve
   }
@@ -6989,7 +7174,7 @@
     DOM.p = { x: bx - L.p0.ux * 30, z: bz - L.p0.uz * 30, h: ang, v: 0, lean: 0, pivot: 0, wedge: 0, skid: 0, tuck: 0, fallT: 0, cam: null, air: false, vy: 0, yy: dH(bx - L.p0.ux * 30, bz - L.p0.uz * 30), spin: 0, jumpReq: 0, airT: 0, best: 0 };
     DOM.spawn = { x: DOM.p.x, z: DOM.p.z, h: ang };
     let restored = false; DOM.trk = null;
-    if (fresh === true) { DOM.done = new Set(); DOM.cp = new Set(); DOM.cpLast = null; }
+    if (fresh === true) { SNOWC.clearPlayer('dom'); SNOWC.resetSki(); DOM.done = new Set(); DOM.cp = new Set(); DOM.cpLast = null; }
     else if (DOM.sv && DOM.sv.resume && domSaveValid(DOM.sv.j)) {   // continuar: posición, rumbo, checkpoints y pistas del guardado
       const j = DOM.sv.j, q = DOM.p; q.x = j.x; q.z = j.z; q.h = j.h; q.yy = dH(j.x, j.z); q.trickScore = Math.max(0, +j.ts || 0); restored = true;
     }
@@ -7129,7 +7314,7 @@
   const domExit = L => ({ x: L.B0.x + L.p1.ux * 14 + L.p1.lx * (L.gap + 1.5), z: L.B0.z + L.p1.uz * 14 + L.p1.lz * (L.gap + 1.5) });
   function domGetOff(R, dt) {
     const L = R.L, s = skier.position; if (!R.off) { R.off = { x: s.x, y: s.y, z: s.z }; L.rate = 1; skiVis(true); balUI(false, 0); } R.on = false;
-    R.out += dt; const w = Math.min(1, R.out / 1.4), E = domExit(L), x = R.off.x + (E.x - R.off.x) * w * w * (2 - w), z = R.off.z + (E.z - R.off.z) * w * w * (2 - w), d = sm01(w / 0.6), y = R.off.y + (dH(x, z) - R.off.y) * d;
+    R.out += dt; const w = Math.min(1, R.out / 1.4), E = domExit(L), x = R.off.x + (E.x - R.off.x) * w * w * (2 - w), z = R.off.z + (E.z - R.off.z) * w * w * (2 - w), d = sm01(w / 0.6), y = R.off.y + (dH(x, z) + (SNOWP.ok ? 0.06 : 0) - R.off.y) * d;
     const yaw = Math.atan2(E.x - R.off.x, E.z - R.off.z); R.yaw += Math.atan2(Math.sin(yaw - R.yaw), Math.cos(yaw - R.yaw)) * (1 - Math.exp(-dt * 6));
     skier.position.set(x, y, z); skier.rotation.set(0, R.yaw + Math.PI, 0);
     domAnim(dt, { phase: 'ski', v: 3, speedK: 0.08, squat: Math.max(0, 0.5 - w), pt: R.t });
@@ -7200,7 +7385,7 @@
   const CL_SEG = [['Pelvis', 'Spine'], ['Spine', 'Chest'], ['Chest', 'Head'], ['Pelvis', 'ThighL'], ['Pelvis', 'ThighR'], ['Chest', 'UpperArmL'], ['Chest', 'UpperArmR']];
   const clBones = new Map(), clV = new THREE.Vector3(), clA = new THREE.Vector3(), clAx = new THREE.Vector3(), clQ = new THREE.Quaternion(), clQ2 = new THREE.Quaternion(), UPV = new THREE.Vector3(0, 1, 0);
   let clOn = true, clSink = 0, clSec = 1, clSlope = 0;
-  const clNeed = (n, v, r) => dH(v.x, v.z) + r * clSec + 0.012 - (n.startsWith('Foot') ? clSink : 0);
+  let clDig = 0.3; const clNeed = (n, v, r) => dH(v.x, v.z) + (SNOWP.ok ? Math.max(0, dV(v.x, v.z) - clDig) : 0) + r * clSec + 0.012 - (n.startsWith('Foot') ? clSink : 0);
   const clBn = () => { const m = MODE === 'real' && skierReal ? skierReal : skierStyl; if (!m) return null; let bn = clBones.get(m); if (!bn) { bn = {}; for (const n in CL_R) bn[n] = m.getObjectByName(n); clBones.set(m, bn); } return bn; };
   // holgura mínima (negativa = dentro de la nieve) de un grupo de huesos y de los puntos medios entre pares consecutivos
   const clPool = {}, clHave = new Set();
@@ -7224,6 +7409,44 @@
       const c = clChainMin(bn, ch).min; if (c > bestMin) { bestMin = c; best = th; } if (c >= 0) break; }
     root.quaternion.copy(q0).premultiply(clQ.setFromAxisAngle(axL, best)); root.updateMatrixWorld(true);
     return best;
+  }
+  // ---- huella real: cola, centro y punta de cada esquí salen de la suela del modelo con la pose de este fotograma, y la hondura es la que el esquí está hundido de verdad
+  var skMap = new Map(), skV = new THREE.Vector3(), skPt = [0, 1].map(() => ({ a: new THREE.Vector3(), c: new THREE.Vector3(), b: new THREE.Vector3() }));
+  function skiPts() {
+    const m = MODE === 'real' && skierReal ? skierReal : skierStyl; if (!m) return null;
+    let S = skMap.get(m);
+    if (S === undefined) {
+      let me = null; m.traverse(o => { if (!me && o.isSkinnedMesh && !o.userData.outlineOf && /SkiBase/.test(o.name + ' ' + [].concat(o.material)[0].name)) me = o; });
+      if (!me) { skMap.set(m, null); return null; }
+      // los vértices de cola, centro y punta se eligen con la forma del modelo en reposo (esquís paralelos), no con la postura de este fotograma
+      const P_ = me.geometry.attributes.position, V_ = [], lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+      for (let i = 0; i < P_.count; i++) { const v = [P_.getX(i), P_.getY(i), P_.getZ(i)]; V_.push({ i, v }); v.forEach((c, k) => { lo[k] = Math.min(lo[k], c); hi[k] = Math.max(hi[k], c); }); }
+      const ax = [0, 1, 2].sort((p, q) => (hi[q] - lo[q]) - (hi[p] - lo[p])), mid = (lo[ax[1]] + hi[ax[1]]) / 2, w = i => { me.boneTransform(i, skV); return skier.worldToLocal(skV.applyMatrix4(me.matrixWorld)).clone(); };
+      skier.updateMatrixWorld(true);
+      S = { me, side: [-1, 1].map(s => { const L = V_.filter(q => (q.v[ax[1]] - mid) * s > 0).sort((p, q) => p.v[ax[0]] - q.v[ax[0]]); if (L.length < 6) return null;
+        const e0 = w(L[0].i), e1 = w(L[L.length - 1].i), len = e0.distanceTo(e1) || 1, z0 = L[0].v[ax[0]], z1 = L[L.length - 1].v[ax[0]], tip = e0.z < e1.z, f = t => z0 + (z1 - z0) * (tip ? t : 1 - t);   // t: 0 = punta, 1 = cola
+        const at = z => { const n = L.slice().sort((p, q) => Math.abs(p.v[ax[0]] - z) - Math.abs(q.v[ax[0]] - z)).slice(0, 8).sort((p, q) => p.v[ax[1]] - q.v[ax[1]]); return [n[0].i, n[n.length - 1].i]; };
+        return { b: at(f(0.22 / len)), c: at(f(0.5)), a: at(f(1 - 0.06 / len)) }; }) };
+      if (!S.side[0] || !S.side[1]) S = null; skMap.set(m, S);
+    }
+    if (!S) return null;
+    S.side.forEach((s, k) => { for (const q of ['a', 'b', 'c']) { const o = skPt[k][q].set(0, 0, 0); for (const i of s[q]) { S.me.boneTransform(i, skV); o.add(skV.applyMatrix4(S.me.matrixWorld)); } o.multiplyScalar(0.5); } });
+    return skPt;
+  }
+  // topF: altura de la nieve sin pisar; soft: nieve honda; fall: además marca el cuerpo
+  const bodyLast = {};
+  function skiMark(topF, soft, skid, slip, land, fall) {
+    if (!SNOWC.on || !skMap) return;
+    const D_ = SNOWC.DEPTH, pt = skiPts(); if (!pt) return;
+    pt.forEach((q, i) => {
+      const d = (topF(q.c.x, q.c.z) - q.c.y + 0.02) / D_; if (d < 0.05) { SNOWC.lift(i); return; }
+      const bp = SNOWC.brush(soft, 0.35, 0.3 * skid, slip), w = 1 + 0.8 * land; bp[0] *= w; bp[1] = Math.max(0.06, Math.min(1, d + 0.1 * land)); bp[2] = Math.min(1, bp[2] + 0.4 * land); if (fall) bp[0] *= 1.3;
+      SNOWC.skiSeg(i, q.a.x, q.a.z, q.b.x, q.b.z, bp);
+    });
+    if (!fall) { for (const n in bodyLast) bodyLast[n].on = false; return; }
+    const bn = clBn(); if (bn) for (const n in CL_R) { const b = bn[n]; if (!b || n.startsWith('Foot')) continue; b.getWorldPosition(clV); const r = CL_R[n], d = (topF(clV.x, clV.z) - clV.y + r * 0.9) / D_, l = bodyLast[n] || (bodyLast[n] = { x: 0, z: 0, on: false });
+      if (d < 0.08) { l.on = false; continue; } const g = l.on ? Math.hypot(clV.x - l.x, clV.z - l.z) : 9; if (g < 0.08) continue;
+      const far = !l.on || g > 1.5; SNOWC.stamp(far ? clV.x : l.x, far ? clV.z : l.z, clV.x, clV.z, [0.06 + r * 0.6, Math.min(0.95, d), soft ? 0.3 : 0.1, 0.2]); l.x = clV.x; l.z = clV.z; l.on = true; }
   }
   function domClear(sink, slopeMag, apply) {
     const bn = clBn(); if (!bn) return { lift: 0, min: 9, who: '', ik: 0 };
@@ -7250,7 +7473,7 @@
     if (R.on) { R.tr += dt; L.rate = 1 + (R.k - 1) * Math.max(0, Math.min(1, (R.tr - 0.8) / 2.5)) * Math.max(0, Math.min(1, (R.total - g) / (R.k * 1.5))); }
     const v = L.pose(L.uOf(R.on ? vehTau(L, R.i) : R.tauB)), s_ = g >= R.total ? L.len : Math.min(L.len, v.s), f = Math.max(0, Math.min(1, g / R.total)), e = s_ / L.len;
     const q = v.q, perch = L.type === 'percha', gond = L.type === 'gondola', sx = -q.uz, sz = q.ux;
-    const pOff = perch ? PL.off : 0, cx_ = v.x + q.lx * pOff, cz_ = v.z + q.lz * pOff, gy = dH(cx_, cz_), cy = v.y;   // percha: el platillo va PL.off hacia afuera del cable
+    const pOff = perch ? PL.off : 0, cx_ = v.x + q.lx * pOff, cz_ = v.z + q.lz * pOff, gy = dH(cx_, cz_) + (perch && SNOWP.ok ? 0.06 : 0), cy = v.y;   // percha: el platillo va PL.off hacia afuera del cable
     let py, pitch = 0, roll = 0, balT = 0; const B_ = perch ? R.b : null;
     if (gond && R.on && !R.sk) { R.sk = 1; skiVis(false); }   /* en la cabina los esquís van guardados afuera */
     if (perch && R.on) {   /* arrastre: hay que mantener los pies rectos con A / D; si te inclinas demasiado, te caes */
@@ -7280,6 +7503,7 @@
     if (!R.on) { const w = sm01(R.t / Math.max(0.5, Math.min(1.2, R.w0))); px = R.from.x + (px - R.from.x) * w; pz = R.from.z + (pz - R.from.z) * w; py = dH(px, pz); }
     else if (wb < 1 && !perch) { const b = L.pose(L.uOf(R.tauB)), bx = b.x + Math.cos(b.yaw) * slot, bz = b.z - Math.sin(b.yaw) * slot; px = bx + (px - bx) * wb; pz = bz + (pz - bz) * wb; py = dH(bx, bz) + (py - dH(bx, bz)) * wb; }
     skier.position.set(px, py, pz);
+    if (perch && R.on) { skier.updateMatrixWorld(true); skiMark(dS, false, 0, 0, 0, false); }   // el arrastre también deja sus dos surcos
     if (perch) {   // arrastre: la cámara va en los pies, detrás y a poca altura, mirando las puntas de los esquís
       dv.a.set(cx_ - q.ux * 1.5, py + 0.75, cz_ - q.uz * 1.5); dv.a.y = Math.max(dv.a.y, dH(dv.a.x, dv.a.z) + 0.55);
       camera.position.copy(dv.a); camera.up.set(0, 1, 0); camera.lookAt(cx_ + q.ux * 3.2, py + 0.12, cz_ + q.uz * 3.2); camera.fov = 72; camera.updateProjectionMatrix();
@@ -7524,12 +7748,7 @@
   const DTR = 3200, dtrQ = new THREE.Quaternion(), dtrQ2 = new THREE.Quaternion(), dtrUp = new THREE.Vector3(0, 1, 0), dtrN = new THREE.Vector3(), dtrY = new THREE.Vector3(0, 1, 0);
   function domTrail(dt, onP, air, gx, gz) {
     const p = DOM.p;
-    if (SNOWC.on) {   // mismo pincel que las huellas por defecto: fino y pulido en pista, ancho y hondo en polvo, más ancho al derrapar
-      if (air || p.fallT > 0 || p.v < 1.5) { SNOWC.resetSki(); return; }
-      const skid = Math.max(p.skid || 0, (p.wedge || 0) * 0.5), rx = Math.cos(p.h), rz = Math.sin(p.h), bp = SNOWC.brush(!onP, 0.35, skid, p.slip || 0);
-      [-0.13, 0.13].forEach((side, i) => SNOWC.ski(i, p.x + rx * side, p.z + rz * side, bp));
-      return;
-    }
+    if (SNOWC.on) return;   // la huella real la hace skiMark, con los esquís ya colocados
     if (!DOM.tr) { const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.12, 0.95).rotateX(-Math.PI / 2), trailMat, DTR); im.frustumCulled = false; im.renderOrder = 2; dummy.position.set(0, -9999, 0); dummy.scale.setScalar(0); dummy.updateMatrix(); for (let i = 0; i < DTR; i++) { im.setMatrixAt(i, dummy.matrix); im.setColorAt(i, WHITE); } dummy.scale.setScalar(1); DOM.group.add(im); SNOWC.addLegacy(im); DOM.tr = { im, i: 0, acc: 0, fade: 0, x: new Float32Array(DTR), z: new Float32Array(DTR), k: new Float32Array(DTR), s: new Uint8Array(DTR) }; }
     const T = DOM.tr;
     T.fade -= dt; if (T.fade <= 0) { T.fade = 0.5; for (let i = 0; i < DTR; i++) if (T.k[i] > 0) T.im.setColorAt(i, trailCol.copy(WHITE).lerp(TRAIL_TINT[MODE][T.s[i]], T.k[i] * (1 - smr(70, 320, Math.hypot(T.x[i] - p.x, T.z[i] - p.z))))); T.im.instanceColor.needsUpdate = true; }
@@ -7664,7 +7883,7 @@
       else if (!T_.m && DOM.tipT > 30 && domHintT <= 0 && !DOM.ride) { T_.m = 1; domHint('Pulsa M para abrir el mapa y elegir un destino', 7); }
       else if (!T_.j && DOM.tipT > 55 && p.v > 10 && domHintT <= 0) { T_.j = 1; domHint('Espacio: saltar (mantén para más altura) · en el aire A/D giran y ↑/↓ dan mortal', 8); } }
     // ---- tipo de nieve bajo los esquís
-    const kc = dCell(p.x, p.z), nr = domNearRun(p.x, p.z), inPark = DOM.park && Math.hypot(p.x - DOM.park.x, p.z - DOM.park.z) < DOM.park.r, DB = PH.dbg, onP = DB.surf ? DB.surf === 'groomed' : (nr && nr.on) || inPark || kickAt(p.x, p.z) > 0.04, sf = DB.surf ? { kind: DB.surf, depth: DB.depth || 0 } : domSurface(p, onP, kc), pw = sf.kind === 'powder' ? sf.depth : 0; p.surf = sf.kind;
+    const kc = dCell(p.x, p.z), nr = domNearRun(p.x, p.z), inPark = DOM.park && Math.hypot(p.x - DOM.park.x, p.z - DOM.park.z) < DOM.park.r, DB = PH.dbg, onP = DB.surf ? DB.surf === 'groomed' : (nr && nr.on && (!SNOWP.ok || dSdf(p.x, p.z) < 0.4 || !nr.run.main)) || inPark || kickAt(p.x, p.z) > 0.04, sf = DB.surf ? { kind: DB.surf, depth: DB.depth || 0 } : domSurface(p, onP, kc), pw = sf.kind === 'powder' ? sf.depth : 0; p.surf = sf.kind;
     domTrack(dt, p, nr);
     const steer = ctl ? (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0) : 0, steerSki = ctl ? (K('ArrowRight') ? 1 : 0) - (K('ArrowLeft') ? 1 : 0) : 0;
     p.wedge = app(p.wedge, ctl && DIFF !== 'real' && (K('KeyE') || K('KeyC')) ? 1 : 0, 8); p.skid = app(p.skid, ctl && K('KeyS') ? 1 : 0, 5); p.tuck = app(p.tuck, (ctl || air) && K('KeyW') ? 1 : 0, 3);
@@ -7709,7 +7928,7 @@
       p.h += om * dt * (1 - 0.6 * p.skid);
       // cuánto se hunden los esquís: casi nada en pista; en polvo hasta 25 cm a poca velocidad
       p.sinkT = sf.kind === 'groomed' ? 0.01 : sf.kind === 'crust' ? 0.03 : Math.min(0.03, pw * (0.3 * (1 - smr(5, 16, p.v)) + 0.09));
-      p.sink = (p.sink || 0) + Math.max(-0.5 * dt, Math.min(0.5 * dt, p.sinkT - (p.sink || 0)));
+      p.sink = (p.sink || 0) + Math.max(-0.5 * dt, Math.min(0.5 * dt, p.sinkT * (SNOWP.ok ? Math.max(0, 1 - dV(p.x, p.z) / SNOWP.VH) : 1) - (p.sink || 0)));   // con nieve de verdad el hundimiento lo da su altura (p.lift)
     } else { p.v = Math.max(0, p.v - 0.0004 * p.v * p.v * dt); p.sink = Math.max(0, (p.sink || 0) - dt); }
     // ---- saltar con Espacio
     if (!air && p.jumpReq > 0 && p.fallT <= 0) { p.vy = Math.max(p.vy, -1) + Math.min(7.2, 3.4 + 0.12 * p.v) + (p.jc || 0) * 4.5; p.jc = 0; p.air = true; trickStart(p); p.jx = p.x; p.jz = p.z; p.jy = p.yy; p.maxY = p.yy; p.maxA = 0; p.jumpReq = 0; p.v *= 0.97; }
@@ -7744,7 +7963,7 @@
         const hard = nImp > 11.5 * (p.tuck > 0.5 ? 1.25 : 1) * (sf.kind === 'powder' ? 1.35 : 1), bad = err > 0.8 || (cross > 0.8 && Math.hypot(gx, gz) > 0.14 && p.v > 10 && ks === 0);
         const dist = Math.hypot(p.x - p.jx, p.z - p.jz), hgtJ = p.maxA, vtY = p.vy + nImp * n.y, tricky = ks !== 0 || kf !== 0;
         const spinR = p.spin - PI2 * Math.round(p.spin / PI2), flipRr = (p.flip || 0) - kf * PI2;
-        p.air = false; p.yy = ground; p.vy = Math.max(-30, Math.min(8, vtY));
+        p.air = false; p.yy = ground; p.vy = Math.max(-30, Math.min(8, vtY)); p.landK = Math.min(1, nImp / 14);
         if (SND.ctx) SND.land(Math.min(1, nImp / 12));
         { const ik = Math.min(1, nImp / 14); DOM.trauma = Math.max(DOM.trauma || 0, 0.12 + 0.55 * ik + (hard || bad ? 0.3 : 0)); DOM.hitStop = hard || bad ? 0.1 : nImp > 7 ? 0.04 : 0; p.squash = Math.max(p.squash || 0, 0.3 + 0.7 * ik);
           if (!(hard || bad) && p.jumpBuf > 0) { p.jumpReq = 0.2; p.jc = 0; p.jumpBuf = 0; } }
@@ -7788,8 +8007,11 @@
     if (p.chg) squat = Math.max(squat, sm01(Math.min(1, (p.charge || 0) / 0.5)) * 0.85);   // agachado cargando el salto
     // altura visible: los esquís apoyados en la nieve (no la atraviesan) menos lo que se hunden en el polvo
     // los esquís van SIEMPRE sobre la nieve: en pista la cinta pisada queda ~0,12 m sobre el terreno, así que el esquiador sube lo mismo; fuera de pista, 3 cm
-    p.skl = app(p.skl == null ? 0.13 : p.skl, onP ? 0.13 : 0.035, 0.5);
-    const y = (p.air ? p.yy : Math.max(p.yy, (dH(p.x + dx * 0.95, p.z + dz * 0.95) + dH(p.x - dx * 0.95, p.z - dz * 0.95)) / 2) - (p.sink || 0)) + (p.air ? 0 : p.skl);
+    // fuera de pista la nieve está más alta: el esquí va en el fondo del surco que él mismo abre (más hondo despacio, más arriba a velocidad)
+    const Vh = dV(p.x, p.z), topH = dS(p.x, p.z) - dH(p.x, p.z), onKick = kickAt(p.x, p.z) > 0.04;
+    p.dig = app(p.dig == null ? 0.3 : p.dig, 0.34 * (0.95 - 0.25 * smr(4, 20, p.v)), 0.15);
+    { const lT = !SNOWP.ok ? (onP ? 0.13 : 0.035) : onKick ? 0.135 : topH - (0.045 + (p.dig - 0.045) * Math.min(1, Vh / SNOWP.VH)); p.lift = p.lift == null || snapCam ? lT : app(p.lift, lT, 1); }
+    const y = (p.air ? p.yy : Math.max(p.yy, (dH(p.x + dx * 0.95, p.z + dz * 0.95) + dH(p.x - dx * 0.95, p.z - dz * 0.95)) / 2) - (p.sink || 0)) + p.lift;
     skier.position.set(p.x, y, p.z); skier.rotation.order = 'YXZ';
     if (p.air) skier.rotation.set(-Math.atan2(p.vy, Math.max(4, p.v)) * 0.8, -p.h - p.spin, 0);
     else skier.rotation.set(-Math.atan(along) - 0.12 * pw * smr(3, 12, p.v), -p.h - (p.sw || 0), Math.atan(lat) * 0.8 + p.lean * 0.1 + p.bl * 0.35 + p.bal * 0.12);
@@ -7800,7 +8022,10 @@
       pt: 2.8 - p.fallT, fallStyle: p.fallT > 0 ? 'side' : '', bal: p.bal, skiL: DIFF === 'real' ? p.aL : PH.WEDGE_ANG * p.wedge, skiR: DIFF === 'real' ? p.aR : -PH.WEDGE_ANG * p.wedge, lean: p.lean, om, body: DIFF === 'real' ? p.body : 0, dL: DIFF === 'real' ? p.dL : 0, dR: DIFF === 'real' ? p.dR : 0, wedgeK: p.wedge, vy: p.vy, real: DIFF === 'real', tuck: p.air ? Math.max(0.6, p.tuck) : p.tuck, slope: along, skate: p.poling ? 1 + 0.5 * p.effort : 0, effort: p.effort, deep: pw, bump: chat * Math.sin(time * 38) * 0.35, air: p.air ? 1 : 0, grab: p.air ? (p.grab || 0) : 0, grabK: p.grabK || '' });
     trickLive(p);
     // nada del cuerpo bajo la nieve: se mide cada hueso con la pose de este fotograma y, si hace falta, se sube el esquiador
+    clDig = p.fallT > 0 ? 0.28 : p.dig + 0.02;
     { const cl = domClear(p.fallT > 0 || p.air ? 0 : (p.sink || 0), Math.min(1, Math.hypot(gx, gz)), clOn); DOM.cl = cl; if (clOn && cl.lift > 0.001) { skier.position.y += cl.lift; skier.updateMatrixWorld(true); } }
+    p.landK = Math.max(0, (p.landK || 0) - dt / 0.35);
+    skiMark(onKick ? (x, z) => dH(x, z) + 0.12 : dS, SNOWP.ok ? Vh > 0.15 : !onP, Math.max(p.skid || 0, (p.wedge || 0) * 0.5), p.slip || 0, p.landK, p.fallT > 0);
     // ---- nieve levantada y sonido según la superficie
     const surfK = air || p.fallT > 0 ? 0 : Math.min(1, p.v / 20) * (0.3 + Math.abs(om) * 0.55 + p.skid * 0.8 + p.wedge * 0.3 + pw * 0.4 + 0.6 * p.slip);
     if (!air && p.v > 3 && p.fallT <= 0) { p.sprayAcc = (p.sprayAcc || 0) + dt * surfK * (sf.kind === 'powder' ? 90 : sf.kind === 'crust' ? 25 : 30); const nn = Math.floor(p.sprayAcc);
@@ -7814,12 +8039,12 @@
     let fresh = false; if (!p.cam || snapCam) { p.cam = { yaw: p.h, pos: new THREE.Vector3() }; fresh = true; }
     p.cam.yaw += wrapA(p.h - p.cam.yaw) * Math.min(1, dt * 2.6);
     const fx = Math.sin(p.cam.yaw), fz = -Math.cos(p.cam.yaw), dist = 4 + 1.4 * speedK + (p.air ? 1.2 + Math.min(1.8, (p.maxA || 0) * 0.3) : 0) - 0.6 * steepK * RMK(), hgt = 1.7 + 0.5 * speedK + (p.air ? Math.min(0.8, (p.maxA || 0) * 0.15) : 0);
-    dv.b.set(p.x - fx * dist, 0, p.z - fz * dist); dv.b.y = Math.max(y + hgt, dH(dv.b.x, dv.b.z) + 1.2); let camHit = false;
+    dv.b.set(p.x - fx * dist, 0, p.z - fz * dist); dv.b.y = Math.max(y + hgt, dS(dv.b.x, dv.b.z) + 1.2); let camHit = false;
     { const hx = p.x, hy = y + 1.4, hz = p.z; let tmax = 1;   // si el terreno (una pared, un lomo) queda entre el esquiador y la cámara, la cámara se acerca hasta tener línea de vista
-      for (let s = 1; s <= 12; s++) { const t = s / 12; if (hy + (dv.b.y - hy) * t < dH(hx + (dv.b.x - hx) * t, hz + (dv.b.z - hz) * t) + 0.7) { tmax = Math.max(0.2, (s - 1) / 12); break; } }
-      if (tmax < 1) { camHit = true; dv.b.x = hx + (dv.b.x - hx) * tmax; dv.b.z = hz + (dv.b.z - hz) * tmax; dv.b.y = Math.max(hy + (dv.b.y - hy) * tmax, dH(dv.b.x, dv.b.z) + 1.0); } }
+      for (let s = 1; s <= 12; s++) { const t = s / 12; if (hy + (dv.b.y - hy) * t < dS(hx + (dv.b.x - hx) * t, hz + (dv.b.z - hz) * t) + 0.5) { tmax = Math.max(0.2, (s - 1) / 12); break; } }
+      if (tmax < 1) { camHit = true; dv.b.x = hx + (dv.b.x - hx) * tmax; dv.b.z = hz + (dv.b.z - hz) * tmax; dv.b.y = Math.max(hy + (dv.b.y - hy) * tmax, dS(dv.b.x, dv.b.z) + 1.0); } }
     if (fresh || camHit) p.cam.pos.copy(dv.b); else p.cam.pos.lerp(dv.b, 1 - Math.exp(-dt * 7));
-    p.cam.pos.y = Math.max(p.cam.pos.y, dH(p.cam.pos.x, p.cam.pos.z) + 0.9);
+    p.cam.pos.y = Math.max(p.cam.pos.y, dS(p.cam.pos.x, p.cam.pos.z) + 0.9);
     snapCam = false; camera.position.copy(p.cam.pos); camera.up.set(0, 1, 0);
     { const tr_ = DOM.trauma || 0; if (tr_ > 0.01) { const s_ = tr_ * tr_ * 0.6 * RMK(), t_ = performance.now() / 1000; camera.position.x += Math.sin(t_ * 83) * s_; camera.position.y += Math.sin(t_ * 71 + 2) * s_; camera.position.z += Math.cos(t_ * 77) * s_; DOM.trauma = Math.max(0, tr_ - dt * 1.5); } }   /* temblor por trauma: crece con el cuadrado del golpe */
     const lx = p.x + fx * 8, lz = p.z + fz * 8; camera.lookAt(lx, Math.max(dH(lx, lz), y - 2 - 2.5 * steepK * RMK()) + 1, lz);
@@ -7974,7 +8199,7 @@
     get diff() { return DIFF; }, get balance() { return balance; }, set balance(b) { balance = b; }, get dangerT() { return dangerT; },
     get touched() { return touched; }, set touched(b) { touched = b; }, get t() { return t; },
     get falls() { return falls; }, get crashes() { return crashes; }, get score() { return score; } }));
-  window.__ski.snowc = SNOWC;
+  window.__ski.snowc = SNOWC; window.__ski.snowp = { V: (x, z) => dV(x, z), S: (x, z) => dS(x, z), sdf: (x, z) => dSdf(x, z), P: SNOWP, pts: () => skiPts(), get on() { return SNOWP.on; }, set on(v) { SNOWP.on = v; }, update() { SNOWP.update('dom', DOM.p.x, DOM.p.z, DOM.p.h); } };
   Object.defineProperties(window.__ski, { PH: { get: () => PH }, XP: { get: () => XP }, xpStep: { get: () => xpStep }, xpH: { get: () => xpH }, xpFell: { get: () => xpFell, set: v => { xpFell = v; } } });
   { let qs = 'auto'; try { qs = localStorage.getItem('skiQ') || 'auto'; } catch (e) {} setQualityMode(['0', '1', '2', '3'].includes(qs) ? qs : 'auto', false); }
   // ---------- capa táctil: escribe en keys{} las mismas teclas del juego y llama a las mismas funciones ----------
