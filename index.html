@@ -6012,23 +6012,58 @@
     'detach/1': ['st_desemb_base', 18, 0, 5], 'detach/0': ['st_desemb_llegada', 11, 0, 0],
     'fixed/1': ['st_silla_fija_base', 12, -Math.PI / 2, 4], 'fixed/0': ['st_silla_fija_llegada', 12, -Math.PI / 2, 2],
     'percha/1': ['st_arrastre_base', 7, 0, 0], 'percha/0': ['st_arrastre_llegada', 8, 0, 0] };
+  // materiales del GLB: el archivo solo trae mapa de color (sin normal, rugosidad ni metal), así que se baja un poco la saturación, se afina la anisotropía y, en el modo realista,
+  // se saca un mapa de rugosidad/metal de los propios colores (vidrio azul oscuro liso, pintura con brillo, hormigón mate)
+  const STMAT = new Map();
+  function stMats(old) {
+    let r = STMAT.get(old); if (r) return r;
+    const map = old.map; if (map) map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const desat = m => { m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114))), diffuseColor.rgb, 0.74) * 0.94;'); }; m.customProgramCacheKey = () => 'stdesat'; return m; };
+    const styl = desat(new THREE.MeshLambertMaterial({ map, color: 0xffffff })), real = desat(new THREE.MeshStandardMaterial({ map, color: 0xffffff, roughness: 1, metalness: 1, envMapIntensity: 0.9 }));
+    if (map && map.image) { const n = 256, c = document.createElement('canvas'); c.width = c.height = n; const x = c.getContext('2d'); x.drawImage(map.image, 0, 0, n, n);
+      const d = x.getImageData(0, 0, n, n), a = d.data;
+      for (let i = 0; i < a.length; i += 4) { const R = a[i], G = a[i + 1], B = a[i + 2], mx = Math.max(R, G, B), mn = Math.min(R, G, B), l = (R * 0.3 + G * 0.59 + B * 0.11), sat = mx ? (mx - mn) / mx : 0;
+        let ro = 0.85, me = 0;                                               // por defecto: mate (hormigón, madera, nieve)
+        if (B > R + 8 && l < 105 && sat > 0.18) { ro = 0.14; me = 0.1; }      // vidrio / azul oscuro: liso, refleja el cielo
+        else if (sat > 0.4 && l < 190) { ro = 0.45; me = 0.15; }              // pintura saturada
+        else if (sat < 0.14 && l > 50 && l < 150) { ro = 0.5; me = 0.4; }     // acero gris
+        a[i] = 0; a[i + 1] = ro * 255; a[i + 2] = me * 255; a[i + 3] = 255; }
+      x.putImageData(d, 0, 0); const t = new THREE.CanvasTexture(c); t.flipY = map.flipY; t.anisotropy = map.anisotropy; real.roughnessMap = real.metalnessMap = t; }
+    STMAT.set(old, r = { styl, real }); realCache.set(styl, real); return r;
+  }
   function stationModel(type, big) {
     const c = STCFG[type + '/' + (big ? 1 : 0)], src = c && NEW[c[0]]; if (!src) return null;
     const g = new THREE.Group(), o = src.clone(true);
     o.scale.setScalar(c[1]); o.rotation.y = c[2]; o.position.z = c[3];
-    o.traverse(m => { if (m.isMesh) { const old = m.material; m.material = new THREE.MeshLambertMaterial({ map: old.map || null, color: 0xffffff }); } });
+    o.traverse(m => { if (m.isMesh) m.material = stMats(m.material).styl; });
     g.add(o); return g;
   }
   // sombra de contacto: mancha suave azulada en la nieve bajo cada estructura (para que no se vean apoyadas encima)
   let CONTACT_MAT = null;
   const contactMat = () => CONTACT_MAT || (CONTACT_MAT = new THREE.MeshBasicMaterial({ map: bannerTex(128, 128, (c, w, h) => { const g = c.createRadialGradient(w / 2, h / 2, w * 0.18, w / 2, h / 2, w / 2); g.addColorStop(0, 'rgba(30,50,95,0.8)'); g.addColorStop(0.55, 'rgba(40,62,110,0.5)'); g.addColorStop(1, 'rgba(60,85,130,0)'); c.clearRect(0, 0, w, h); c.fillStyle = g; c.fillRect(0, 0, w, h); }),
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
-  function contactShadow(grp, yaw, grow) {
+  // sombra de contacto con la forma de la planta: se rasterizan los triángulos bajos del modelo y se difuminan (una textura por tipo de estación)
+  const FOOT = {};
+  function contactShadow(grp, yaw, grow, key) {
     const r0 = grp.rotation.y; grp.rotation.y = 0; grp.updateMatrixWorld(true);
-    const bb = new THREE.Box3().setFromObject(grp), c = bb.getCenter(new THREE.Vector3()), sz = bb.getSize(new THREE.Vector3()); grp.rotation.y = r0; grp.updateMatrixWorld(true);
-    const ox = c.x - grp.position.x, oz = c.z - grp.position.z, cs = Math.cos(yaw), sn = Math.sin(yaw);
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), contactMat());
-    m.scale.set(sz.x * grow, 1, sz.z * grow); m.position.set(grp.position.x + ox * cs + oz * sn, grp.position.y + 0.22, grp.position.z - ox * sn + oz * cs); m.rotation.y = yaw; m.renderOrder = 1; m.frustumCulled = false;
+    let f = key && FOOT[key];
+    if (!f) {
+      const tris = [], v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], gp = grp.position; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+      grp.traverse(m => { if (!m.isMesh || m.userData.nc) return; const P = m.geometry.attributes.position, ix = m.geometry.index, n = ix ? ix.count : P.count;
+        for (let i = 0; i < n; i += 3) { let lo = 1e9; for (let k = 0; k < 3; k++) { v[k].fromBufferAttribute(P, ix ? ix.getX(i + k) : i + k).applyMatrix4(m.matrixWorld); lo = Math.min(lo, v[k].y - gp.y); }
+          if (lo > 4) continue; const t = v.map(q => [q.x - gp.x, q.z - gp.z]); tris.push(t); for (const q of t) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); } } });
+      if (!tris.length) { x0 = z0 = -3; x1 = z1 = 3; }
+      const bw = x1 - x0, bh = z1 - z0, s = 112 / Math.max(bw, bh, 1), M = 14, cw = Math.ceil(bw * s) + 2 * M, ch = Math.ceil(bh * s) + 2 * M;
+      const c0 = document.createElement('canvas'); c0.width = cw; c0.height = ch; const cx = c0.getContext('2d');
+      cx.fillStyle = cx.strokeStyle = 'rgba(28,38,60,0.34)'; cx.lineWidth = 2;
+      for (const t of tris) { cx.beginPath(); t.forEach((q, i) => cx[i ? 'lineTo' : 'moveTo'](M + (q[0] - x0) * s, M + (q[1] - z0) * s)); cx.closePath(); cx.fill(); cx.stroke(); }
+      const c = document.createElement('canvas'); c.width = cw; c.height = ch; const cb = c.getContext('2d'); cb.filter = 'blur(5px)'; cb.drawImage(c0, 0, 0);   // difuminado una sola vez
+      const tex = new THREE.CanvasTexture(c); f = { tex, w: cw / s, h: ch / s, x: (x0 + x1) / 2, z: (z0 + z1) / 2, mat: new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }) };
+      if (key) FOOT[key] = f;
+    }
+    grp.rotation.y = r0; grp.updateMatrixWorld(true);
+    const cs = Math.cos(yaw), sn = Math.sin(yaw), m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), f.mat);
+    m.scale.set(f.w * grow, 1, f.h * grow); m.position.set(grp.position.x + f.x * cs + f.z * sn, grp.position.y + 0.22, grp.position.z - f.x * sn + f.z * cs); m.rotation.y = yaw; m.renderOrder = 1; m.frustumCulled = false;
     return m;
   }
   // taller de esquís: casa de madera con techo a dos aguas, cartel, puerta y esquís apoyados en la pared
@@ -6046,6 +6081,46 @@
     for (let i = 0; i < 4; i++) { const sk = B(0.12, 2.6, 0.04, 4.4 + i * 0.25, 1.5, 4.0, i % 2 ? stMat('skA', 0xe8412c) : stMat('skB', 0x1f4fd1)); sk.rotation.x = 0.12; }
     g.position.set(S.x, S.y - 0.2, S.z); g.rotation.y = S.yaw; return g;
   }
+  // andén de las estaciones con modelo (losa con rampa, línea de embarque, barandas, luces, cartel con el nombre, caseta con operador, nieve y carámbanos): fusionado por material y sin colisión (userData.nc);
+  // a más de 320 m se oculta (THREE.LOD). Los GLB ya traen su rueda y su torre (se comprobó: no se duplican).
+  const STD = () => STM.dd || (STM.dd = (() => { const L = (hex, fin) => Object.assign(new THREE.MeshLambertMaterial({ color: hex }), { userData: { fin } }), o = {
+    steel: L(0x6a7280, 'steel'), dark: L(0x1f242b, 'dark'), conc: L(0xa3a8ae), wood: L(0x80623f), snow: L(0xf1f5f9), line: L(0xe9b92b), op: L(0xd9622b), skin: L(0xd7a787),
+    glass: Object.assign(L(0x3a5873, 'glass'), { transparent: true, opacity: 0.7 }), lit: new THREE.MeshBasicMaterial({ color: 0xffd08a }) }; for (const k in o) o[k].name = k; return o; })());
+  function stDetail(type, big, gap, H, opt) {
+    const M = STD(), P = {}, add = (o, k, q) => (o[k] = o[k] || []).push(q), hs = (a, b) => { const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return x - Math.floor(x); };
+    const bx = (k, w, h, d, x, y, z, ry = 0, rx = 0, o = P) => { const q = new THREE.BoxGeometry(w, h, d); if (rx) q.rotateX(rx); if (ry) q.rotateY(ry); add(o, k, q.translate(x, y, z)); };
+    const cy = (k, r0, r1, h, x, y, z, sg = 10, rx = 0, rz = 0, o = P) => { const q = new THREE.CylinderGeometry(r0, r1, h, sg); if (rx) q.rotateX(rx); if (rz) q.rotateZ(rz); add(o, k, q.translate(x, y, z)); };
+    const tor = (k, R, r, y, sg, rt = 8, z = 0) => add(P, k, new THREE.TorusGeometry(R, r, rt, sg).rotateX(Math.PI / 2).translate(0, y, z));
+    const W = gap + 1.7;
+    // andén: losa baja con rampa de entrada, línea de embarque, barandas, luces, cartel y caseta con operador
+    const z0 = -gap - 3, z1 = 15, L = z1 - z0, zc = (z0 + z1) / 2;
+    bx('conc', 2 * W, 0.12, L, 0, 0.04, zc); bx('conc', 2 * W, 0.06, 1.6, 0, 0.0, z0 - 0.7, 0, 0.1);
+    bx('line', 2 * W - 0.4, 0.02, 0.22, 0, 0.11, 2.0); for (const sx of [-1, 1]) bx('line', 0.12, 0.02, L - 1, sx * (W - 0.3), 0.11, zc);
+    for (const sx of [-1, 1]) for (let z = 4; z <= z1; z += 2.5) { bx('steel', 0.06, 1.05, 0.06, sx * (W - 0.1), 0.6, z); }
+    for (const sx of [-1, 1]) { bx('steel', 0.05, 0.05, z1 - 4, sx * (W - 0.1), 1.13, (z1 + 4) / 2); bx('steel', 0.04, 0.04, z1 - 4, sx * (W - 0.1), 0.65, (z1 + 4) / 2); }
+    for (const sx of [-1, 1]) { const z = 6; cy('steel', 0.06, 0.08, 3.4, sx * (W - 0.1), 1.7, z, 8); bx('dark', 0.5, 0.1, 0.3, sx * (W - 0.35), 3.45, z); bx('lit', 0.42, 0.04, 0.24, sx * (W - 0.35), 3.38, z); }   // postes con luminaria
+    for (let i = 0; i < 6; i++) { const sx = i % 2 ? 1 : -1, z = z0 + 2 + hs(i, 1) * (L - 3); bx('snow', 0.5 + hs(i, 2) * 0.6, 0.22 + hs(i, 3) * 0.2, 1.2 + hs(i, 4) * 1.4, sx * (W + 0.15), 0.1, z, hs(i, 5) * 0.4); }   // nieve acumulada junto al andén
+    // caseta del operador (si el modelo no trae una): paredes de madera, ventana al andén, techo con nieve y carámbanos
+    if (!(type === 'fixed' && big)) {
+      const hx = W + 2.4, hz = 3.5, hw = 2.2, hh = 2.5, hd = 2.4;
+      bx('wood', hw, hh, hd, hx, hh / 2, hz); bx('glass', 0.06, 0.9, 1.3, hx - hw / 2 - 0.02, 1.55, hz); bx('dark', 0.06, 1.9, 0.8, hx, 0.95, hz + hd / 2 + 0.02);
+      bx('dark', hw + 0.5, 0.12, hd + 0.5, hx, hh + 0.06, hz, 0, 0); bx('snow', hw + 0.6, 0.22, hd + 0.6, hx, hh + 0.23, hz, 0, 0);
+      bx('op', 0.42, 0.62, 0.26, hx - hw / 2 + 0.55, 1.2, hz, 0.3); bx('skin', 0.2, 0.22, 0.2, hx - hw / 2 + 0.55, 1.65, hz, 0.3); bx('dark', 0.24, 0.1, 0.24, hx - hw / 2 + 0.55, 1.8, hz, 0.3);
+      for (let i = 0; i < 9; i++) { const c = new THREE.ConeGeometry(0.035, 0.18 + hs(i, 7) * 0.3, 5).rotateX(Math.PI).translate(hx - hw / 2 - 0.2, hh - 0.1, hz - hd / 2 - 0.1 + i * (hd + 0.5) / 8); add(P, 'snow', c); }
+    }
+    // cartel con el nombre, sobre un pórtico a la entrada del andén
+    const sy = 3.3; for (const sx of [-1, 1]) cy('steel', 0.08, 0.1, sy + 0.4, sx * W, (sy + 0.4) / 2, z0 + 0.8, 8);
+    bx('steel', 2 * W + 0.3, 0.08, 0.08, 0, sy + 0.45, z0 + 0.8); bx('snow', 2 * W + 0.3, 0.12, 0.2, 0, sy + 0.52, z0 + 0.8);
+    for (let i = 0; i < 7; i++) add(P, 'snow', new THREE.ConeGeometry(0.03, 0.14 + hs(i, 9) * 0.22, 5).rotateX(Math.PI).translate(-W + 0.3 + i * (2 * W - 0.6) / 6, sy + 0.38, z0 + 0.8));
+    const full = new THREE.Group();
+    const flush = (o, into) => { for (const k in o) { const m = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(o[k]), M[k]); m.userData.nc = 1; into.add(m); } };
+    flush(P, full);
+    const nm = (opt && opt.name || '').toUpperCase(), tx = bannerTex(512, 96, (c, w, h) => { c.fillStyle = '#1d2733'; c.fillRect(0, 0, w, h); c.fillStyle = '#e9b92b'; c.fillRect(0, h - 10, w, 10);
+      let fs = 60; c.font = '800 ' + fs + 'px "Barlow Condensed", Arial Narrow, sans-serif'; while (c.measureText(nm).width > w - 40 && fs > 20) { fs -= 2; c.font = '800 ' + fs + 'px "Barlow Condensed", Arial Narrow, sans-serif'; }
+      c.fillStyle = '#f4f7fa'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(nm, w / 2, h / 2 - 3); });
+    const sm = new THREE.Mesh(new THREE.PlaneGeometry(2 * W - 0.3, 0.55 * (2 * W - 0.3) / 3.2 > 0.9 ? 0.9 : 0.55 * (2 * W - 0.3) / 3.2), new THREE.MeshBasicMaterial({ map: tx, side: THREE.DoubleSide })); sm.position.set(0, sy, z0 + 0.8); sm.userData.nc = 1; full.add(sm);
+    const lod = new THREE.LOD(); lod.addLevel(full, 0); lod.addLevel(new THREE.Group(), 320); return lod;
+  }
   function domStation(type, big, gap, hgt, opt) {
     const nm = opt && opt.custom ? null : stationModel(type, big);
     const g = nm || new THREE.Group(), B = (w, h, d, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); g.add(o); return o; };
@@ -6053,7 +6128,7 @@
     const paint = stMat('p' + type, CAR_COL[type] || 0x6f7c8c);
     const wheel = (r, y) => { const t = new THREE.Mesh(new THREE.TorusGeometry(r, 0.14, 8, 40), steel); t.rotation.x = Math.PI / 2; t.position.set(0, y, 0); g.add(t);
       for (let i = 0; i < 6; i++) { const sp = B(r * 2, 0.08, 0.08, 0, y, 0, steel); sp.rotation.y = i * Math.PI / 6; } B(0.5, 0.6, 0.5, 0, y, 0, dark); };
-    if (nm) { wheel(gap, hgt); const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, hgt, 10), steel); mast.position.y = hgt / 2; g.add(mast); return g; }   // el modelo no trae la rueda donde llega el cable: rueda propia con su mástil
+    if (nm) { g.add(stDetail(type, big, gap, hgt, opt)); return g; }   // el modelo no trae la rueda donde llega el cable: rueda propia con su mástil
     // casetas de madera con techo a dos aguas y una caja naranja al lado (foto de la base de Ballicas); torre de andamio para los arrastres
     const tent = stMat('tent', 0xe0602a), roofD = stMat('roofD', 0x3a3f46), woodD = stMat('woodD', 0x5a3f28);
     const hut = (x, z, w = 3.2, h = 2.7) => {
@@ -6124,6 +6199,7 @@
     return g;
   }
 
+  const HEND = {};   // altura del cable sobre el andén (la silla sale a ras de nieve; el esquiador de pie sube sin saltar 6 m)
   const LIFT_KIND = { gondola: 'telecabina de 6 plazas', detach: 'silla desembragable de 4 plazas', fixed: 'silla fija', percha: 'arrastre (percha / T-bar)' };
   const LIFT_NAME = { 'Bajo Cero': 'Góndola Bajo Zero' };
   const LIFT_SPEED = { gondola: 5.5, detach: 5, fixed: 2.3, percha: 3.0 };   // percha: 3 m/s (Poma J-bar de Tres Puntas)
@@ -6630,6 +6706,7 @@
           if (s2) { ch[i] += d0; ch[i + 1] += d1; moved = true; }
         } }
       L.T = T; L.cum = cum;
+      const hEnd = HEND[type] || hgt; ch[0] += hEnd - hgt; ch[ch.length - 1] += hEnd - hgt;   // andén a ras de nieve: el cable baja hasta la rueda de cada estación, el resto de la línea no cambia
       const seg = s => { let i = 0; while (i < T.length - 2 && cum[i + 1] < s) i++; return i; };
       const at = s => { s = Math.max(0, Math.min(tot, s)); const i = seg(s), f = (s - cum[i]) / Math.max(1e-6, cum[i + 1] - cum[i]), dx = T[i + 1][0] - T[i][0], dz = T[i + 1][1] - T[i][1], dl = Math.hypot(dx, dz) || 1;
         const lx = type === 'percha' ? NL[i][0] * (1 - f) + NL[i + 1][0] * f : -dz / dl, lz = type === 'percha' ? NL[i][1] * (1 - f) + NL[i + 1][1] * f : dx / dl;   // lx, lz: lado de la línea (en la percha, normal con inglete en cada torre)
@@ -6669,17 +6746,17 @@
         for (let i = 1; i < T.length - 1; i++) { o.position.set(T[i][0], gT[i] + 0.06, T[i][1]); o.scale.set(sz, 1, sz); o.updateMatrix(); im.setMatrixAt(i - 1, o.matrix); } im.frustumCulled = false; im.renderOrder = 1; DOM.group.add(im); DOM.mats.push({ o: im, styl: im.material }); }
       // estaciones
       for (const [pp, big, yaw] of [[p0, true, yawB], [p1, false, yawT + Math.PI]]) {
-        const st = domStation(type, big, gap, hgt, { custom: real0, vig: !big && real0 }), y = big ? yB : yT;
+        const st = domStation(type, big, gap, hEnd, { custom: real0, vig: !big && real0, name: L.l.n }), y = big ? yB : yT;
         // choque con la estación: cajas orientadas de lo que llega al suelo, dejando libre el pasillo del andén (|x| < gap + 2,4)
         { st.updateMatrixWorld(true); const free = gap + 2.4, cs = Math.cos(yaw), sn = Math.sin(yaw), bb = new THREE.Box3(); let model = false;
-          st.traverse(o => { if (!o.isMesh) return; bb.setFromObject(o); if (bb.min.y > 1.6 || bb.max.y < 1.2) return;
+          st.traverse(o => { if (!o.isMesh || o.userData.nc) return; bb.setFromObject(o); if (bb.min.y > 1.6 || bb.max.y < 1.2) return;
             for (const [x0, x1] of [[bb.min.x, Math.min(bb.max.x, -free)], [Math.max(bb.min.x, free), bb.max.x]]) { if (x1 - x0 < 0.15) continue; const mx = (x0 + x1) / 2, mz = (bb.min.z + bb.max.z) / 2, hw = (x1 - x0) / 2, hd = (bb.max.z - bb.min.z) / 2;
               const wx = pp.x + mx * cs + mz * sn, wz = pp.z - mx * sn + mz * cs; solid(wx, wz, Math.abs(cs) * hw + Math.abs(sn) * hd, Math.abs(sn) * hw + Math.abs(cs) * hd, { x: wx, z: wz, hw, hd, cs, sn }); }
             if (o.geometry.type !== 'BoxGeometry' && o.geometry.type !== 'CylinderGeometry' && o.geometry.type !== 'TorusGeometry') model = true; });
           if (model) solid(pp.x, pp.z, 0, 0, { x: pp.x, z: pp.z, s: 0.22 / 1.1 }); }   // y el mástil de la rueda propia
         st.position.set(pp.x, y - 0.2, pp.z); st.rotation.y = yaw;
         st.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; DOM.mats.push({ o, styl: o.material }); } }); DOM.group.add(st);
-        { const cs = contactShadow(st, yaw, 1.3); DOM.group.add(cs); DOM.mats.push({ o: cs, styl: cs.material }); }
+        { const cs = contactShadow(st, yaw, 1.0, type + big); DOM.group.add(cs); DOM.mats.push({ o: cs, styl: cs.material }); }
       }
       if (L.shop) { const h = shopHouse(L.shop); h.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; DOM.mats.push({ o, styl: o.material }); } }); DOM.group.add(h);
         { const cs = contactShadow(h, L.shop.yaw, 1.35); DOM.group.add(cs); DOM.mats.push({ o: cs, styl: cs.material }); }
