@@ -563,6 +563,7 @@
       </div>
     </div>
     <div class="cfgRow" style="margin-top:12px"><span class="cfgLbl">Calidad</span><div class="seg" id="pQual" role="radiogroup" aria-label="Calidad"><button data-q="auto" role="radio">Auto</button><button data-q="2" role="radio">Alta</button><button data-q="1" role="radio">Media</button><button data-q="0" role="radio">Baja</button></div></div>
+    <div class="cfgRow"><span class="cfgLbl">Estaciones</span><div class="seg" id="pSt" role="radiogroup" aria-label="Estaciones"><button data-st="new" role="radio">Nuevas</button><button data-st="old" role="radio">Clásicas</button></div></div>
     <button class="linkBtn" id="pStyle">Ver y comparar los dos estilos</button>
     <div class="cfgSec" style="margin-top:16px">Sonido</div>
     <div class="cfgRow"><span class="cfgLbl">Efectos de nieve y avisos</span><div class="seg"><button id="pSnd" class="on">Sonido: sí</button></div></div>
@@ -766,9 +767,10 @@
   // Si no se pueden pedir (por ejemplo al abrir index.html con doble clic) el juego usa las formas de siempre.
   const NEW = {}, NEWP = {};
   const NEW_CRIT = ['skier_new', 'car_gondola_roja', 'car_silla', 'car_arrastre'];
+  const ST_NEW = (() => { try { return localStorage.getItem('skiSt') !== 'old'; } catch (e) { return true; } })();   // estaciones propias (Nuevas) o modelos GLB (Clásicas); se aplica al recargar
   const NEW_ST = ['st_gondola_base', 'st_gondola_llegada', 'st_desemb_base', 'st_desemb_llegada', 'st_silla_fija_base', 'st_silla_fija_llegada', 'st_arrastre_base', 'st_arrastre_llegada'];
   if (THREE.GLTFLoader && /^https?:/.test(location.protocol)) {
-    const ld = new THREE.GLTFLoader(), all = NEW_CRIT.concat(NEW_ST);
+    const ld = new THREE.GLTFLoader(), all = NEW_CRIT.concat(ST_NEW ? [] : NEW_ST);
     for (const n of all) NEWP[n] = (async () => {
       const ac = new AbortController(), to = setTimeout(() => ac.abort(), 25000);   // 25 s por archivo; si falla se usan las formas de siempre
       try {
@@ -5888,6 +5890,7 @@
   $('pRestart').onclick = () => { setPause(false); if (DOM.on) domRespawn(); else reset(true); };
   document.querySelectorAll('[data-diff]').forEach(el => el.onclick = () => { setDiff(el.dataset.diff); syncPauseUI(); });
   document.querySelectorAll('#pQual button').forEach(b => b.onclick = () => { setQualityMode(b.dataset.q); syncPauseUI(); });
+  document.querySelectorAll('#pSt button').forEach(b => { b.classList.toggle('on', (b.dataset.st === 'new') === ST_NEW); b.onclick = () => { if ((b.dataset.st === 'new') === ST_NEW) return; try { localStorage.setItem('skiSt', b.dataset.st); } catch (e) {} location.reload(); }; });
   $('pSnd').onclick = () => { if (!SND.ctx) SND.init(); SND.setMute(!SND.muted); syncPauseUI(); };
   $('rAgain').onclick = () => { VN.node = CFG.from; reset(true); };
   $('rStyle').onclick = () => openSelector('results');
@@ -6049,7 +6052,7 @@
     let f = key && FOOT[key];
     if (!f) {
       const tris = [], v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], gp = grp.position; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
-      grp.traverse(m => { if (!m.isMesh || m.userData.nc) return; const P = m.geometry.attributes.position, ix = m.geometry.index, n = ix ? ix.count : P.count;
+      grp.traverse(m => { if (!m.isMesh) return; const P = m.geometry.attributes.position, ix = m.geometry.index, n = ix ? ix.count : P.count;
         for (let i = 0; i < n; i += 3) { let lo = 1e9; for (let k = 0; k < 3; k++) { v[k].fromBufferAttribute(P, ix ? ix.getX(i + k) : i + k).applyMatrix4(m.matrixWorld); lo = Math.min(lo, v[k].y - gp.y); }
           if (lo > 4) continue; const t = v.map(q => [q.x - gp.x, q.z - gp.z]); tris.push(t); for (const q of t) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); } } });
       if (!tris.length) { x0 = z0 = -3; x1 = z1 = 3; }
@@ -6121,7 +6124,150 @@
     const sm = new THREE.Mesh(new THREE.PlaneGeometry(2 * W - 0.3, 0.55 * (2 * W - 0.3) / 3.2 > 0.9 ? 0.9 : 0.55 * (2 * W - 0.3) / 3.2), new THREE.MeshBasicMaterial({ map: tx, side: THREE.DoubleSide })); sm.position.set(0, sy, z0 + 0.8); sm.userData.nc = 1; full.add(sm);
     const lod = new THREE.LOD(); lod.addLevel(full, 0); lod.addLevel(new THREE.Group(), 320); return lod;
   }
+  const ACC = { fixed: 0x4f8a86, detach: 0xc4673a, gondola: 0xa44a3c, percha: 0xd2a63a };
+  const snMats = type => {
+    if (!STM.snB) { const L = (hex, name, o) => { const m = new THREE.MeshLambertMaterial(Object.assign({ color: hex, vertexColors: true }, o)); m.name = name; return m; };
+      STM.snB = { gr: L(0x5d646d, 'paint-graphite'), st: L(0xa3abb4, 'alloy'), wh: L(0xe8eae6, 'paint-offwhite'), wd: L(0x8f6d49, 'wood'), sto: L(0x9b968b, 'concrete-stone'), cn: L(0xb9bab6, 'concrete'), rb: L(0x383b40, 'rubber'),
+        gl: L(0x445766, 'glass', { transparent: true, opacity: 0.8 }), sn: L(0xf5f8fb, 'snow'), sk: L(0xc9987a, 'skin'), yl: L(0xe3b53a, 'paint-yellow'), lit: Object.assign(new THREE.MeshBasicMaterial({ color: 0xffdca8 }), { name: 'lit' }) }; }
+    const k = 'sn' + type; if (!STM[k]) { const m = new THREE.MeshLambertMaterial({ color: ACC[type], vertexColors: true }); m.name = 'paint-accent'; STM[k] = Object.assign({ ac: m }, STM.snB); } return STM[k];
+  };
+  const txMat = (text, ac) => { const k = 'tx' + text + ac; return STM[k] || (STM[k] = new THREE.MeshBasicMaterial({ map: bannerTex(1024, 160, (c, w, h) => { c.fillStyle = '#2d3641'; c.fillRect(0, 0, w, h); c.fillStyle = '#' + ac.toString(16).padStart(6, '0'); c.fillRect(0, h - 16, w, 16);
+    let fs = 108; const f = () => c.font = '800 ' + fs + 'px "Barlow Condensed", Arial Narrow, sans-serif'; f(); while (c.measureText(text).width > w - 70 && fs > 24) { fs -= 4; f(); }
+    c.fillStyle = '#f3f4ef'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, w / 2, h / 2 - 6); }) })); };
+  const hs = (x, y, z) => { const s = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453; return s - Math.floor(s); };
+  const rr = (w, h, r) => { const s = new THREE.Shape(), x = -w / 2, y = -h / 2; r = Math.min(r, w / 2, h / 2); s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r); s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r); s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y); return s; };
+  const rbox = (w, h, d, b) => { b = Math.min(b, w / 2.2, h / 2.2, d / 2.2); const g = new THREE.ExtrudeGeometry(rr(w - 2 * b, h - 2 * b, b), { depth: Math.max(0.001, d - 2 * b), bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 1, curveSegments: 2 }); g.translate(0, 0, -(d - 2 * b) / 2); return g; };
+  // juego de piezas: todo se acumula por material (con variación de tono por vértice) y se funde en una malla por material
+  function kit() {
+    const P = {}, st = [], E = new THREE.Euler(0, 0, 0, 'YXZ'); let cur = new THREE.Matrix4();
+    const put = (k, g0, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1, j = 0.08) => {
+      const g = g0.index ? g0.toNonIndexed() : g0, m = cur.clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(E.set(rx, ry, rz)), new THREE.Vector3(sx, sy, sz)));
+      g.applyMatrix4(m); const p = g.attributes.position, c = new Float32Array(p.count * 3);
+      for (let i = 0; i < p.count; i++) { const v = 1 - j * hs(Math.round(p.getX(i) * 2), Math.round(p.getY(i) * 2), Math.round(p.getZ(i) * 2)); c[i * 3] = c[i * 3 + 1] = c[i * 3 + 2] = v; }
+      g.setAttribute('color', new THREE.BufferAttribute(c, 3)); (P[k] = P[k] || []).push(g); };
+    const o = { put,
+      B: (k, w, h, d, x, y, z, ry = 0, b = 0.04, rx = 0, rz = 0) => put(k, rbox(w, h, d, b), x, y, z, rx, ry, rz),
+      C: (k, r0, r1, h, x, y, z, sg = 12, rx = 0, rz = 0, ry = 0) => put(k, new THREE.CylinderGeometry(r0, r1, h, sg), x, y, z, rx, ry, rz),
+      T: (k, R, r, y, sg = 32, rt = 6) => put(k, new THREE.TorusGeometry(R, r, rt, sg).rotateX(Math.PI / 2), 0, y, 0),
+      S: (k, x, y, z, a, b, c) => put(k, new THREE.SphereGeometry(1, 12, 7), x, y, z, 0, 0, 0, a, b, c, 0.03),
+      at: (x, y, z, rx, ry, rz, fn) => { st.push(cur); cur = cur.clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(E.set(rx, ry, rz)), new THREE.Vector3(1, 1, 1))); fn(); cur = st.pop(); },
+      flush: (M, into) => { for (const k in P) { const m = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(P[k]), M[k]); m.userData.nc = 1; into.add(m); } } };
+    return o;
+  }
+  function stNew(type, big, gap, H, opt) {
+    const M = snMats(type), K = kit(), S = kit(), { B, C, T, S: Sn, at, put } = K, sol = [], nm = ((opt && opt.name) || '').toUpperCase(), W = gap + 1.8, Wd = 2 * W;
+    const sq = (x, z, hw, hd) => sol.push({ x, z, hw, hd });
+    const wheel = (R, y, rx = 0, z = 0) => at(0, y, z, rx, 0, 0, () => {   // rueda horizontal: llanta con goma, canal, aro, 6 diámetros de radios, cubo con tapa y pernos
+      T('rb', R, 0.17, 0, 48, 8); T('st', R - 0.22, 0.05, -0.08, 40); T('st', R * 0.5, 0.045, -0.04, 28);
+      for (let i = 0; i < 6; i++) B('st', 2 * R - 0.3, 0.07, 0.11, 0, -0.04, 0, i * Math.PI / 6, 0.02);
+      C('st', 0.42, 0.42, 0.5, 0, 0, 0, 18); C('gr', 0.24, 0.24, 0.1, 0, 0.28, 0, 14);
+      for (let i = 0; i < 8; i++) C('st', 0.035, 0.035, 0.07, Math.cos(i * Math.PI / 4) * 0.33, 0.27, Math.sin(i * Math.PI / 4) * 0.33, 6); });
+    const ladder = (x, z, h) => { for (const s of [-1, 1]) B('st', 0.04, h, 0.05, x + s * 0.2, h / 2, z, 0, 0.01); for (let y = 0.55; y < h - 0.2; y += 0.36) B('st', 0.4, 0.035, 0.035, x, y, z, 0, 0.01);
+      for (let y = 2.3; y < h - 0.4; y += 1.5) put('st', new THREE.TorusGeometry(0.44, 0.014, 4, 14).rotateX(Math.PI / 2), x, y, z + 0.02); };
+    const catwalk = (y, z) => { B('st', 1.9, 0.06, 1.2, 0, y, z, 0, 0.015); for (const sx of [-1, 1]) for (const sz of [-1, 1]) B('st', 0.04, 0.95, 0.04, sx * 0.9, y + 0.5, z + sz * 0.56, 0, 0.01);
+      B('st', 1.9, 0.04, 0.04, 0, y + 0.98, z - 0.56, 0, 0.01); for (const sx of [-1, 1]) B('st', 0.04, 0.04, 1.2, sx * 0.9, y + 0.98, z, 0, 0.01); };
+    const hut = (x, z, ry, w = 2.6, d = 2.4, h = 2.4) => at(x, 0, z, 0, ry, 0, () => {   // caseta: zócalo de hormigón, paredes de tablas, puerta, ventanas con marco, alero, tejado con nieve redondeada, luz y operador
+      B('cn', w + 0.3, 2.6, d + 0.3, 0, 0.25 - 1.3, 0, 0, 0.05); for (const sx of [-1, 1]) for (const sz of [-1, 1]) B('wd', 0.14, h, 0.14, sx * (w / 2 + 0.02), 0.25 + h / 2, sz * (d / 2 + 0.02), 0, 0.02); B('wd', w, h, d, 0, 0.25 + h / 2, 0, 0, 0.05);
+      for (let i = 1; i < 8; i++) { B('gr', 0.03, h - 0.1, 0.04, -w / 2 + i * w / 8, 0.25 + h / 2, d / 2 + 0.02, 0, 0.006); B('gr', 0.03, h - 0.1, 0.04, -w / 2 + i * w / 8, 0.25 + h / 2, -d / 2 - 0.02, 0, 0.006); }
+      for (let i = 1; i < 7; i++) for (const sx of [-1, 1]) B('gr', 0.04, h - 0.1, 0.03, sx * (w / 2 + 0.02), 0.25 + h / 2, -d / 2 + i * d / 7, 0, 0.006);
+      for (const sx of [-1, 1]) { B('st', 0.07, 0.8, 1.0, sx * (w / 2 + 0.03), 1.65, -0.1, 0, 0.03); B('gl', 0.08, 0.66, 0.86, sx * (w / 2 + 0.04), 1.65, -0.1, 0, 0.02); }
+      B('st', 0.28, 0.9, 0.28, -w * 0.3, 0.25 + h + 0.55, -d * 0.25, 0, 0.03); B('cn', 0.4, 0.1, 0.4, -w * 0.3, 0.25 + h + 1.05, -d * 0.25, 0, 0.03);
+      B('gr', 0.9, 1.9, 0.08, w * 0.28, 1.2, d / 2 + 0.03, 0, 0.03); B('lit', 0.3, 0.1, 0.1, w * 0.28, 2.28, d / 2 + 0.2, 0, 0.02);
+      for (const s of [-0.28, 0.2]) { B('st', 1.0, 0.85, 0.07, w * s - 0.05, 1.65, d / 2 + 0.03, 0, 0.03); B('gl', 0.86, 0.71, 0.08, w * s - 0.05, 1.65, d / 2 + 0.04, 0, 0.02); }
+      B('sk', 0.2, 0.22, 0.2, -w * 0.28, 1.45, d / 2 - 0.5, 0.3, 0.05); B('ac', 0.4, 0.5, 0.26, -w * 0.28, 1.05, d / 2 - 0.5, 0.3, 0.06); B('gr', 0.24, 0.1, 0.24, -w * 0.28, 1.6, d / 2 - 0.5, 0.3, 0.03);
+      const a = 0.4, sl = (w / 2) / Math.cos(a) + 0.4;
+      for (const s of [-1, 1]) B('gr', sl, 0.12, d + 0.7, s * (w / 4 + 0.05), 0.25 + h + (w / 4) * Math.tan(a) + 0.05, 0, 0, 0.03, 0, -s * a);
+      Sn('sn', 0, 0.25 + h + (w / 2) * Math.tan(a) * 0.85, 0, w * 0.55, 0.42, d / 2 + 0.38);
+      for (let i = 0; i < 8; i++) put('sn', new THREE.ConeGeometry(0.03, 0.16 + hs(i, 3, 1) * 0.32, 5).rotateX(Math.PI), -w / 2 - 0.1 + i * (w + 0.2) / 7, 0.25 + h - 0.12 + (0.2 - 0.2) , d / 2 + 0.28);
+    });
+    // andén común (fijas, desembragables, góndola): losa que se hunde bajo la nieve (sin flotar), rampa de entrada, líneas de embarque, barandas, luces, nieve en montículos
+    const deck = (z0, z1, w2, rails = true) => {
+      const L = z1 - z0, zc = (z0 + z1) / 2; B('cn', 2 * w2, 3.2, L, 0, 0.08 - 1.6, zc, 0, 0.04); B('cn', 2 * w2, 1.6, 1.8, 0, -0.12 - 0.8, z0 - 0.7, 0, 0.04, -0.12);
+      B('yl', 2 * w2 - 0.5, 0.03, 0.2, 0, 0.1, 2.0, 0, 0.01); for (const s of [-1, 1]) B('yl', 0.12, 0.03, L - 1.5, s * (w2 - 0.3), 0.1, zc, 0, 0.01);
+      if (rails) for (const s of [-1, 1]) { for (let z = 4; z <= z1 - 0.2; z += 2.5) B('st', 0.06, 1.05, 0.06, s * (w2 - 0.1), 0.6, z, 0, 0.015); B('st', 0.05, 0.05, z1 - 4, s * (w2 - 0.1), 1.13, (z1 + 4) / 2, 0, 0.015); B('st', 0.04, 0.04, z1 - 4, s * (w2 - 0.1), 0.65, (z1 + 4) / 2, 0, 0.012); }
+      for (const s of [-1, 1]) for (const z of [6, 11]) { C('gr', 0.06, 0.08, 3.3, s * (w2 - 0.1), 1.65, z, 8); B('gr', 0.5, 0.1, 0.3, s * (w2 - 0.35), 3.35, z, 0, 0.03); B('lit', 0.42, 0.03, 0.24, s * (w2 - 0.35), 3.28, z, 0, 0.01); }
+      for (let i = 0; i < 7; i++) { const s = i % 2 ? 1 : -1; Sn('sn', s * (w2 + 0.2 + hs(i, 1, 2) * 0.3), 0.0, z0 + 1 + hs(i, 2, 3) * (L - 2), 0.5 + hs(i, 4, 1) * 0.5, 0.22 + hs(i, 5, 1) * 0.12, 0.9 + hs(i, 6, 2) * 0.9); }
+      // plaquetas de embarque en las barandas, legibles desde el andén
+      for (const s of [-1, 1]) at(s * (w2 - 0.14), 1.55, 3.4, 0, -s * Math.PI / 2, 0, () => { put('plq', new THREE.PlaneGeometry(1.0, 0.16), 0, 0, 0); }); };
+    const gantry = (zz, y) => { for (const s of [-1, 1]) C('st', 0.08, 0.1, y + 0.45, s * W, (y + 0.45) / 2, zz, 8); B('st', Wd + 0.3, 0.09, 0.09, 0, y + 0.47, zz, 0, 0.02); };
+    const full = new THREE.Group(), simple = new THREE.Group(), sg = new THREE.Group(), ac = ACC[type], sh = 0.0;
+    const signAt = (w, h, x, y, z, ry) => { for (const f of [0, 1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), txMat(nm, ac)); m.position.set(x, y, z); m.rotation.y = ry + (f ? Math.PI : 0); m.translateZ(0.05); m.userData.nc = 1; sg.add(m); } };
+    const hasPlq = () => { const m = STM.plq || (STM.plq = new THREE.MeshBasicMaterial({ map: bannerTex(256, 40, (c, w, h) => { c.fillStyle = '#2d3641'; c.fillRect(0, 0, w, h); c.fillStyle = '#e3b53a'; c.fillRect(0, h - 5, w, 5); c.fillStyle = '#f3f4ef'; c.font = '800 28px "Barlow Condensed", Arial Narrow, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('EMBARQUE', w / 2, h / 2 - 2); }), side: THREE.DoubleSide })); M.plq = m; };
+    hasPlq();
+    if (type === 'fixed') {
+      const by = big ? 0.7 : 0, Hc = H - 0.3 - by;
+      deck(-gap - 3.2, 14, W); gantry(-gap - 3.0, 3.0); signAt(Wd - 0.4, (Wd - 0.4) / 6.4, 0, 3.0, -gap - 3.0, 0);
+      B('cn', 1.4, 0.4, 1.4, 0, by + 0.05, 0, 0, 0.05); C('cn', 0.34, 0.47, Hc, 0, by + 0.25 + Hc / 2, 0, 16); C('st', 0.56, 0.56, 0.12, 0, H - 0.26, 0, 16); B('ac', 0.9, 0.12, 0.9, 0, by + 0.6, 0, 0, 0.03);
+      wheel(gap, H); ladder(0, -0.5, H - 0.9); catwalk(H - 0.85, -0.5); sq(0, 0, 0.5, 0.5);
+      if (!big) {   // motriz: reductor bajo el cubo, motor con rejillas sobre pedestal, correas
+        C('gr', 0.52, 0.52, 0.55, 0, H - 0.65, 0, 16); C('st', 0.12, 0.12, 1.2, 0, H - 0.65, -0.9, 10, Math.PI / 2); B('cn', 1.5, H - 1.8, 1.9, 0, (H - 1.8) / 2, -2.4, 0, 0.05); B('gr', 1.6, 1.15, 2.0, 0, H - 1.2, -2.4, 0, 0.1);
+        for (let i = 0; i < 6; i++) for (const s of [-1, 1]) B('st', 0.04, 0.05, 1.3, s * 0.82, H - 1.55 + i * 0.13, -2.4, 0, 0.01); B('ac', 1.64, 0.14, 2.04, 0, H - 0.78, -2.4, 0, 0.03); sq(0, -2.4, 0.8, 1.0);
+      } else at(-(W + 1.5), 0, 0, 0, 0, 0, () => {   // retorno: carro tensor sobre vigas con contrapeso de hormigón (a un costado: no estorba la entrada)
+        for (const s of [-1, 1]) B('st', 0.2, 0.25, 7.6, s * 0.6, 0.55, -4.3, 0, 0.03); for (const z of [-1.5, -4.5, -7.5]) for (const s of [-1, 1]) B('cn', 0.38, 0.5, 0.38, s * 0.6, 0.25, z, 0, 0.04);
+        B('gr', 1.6, 0.22, 1.5, 0, 0.55 + 0.2, 0, 0, 0.04); C('st', 0.28, 0.28, 0.14, 0, 2.0, -8.0, 16, 0, Math.PI / 2); B('st', 0.1, 2.1, 0.1, 0, 1.0, -8.0, 0, 0.02); C('rb', 0.03, 0.03, 8, 0, 2.2, -4.0, 6, Math.PI / 2); B('cn', 1.1, 1.5, 1.1, 0, 0.8, -8.0, 0, 0.06);
+      });
+      hut(W + 2.7, 1.5, -Math.PI / 2); sq(W + 2.7, 1.5, 1.4, 1.3);
+      S.B('cn', 1.4, H, 1.4, 0, H / 2, 0); S.C('st', gap, gap, 0.3, 0, H, 0, 10); S.B('gr', Wd, 0.4, 6, 0, 0.2, 5);
+    } else if (type === 'detach') {
+      const y0 = H + 0.75, y1 = H + 2.35, b = 0.12, Xc = gap + 1.55, Ws = 2 * Xc + 0.6;
+      deck(-gap - 3.6, 14, W + 0.4); gantry(-gap - 3.5, 3.0); signAt(Wd - 0.4, (Wd - 0.4) / 6.4, 0, 3.0, -gap - 3.5, 0);
+      const s = new THREE.Shape(); s.moveTo(-2.6, y0); s.lineTo(11.5, y0); s.quadraticCurveTo(12.9, y0, 12.9, y0 + 0.5); s.lineTo(11.4, y1 - 0.1); s.quadraticCurveTo(11.1, y1, 10.7, y1); s.lineTo(-1.2, y1); s.quadraticCurveTo(-3.6, y1, -3.6, y0 + 0.9); s.quadraticCurveTo(-3.6, y0, -2.6, y0);
+      const eg = new THREE.ExtrudeGeometry(s, { depth: Ws - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 2, curveSegments: 8 }); eg.translate(0, 0, -(Ws - 2 * b) / 2); eg.rotateY(-Math.PI / 2); put('wh', eg, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0.05);
+      B('gl', Ws + 0.08, 0.55, 11.4, 0, H + 1.5, 4.2, 0, 0.05); B('ac', Ws + 0.1, 0.16, 12.2, 0, y0 + 0.2, 4.6, 0, 0.03);
+      for (let z = -0.5; z < 10.6; z += 1.6) B('gr', Ws - 0.5, 0.03, 0.05, 0, y1 + b + 0.01, z, 0, 0.01);
+      Sn('sn', 0, y1 + b - 0.04, 4.6, Ws / 2 * 0.9, 0.26, 6.2);
+      for (const sx of [-1, 1]) { B('st', 0.12, 0.16, 13.4, sx * gap, H + 0.5, 4.8, 0, 0.02); for (const z of [-1.6, 6.5]) { C('cn', 0.28, 0.34, y0, sx * Xc, y0 / 2, z, 14); B('gr', 0.7, 0.14, 0.7, sx * Xc, y0 + 0.07, z, 0, 0.03); sq(sx * Xc, z, 0.34, 0.34); } }
+      for (const z of [-1.6, 6.5]) B('gr', Ws - 0.2, 0.28, 0.3, 0, y0 - 0.14, z, 0, 0.04);
+      wheel(gap, H); C('cn', 0.3, 0.4, H - 0.3, 0, (H - 0.3) / 2, 0, 14); B('cn', 1.2, 0.3, 1.2, 0, 0.1, 0, 0, 0.04); sq(0, 0, 0.45, 0.45);
+      if (!big) { B('cn', 2.2, 1.4, 2.6, 0, 0.7, -6.2, 0, 0.06); B('gr', 2.0, 1.1, 2.4, 0, 1.9, -6.2, 0, 0.1); for (let i = 0; i < 5; i++) for (const sx of [-1, 1]) B('st', 0.04, 0.05, 1.5, sx * 1.02, 1.55 + i * 0.13, -6.2, 0, 0.01); B('ac', 2.04, 0.14, 2.44, 0, 2.3, -6.2, 0, 0.03); sq(0, -6.2, 1.1, 1.3); }
+      else at(-(W + 2.0), 0, 0, 0, 0, 0, () => { for (const sx of [-1, 1]) B('st', 0.2, 0.25, 6, sx * 0.6, 0.45, -7.4, 0, 0.03); B('gr', 1.6, 0.22, 1.5, 0, 0.3, -4.5, 0, 0.04); B('cn', 1.1, 1.5, 1.1, 0, 0.8, -10.2, 0, 0.06); });
+      hut(W + 3.1, 2, -Math.PI / 2); sq(W + 3.1, 2, 1.4, 1.3);
+      S.B('wh', Ws, 1.6, 16, 0, H + 1.55, 4.7); for (const sx of [-1, 1]) for (const z of [-1.6, 6.5]) S.C('cn', 0.3, 0.3, y0, sx * Xc, y0 / 2, z);
+    } else if (type === 'gondola') {
+      const Wb = 5.5, z0 = -6.5, z1 = 8.5, Eh = 5.0, Rh = 7.4, a = Math.atan((Rh - Eh) / Wb), L = z1 - z0, zc = (z0 + z1) / 2, ex = Wb + 0.7, sl = Math.hypot(ex, Rh - (Eh - ex * Math.tan(a)));
+      deck(-gap - 1.2 + z0 + 0.4, 18, Wb + 0.3, false); B('cn', 2 * Wb, 3.0, L, 0, 0.18 - 1.5, zc, 0, 0.03);
+      for (const sx of [-1, 1]) { B('sto', 0.6, 3.0, L, sx * Wb, 1.15 - 1.5, zc, 0, 0.06); for (let z = z0; z <= z1 + 0.1; z += 5) { B('wd', 0.42, Eh, 0.42, sx * Wb, Eh / 2, z, 0, 0.04); B('sto', 0.8, 3.0, 0.8, sx * Wb, 1.5 - 1.5, z, 0, 0.08); sq(sx * Wb, z, 0.4, 0.4); }
+        B('wd', 0.4, 0.4, L + 0.6, sx * Wb, Eh + 0.1, zc, 0, 0.04);
+        for (let z = z0 + 2.5; z < z1 - 1; z += 5) { B('st', 0.07, 3.0, 1.2, sx * Wb, 2.75, z, 0, 0.02); B('gl', 0.05, 2.8, 1.05, sx * Wb, 2.75, z, 0, 0.02); }
+        B('wd', 0.2, 3.5, 6.5, sx * Wb, 2.9, z0 + 3.4, 0, 0.03); }
+      { const sw = (2 * Wb - 3.6) / 2; for (const s of [-1, 1]) { B('wd', sw, Eh, 0.35, s * (1.8 + sw / 2), Eh / 2, z0, 0, 0.04); B('sto', sw + 0.4, 3.0, 0.6, s * (1.8 + sw / 2), 1.15 - 1.5, z0, 0, 0.06); } B('wd', 3.8, Eh - 2.9, 0.35, 0, 2.9 + (Eh - 2.9) / 2, z0, 0, 0.04); B('wd', 3.8, 0.2, 0.5, 0, 2.9, z0, 0, 0.03); B('lit', 1.2, 0.1, 0.1, 0, 2.7, z0 + 0.25, 0, 0.02); }
+      for (const z of [z0 + 1, zc, z1 - 0.2]) { B('wd', 2 * Wb, 0.34, 0.34, 0, Eh + 0.05, z, 0, 0.04); for (const s of [-1, 1]) B('wd', sl * 0.98, 0.26, 0.26, s * ex / 2 * 0.95, Eh - 0.05 + (Rh - Eh + 0.2) / 2, z, 0, 0.03, 0, -s * a); B('wd', 0.2, (Rh - Eh) * 0.9, 0.2, 0, Eh + (Rh - Eh) / 2, z, 0, 0.03); }
+      for (const s of [-1, 1]) B('gr', sl, 0.22, L + 1.4, s * ex / 2, Eh + (Rh - Eh) / 2 + 0.25 - 0.1, zc + 0.2, 0, 0.05, 0, -s * a);
+      B('wd', 0.3, 0.3, L + 1.4, 0, Rh + 0.12, zc + 0.2, 0, 0.05);
+      Sn('sn', 0, Rh + 0.3, zc + 0.2, 0.9, 0.3, L / 2 + 0.6); for (const s of [-1, 1]) for (const f of [-0.45, 0.4]) put('sn', new THREE.SphereGeometry(1, 12, 7), s * ex * 0.5, Eh + (Rh - Eh) * 0.5 + 0.38, zc + 0.2 + f * L * 0.5, 0, 0, -s * a, sl * 0.46, 0.2, L * 0.27, 0.03);
+      const gy = new THREE.Shape(); gy.moveTo(-Wb, Eh); gy.lineTo(Wb, Eh); gy.lineTo(0, Rh); gy.lineTo(-Wb, Eh); put('wd', new THREE.ExtrudeGeometry(gy, { depth: 0.2, bevelEnabled: false }), 0, 0.1, z1 + 0.1);
+      B('gl', 4.4, 1.6, 0.06, 0, Eh + 1.2, z1 + 0.34, 0, 0.02);
+      for (let i = 0; i < 9; i++) put('sn', new THREE.ConeGeometry(0.035, 0.2 + hs(i, 8, 1) * 0.5, 5).rotateX(Math.PI), -Wb - 0.3 + i * (2 * Wb + 0.6) / 8, Eh - 0.3, z1 + 0.5);
+      for (const s of [-1, 1]) { B('lit', 0.3, 0.12, 0.2, s * 2.4, Eh - 0.35, z1 + 0.2, 0, 0.02); }
+      wheel(gap, H); C('cn', 0.34, 0.44, H - 0.3, 0, (H - 0.3) / 2, 0, 16); B('cn', 1.3, 0.3, 1.3, 0, 0.2, 0, 0, 0.05); sq(0, 0, 0.5, 0.5);
+      for (let z = -3; z <= 7; z += 2) for (const sx of [-1, 1]) B('st', 0.1, 0.12, 1.6, sx * gap, H + 0.95, z, 0, 0.015);
+      if (!big) { B('gr', 1.8, 1.2, 2.2, 0, 0.7, -4.2, 0, 0.08); B('ac', 1.84, 0.14, 2.24, 0, 1.0, -4.2, 0, 0.03); }
+      hut(Wb + 3.0, 2.5, -Math.PI / 2); sq(Wb + 3.0, 2.5, 1.4, 1.3);
+      signAt(5.0, 0.78, 0, Eh + 1.2, z1 + 0.42, 0);
+      S.B('sto', 2 * Wb, 1.2, L, 0, 0.6, zc); S.B('wd', 2 * Wb, Eh - 1.1, L, 0, 1.2 + (Eh - 1.1) / 2, zc); S.B('gr', 2 * Wb + 1.4, 2.4, L + 1.4, 0, Eh + 0.9, zc);
+    } else {   // arrastre: torre esbelta con polea inclinada, caseta pequeña, tensor y contrapeso en la base, motor en la cima
+      const hh = H + 0.3;
+      for (const s of [-1, 1]) C('st', 0.08, 0.11, hh, s * 0.5, hh / 2, -1.5, 10, 0, -s * 0.045);
+      for (let y = 0.7; y < hh - 0.8; y += 1.1) { const w = 1.0 - 0.05 * y / hh; B('st', 0.04, 1.25, 0.04, 0, y + 0.55, -1.5, 0, 0.01, 0, 0.7); B('st', 0.04, 1.25, 0.04, 0, y + 0.55, -1.5, 0, 0.01, 0, -0.7); B('st', w, 0.045, 0.045, 0, y + 1.1, -1.5, 0, 0.01); }
+      B('cn', 1.5, 0.35, 0.9, 0, 0.1, -1.5, 0, 0.04); B('gr', 1.5, 0.12, 1.6, 0, H - 0.25, -0.9, 0, 0.03); B('ac', 1.4, 0.1, 0.1, 0, H - 0.12, -1.55, 0, 0.02); B('st', 0.16, 0.16, 1.5, 0, H - 0.3, -0.75, 0, 0.02);
+      wheel(gap, H, -0.14, 0); sq(0, -1.5, 0.8, 0.5);
+      if (!big) { B('gr', 1.3, 1.0, 1.4, 0, 0.55, -3.3, 0, 0.08); B('ac', 1.34, 0.12, 1.44, 0, 0.8, -3.3, 0, 0.03); sq(0, -3.3, 0.7, 0.75); }
+      else { for (const s of [-1, 1]) B('st', 0.16, 0.2, 6, s * (gap + 0.25), 0.5, -4.6, 0, 0.02); for (const z of [-1.5, -4.5, -7.5]) for (const s of [-1, 1]) B('cn', 0.3, 0.45, 0.3, s * (gap + 0.25), 0.22, z, 0, 0.03); B('cn', 0.8, 1.2, 0.8, -(gap + 1.6), 0.6, -4.6, 0, 0.06); }
+      hut(gap + 3.4, -1.0, -Math.PI / 2, 2.2, 2.0, 2.3); sq(gap + 3.4, -1.0, 1.2, 1.1);
+      // sin andén de losa: se esquía hasta la caseta; sendero con barandas cortas, luces y plaquetas
+      for (const s of [-1, 1]) { for (let z = 1; z <= 9; z += 2) B('st', 0.05, 0.95, 0.05, s * (gap + 1.6), 0.5, z, 0, 0.01); B('st', 0.04, 0.04, 8, s * (gap + 1.6), 0.95, 5, 0, 0.01); C('gr', 0.05, 0.07, 3.0, s * (gap + 1.6), 1.5, 9.5, 8); B('gr', 0.4, 0.09, 0.26, s * (gap + 1.4), 3.0, 9.5, 0, 0.02); B('lit', 0.34, 0.03, 0.2, s * (gap + 1.4), 2.95, 9.5, 0, 0.01); at(s * (gap + 1.58), 1.5, 3.4, 0, -s * Math.PI / 2, 0, () => put('plq', new THREE.PlaneGeometry(0.9, 0.14))); }
+      for (let i = 0; i < 5; i++) { const s = i % 2 ? 1 : -1; Sn('sn', s * (gap + 1.9 + hs(i, 1, 2) * 0.3), 0, -1 + hs(i, 2, 3) * 8, 0.5 + hs(i, 4, 1) * 0.4, 0.22, 0.8 + hs(i, 6, 2) * 0.8); }
+      for (const s of [-1, 1]) C('st', 0.05, 0.06, 2.8, s * (gap + 1.6), 1.4, -1.5, 8);
+      signAt(2.2, 0.34, -(gap + 1.6), 2.9, -1.5, Math.PI / 2 + 0.0);
+      S.C('st', 0.14, 0.14, hh, 0, hh / 2, -1.5, 6); S.C('rb', gap, gap, 0.25, 0, H, 0, 10);
+    }
+    K.flush(M, full); S.flush(M, simple); full.add(sg);
+    const lod = new THREE.LOD(); lod.addLevel(full, 0); lod.addLevel(simple, 320); const g = new THREE.Group(); g.add(lod); g.userData.sol = sol; return g;
+  }
+
   function domStation(type, big, gap, hgt, opt) {
+    if (ST_NEW && !(opt && opt.custom)) return stNew(type, big, gap, hgt, opt);
     const nm = opt && opt.custom ? null : stationModel(type, big);
     const g = nm || new THREE.Group(), B = (w, h, d, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); g.add(o); return o; };
     const conc = stMat('conc', 0x9ea4ab), steel = stMat('steel', 0x5c6470), glass = stMat('glass', 0x2f4258), snowR = stMat('roof', 0xe8edf3), wood = stMat('wood', 0x7a5a3c), dark = stMat('dark', 0x252c36);
@@ -6688,14 +6834,19 @@
     const solid = (x, z, ex, ez, q) => { for (let i = Math.floor((x - ex) / 20); i <= Math.floor((x + ex) / 20); i++) for (let j = Math.floor((z - ez) / 20); j <= Math.floor((z + ez) / 20); j++) { const kk = j * 10000 + i; if (!DOM.rocks.has(kk)) DOM.rocks.set(kk, []); DOM.rocks.get(kk).push(q); } };   // obstáculos en la misma rejilla de 20 m que las rocas
     for (const L of lifts) {
       const type = L.type, T = L.T.slice(), real0 = L.l.len === 1630 && type === 'percha', gap = type === 'gondola' ? 2.4 : type === 'percha' ? 1.0 : 1.95, hgt = type === 'gondola' ? 13 : type === 'percha' ? 5.2 : 9.5;
+      const hE = ST_NEW && !real0 ? ({ fixed: 3.75, detach: 3.75, gondola: 3.15 }[type] || hgt) : (HEND[type] || hgt);   // Nuevas: el asiento sale a ~0,55 m de la nieve del andén
       const cum = L.cum.slice(), tot = L.tot, sag = sp => type === 'percha' ? pSag(sp) : Math.min(2.8, sp * 0.014), need = type === 'percha' ? 4.4 : 7, side = type === 'percha' ? gap + PL.off : gap;
       // cada estación se apoya a la altura típica (mediana) del terreno bajo su huella y el cable termina justo en su rueda
       const stY = (a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l, v = []; for (let lx = -gap - 2; lx <= gap + 2.01; lx += (gap + 2) / 2) for (let lz = -2; lz <= 16; lz += 2) v.push(dH(a[0] + uz * lx + ux * lz, a[1] - ux * lx + uz * lz)); v.sort((p, q) => p - q); return v[v.length >> 1]; };
       const yB = stY(T[0], T[1]), yT = stY(T[T.length - 1], T[T.length - 2]);
-      const gT = T.map(p => dH(p[0], p[1])), ch = T.map((p, i) => i === 0 ? yB - 0.2 + hgt : i === T.length - 1 ? yT - 0.2 + hgt : gT[i] + hgt);
+      const gT = T.map(p => dH(p[0], p[1])), ch = T.map((p, i) => i === 0 ? yB - 0.2 + hE : i === T.length - 1 ? yT - 0.2 + hE : gT[i] + hgt);
+      if (hE !== hgt && tot > 50) {   // apoyo de compresión a 11 m de cada estación: el cable sube desde el andén sin tocar el terreno
+        const ap = (a, b, f, at) => { const q = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], g = dH(q[0], q[1]); T.splice(at, 0, q); gT.splice(at, 0, g); ch.splice(at, 0, g + need + 0.1); return at; };
+        const f0 = 11 / Math.hypot(T[1][0] - T[0][0], T[1][1] - T[0][1]); ap(T[0], T[1], f0, 1); cum.splice(1, 0, 11);
+        const n = T.length, f1 = 11 / Math.hypot(T[n - 1][0] - T[n - 2][0], T[n - 1][1] - T[n - 2][1]); ap(T[n - 1], T[n - 2], f1, n - 1); cum.splice(n - 1, 0, tot - 11); }
       // holgura bajo el vehículo a los dos lados de la línea: suben las torres intermedias (nunca las de estación) y, si no basta, se añade una torre
       for (let it = 0, moved = true; moved && it < 80; it++) { moved = false;
-        for (let i = 0; i < T.length - 1; i++) { const a = T[i], b = T[i + 1], sp = cum[i + 1] - cum[i], nx_ = -(b[1] - a[1]) / (sp || 1), nz_ = (b[0] - a[0]) / (sp || 1), n = Math.max(2, Math.ceil(sp / 2));
+        for (let i = 0; i < T.length - 1; i++) { if (hE !== hgt && (i === 0 || i === T.length - 2)) continue; const a = T[i], b = T[i + 1], sp = cum[i + 1] - cum[i], nx_ = -(b[1] - a[1]) / (sp || 1), nz_ = (b[0] - a[0]) / (sp || 1), n = Math.max(2, Math.ceil(sp / 2));
           let def = 0.05, u = -1;
           for (let k = 1; k < n; k++) { const f = k / n, x = a[0] + (b[0] - a[0]) * f, z = a[1] + (b[1] - a[1]) * f, d = need + Math.max(dH(x + nx_ * side, z + nz_ * side), dH(x - nx_ * side, z - nz_ * side)) - (ch[i] * (1 - f) + ch[i + 1] * f - 4 * f * (1 - f) * sag(sp)); if (d > def) { def = d; u = f; } }
           if (u < 0) continue;
@@ -6706,7 +6857,7 @@
           if (s2) { ch[i] += d0; ch[i + 1] += d1; moved = true; }
         } }
       L.T = T; L.cum = cum;
-      const hEnd = HEND[type] || hgt; ch[0] += hEnd - hgt; ch[ch.length - 1] += hEnd - hgt;   // andén a ras de nieve: el cable baja hasta la rueda de cada estación, el resto de la línea no cambia
+      const hEnd = hE;   // andén a ras de nieve: el cable baja hasta la rueda de cada estación, el resto de la línea no cambia
       const seg = s => { let i = 0; while (i < T.length - 2 && cum[i + 1] < s) i++; return i; };
       const at = s => { s = Math.max(0, Math.min(tot, s)); const i = seg(s), f = (s - cum[i]) / Math.max(1e-6, cum[i + 1] - cum[i]), dx = T[i + 1][0] - T[i][0], dz = T[i + 1][1] - T[i][1], dl = Math.hypot(dx, dz) || 1;
         const lx = type === 'percha' ? NL[i][0] * (1 - f) + NL[i + 1][0] * f : -dz / dl, lz = type === 'percha' ? NL[i][1] * (1 - f) + NL[i + 1][1] * f : dx / dl;   // lx, lz: lado de la línea (en la percha, normal con inglete en cada torre)
@@ -6748,7 +6899,8 @@
       for (const [pp, big, yaw] of [[p0, true, yawB], [p1, false, yawT + Math.PI]]) {
         const st = domStation(type, big, gap, hEnd, { custom: real0, vig: !big && real0, name: L.l.n }), y = big ? yB : yT;
         // choque con la estación: cajas orientadas de lo que llega al suelo, dejando libre el pasillo del andén (|x| < gap + 2,4)
-        { st.updateMatrixWorld(true); const free = gap + 2.4, cs = Math.cos(yaw), sn = Math.sin(yaw), bb = new THREE.Box3(); let model = false;
+        if (st.userData.sol) { const cs = Math.cos(yaw), sn = Math.sin(yaw); for (const { x: mx, z: mz, hw, hd } of st.userData.sol) { const wx = pp.x + mx * cs + mz * sn, wz = pp.z - mx * sn + mz * cs; solid(wx, wz, Math.abs(cs) * hw + Math.abs(sn) * hd, Math.abs(sn) * hw + Math.abs(cs) * hd, { x: wx, z: wz, hw, hd, cs, sn }); } }
+        else { st.updateMatrixWorld(true); const free = gap + 2.4, cs = Math.cos(yaw), sn = Math.sin(yaw), bb = new THREE.Box3(); let model = false;
           st.traverse(o => { if (!o.isMesh || o.userData.nc) return; bb.setFromObject(o); if (bb.min.y > 1.6 || bb.max.y < 1.2) return;
             for (const [x0, x1] of [[bb.min.x, Math.min(bb.max.x, -free)], [Math.max(bb.min.x, free), bb.max.x]]) { if (x1 - x0 < 0.15) continue; const mx = (x0 + x1) / 2, mz = (bb.min.z + bb.max.z) / 2, hw = (x1 - x0) / 2, hd = (bb.max.z - bb.min.z) / 2;
               const wx = pp.x + mx * cs + mz * sn, wz = pp.z - mx * sn + mz * cs; solid(wx, wz, Math.abs(cs) * hw + Math.abs(sn) * hd, Math.abs(sn) * hw + Math.abs(cs) * hd, { x: wx, z: wz, hw, hd, cs, sn }); }
@@ -7853,7 +8005,7 @@
   $('rKick').textContent = 'Valle Nevado · ' + CFG.n;
   { const m = runLen(CFG.id); $('mKick').textContent = `Valle Nevado · ${CFG.n} · ${CFG.c} · de ${VN_A.n} (${fmt(VN_A.alt)} m) a ${VN_B.n} (${fmt(VN_B.alt)} m) · media ${m.deg.toFixed(0)}° · ${GATES.length} puertas`; }
 
-  if (DOMAIN) { await newWait(NEW_ST); await buildDomain(); buildMapCanvas(); domSaveLoad(); }
+  if (DOMAIN) { await newWait(ST_NEW ? [] : NEW_ST); await buildDomain(); buildMapCanvas(); domSaveLoad(); }
   $('mBtn').disabled = false; $('mBtn').textContent = 'Empezar';
   if (!saved) openSelector('first');   // primera vez: se elige el estilo antes de empezar
   else if (VN_RIDE) startRide(VN_RIDE);                   // venías a subir en este andarivel
