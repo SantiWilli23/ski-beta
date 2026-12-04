@@ -5768,6 +5768,8 @@
     quality = q; SNOWC.setQuality(q); SNK.q.value = q >= 2 ? 1 : 0;
     const pr = q === 3 ? Math.min(2, Math.max(devicePixelRatio, 1.5)) : q === 2 ? Math.min(devicePixelRatio, 1.25) : 1;   // Ultra: supermuestreo
     if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); compSize(); }
+    if (q >= 3 && !composerU && composer) makeUltra();
+    else if (q < 3 && composerU) { composerU.renderTarget1.dispose(); composerU.renderTarget2.dispose(); }   // libera la memoria de Ultra
     const ms = DOM.on ? [1024, 2048, 4096, 4096][q] : q === 3 ? 4096 : q === 2 ? SH0 : 1024;
     if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
     const sh = q > 0;
@@ -5829,11 +5831,74 @@
         }`
     }); composer.addPass(grade);
   }
+  // Ultra: segundo composer (sin MSAA: el supermuestreo del pixelRatio 2 hace de antialias) con textura de profundidad. Un pase propio hace, SIN redibujar la escena,
+  // oclusión ambiental a media resolución (solo con la profundidad) y rayos de sol (marcha radial hacia el sol sobre la máscara de cielo). Se crea al usar Ultra por primera vez.
+  let composerU = null, ultraPass = null;
+  function makeUltra() {
+    const sz = new THREE.Vector2(); renderer.getDrawingBufferSize(sz);
+    const rt = new THREE.WebGLRenderTarget(sz.x, sz.y, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    rt.depthTexture = new THREE.DepthTexture(sz.x, sz.y); rt.depthTexture.type = THREE.UnsignedIntType;
+    composerU = new THREE.EffectComposer(renderer, rt);
+    { const d2 = new THREE.DepthTexture(sz.x, sz.y); d2.type = THREE.UnsignedIntType; composerU.renderTarget2.depthTexture = d2; }   // clone() comparte la textura de profundidad: leerla mientras se escribe en el otro buffer da pantalla negra
+    composerU.addPass(new THREE.RenderPass(scene, camera));
+    const vs = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+    const zv = 'uniform mat4 P; float zOf(float d){ return -P[3][2] / (d * 2.0 - 1.0 + P[2][2]); }\n' +
+               'vec3 vpos(vec2 uv, float d){ float z = zOf(d); return vec3((uv * 2.0 - 1.0) * vec2(z / P[0][0], z / P[1][1]) * -1.0, z); }\n';
+    const aoMat = new THREE.ShaderMaterial({ extensions: { derivatives: true }, uniforms: { tDepth: { value: null }, P: { value: new THREE.Matrix4() }, R: { value: 0.7 } }, vertexShader: vs,
+      fragmentShader: 'varying vec2 vUv; uniform sampler2D tDepth; uniform float R;\n' + zv + `
+        void main(){
+          float d = texture2D(tDepth, vUv).r; if (d > 0.99995) { gl_FragColor = vec4(1.0); return; }
+          vec3 p = vpos(vUv, d), n = normalize(cross(dFdx(p), dFdy(p))); if (n.z < 0.0) n = -n;
+          float rp = clamp(R * 0.5 * P[1][1] / -p.z, 3.0 / 400.0, 0.06);   // radio en pantalla (fracción de alto)
+          float ang = 6.2831 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))), occ = 0.0;
+          for (int i = 0; i < 10; i++) {
+            float fi = float(i) + 0.5, r = sqrt(fi / 10.0), a = ang + fi * 2.399;
+            vec2 uv = vUv + vec2(cos(a), sin(a)) * r * rp * vec2(0.75, 1.0);
+            float ds = texture2D(tDepth, uv).r; if (ds > 0.99995) continue;
+            vec3 v = vpos(uv, ds) - p; float dd = dot(v, v);
+            occ += max(dot(n, v) / sqrt(dd + 1e-4) - 0.12, 0.0) * (1.0 - smoothstep(R * R * 0.5, R * R * 4.0, dd));
+          }
+          float ao = 1.0 - occ / 10.0 * 1.6;
+          gl_FragColor = vec4(vec3(mix(clamp(ao, 0.0, 1.0), 1.0, smoothstep(40.0, 140.0, -p.z))), 1.0);
+        }` });
+    const mixMat = new THREE.ShaderMaterial({ uniforms: { tDiffuse: { value: null }, tAO: { value: null }, tDepth: { value: null }, aoPx: { value: new THREE.Vector2() }, sunUV: { value: new THREE.Vector2() }, sunK: { value: 0 }, aoK: { value: 0.6 }, rayK: { value: 0.3 } }, vertexShader: vs,
+      fragmentShader: `varying vec2 vUv; uniform sampler2D tDiffuse, tAO, tDepth; uniform vec2 aoPx, sunUV; uniform float sunK, aoK, rayK;
+        void main(){
+          vec3 c = texture2D(tDiffuse, vUv).rgb;
+          float ao = (texture2D(tAO, vUv).r * 2.0 + texture2D(tAO, vUv + vec2(aoPx.x, 0.0)).r + texture2D(tAO, vUv - vec2(aoPx.x, 0.0)).r + texture2D(tAO, vUv + vec2(0.0, aoPx.y)).r + texture2D(tAO, vUv - vec2(0.0, aoPx.y)).r) / 6.0;
+          c *= mix(1.0, ao, aoK);
+          if (sunK > 0.0) {
+            vec2 st = (sunUV - vUv) / 14.0 * 0.9, uv = vUv + st * (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))));
+            float acc = 0.0, w = 1.0;
+            for (int i = 0; i < 14; i++) { uv += st; acc += step(0.99995, texture2D(tDepth, uv).r) * w; w *= 0.93; }
+            c += vec3(1.0, 0.86, 0.62) * acc / 14.0 * sunK * rayK * (1.0 - smoothstep(0.0, 1.1, length(sunUV - vUv)) * 0.6);
+          }
+          gl_FragColor = vec4(c, 1.0);
+        }` });
+    const fsq = new THREE.FullScreenQuad(aoMat), aoRT = new THREE.WebGLRenderTarget(256, 256, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
+    const sv = new THREE.Vector3();
+    ultraPass = new THREE.Pass(); ultraPass.needsSwap = true;
+    ultraPass.setSize = (w, h) => { aoRT.setSize(Math.max(2, w >> 1), Math.max(2, h >> 1)); mixMat.uniforms.aoPx.value.set(1 / aoRT.width, 1 / aoRT.height); };
+    ultraPass.render = function (rd, writeBuffer, readBuffer) {
+      const dt = readBuffer.depthTexture; if (!dt) return;
+      camera.updateMatrixWorld(); aoMat.uniforms.P.value.copy(camera.projectionMatrix); aoMat.uniforms.tDepth.value = dt;
+      fsq.material = aoMat; rd.setRenderTarget(aoRT); fsq.render(rd);
+      // sol en pantalla: dirección en el espacio de la cámara -> recorte; solo si está delante
+      sv.copy(SUN_DIR).transformDirection(camera.matrixWorldInverse); const u = mixMat.uniforms;
+      if (sv.z < -0.05) { sv.multiplyScalar(100).applyMatrix4(camera.projectionMatrix); u.sunUV.value.set(sv.x * 0.5 + 0.5, sv.y * 0.5 + 0.5); u.sunK.value = 1; } else u.sunK.value = 0;
+      u.tDiffuse.value = readBuffer.texture; u.tAO.value = aoRT.texture; u.tDepth.value = dt; u.aoK.value = MODE === 'real' ? 0.7 : 0.5; u.rayK.value = MODE === 'real' ? 0.35 : 0.18;
+      fsq.material = mixMat; rd.setRenderTarget(this.renderToScreen ? null : writeBuffer); fsq.render(rd);
+    };
+    composerU.addPass(ultraPass); if (bloom) composerU.addPass(bloom); composerU.addPass(grade);
+    compSize();
+  }
+  const activeComp = () => !composer || quality < 1 ? null : quality >= 3 && composerU ? composerU : composer;
   const useComp = () => !!composer && quality > 0;
   // el composer sigue al renderer (tamaño CSS y proporción de píxeles)
   function compSize() {
     if (!composer) return;
     composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight);
+    if (composerU) { composerU.setPixelRatio(renderer.getPixelRatio()); composerU.setSize(innerWidth, innerHeight); }
     const pr = renderer.getPixelRatio(); grade.uniforms.px.value.set(1 / (innerWidth * pr), 1 / (innerHeight * pr));
   }
   // contraste / saturación / brillo de la salida (en el dominio, algo más fuertes que en la carrera)
@@ -5939,7 +6004,7 @@
       const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now;
       if (!paused && !window.__skiFreeze) { if (ms <= 250 && !document.hidden) adapt(ms); if (DOM.on) domainStep(dt); else if (state === 'ride') rideStep(dt); else step(dt); }   // __skiFreeze: congela la imagen para pruebas desde la consola
       { const sp = DOM.on ? DOM.p : P; if (SNOWC.on && sp && Number.isFinite(sp.x) && Number.isFinite(sp.z)) SNOWC.update(DOM.on ? 'dom' : 'race', sp.x, sp.z); }   // mapa de compresión: solo se redibuja con trazos nuevos o desplazamiento
-      if (!window.__skiHold) { if (useComp()) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; composer.render(); } else renderer.render(scene, camera); }   // __skiHold: deja en pantalla una imagen hecha a mano (pruebas)
+      if (!window.__skiHold) { const ac = activeComp(); if (ac) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; ac.render(); } else renderer.render(scene, camera); }   // __skiHold: deja en pantalla una imagen hecha a mano (pruebas)
       errN = 0; if (++okN > 90) { okN = 90; hideCrash(); }
     } catch (e) {
       errN++; okN = 0; if (errN <= 3 || errN % 600 === 0) console.error('Error en el bucle del juego', e);
@@ -7905,7 +7970,7 @@
   // defineProperties (no Object.assign): así los getters siguen vivos y devuelven el valor actual
   Object.defineProperties(window.__ski, Object.getOwnPropertyDescriptors({ setDiff, SK, FALL, RUN, GATES, hit, obstacles, cam, gY, cx, lineX, hw, slopeAt, bank,
     camBlocked, TREE_DIM, COLL, CAMC, DOM, bigToggle, bigDraw, navSetDest, NAV, PIST, domClear, get clOn() { return clOn; }, set clOn(v) { clOn = v; }, skier, flipG, startDomain, domainStep, domBoard, dH, rideStep, startRide, get ride() { return RIDE; }, bg: { mountains, mountainsReal, clouds, cloudsReal, sky, get skyReal() { return skyReal; } },
-    get quality() { return quality; }, get gfx() { return { composer, bloom, grade, syncOut }; }, get qMode() { return qMode; }, setQuality: setQualityMode, domRespawn, SND, sndSync, get errN() { return errN; }, get slowN() { return slowN; },
+    get quality() { return quality; }, get gfx() { return { composer, bloom, grade, syncOut, composerU, ultraPass }; }, get qMode() { return qMode; }, setQuality: setQualityMode, domRespawn, SND, sndSync, get errN() { return errN; }, get slowN() { return slowN; },
     get diff() { return DIFF; }, get balance() { return balance; }, set balance(b) { balance = b; }, get dangerT() { return dangerT; },
     get touched() { return touched; }, set touched(b) { touched = b; }, get t() { return t; },
     get falls() { return falls; }, get crashes() { return crashes; }, get score() { return score; } }));
