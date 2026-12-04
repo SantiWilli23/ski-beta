@@ -563,6 +563,7 @@
       </div>
     </div>
     <div class="cfgRow" style="margin-top:12px"><span class="cfgLbl">Calidad</span><div class="seg" id="pQual" role="radiogroup" aria-label="Calidad"><button data-q="auto" role="radio">Auto</button><button data-q="3" role="radio">Ultra</button><button data-q="2" role="radio">Alta</button><button data-q="1" role="radio">Media</button><button data-q="0" role="radio">Baja</button></div></div>
+    <div class="cfgRow" style="margin-top:12px"><span class="cfgLbl">Hora del día</span><div class="seg" id="pTod" role="radiogroup" aria-label="Hora del día"><button data-tod="mediodia" role="radio">Mediodía</button><button data-tod="manana" role="radio">Mañana</button><button data-tod="dorada" role="radio">Dorada</button><button data-tod="ocaso" role="radio">Ocaso</button></div></div>
     <button class="linkBtn" id="pStyle">Ver y comparar los dos estilos</button>
     <div class="cfgSec" style="margin-top:16px">Sonido</div>
     <div class="cfgRow"><span class="cfgLbl">Efectos de nieve y avisos</span><div class="seg"><button id="pSnd" class="on">Sonido: sí</button></div></div>
@@ -949,6 +950,13 @@
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(HAZE);
   scene.fog = new THREE.Fog(HAZE, 110, 560);
+  // niebla (todos los materiales con niebla): perspectiva aérea (el color vira al azul con la distancia) y densidad por altura (más bruma abajo que arriba, respecto de la cámara)
+  { const C = THREE.ShaderChunk, ed = (k, a, b) => { if (!C[k].includes(a)) throw new Error('chunk ' + k); C[k] = C[k].replace(a, b); };
+    ed('fog_pars_vertex', 'varying float fogDepth;', 'varying float fogDepth;\n\tvarying float vFogY;');
+    ed('fog_vertex', 'fogDepth = - mvPosition.z;', 'fogDepth = - mvPosition.z; vFogY = cameraPosition.y + dot( mvPosition.xyz, viewMatrix[ 1 ].xyz );');
+    ed('fog_pars_fragment', 'varying float fogDepth;', 'varying float fogDepth;\n\tvarying float vFogY;');
+    ed('fog_fragment', 'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );',
+      '{ float fdy = clamp( vFogY - cameraPosition.y, -150.0, 150.0 ) * 0.006 + 0.001; fogFactor = 1.0 - pow( max( 1.0 - fogFactor, 0.0001 ), ( 1.0 - exp( - fdy ) ) / fdy );\n\t\tgl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor * mix( vec3( 1.0 ), vec3( 0.84, 0.92, 1.08 ), fogFactor ), fogFactor ); }'); }
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25));
   renderer.setSize(innerWidth, innerHeight);
@@ -971,6 +979,14 @@
   Object.assign(sun.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 160 });
   scene.add(sun, sun.target);
   sun.shadow.normalBias = 0.025;   // sin "acné" de sombra en el casco, la chaqueta y los esquís
+  // pone el sol (y su cámara de sombra) sobre (x, y, z) a distancia d, con el centro ajustado a la rejilla de texeles del mapa: las sombras no parpadean al moverse
+  const _sr = new THREE.Vector3(), _su = new THREE.Vector3(), _sp = new THREE.Vector3(), _UP = new THREE.Vector3(0, 1, 0);
+  function placeSun(x, y, z, d) {
+    _sr.crossVectors(_UP, SUN_DIR).normalize(); _su.crossVectors(SUN_DIR, _sr); _sp.set(x, y, z);
+    const k = (sun.shadow.camera.right - sun.shadow.camera.left) / sun.shadow.mapSize.x, a = Math.round(_sp.dot(_sr) / k) * k, b = Math.round(_sp.dot(_su) / k) * k;
+    _sp.addScaledVector(_sr, a - _sp.dot(_sr)).addScaledVector(_su, b - _sp.dot(_su));
+    sun.target.position.copy(_sp); sun.position.copy(_sp).addScaledVector(SUN_DIR, d);
+  }
   // luz de relleno fría desde el lado contrario al sol (sin sombras): la cara en sombra de los modelos no queda negra
   const fill = new THREE.DirectionalLight(0xbcd2ff, 0); fill.position.copy(SUN_DIR).multiplyScalar(-1).setY(0.35); scene.add(fill);
   // luz de recorte detrás del esquiador (la pone cada fotograma junto a la cámara): separa la silueta del fondo
@@ -1044,9 +1060,9 @@
     new THREE.SphereGeometry(460, 32, 16),
     new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { sunDir: { value: SUN_DIR }, deep: { value: 0 } },
+      uniforms: { sunDir: { value: SUN_DIR }, deep: { value: 0 }, horT: { value: new THREE.Vector3(1, 0.6, 0.4) }, horK: { value: 0 } },
       vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `varying vec3 vP; uniform vec3 sunDir; uniform float deep;
+      fragmentShader: `varying vec3 vP; uniform vec3 sunDir; uniform float deep; uniform vec3 horT; uniform float horK;
         void main(){
           float h = clamp(vP.y, 0.0, 1.0);
           // horizonte con bruma cálida -> azul medio -> cenit profundo (en el dominio, azul de altura: más oscuro y saturado, como en las fotos)
@@ -1057,6 +1073,8 @@
           c += vec3(1.0,.82,.55) * pow(s, 10.0) * .28 * (1.0 - h * .6);
           c += vec3(1.0,.93,.80) * pow(s, 120.0) * .7;
           c = mix(c, vec3(1.0,.99,.96), smoothstep(.9990, .9995, s));
+          c += vec3(1.0,.9,.75) * pow(s, 3.0) * .06;
+          c = mix(c, horT, horK * (1.0 - smoothstep(0.0, .5, h)) * (0.3 + 0.7 * pow(s, 2.0)));   // hora del día: horizonte teñido hacia el sol
           if (vP.y < 0.0) c = hor;
           gl_FragColor = vec4(c, 1.0);
         }`
@@ -1464,6 +1482,34 @@
     m.customProgramCacheKey = function () { return (prevK ? prevK.call(this) : '') + 'snow' + (real ? 'R' : 'S') + (lit ? 'L' : '') + (m.userData.piste ? 'P' : 'O'); };
   }
   const snowTint = m => snowShader(m, false);
+  // nieve: destellos finos que titilan con la cámara (cerca del jugador), sombra azulada muy leve SOLO en sombra y sombras de nubes que pasan despacio. Una llamada por material de nieve.
+  // SNK.q: 1 = destellos y nubes (Alta+); SNK.k = escala de la luz de la nieve (el hiperrealista trabaja en HDR lineal)
+  const SNK = { q: { value: 1 }, k: { value: 1 } };
+  function snowSparkle(m) {
+    chainCompile(m, 'spk', sh => {
+      sh.uniforms.spQ = SNK.q; sh.uniforms.spK = SNK.k; sh.uniforms.windT = WIND.t; sh.uniforms.spSun = { value: SUN_DIR };
+      sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vSpW;\nvoid main() {')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvSpW = cameraPosition + vec3(dot(mvPosition.xyz, viewMatrix[0].xyz), dot(mvPosition.xyz, viewMatrix[1].xyz), dot(mvPosition.xyz, viewMatrix[2].xyz));');
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec3 vSpW; uniform float spQ, spK, windT; uniform vec3 spSun;
+          float spH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+          float spN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+            return mix(mix(spH(i), spH(i + vec2(1, 0)), f.x), mix(spH(i + vec2(0, 1)), spH(i + vec2(1, 1)), f.x), f.y); }
+          void main() {`).replace('#include <fog_fragment>', `
+          { float ln = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114)) / spK;
+            float shd = 1.0 - smoothstep(0.35, 0.75, ln);
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * vec3(0.9, 0.97, 1.07) + vec3(0.0, 0.004, 0.016) * spK, 0.55 * shd);
+            if (spQ > 0.5) {
+              vec2 cp = vSpW.xz * 0.0045 + vec2(windT * 0.012, windT * 0.004);
+              float cs = smoothstep(0.52, 0.72, spN(cp) * 0.6 + spN(cp * 2.3 + 4.0) * 0.4);
+              gl_FragColor.rgb *= 1.0 - 0.14 * cs * smoothstep(0.55, 0.9, ln);
+              vec2 gc = floor(vSpW.xz * 16.0); float h1 = spH(gc), h2 = spH(gc + 17.3), h3 = spH(gc + 41.7);
+              vec3 gn = normalize(vec3((h1 - 0.5) * 1.1, 1.0, (h2 - 0.5) * 1.1)), gh = normalize(normalize(cameraPosition - vSpW) + spSun);
+              float gs = pow(max(dot(gn, gh), 0.0), 220.0) * step(0.55, h3) * (1.0 - smoothstep(5.0, 18.0, distance(vSpW, cameraPosition))) * smoothstep(0.6, 0.9, ln);
+              gl_FragColor.rgb += vec3(1.0, 0.98, 0.94) * gs * 1.4 * spK; }
+          }
+          #include <fog_fragment>`);
+    });
+  }
   const BANK_W = 45;
   function bank(x, z) {            // altura del terreno: la pista (gY) más las lomas laterales
     return gY(z) + bankRel(x, z);
@@ -2061,7 +2107,7 @@
     });
     bm.frustumCulled = false; bm.renderOrder = 1; world.add(bm);
     SNOW_MATS.push(driftMat);
-    SNOW_MATS.forEach(snowTint);
+    SNOW_MATS.forEach(snowTint); SNOW_MATS.forEach(snowSparkle);
     SNOW_MATS.slice(0, 2).forEach(SNOWC.apply);   // pista y suelo: mapa de compresión
   }
 
@@ -2175,7 +2221,7 @@
   }
   await vnYield("cielo");
   // cielo físico (dispersión de Rayleigh/Mie) con el mismo sol; también ilumina la escena como mapa de entorno
-  let skyReal = null, envReal = null;
+  let skyReal = null, envReal = null, envScene = null, envSky = null;
   if (THREE.Sky) {
     const setSky = s => {
       const U = s.material.uniforms;
@@ -2185,13 +2231,17 @@
     // cielo de día despejado: azul intenso arriba y horizonte claro (el cielo físico solo quedaba gris con la exposición del juego)
     const brightSky = m => { m.fragmentShader = m.fragmentShader.replace('gl_FragColor = vec4( retColor, 1.0 );',
       'gl_FragColor = vec4( retColor, 1.0 ); { vec3 dSky = normalize( vWorldPosition - cameraPosition ); float hS = max( dSky.y, 0.0 );' +
-      ' gl_FragColor.rgb = mix( gl_FragColor.rgb * 1.25, vec3( 0.13, 0.36, 0.92 ) * 1.25, smoothstep( 0.02, 0.55, hS ) * 0.8 ) + vec3( 0.06, 0.08, 0.1 ) * ( 1.0 - smoothstep( 0.0, 0.12, hS ) ); }'); m.needsUpdate = true; };
+      ' gl_FragColor.rgb = mix( gl_FragColor.rgb * 1.25, vec3( 0.13, 0.36, 0.92 ) * 1.25, smoothstep( 0.02, 0.55, hS ) * 0.8 * smoothstep( 0.0, 0.35, vSunDirection.y ) ) + vec3( 0.06, 0.08, 0.1 ) * ( 1.0 - smoothstep( 0.0, 0.12, hS ) );' +
+      ' float sd = max( dot( dSky, vSunDirection ), 0.0 ); gl_FragColor.rgb += vec3( 1.0, 0.8, 0.52 ) * ( pow( sd, 14.0 ) * 0.22 + pow( sd, 90.0 ) * 0.5 + pow( sd, 900.0 ) * 12.0 ); }'); m.needsUpdate = true; };
     skyReal = new THREE.Sky(); skyReal.scale.setScalar(420); setSky(skyReal); brightSky(skyReal.material); skyReal.frustumCulled = false;
     SKYG.real.add(skyReal);
-    const envScene = new THREE.Scene(), envSky = new THREE.Sky(); envSky.scale.setScalar(100); setSky(envSky); brightSky(envSky.material); envScene.add(envSky);
+    envScene = new THREE.Scene(); envSky = new THREE.Sky(); envSky.scale.setScalar(100); setSky(envSky); brightSky(envSky.material); envScene.add(envSky);
     const pm = new THREE.PMREMGenerator(renderer);
     envReal = pm.fromScene(envScene).texture; pm.dispose();
   }
+  // el sol cambia con la hora del día: el cielo y el mapa de reflejos (gafas, vidrio, metal) lo siguen
+  const skyToSun = () => { for (const k of [skyReal, envSky]) if (k) k.material.uniforms.sunPosition.value.copy(SUN_DIR).multiplyScalar(1000); };
+  const rebuildEnv = () => { if (!envScene) return; skyToSun(); const pm = new THREE.PMREMGenerator(renderer); if (envReal) envReal.dispose(); envReal = pm.fromScene(envScene).texture; pm.dispose(); if (scene.environment) scene.environment = envReal; };
   // nubes volumétricas (ruido en el shader) proyectadas en una cúpula, iluminadas por el sol
   const cloudsReal = new THREE.Mesh(new THREE.SphereGeometry(400, 64, 24, 0, Math.PI * 2, 0, Math.PI * 0.52), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.BackSide, fog: false,
@@ -4857,14 +4907,22 @@
     real: { spray: [0.34, 0.5], flakes: [0.035, 0.5], dust: 0.035 },
   };
   // hora del día: tiñe luz solar, hemisférica, niebla y fondo sobre los valores base de cada estilo (el mediodía no cambia nada)
-  const TOD = { mediodia: null, manana: { sun: 0xffd6c4, sunK: 0.92, hemi: 0xa9bde8, fog: 0xc9d6ee, mix: 0.35 }, dorada: { sun: 0xffb872, sunK: 0.88, hemi: 0xc2b0d8, fog: 0xf0d2b8, mix: 0.4 } };
-  const todBase = { styl: fogStyl.color.clone(), bg: bgStyl.clone(), real: fogReal.color.clone() };
-  let todName = 'mediodia'; try { todName = localStorage.getItem('skiTOD') || 'mediodia'; } catch (e) {}
+  // el: altura del sol en grados (más bajo = sombras largas y luz rojiza); horT/horK: teñido del horizonte del cielo estilizado
+  const TOD = { mediodia: null,
+    manana: { sun: 0xffd6c4, sunK: 0.92, hemi: 0xa9bde8, fog: 0xc9d6ee, mix: 0.35, el: 24, horT: [1, 0.78, 0.66], horK: 0.35 },
+    dorada: { sun: 0xffb872, sunK: 0.88, hemi: 0xc2b0d8, fog: 0xf0d2b8, mix: 0.4, el: 12, horT: [1, 0.66, 0.38], horK: 0.55 },
+    ocaso: { sun: 0xff8a50, sunK: 0.7, hemi: 0xb59ac8, fog: 0xf3b9a0, mix: 0.5, el: 5, horT: [1, 0.45, 0.3], horK: 0.7 } };
+  const todBase = { styl: fogStyl.color.clone(), bg: bgStyl.clone(), real: fogReal.color.clone() }, domBase = new THREE.Color(0xa9c7ee), SUN0 = SUN_DIR.clone();
+  let todName = 'mediodia', envTod = 'mediodia'; try { todName = localStorage.getItem('skiTOD') || 'mediodia'; } catch (e) {}
   if (TOD[todName] === undefined) todName = 'mediodia';
   function applyTOD() {
-    if (DOM.on) return;
-    fogStyl.color.copy(todBase.styl); bgStyl.copy(todBase.bg); fogReal.color.copy(todBase.real);
-    const t = TOD[todName]; if (!t) return;
+    const dom = domOn(), t = TOD[todName], b = dom ? domBase : todBase.styl;
+    fogStyl.color.copy(b); bgStyl.copy(todBase.bg); fogReal.color.copy(dom ? domBase : todBase.real);
+    const hz = Math.hypot(SUN0.x, SUN0.z), e = t && t.el ? t.el * Math.PI / 180 : Math.asin(SUN0.y);   // el sol conserva su rumbo y cambia de altura
+    SUN_DIR.set(SUN0.x / hz * Math.cos(e), Math.sin(e), SUN0.z / hz * Math.cos(e));
+    const hk = t ? t.horK : 0, ht = t ? t.horT : [1, 0.6, 0.4]; sky.material.uniforms.horK.value = hk; sky.material.uniforms.horT.value.set(ht[0], ht[1], ht[2]);
+    if (envTod !== todName) { envTod = todName; rebuildEnv(); }   // reflejos de la hora (el cielo y el mapa se rehacen solo al cambiar de hora)
+    if (!t) return;
     sun.color.lerp(new THREE.Color(t.sun), 0.7); sun.intensity *= t.sunK; hemi.color.lerp(new THREE.Color(t.hemi), 0.6);
     const fc = new THREE.Color(t.fog);
     fogReal.color.lerp(fc, t.mix); fogStyl.color.lerp(fc, t.mix); bgStyl.lerp(fc, t.mix);
@@ -4879,7 +4937,7 @@
     if (skierReal) skierReal.visible = real;
     renderer.toneMappingExposure = real ? 0.62 : 1;
     renderer.outputEncoding = real ? THREE.sRGBEncoding : THREE.LinearEncoding;
-    syncOut();
+    syncOut(); SNK.k.value = real ? 1.6 : 1;
     scene.fog = real ? fogReal : fogStyl;
     scene.background = real ? null : bgStyl;
     scene.environment = real ? envReal : null;
@@ -4909,6 +4967,7 @@
     scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => { m.needsUpdate = true; }); });
     document.body.dataset.style = MODE;
     try { domHide(); } catch (e) {}
+    if (domOn()) applyTOD();   // en el dominio la luz la fija domHide: la hora del día va encima
     const nm = real ? 'Hiperrealista' : 'Estilizado premium';
     document.querySelectorAll('.seg button[data-style]').forEach(b => b.classList.toggle('on', b.dataset.style === MODE));
     document.querySelectorAll('.styleName').forEach(e => { e.textContent = nm; });
@@ -5657,7 +5716,7 @@
     updateWindDrift(dt, WIND.t.value);
 
     // el sol (y su caja de sombras) sigue al jugador
-    sun.position.set(P.x, P.y, P.z).addScaledVector(SUN_DIR, 70); sun.target.position.set(P.x, P.y, P.z);
+    placeSun(P.x, P.y, P.z, 70);
     if (rim.intensity > 0) { rim.position.set(P.x, P.y + 1, P.z).addScaledVector(v3a.subVectors(v3b.set(P.x, P.y + 1, P.z), camera.position).normalize(), 20).add(v3c.set(0, 6, 0)); rim.target.position.set(P.x, P.y + 1, P.z); }
 
     // ---------- HUD ----------
@@ -5706,7 +5765,7 @@
   const SH0 = sun.shadow.mapSize.x;
   // aplica un nivel de calidad: 3 ultra (supermuestreo, sombras 4096, AO y rayos), 2 alta (bloom, resolución y sombras completas), 1 media (composer sin bloom), 0 baja (sin sombras ni composer)
   function applyQuality(q) {
-    quality = q; SNOWC.setQuality(q);
+    quality = q; SNOWC.setQuality(q); SNK.q.value = q >= 2 ? 1 : 0;
     const pr = q === 3 ? Math.min(2, Math.max(devicePixelRatio, 1.5)) : q === 2 ? Math.min(devicePixelRatio, 1.25) : 1;   // Ultra: supermuestreo
     if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); compSize(); }
     const ms = DOM.on ? [1024, 2048, 4096, 4096][q] : q === 3 ? 4096 : q === 2 ? SH0 : 1024;
@@ -5861,7 +5920,7 @@
     if (DOM.sfxEl) { DOM.sfxO = (DOM.sfxO || 0) * Math.exp(-dt * 4); DOM.sfxEl.style.opacity = DOM.sfxO.toFixed(3); }
     if (MODE === 'real') { if (skyReal) skyReal.position.copy(camW); cloudsReal.position.copy(camW); mountainsReal.position.set(camW.x * 0.96, camW.y, camW.z * 0.96); }
     else { sky.position.copy(camW); mountains.position.set(camW.x * 0.96, camW.y, camW.z * 0.96); clouds.position.set(camW.x * 0.88, camW.y, camW.z * 0.88); }
-    sun.position.set(rideV.x, py, rideV.z).addScaledVector(SUN_DIR, 70); sun.target.position.set(rideV.x, py, rideV.z);
+    placeSun(rideV.x, py, rideV.z, 70);
     updateExtras(time, 0, 0); updateLod(rideV.z); updateFlakes(dt);
     WIND.t.value = time;
     const a0 = VN_NODES[R.l.from].alt, a1 = VN_NODES[R.l.to].alt;
@@ -5909,6 +5968,7 @@
   function syncPauseUI() {
     document.querySelectorAll('[data-diff]').forEach(el => el.classList.toggle('on', el.dataset.diff === DIFF));
     document.querySelectorAll('#pQual button').forEach(b => b.classList.toggle('on', b.dataset.q === qMode));
+    document.querySelectorAll('#pTod button').forEach(b => b.classList.toggle('on', b.dataset.tod === todName));
     const sb = $('pSnd'); if (sb) { sb.textContent = SND.muted ? 'Sonido: no' : 'Sonido: sí'; sb.classList.toggle('on', !SND.muted); }
   }
   function openSelector(from) {
@@ -5939,6 +5999,7 @@
   $('pRestart').onclick = () => { setPause(false); if (DOM.on) domRespawn(); else reset(true); };
   document.querySelectorAll('[data-diff]').forEach(el => el.onclick = () => { setDiff(el.dataset.diff); syncPauseUI(); });
   document.querySelectorAll('#pQual button').forEach(b => b.onclick = () => { setQualityMode(b.dataset.q); syncPauseUI(); });
+  document.querySelectorAll('#pTod button').forEach(b => b.onclick = () => { window.__setTOD(b.dataset.tod); syncPauseUI(); });
   $('pSnd').onclick = () => { if (!SND.ctx) SND.init(); SND.setMute(!SND.muted); syncPauseUI(); };
   $('rAgain').onclick = () => { VN.node = CFG.from; reset(true); };
   $('rStyle').onclick = () => openSelector('results');
@@ -6855,8 +6916,8 @@
     fogStyl.color.setHex(0xa9c7ee);
     clouds.scale.setScalar(12); sky.scale.setScalar(26); cloudsReal.scale.setScalar(26); if (skyReal) skyReal.scale.setScalar(420 * 26);
     camera.near = 0.5; camera.far = 40000; camera.updateProjectionMatrix(); fogStyl.near = 2500; fogStyl.far = 22000; fogReal.density = 0.00003;
-    // sombras de los objetos: de una zona grande (±110 m), suaves; la luz de relleno sube para que no queden negras
-    Object.assign(sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 1, far: 420 }); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.radius = 6; { const ms_ = [1024, 2048, 4096, 4096][quality]; sun.shadow.mapSize.set(ms_, ms_); }
+    // sombras de los objetos: de una zona de ±80 m (más cerca = más nítidas), suaves; la luz de relleno sube para que no queden negras
+    Object.assign(sun.shadow.camera, { left: -80, right: 80, top: 80, bottom: -80, near: 1, far: 420 }); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.radius = 6; { const ms_ = [1024, 2048, 4096, 4096][quality]; sun.shadow.mapSize.set(ms_, ms_); }
     if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
     const L = DOM.lifts.find(q => /Bajo Zero/.test(q.l.n)) || DOM.lifts[0];
     const ang = Math.atan2(L.p0.ux, -L.p0.uz), bx = L.A0.x, bz = L.A0.z;
@@ -6867,7 +6928,7 @@
     else if (DOM.sv && DOM.sv.resume && domSaveValid(DOM.sv.j)) {   // continuar: posición, rumbo, checkpoints y pistas del guardado
       const j = DOM.sv.j, q = DOM.p; q.x = j.x; q.z = j.z; q.h = j.h; q.yy = dH(j.x, j.z); q.trickScore = Math.max(0, +j.ts || 0); restored = true;
     }
-    domHide(); snapCam = true;
+    domHide(); applyTOD(); snapCam = true;
     domHint('Mantén W o ↑ para avanzar · esquía hasta la Góndola y pulsa G para subir a Bajo Zero · Espacio: saltar', 10);
     if (restored) domHint('Partida recuperada · sigues donde lo dejaste', 7);
   }
@@ -7163,7 +7224,7 @@
     dv.a.y = Math.max(dv.a.y + 0.8, dH(dv.a.x, dv.a.z) + 1.5);
     camera.position.copy(dv.a); camera.up.set(0, 1, 0); camera.lookAt(cx_ + q.ux * 5, py + 1, cz_ + q.uz * 5); camera.fov = 58; camera.updateProjectionMatrix();
     }
-    sun.position.set(cx_, py, cz_).addScaledVector(SUN_DIR, 150); sun.target.position.set(cx_, py, cz_);
+    placeSun(cx_, py, cz_, 150);
     domBackground(); setAlt(Math.round(L.altA + (L.altB - L.altA) * e).toLocaleString('es-CL') + ' m s. n. m.'); $('rideBar').style.width = (f * 100) + '%';
     hintEl.classList.remove('on');
   }
@@ -7707,7 +7768,7 @@
       if (sp > 0.25 && !p.air) { DOM.snowAcc = (DOM.snowAcc || 0) + dt * 40 * sp * RMK(); const nn_ = Math.floor(DOM.snowAcc); if (nn_ > 0) { DOM.snowAcc -= nn_; for (let k = 0; k < Math.min(nn_, 4); k++) { const a_ = Math.random() * 6.283, r_ = 3 + Math.random() * 5; emitSpray(p.x + fx * (6 + Math.random() * 6) + Math.cos(a_) * r_, p.z + fz * (6 + Math.random() * 6) + Math.sin(a_) * r_, -fx * p.v * 0.9, -fz * p.v * 0.9, 1, 1.4); } } }   /* copos que pasan hacia la cámara */
       if (!DOM.sfxEl) { const e = document.createElement('div'); e.style.cssText = 'position:fixed;inset:-6%;pointer-events:none;z-index:4;opacity:0;background:repeating-conic-gradient(from 0deg at 50% 50%,rgba(255,255,255,0) 0deg 2.6deg,rgba(255,255,255,.6) 3deg 3.3deg,rgba(255,255,255,0) 3.8deg 6.4deg,rgba(255,255,255,.35) 6.6deg 6.8deg,rgba(255,255,255,0) 7.2deg 11deg);-webkit-mask-image:radial-gradient(ellipse at center,transparent 52%,#000 100%);mask-image:radial-gradient(ellipse at center,transparent 52%,#000 100%)'; document.body.appendChild(e); DOM.sfxEl = e; }
       DOM.sfxEl.style.opacity = (0.55 * smr(0.30, 0.90, sp) * RMK()).toFixed(3); setVig((0.9 * smr(0.5, 1, sp) * (MODE === 'real' ? 0.6 : 1) * (0.4 + 0.6 * RMK())).toFixed(2)); DOM.sfxA = ((DOM.sfxA || 0) + dt * (25 + 40 * sp)) % 360; DOM.sfxEl.style.transform = 'rotate(' + DOM.sfxA.toFixed(0) + 'deg) scale(' + (1 + 0.05 * Math.sin(tt * 25)).toFixed(3) + ')'; }
-    sun.position.set(p.x, y, p.z).addScaledVector(SUN_DIR, 150); sun.target.position.set(p.x, y, p.z);
+    placeSun(p.x, y, p.z, 150);
     domBackground();
     const kmh = Math.round(p.v * 3.6); { const rc_ = domRec(); if (kmh > rc_.vmax) rc_.vmax = kmh; } if (kmh !== hudKmh) { hudKmh = kmh; vSpeedEl.textContent = kmh; } gFill.style.strokeDashoffset = GAUGE * (1 - Math.min(1, p.v * 3.6 / KMH_MAX));
     setAlt(Math.round(ground + DY0).toLocaleString('es-CL') + ' m s. n. m.'); setAltDim(kmh > 70);   /* lo secundario se atenúa cuando vas rápido */
