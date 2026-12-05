@@ -21,55 +21,133 @@ def marca(ob, mat, hueso=None):
 
 # ------------------------------------------------------------------ cabeza (mitad baja de la cara visible)
 
-def cabeza():
-    p = []
-    p.append(elipsoide("h_craneo", V(0, 0.118, 1.215), (0.118, 0.160, 0.150), sub=5))
-    p.append(elipsoide("h_mandibula", V(0, 0.115, 1.075), (0.088, 0.112, 0.070), sub=5))
-    p.append(elipsoide("h_menton", V(0, 0.205, 1.030), (0.046, 0.048, 0.034), sub=4))
-    for s in (-1, 1):
-        p.append(elipsoide("h_pomulo", V(0.072 * s, 0.196, 1.130), (0.040, 0.048, 0.036), sub=4))
-        p.append(elipsoide("h_mejilla", V(0.062 * s, 0.178, 1.086), (0.036, 0.050, 0.036), sub=4))
-        p.append(elipsoide("h_ala", V(0.022 * s, 0.262, 1.100), (0.016, 0.020, 0.016), sub=4))
-        p.append(elipsoide("h_oreja", V(0.112 * s, 0.105, 1.165), (0.012, 0.030, 0.040), sub=3))
-        p.append(elipsoide("h_labio_sup", V(0.0125 * s, 0.252, 1.0735), (0.017, 0.016, 0.0095), sub=4))
-        p.append(elipsoide("h_comisura", V(0.030 * s, 0.240, 1.0625), (0.011, 0.014, 0.008), sub=4))
-    p.append(elipsoide("h_puente", V(0, 0.246, 1.145), (0.0105, 0.026, 0.030), giro=(-0.35, 0, 0), sub=4))
-    p.append(elipsoide("h_nariz", V(0, 0.250, 1.120), (0.016, 0.028, 0.028), sub=4))
-    p.append(elipsoide("h_punta", V(0, 0.276, 1.102), (0.018, 0.018, 0.016), sub=4))
-    p.append(elipsoide("h_labio_inf", V(0, 0.250, 1.0505), (0.026, 0.015, 0.011), sub=4))
-    p.append(barrido("h_cuello", [(0, 0.085, 0.98), (0, 0.098, 1.05), (0, 0.11, 1.12)], [0.050, 0.052, 0.058],
-                     [0.050, 0.052, 0.058], lados=32, seg=14, cap=0.2))
-    c = fundir("CABEZA", p, voxel=0.0045, suavizar=14)
+def _g(P, c, s):
+    import numpy as np
+    return np.exp(-0.5 * (((P[:, 0] - c[0]) / s[0]) ** 2 + ((P[:, 1] - c[1]) / s[1]) ** 2 + ((P[:, 2] - c[2]) / s[2]) ** 2))
 
-    def f(co, nrm, i):
-        h = 0.0
-        d = abs(co.z - 1.0625) + abs(co.x) * 0.2
-        if co.y > 0.24 and d < 0.0045 and abs(co.x) < 0.034:
-            h -= 0.0024 * (1 - d / 0.0045)
-        for s in (-1, 1):
-            dd = V(co.x - 0.032 * s, co.y - 0.262, co.z - 1.075).length
-            if co.y > 0.2 and dd < 0.012:
-                h -= 0.0012 * (1 - dd / 0.012)
-        h += 0.0007 * ruido(co, 60, 1.0, 2)
-        return h
-    desplazar(c, f)
+
+def _campo(P):
+    """Desplazamiento radial (m) de la cara sobre el elipsoide base. P: (n,3)."""
+    import numpy as np
+    x = np.abs(P[:, 0])
+    Q = np.stack([x, P[:, 1], P[:, 2]], 1)
+    h = np.zeros(len(P))
+    fr = np.clip((P[:, 1] - 0.09) / 0.07, 0, 1)
+    fr = fr * fr * (3 - 2 * fr)
+    Y = 0.27
+    # ojos: cuenca, ceja y puente
+    h += -0.015 * _g(Q, (0.040, Y, 1.185), (0.020, 0.06, 0.017))
+    h += 0.010 * _g(Q, (0.045, Y, 1.222), (0.026, 0.06, 0.007))
+    h += 0.007 * _g(Q, (0.0, Y, 1.205), (0.012, 0.06, 0.012))
+    # nariz: dorso, punta, alas, base
+    for z, a in ((1.19, 0.004), (1.17, 0.008), (1.15, 0.012), (1.13, 0.016)):
+        h += a * _g(Q, (0.0, Y, z), (0.0085, 0.06, 0.014))
+    h += 0.026 * _g(Q, (0.0, Y, 1.113), (0.0115, 0.06, 0.0085))
+    h += 0.009 * _g(Q, (0.0215, Y, 1.106), (0.0075, 0.06, 0.0075))
+    h += -0.007 * _g(Q, (0.0105, Y, 1.093), (0.0045, 0.06, 0.0035))   # fosa nasal
+    h += -0.004 * _g(Q, (0.0, Y, 1.093), (0.007, 0.06, 0.004))      # columela
+    # boca
+    h += 0.010 * _g(Q, (0.0, Y, 1.079), (0.020, 0.06, 0.0045))      # labio superior
+    h += 0.0045 * _g(Q, (0.0, Y, 1.092), (0.007, 0.06, 0.007))      # filtro
+    h += 0.010 * _g(Q, (0.0, Y, 1.057), (0.021, 0.06, 0.005))       # labio inferior
+    h += -0.0065 * _g(Q, (0.0, Y, 1.0675), (0.030, 0.06, 0.0020)) * (1 - 0.5 * np.clip(Q[:, 0] / 0.03, 0, 1))  # linea de la boca
+    h += -0.004 * _g(Q, (0.0, Y, 1.043), (0.020, 0.06, 0.0045))     # surco bajo el labio
+    h += 0.022 * _g(Q, (0.0, Y, 1.021), (0.022, 0.06, 0.012))       # menton
+    # surco nasolabial y comisura
+    for t in np.linspace(0, 1, 9):
+        c = (0.028 + 0.012 * t, Y, 1.100 - 0.034 * t)
+        h += -0.0016 * _g(Q, c, (0.0045, 0.06, 0.005))
+    h += -0.003 * _g(Q, (0.034, Y, 1.0675), (0.0045, 0.06, 0.0045))
+    # mejillas, pomulo y mandibula
+    h += 0.0045 * _g(Q, (0.062, Y, 1.105), (0.030, 0.06, 0.024))
+    h += 0.0045 * _g(Q, (0.082, Y, 1.160), (0.020, 0.06, 0.016))
+    h += -0.006 * _g(Q, (0.070, Y, 1.085), (0.012, 0.06, 0.012))   # hueco bajo el pomulo
+    h += 0.008 * _g(Q, (0.082, 0.085, 1.070), (0.016, 0.03, 0.018))  # angulo de la mandibula
+    bk = np.clip((0.16 - P[:, 1]) / 0.10, 0, 1)
+    lz = np.clip((1.125 - P[:, 2]) / 0.07, 0, 1)
+    return h * np.maximum(fr, 0.0) - 0.05 * bk * lz
+
+
+def _oreja(s):
+    p = []
+    p.append(elipsoide("o_base", V(0.098 * s, 0.108, 1.162), (0.006, 0.022, 0.032), giro=(0.0, 0.0, 0.0), sub=4))
+    p.append(elipsoide("o_lobulo", V(0.100 * s, 0.112, 1.128), (0.0055, 0.011, 0.012), sub=3))
+    helix = anillo_toro("o_helix", V(0, 0, 0), (s, 0, 0), 0.0245, 0.0040, seg=36, lados=8, achatar=1.0)
+    helix.scale = (1.0, 0.78, 1.18)
+    bpy.context.view_layer.objects.active = helix
+    helix.select_set(True)
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    helix.location = V(0.104 * s, 0.108, 1.166)
+    bpy.ops.object.transform_apply(location=True, rotation=False, scale=False)
+    p.append(helix)
+    o = fundir("OREJA", p, voxel=0.0026, suavizar=14)
+    return o
+
+
+def cabeza():
+    import numpy as np
+    C0 = np.array([0.0, 0.12, 1.19])
+    NA, NE = 48, 40
+    bm = bmesh.new()
+    verts = [bm.verts.new((0, 0.12, 1.19 - 0.185))]
+    anillos = []
+    for j in range(1, NE):
+        e = -math.pi / 2 + math.pi * j / NE
+        row = []
+        for i in range(NA):
+            t = -1 + 2 * i / NA
+            a = t * math.pi * (0.35 + 0.65 * t * t)
+            ce = math.cos(e)
+            lo = max(0.0, min(1.0, (-e - 0.1) / 1.05))
+            lo = lo * lo * (3 - 2 * lo)
+            rx = 0.106 * (1 - 0.30 * lo)
+            ry = 0.155 * (1 - 0.06 * lo)
+            x = rx * math.sin(a) * ce
+            y = ry * math.cos(a) * ce
+            z = 0.185 * math.sin(e)
+            row.append(bm.verts.new((x, 0.12 + y, 1.19 + z)))
+        anillos.append(row)
+    top = bm.verts.new((0, 0.12, 1.19 + 0.185))
+    for i in range(NA):
+        bm.faces.new((verts[0], anillos[0][(i + 1) % NA], anillos[0][i]))
+        bm.faces.new((top, anillos[-1][i], anillos[-1][(i + 1) % NA]))
+    for j in range(len(anillos) - 1):
+        for i in range(NA):
+            bm.faces.new((anillos[j][i], anillos[j][(i + 1) % NA], anillos[j + 1][(i + 1) % NA], anillos[j + 1][i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    c = desde_bm("CABEZA", bm)
+    ms = c.modifiers.new("sub", "SUBSURF")
+    ms.levels = 2
+    ms.render_levels = 2
+    bpy.context.view_layer.objects.active = c
+    bpy.ops.object.modifier_apply(modifier="sub")
+    n = len(c.data.vertices)
+    P = np.empty(n * 3, dtype=np.float32)
+    c.data.vertices.foreach_get("co", P)
+    P = P.reshape(n, 3).astype(np.float64)
+    d = P - C0
+    d /= np.linalg.norm(d, axis=1)[:, None]
+    P = P + d * _campo(P)[:, None]
+    c.data.vertices.foreach_set("co", P.astype(np.float32).ravel())
+    c.data.update()
+    # trasera y coronilla (bajo el casco) con menos poligonos
     vg = c.vertex_groups.new(name="cara")
     for v in c.data.vertices:
-        w = 1.0 if (v.co.y > 0.15 or v.co.z < 1.14) else 0.0
-        vg.add([v.index], w, "REPLACE")
+        vg.add([v.index], 1.0 if (v.co.y > 0.14 and v.co.z < 1.30) or v.co.z < 1.10 else 0.0, "REPLACE")
     dm = c.modifiers.new("dec", "DECIMATE")
-    dm.ratio = 0.6
+    dm.ratio = 0.4
     dm.vertex_group = "cara"
-    dm.vertex_group_factor = 1.0
-    bpy.context.view_layer.objects.active = c
+    dm.invert_vertex_group = True
     bpy.ops.object.modifier_apply(modifier="dec")
     c.vertex_groups.clear()
-    suavizar_malla(c, 3, 0.35)
-    return marca(c, "Skin", "Head")
+    suavizar_malla(c, 1, 0.25)
+    objs = [c, _oreja(1), _oreja(-1)]
+    o = unir_simple("CABEZA", objs)
+    return marca(o, "Skin", "Head")
 
 
 def cuello():
-    c = barrido("cuello_chaqueta", [(0, 0.082, 1.030), (0, 0.092, 1.078)], [0.080, 0.071], [0.074, 0.066], expo=2.4, lados=44, seg=10, hint=(1, 0, 0), cap=0.5)
+    c = barrido("cuello_chaqueta", [(0, 0.078, 0.99), (0, 0.088, 1.07)], [0.088, 0.084], [0.080, 0.076], expo=2.4, lados=44, seg=10, hint=(1, 0, 0), cap=0.5)
     return marca(c, "Pants", "Chest")
 
 
@@ -579,8 +657,18 @@ def detalles_ropa(jacket, pants):
         ax = (mu - el).normalized()
         for fr, rd in ((0.93, 0.0500), (0.99, 0.0485)):
             out.append(marca(anillo_toro("pu%s" % S, el.lerp(mu, fr) + V(0, 0.004, 0), ax, rd, 0.0052, seg=40, lados=8, achatar=1.8), "Trim" if fr < 0.95 else "Pants"))
+    # --- dobladillo con banda elastica (tapa el borde ondulado de la chaqueta sobre el pantalon)
+    hem = anillo_toro('hem_banda', V(0, 0, 0), (0, 0, 1), 0.16, 0.0115, seg=72, lados=8, achatar=1.0)
+    hem.scale = (1.115, 0.70, 1.0)
+    bpy.context.view_layer.objects.active = hem
+    hem.select_set(True)
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    hem.location = V(0, 0.006, 0.668)
+    bpy.ops.object.transform_apply(location=True, rotation=False, scale=False)
+    out.append(marca(hem, 'Pants'))
+
     # --- cuello alto con borde enrollado
-    out.append(marca(anillo_toro("cuello_borde", V(0, 0.094, 1.080), V(0, 0.12, 1), 0.0695, 0.0085, seg=48, lados=10, achatar=1.0), "Pants"))
+    out.append(marca(anillo_toro("cuello_borde", V(0, 0.082, 1.106), V(0, 0.10, 1), 0.086, 0.0125, seg=48, lados=10, achatar=1.0), "Pants"))
     return out
 
 
