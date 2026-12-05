@@ -1,0 +1,496 @@
+"""Equipo del esquiador v2: cabeza y cara, casco, gafas, guantes, botas, esquís, fijaciones y bastones."""
+import math
+
+import bmesh
+import bpy
+from mathutils import Matrix, Vector
+
+from ev2_lib import (V, Superficie, anillo_toro, barrido, caja_biselada, cilindro_biselado, cinta, desde_bm,
+                     desplazar, elipsoide, fundir, k, nuevo, parche, ruido, smooth, suavizar_malla, unir_simple)
+from ev2_cuerpo import hj
+
+HC = V(0, 0.13, 1.235)   # centro de la cabeza
+
+
+def marca(ob, mat, hueso=None):
+    ob["mat"] = mat
+    if hueso:
+        ob["hueso"] = hueso
+    return ob
+
+
+# ------------------------------------------------------------------ cabeza (mitad baja de la cara visible)
+
+def cabeza():
+    p = []
+    p.append(elipsoide("h_craneo", V(0, 0.118, 1.215), (0.118, 0.160, 0.150), sub=5))
+    p.append(elipsoide("h_mandibula", V(0, 0.115, 1.075), (0.088, 0.112, 0.070), sub=5))
+    p.append(elipsoide("h_menton", V(0, 0.232, 1.030), (0.036, 0.040, 0.030), sub=4))
+    for s in (-1, 1):
+        p.append(elipsoide("h_pomulo", V(0.068 * s, 0.200, 1.132), (0.036, 0.046, 0.034), sub=4))
+        p.append(elipsoide("h_mejilla", V(0.062 * s, 0.180, 1.088), (0.036, 0.050, 0.036), sub=4))
+        p.append(elipsoide("h_ala", V(0.019 * s, 0.288, 1.108), (0.012, 0.016, 0.012), sub=3))
+        p.append(elipsoide("h_oreja", V(0.112 * s, 0.105, 1.165), (0.012, 0.030, 0.040), sub=3))
+    p.append(elipsoide("h_nariz", V(0, 0.262, 1.125), (0.014, 0.024, 0.028), sub=4))
+    p.append(elipsoide("h_punta", V(0, 0.288, 1.102), (0.012, 0.012, 0.010), sub=3))
+    p.append(elipsoide("h_labio_sup", V(0, 0.268, 1.072), (0.024, 0.012, 0.0085), sub=4))
+    p.append(elipsoide("h_labio_inf", V(0, 0.262, 1.052), (0.025, 0.012, 0.010), sub=4))
+    p.append(barrido("h_cuello", [(0, 0.085, 0.98), (0, 0.098, 1.05), (0, 0.11, 1.12)], [0.050, 0.052, 0.058],
+                     [0.050, 0.052, 0.058], lados=32, seg=14, cap=0.2))
+    c = fundir("CABEZA", p, voxel=0.0042, suavizar=10)
+
+    def f(co, nrm, i):
+        h = 0.0
+        d = abs(co.z - 1.0625) + abs(co.x) * 0.2
+        if co.y > 0.24 and d < 0.004 and abs(co.x) < 0.026:
+            h -= 0.0016 * (1 - d / 0.004)
+        for s in (-1, 1):
+            dd = V(co.x - 0.032 * s, co.y - 0.262, co.z - 1.075).length
+            if co.y > 0.2 and dd < 0.012:
+                h -= 0.0012 * (1 - dd / 0.012)
+        h += 0.0007 * ruido(co, 60, 1.0, 2)
+        return h
+    desplazar(c, f)
+    vg = c.vertex_groups.new(name="cara")
+    for v in c.data.vertices:
+        w = 1.0 if (v.co.y > 0.15 or v.co.z < 1.14) else 0.0
+        vg.add([v.index], w, "REPLACE")
+    dm = c.modifiers.new("dec", "DECIMATE")
+    dm.ratio = 0.4
+    dm.vertex_group = "cara"
+    dm.vertex_group_factor = 1.0
+    bpy.context.view_layer.objects.active = c
+    bpy.ops.object.modifier_apply(modifier="dec")
+    c.vertex_groups.clear()
+    suavizar_malla(c, 3, 0.35)
+    return marca(c, "Skin", "Head")
+
+
+def cuello():
+    c = barrido("cuello_chaqueta", [(0, 0.082, 1.030), (0, 0.092, 1.078)], [0.080, 0.071], [0.074, 0.066], expo=2.4, lados=44, seg=10, hint=(1, 0, 0), cap=0.5)
+    return marca(c, "Pants", "Chest")
+
+
+# ------------------------------------------------------------------ casco
+
+HC_CASCO = V(0, 0.11, 1.255)
+HR_CASCO = (0.205, 0.235, 0.183)
+
+
+def _borde_casco(a):
+    """Elevación mínima del borde del casco según el azimut (0 = frente)."""
+    c = math.cos(a)
+    if c >= 0:
+        return math.radians(-15 + 20 * c * c)
+    return math.radians(-15 - 13 * (-c))
+
+
+def casco():
+    """Casco con carcasa, borde, ventilaciones hundidas, orejeras, correa y cresta."""
+    c = HC_CASCO
+    rx, ry, rz = HR_CASCO
+    nu, nv = 120, 44
+    bm = bmesh.new()
+    filas = []
+    for j in range(nv + 1):
+        fila = []
+        for i in range(nu):
+            a = 2 * math.pi * i / nu
+            e0 = _borde_casco(a)
+            e = e0 + (math.pi / 2 - e0) * (j / nv) ** 0.85
+            x = math.sin(a) * math.cos(e)
+            y = math.cos(a) * math.cos(e)
+            z = math.sin(e)
+            if z > 0:
+                z *= 1.0 - 0.10 * x ** 4
+            fila.append(bm.verts.new(c + V(x * rx, y * ry, z * rz)))
+        filas.append(fila)
+    for j in range(nv):
+        for i in range(nu):
+            bm.faces.new((filas[j][i], filas[j][(i + 1) % nu], filas[j + 1][(i + 1) % nu], filas[j + 1][i]))
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    ob = desde_bm("HELMET", bm)
+    sol = ob.modifiers.new("sol", "SOLIDIFY")
+    sol.thickness = 0.016
+    sol.offset = -1.0
+    sol.use_rim = True
+    sol.use_even_offset = True
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.modifier_apply(modifier="sol")
+    bb = ob.modifiers.new("bis", "BEVEL")
+    bb.width = 0.0035
+    bb.segments = 2
+    bb.limit_method = "ANGLE"
+    bb.angle_limit = math.radians(50)
+    bpy.ops.object.modifier_apply(modifier="bis")
+    ob = marca(ob, "Helmet", "Head")
+    out = [ob]
+    for x0 in (-0.105, -0.05, 0.05, 0.105):
+        pv = []
+        for y0 in (-0.03, 0.01, 0.05, 0.09, 0.125):
+            z_ = rz * math.sqrt(max(1 - (x0 / rx) ** 2 - (y0 / ry) ** 2, 0.01)) * (1.0 - 0.10 * (x0 / rx) ** 4)
+            pv.append(c + V(x0, y0, z_ + 0.0035))
+        vt = barrido("H_vent", pv, 0.0105, 0.0030, expo=2.6, lados=10, seg=14, hint=(1, 0, 0), cap=0.6)
+        out.append(marca(vt, "Poles", "Head"))
+    ruta = []
+    for t in range(0, 41):
+        e = math.radians(20) + (math.radians(190) - math.radians(8)) * t / 40
+        ruta.append(c + V(0, math.cos(e) * ry * 1.02, math.sin(e) * rz * 1.02 * (1.0 if e < math.pi / 2 else 0.95)))
+    cr = barrido("H_cresta", ruta, 0.016, 0.0045, expo=3.0, lados=12, seg=60, hint=(1, 0, 0), cap=0.3)
+    out.append(marca(cr, "Trim", "Head"))
+    for s in (-1, 1):
+        o = elipsoide("H_oreja", V(0.188 * s, 0.100, 1.205), (0.014, 0.052, 0.057), sub=4)
+        out.append(marca(o, "Helmet", "Head"))
+        b = anillo_toro("H_ajuste", V(0.203 * s, 0.10, 1.205), (s, 0, 0), 0.022, 0.0045, seg=28, lados=8)
+        out.append(marca(b, "Trim", "Head"))
+        d = cilindro_biselado("H_dial", V(0.196 * s, 0.10, 1.205), V(0.207 * s, 0.10, 1.205), 0.017, 0.016, lados=24, bisel=0.001)
+        out.append(marca(d, "Poles", "Head"))
+        pp = [V(0.186 * s, 0.075, 1.18), V(0.172 * s, 0.075, 1.12), V(0.14 * s, 0.14, 1.07), V(0.045 * s, 0.215, 1.045)]
+        st = barrido("H_correa", pp, 0.0065, 0.0022, expo=3.0, lados=10, seg=20, hint=(0, 0, 1), cap=0.3)
+        out.append(marca(st, "Poles", "Head"))
+    hb = caja_biselada("H_hebilla", V(0, 0.222, 1.043), (0.028, 0.012, 0.016), bisel=0.002)
+    out.append(marca(hb, "Poles", "Head"))
+    return out
+
+
+# ------------------------------------------------------------------ gafas
+
+def lazo_tubo(nombre, P, N, ancho, grosor, lados=10, expo=2.4):
+    """Tubo cerrado a lo largo de un lazo de puntos P con normales N (seccion ancho x grosor)."""
+    m = len(P)
+    bm = bmesh.new()
+    filas = []
+    for i in range(m):
+        T = (P[(i + 1) % m] - P[i - 1]).normalized()
+        n = V(N[i]).normalized()
+        sd = n.cross(T).normalized()
+        fila = []
+        for s in range(lados):
+            a = 2 * math.pi * s / lados
+            ca, sa = math.cos(a), math.sin(a)
+            u = math.copysign(abs(ca) ** (2 / expo), ca) * ancho
+            w = math.copysign(abs(sa) ** (2 / expo), sa) * grosor
+            fila.append(bm.verts.new(P[i] + sd * u + n * w))
+        filas.append(fila)
+    for i in range(m):
+        for s in range(lados):
+            bm.faces.new((filas[i][s], filas[i][(s + 1) % lados], filas[(i + 1) % m][(s + 1) % lados], filas[(i + 1) % m][s]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return desde_bm(nombre, bm)
+
+
+GC = V(0.0, 0.130, 1.183)    # eje del cilindro de la gafa
+GR = (0.133, 0.172)          # semiejes x, y
+GA = math.radians(57)        # semi-angulo de la lente
+GH = 0.050                   # semi-alto
+
+
+def _punto_gafa(u, v, fuera=0.0):
+    """u, v en [-1, 1] sobre la lente. Devuelve (punto, normal radial)."""
+    if v < 0:
+        v = v * (1 - 0.30 * math.exp(-(u / 0.17) ** 2))
+    a = u * GA
+    bomb = 1 + 0.05 * (1 - v * v)
+    rx, ry = (GR[0] + fuera) * bomb, (GR[1] + fuera) * bomb
+    z = GC.z + v * GH * (1 - 0.12 * u ** 4) + 0.010 * u * u * (1 if v < 0 else 0.4)
+    p = V(GC.x + math.sin(a) * rx, GC.y + math.cos(a) * ry, z)
+    n = V(math.sin(a) / GR[0], math.cos(a) / GR[1], 0).normalized()
+    return p, n
+
+
+def _superel(th, e=3.2):
+    c, s = math.cos(th), math.sin(th)
+    return math.copysign(abs(c) ** (2 / e), c), math.copysign(abs(s) ** (2 / e), s)
+
+
+def gafas(casco_ob):
+    out = []
+    nr, nt = 14, 96
+    bm = bmesh.new()
+    for lado_ in (0, 1):
+        pass
+    centro = bm.verts.new(_punto_gafa(0, 0)[0])
+    anillos = []
+    for r in range(1, nr + 1):
+        f = r / nr
+        fila = []
+        for t in range(nt):
+            th = 2 * math.pi * t / nt
+            u, v = _superel(th)
+            p, n = _punto_gafa(u * f, v * f, 0.0)
+            fila.append(bm.verts.new(p))
+        anillos.append(fila)
+    for t in range(nt):
+        bm.faces.new((centro, anillos[0][(t + 1) % nt], anillos[0][t]))
+    for r in range(nr - 1):
+        for t in range(nt):
+            bm.faces.new((anillos[r][t], anillos[r][(t + 1) % nt], anillos[r + 1][(t + 1) % nt], anillos[r + 1][t]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    lente = desde_bm("G_lente", bm)
+    # grosor de la lente
+    sol = lente.modifiers.new("sol", "SOLIDIFY")
+    sol.thickness = 0.004
+    sol.offset = -1.0
+    bpy.context.view_layer.objects.active = lente
+    bpy.ops.object.modifier_apply(modifier="sol")
+    out.append(marca(lente, "GoggleLens", "Head"))
+    # montura (tubo redondeado) y espuma interior
+    P, N, P2, N2 = [], [], [], []
+    for t in range(140):
+        th = 2 * math.pi * t / 140
+        u, v = _superel(th)
+        p, n = _punto_gafa(u * 1.02, v * 1.06, 0.001)
+        P.append(p)
+        N.append(n)
+        q, n2 = _punto_gafa(u * 1.00, v * 1.03, -0.012)
+        P2.append(q)
+        N2.append(n2)
+    fr = lazo_tubo("G_montura", P, N, 0.0085, 0.0070, lados=12)
+    out.append(marca(fr, "GoggleFrame", "Head"))
+    esp = lazo_tubo("G_espuma", P2, N2, 0.0075, 0.0080, lados=10)
+    out.append(marca(esp, "Poles", "Head"))
+    # puente de la nariz: placa sobre el hueco del centro inferior (marco)
+    # cinta elastica por encima del casco
+    c = HC_CASCO
+    pts = []
+    for i in range(0, 31):
+        a = math.radians(72) + (2 * math.pi - 2 * math.radians(72)) * i / 30
+        # trayectoria sobre el casco a media altura de la gafa, mas alta por detras
+        pts.append(V(math.sin(a) * (HR_CASCO[0] + 0.010), c.y + math.cos(a) * (HR_CASCO[1] + 0.010), 1.232 + 0.012 * (1 - math.cos(a)) * 0.5))
+    ex0, _ = _punto_gafa(-1.0, 0.0, 0.0)
+    ex1, _ = _punto_gafa(1.0, 0.0, 0.0)
+    pts = [ex1 + V(0, -0.004, 0.0), ex1.lerp(pts[0], 0.5) + V(0.0, 0.002, 0.02)] + pts + [ex0.lerp(pts[-1], 0.5) + V(0.0, 0.002, 0.02), ex0 + V(0, -0.004, 0.0)]
+    # la cinta nace en el extremo derecho de la gafa y rodea la cabeza
+    cinta_g = barrido("G_cinta", pts, 0.021, 0.0035, expo=3.0, lados=12, seg=120, hint=(0, 0, 1), cap=0.3, tapas=(True, True))
+    out.append(marca(cinta_g, "GoggleFrame", "Head"))
+    return out
+
+
+# ------------------------------------------------------------------ guantes y bastones
+
+POLE_L = 0.76     # largo de bastón mostrado
+
+
+def eje_baston(S):
+    """Empuñadura (arriba) y punta (abajo) del bastón, a partir de la muñeca."""
+    mu = hj("Hand" + S)
+    sg = 1 if S == "L" else -1
+    arriba = V(mu.x - 0.004 * sg, mu.y + 0.012, mu.z + 0.03)
+    punta = V(0.381 * sg, 0.117, 0.077)
+    d = (punta - arriba)
+    # la empuñadura va por la misma recta; se acorta a la longitud del bastón existente
+    return arriba, punta, d.normalized()
+
+
+def guante(S):
+    sg = 1 if S == "L" else -1
+    mu = hj("Hand" + S)
+    a0, tip, d = eje_baston(S)
+    g0 = a0 - d * 0.045   # centro del puño sobre el bastón
+    # base del puño: ejes d (arriba-abajo del puño), f (adelante), l (lateral)
+    up = -d
+    f = V(0, 1, 0)
+    f = (f - up * f.dot(up)).normalized()
+    l = f.cross(up).normalized()
+    out = []
+    piezas = []
+    # palma / dorso
+    palma = barrido("g_palma", [g0 - up * 0.02 - f * 0.012, g0 + up * 0.03 - f * 0.008], [0.050, 0.047], [0.026, 0.026],
+                    expo=2.6, lados=36, seg=8, hint=tuple(l), cap=0.9)
+    piezas.append(palma)
+    # puño: cuatro dedos que rodean la empuñadura por delante
+    for i in range(4):
+        t = (i - 1.5) / 1.5
+        base = g0 + up * (0.022 - 0.0155 * i) + f * 0.020
+        # el dedo sale del nudillo, rodea la empuñadura y vuelve a la palma
+        z0 = base + f * 0.0 - l * (0.0 * t)
+        c_ = g0 + up * (0.034 - 0.0165 * i)
+        pts = [c_ - f * 0.005 + l * 0.040 * sg, c_ + f * 0.034 + l * 0.034 * sg, c_ + f * 0.040 - l * 0.005 * sg,
+               c_ + f * 0.008 - l * 0.040 * sg]
+        r = 0.0092 - 0.0006 * abs(t)
+        dedo = barrido("g_dedo", pts, [r * 1.05, r * 1.1, r, r * 0.9], [r, r * 1.05, r * 0.95, r * 0.85], expo=2.2,
+                       lados=18, seg=22, hint=tuple(up), cap=0.8)
+        piezas.append(dedo)
+    # pulgar sobre la empuñadura
+    pg = [g0 + up * 0.035 + l * 0.040 * sg + f * 0.005, g0 + up * 0.055 + l * 0.028 * sg + f * 0.030,
+          g0 + up * 0.050 - l * 0.005 * sg + f * 0.045]
+    piezas.append(barrido("g_pulgar", pg, [0.0115, 0.0105, 0.0090], [0.0105, 0.0100, 0.0090], lados=18, seg=16, hint=tuple(l), cap=0.8))
+    cuerpo = fundir("GL_" + S, piezas, voxel=0.0032, suavizar=4)
+    # acolchado en el dorso (almohadilla de nudillos) y puño largo
+    out.append(marca(cuerpo, "Gloves", "Hand" + S))
+    sup = Superficie(cuerpo)
+    # puño: muñequera de tela sobre la manga
+    cu = barrido("g_puno", [mu - d * 0.0 - V(0, 0.03, 0.0) * 0.5 + V(0, -0.005, 0.0), g0 + up * 0.012 - f * 0.01],
+                 [0.054, 0.053], [0.048, 0.050], expo=2.3, lados=32, seg=10, hint=tuple(l), tapas=(False, False))
+    out.append(marca(cu, "Gloves", "Hand" + S))
+    # costuras de los dedos y nudillos (cintas)
+    for i in range(4):
+        pass
+    return out
+
+
+def baston(S):
+    sg = 1 if S == "L" else -1
+    a0, tip, d = eje_baston(S)
+    out = []
+    # eje con ligera conicidad
+    top = a0 - d * 0.02
+    sh = barrido("b_eje", [top, tip + d * 0.0], [0.0075, 0.0058], [0.0075, 0.0058], lados=20, seg=30, hint=(1, 0, 0), cap=0.6,
+                 tapas=(True, True))
+    out.append(marca(sh, "Poles", "Hand" + S))
+    # empuñadura moldeada
+    g0, g1 = a0 - d * 0.075, a0 + d * 0.06
+    gr = barrido("b_grip", [g0 - d * 0.0, g0 + (g1 - g0) * 0.3, g0 + (g1 - g0) * 0.7, g1],
+                 [0.0205, 0.0180, 0.0170, 0.0145], [0.0205, 0.0180, 0.0170, 0.0145], expo=2.2, lados=28, seg=24, hint=(1, 0, 0), cap=0.5)
+    out.append(marca(gr, "Poles", "Hand" + S))
+    # dragonera: lazo de cinta
+    lz = barrido("b_dragonera", [a0 - d * 0.01 + V(0, 0, 0.03), a0 + V(-0.03 * sg, -0.05, 0.05), a0 + V(-0.045 * sg, -0.07, -0.02),
+                                 a0 + V(0.03 * sg, -0.04, -0.06), a0 + V(0.02 * sg, 0.0, -0.01)], [0.0075] * 5, [0.0016] * 5,
+                 expo=3.0, lados=10, seg=30, hint=(0, 0, 1), cap=0.3)
+    out.append(marca(lz, "Gloves", "Hand" + S))
+    # rosetón: disco plano con cono y aros
+    b0 = tip - d * 0.060
+    cn = cilindro_biselado("b_roseta", b0, b0 + d * 0.015, 0.046, 0.012, lados=40, bisel=0.001)
+    out.append(marca(cn, "Poles", "Hand" + S))
+    ar = anillo_toro("b_aro", b0 + d * 0.008, tuple(d), 0.046, 0.0045, seg=48, lados=8)
+    out.append(marca(ar, "Poles", "Hand" + S))
+    # cuatro radios del rosetón
+    for q in range(4):
+        a = math.pi / 2 * q + 0.4
+        q_ = d.to_track_quat("Z", "Y").to_matrix()
+        dirr = q_ @ V(math.cos(a), math.sin(a), 0)
+        r = cilindro_biselado("b_radio", b0 + d * 0.006, b0 + d * 0.006 + dirr * 0.044, 0.0022, 0.0018, lados=8, bisel=0)
+        out.append(marca(r, "Poles", "Hand" + S))
+    punta = cilindro_biselado("b_punta", tip + d * 0.03, tip - d * 0.012, 0.0062, 0.0013, lados=16, bisel=0)
+    out.append(marca(punta, "Poles", "Hand" + S))
+    return out
+
+
+# ------------------------------------------------------------------ botas
+
+def bota(S):
+    sg = 1 if S == "L" else -1
+    an = hj("Foot" + S)
+    x = 0.125 * sg
+    out = []
+    z0 = 0.056
+    pies = barrido("bo_pie", [V(x, -0.052, z0 + 0.04), V(x, 0.02, z0 + 0.048), V(x, 0.11, z0 + 0.040), V(x, 0.2, z0 + 0.026),
+                              V(x, 0.232, z0 + 0.020)],
+                   [0.050, 0.058, 0.060, 0.054, 0.040], [0.040, 0.046, 0.044, 0.030, 0.020], expo=2.7, lados=44, seg=40,
+                   hint=(1, 0, 0), cap=0.9)
+    caña = barrido("bo_cana", [V(x, 0.0, z0 + 0.06), V(x, 0.028, z0 + 0.12), V(x, 0.055, z0 + 0.2), V(x, 0.065, z0 + 0.235)],
+                   [0.054, 0.056, 0.058, 0.060], [0.056, 0.058, 0.060, 0.062], expo=2.4, lados=44, seg=30, hint=(1, 0, 0),
+                   tapas=(False, True), cap=0.2)
+    lengua = barrido("bo_lengua", [V(x, 0.095, z0 + 0.052), V(x, 0.098, z0 + 0.12), V(x, 0.11, z0 + 0.19)], [0.028, 0.036, 0.040],
+                     [0.016, 0.018, 0.016], expo=2.5, lados=24, seg=14, hint=(1, 0, 0), cap=0.5)
+    cuerpo = fundir("BO_" + S, [pies, caña, lengua], voxel=0.0044, suavizar=5)
+
+    def f(co, nrm, i):
+        h = 0.0
+        # nervio de la carcasa y arruga de flexión en el empeine
+        if 0.14 < co.z - 0.0 < 0.2 and abs(co.x - x) < 0.065:
+            h += 0.0014 * math.sin(co.z * 220)
+        h += 0.0007 * ruido(co, 40, 4.0, 2)
+        return h
+    desplazar(cuerpo, f)
+    out.append(marca(cuerpo, "Boots", "Foot" + S))
+    sup = Superficie(cuerpo)
+    # suela con tacos
+    suela = barrido("bo_suela", [V(x, -0.062, 0.043), V(x, 0.07, 0.044), V(x, 0.236, 0.047)], [0.057, 0.064, 0.048],
+                    [0.010, 0.011, 0.009], expo=3.0, lados=34, seg=30, hint=(1, 0, 0), cap=0.3)
+    out.append(marca(suela, "Poles", "Foot" + S))
+    # hebillas: 2 sobre el empeine y 2 en la cana, cada una banda + palanca + gancho
+    defs = [("emp", 0.060), ("emp", 0.118), ("can", 0.150), ("can", 0.205)]
+    for kd, v in defs:
+        pp = []
+        for q in (-1.0, -0.6, -0.2, 0.2, 0.6, 1.0):
+            if kd == "emp":
+                loc, nr = sup.rayo(V(x + q * 0.056, v, 0.5), V(0, 0, -1), 0.8)
+            else:
+                loc, nr = sup.rayo(V(x + q * 0.056, 0.40, v), V(0, -1, 0), 0.8)
+            if loc is not None:
+                pp.append(loc)
+        if len(pp) < 4:
+            continue
+        brd = cinta(sup, pp, 0.026, 0.0045, nombre="bo_banda", paso=0.004, offset=0.0006)
+        out.append(marca(brd, "Trim", "Foot" + S))
+        ext = pp[-1] if sg > 0 else pp[0]
+        nr_ = sup.cercano(ext)[1]
+        pal = caja_biselada("bo_palanca", ext + nr_ * 0.006, (0.020, 0.010, 0.030) if kd == "emp" else (0.012, 0.014, 0.030), bisel=0.0025)
+        out.append(marca(pal, "Poles", "Foot" + S))
+        ins = pp[0] if sg > 0 else pp[-1]
+        gan = caja_biselada("bo_gancho", ins + sup.cercano(ins)[1] * 0.005, (0.010, 0.010, 0.022), bisel=0.002)
+        out.append(marca(gan, "Poles", "Foot" + S))
+    # power strap: banda ancha arriba de la caña
+    ruta = []
+    for t in range(-6, 7):
+        a = math.radians(30 * t / 6 * 6)
+        a = t / 6 * math.radians(180)
+        ruta.append(V(x + math.sin(a) * 0.060, 0.066 + math.cos(a) * 0.060 + 0.0, z0 + 0.226))
+    ps = cinta(sup, [V(x + math.sin(a) * 0.062, 0.066 + math.cos(a) * 0.062, z0 + 0.226) for a in
+                     [i * math.pi * 2 / 40 for i in range(41)]], 0.034, 0.0045, nombre="bo_power", paso=0.006, cerrada=True, offset=0.0004)
+    out.append(marca(ps, "Trim", "Foot" + S))
+    # cuello de goma y puntera
+    pn = cinta(sup, [V(x + math.sin(a) * 0.062, 0.066 + math.cos(a) * 0.062, z0 + 0.250) for a in
+                     [i * math.pi * 2 / 40 for i in range(41)]], 0.012, 0.004, nombre="bo_borde", paso=0.006, cerrada=True)
+    out.append(marca(pn, "Poles", "Foot" + S))
+    # fijaciones: tope delantero y talonera sobre la suela
+    ft = caja_biselada("bi_punta", V(x, 0.252, 0.044), (0.066, 0.034, 0.026), bisel=0.006)
+    out.append(marca(ft, "Poles", "Foot" + S))
+    fh = caja_biselada("bi_talon", V(x, -0.085, 0.052), (0.066, 0.036, 0.040), bisel=0.007)
+    out.append(marca(fh, "Poles", "Foot" + S))
+    return out
+
+
+# ------------------------------------------------------------------ esquís
+
+def _esqui_forma(nombre, largo, ancho, grosor, seg, lados):
+    ob = k.esqui(nombre, largo=largo, ancho=ancho, grosor=grosor, seg=seg, lados=lados)
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    for v in bm.verts:
+        v.co = V(v.co.x, v.co.z, v.co.y)       # largo a lo largo de +Y, curvatura hacia +Z
+    bmesh.ops.reverse_faces(bm, faces=bm.faces)
+    bm.to_mesh(ob.data)
+    bm.free()
+    return ob
+
+
+def esqui(S):
+    sg = 1 if S == "L" else -1
+    x = 0.125 * sg
+    ob = _esqui_forma("ES_" + S, 1.33, 0.084, 0.020, 150, 28)
+    ob.location = (x, -0.516, 0.010)
+    bpy.context.view_layer.update()
+    ob.data.transform(ob.matrix_world)
+    ob.location = (0, 0, 0)
+    ob.data.update()
+    # nervio y madera del canto: pequeñas ondulaciones
+    desplazar(ob, lambda co, n, i: 0.0004 * ruido(co, 18, 5.0, 2))
+    out = [marca(ob, "SkiNavy", "Foot" + S)]
+    # franja de color (tintable por separado) sobre la cubierta
+    sup = Superficie(ob)
+    ruta = [V(x, y, 0.5) for y in [-0.36 + i * 0.01 for i in range(0, 92)]]
+    fr = cinta(sup, ruta, 0.012, 0.0006, nombre="ES_franja", paso=0.005, offset=0.0, hundir=0.0003)
+    out.append(marca(fr, "SkiOrange", "Foot" + S))
+    for t_, (y0, y1) in enumerate(((-0.40, -0.25), (0.45, 0.62))):
+        pass
+    return out
+
+
+# ------------------------------------------------------------------ montaje de todo el equipo
+
+def todo_el_equipo():
+    obs = []
+    cab = cabeza()
+    obs.append(cab)
+    cas = casco()
+    obs += cas
+    obs += gafas(cas[0])
+    for S in "LR":
+        obs += guante(S)
+        obs += baston(S)
+        obs += bota(S)
+        obs += esqui(S)
+    return obs
