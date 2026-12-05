@@ -34,8 +34,8 @@ todos = [o for n in ORDEN for o in M[n]]
 Z0 = -4.4   # altura de la nieve bajo el cable (el juego sube el cable ~9 m; aquí 4,4 m basta para encuadrar)
 suelo = k.terreno("GEO-suelo", tam=70, res=520, alto=0.12, semilla=3)
 suelo.location.z = Z0
-HERO = {'fija4': ((5.0, -9.0, -1.2), (0, 0, -1.7), 50), 'desemb4': ((5.0, -9.0, -1.2), (0, 0, -1.7), 50), 'fija2': ((3.6, -6.6, -1.2), (0, 0, -1.7), 50),
-        'gondola': ((5.6, -8.0, -1.0), (0, 0, -1.7), 50), 'percha': ((2.2, -3.4, -0.9), (-0.3, 0, -0.9), 50)}
+HERO = {'fija4': ((3.9, -5.6, -1.2), (0, 0, -2.2), 55), 'desemb4': ((3.9, -5.6, -1.2), (0, 0, -2.2), 55), 'fija2': ((2.8, -4.4, -1.2), (0, 0, -2.2), 55),
+        'gondola': ((4.6, -6.2, -1.0), (0, 0, -1.9), 55), 'percha': ((1.5, -2.2, -0.5), (-0.3, 0, -0.5), 55)}
 if ENC == 'todos':
     k.camara((1.5, -23, -0.9), (0, 0, -2.0), lente=32)
 else:
@@ -50,7 +50,7 @@ cable = cables[0]
 k.cerrar_paso(1, "formas")
 
 # ---- PASO 2
-TINT = {"fija2": "#6f7c8c", "fija3": "#6f7c8c", "fija4": "#6f7c8c", "desemb2": "#1f3a6b", "desemb3": "#1f3a6b", "desemb4": "#1f3a6b", "gondola": "#c9ced6", "percha": "#7b746c"}
+TINT = {"fija2": "#6f7c8c", "fija3": "#6f7c8c", "fija4": "#6f7c8c", "desemb2": "#1f3a6b", "desemb3": "#1f3a6b", "desemb4": "#1f3a6b", "gondola": "#b3262a", "percha": "#7b746c"}
 BASE = dict(metal="#a3acb6", dark="#262c36", glass="#3c5068", fabric="#243252")
 for n in ORDEN:
     for o in M[n]:
@@ -61,7 +61,7 @@ k.color_base(suelo, "#dfe6ee")
 k.cerrar_paso(2, "color")
 
 # ---- PASO 3
-TX = dict(metal=("metal", 1.2), dark=("fibra", 1.5), glass=("nieve", 0.5), fabric=("fibra", 2.5), paint=("metal", 0.7))
+TX = dict(metal=("metal", 1.2), dark=("fibra", 1.5), glass=("metal", 0.15), fabric=("fibra", 2.5), paint=("metal", 0.7))
 for n in ORDEN:
     for o in M[n]:
         t, e = TX[o["kind"]]

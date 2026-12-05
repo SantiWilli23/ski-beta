@@ -59,19 +59,19 @@ def silla(plazas=4, desemb=False, detalle=True, pref="s"):
             me.cil((0, 0.07, 0.36), 0.036, 0.012, "z", 16)
             me.cil((0, 0.07, -0.30), 0.03, 0.09, "z", 14, bis=0.004)
     # colgador
-    ra = 0.04 if not desemb else 0.052
+    ra = 0.046 if not desemb else 0.056
     me.ruta([(0, -0.14, 0), (0, -0.7, 0), (0, -1.16, 0)], ra, 16, curva=0.1, rs=[ra * 1.15, ra, ra * 0.9])
     da.caja((0, -1.25, 0), (0.17, 0.15, 0.15), bis=0.035, seg=3)                       # cabezal del colgador
-    me.ruta([(-h - 0.02, -1.30, 0.0), (0, -1.30, 0), (h + 0.02, -1.30, 0.0)], 0.036, 14, curva=0.2)  # travesaño sobre las cabezas
+    me.ruta([(-h - 0.02, -1.30, 0.0), (0, -1.30, 0), (h + 0.02, -1.30, 0.0)], 0.042, 14, curva=0.2)  # travesaño sobre las cabezas
     da.caja((0, -1.25, 0.082), (0.16, 0.09, 0.012), bis=0.004)                          # placa con el número
     # bastidores laterales: respaldo y asiento en una sola barra curvada
     xs = (-h, h)
     for sx in xs:
         j = rnd.uniform(-0.003, 0.003)
         me.ruta([(sx, -1.30, 0.0), (sx, -1.52, -0.30 + j), (sx, -2.82, -0.345), (sx, -3.02, -0.22), (sx, -3.065, 0.28), (sx, -3.02, 0.43)],
-                0.026, 14, curva=0.11, rs=[0.032, 0.028, 0.026, 0.025, 0.025, 0.024])
+                0.031, 14, curva=0.11, rs=[0.038, 0.034, 0.031, 0.030, 0.030, 0.029])
         # apoyabrazos
-        me.ruta([(sx * 0.985, -2.68, -0.33), (sx * 0.985, -2.62, 0.05), (sx * 0.985, -2.66, 0.40), (sx * 0.985, -2.84, 0.43)], 0.021, 12, curva=0.09)
+        me.ruta([(sx * 0.985, -2.68, -0.33), (sx * 0.985, -2.62, 0.05), (sx * 0.985, -2.66, 0.40), (sx * 0.985, -2.84, 0.43)], 0.026, 12, curva=0.09)
         da.cil((sx * 0.985, -2.615, 0.05), 0.034, 0.36, "z", 14, bis=0.006)           # puño de goma
         if detalle:
             for z in (-0.33, 0.40):
@@ -100,6 +100,12 @@ def silla(plazas=4, desemb=False, detalle=True, pref="s"):
         pa.caja((0, -2.52, -0.385), (W - 0.04, 0.60, 0.02), rot=(-9, 0, 0), bis=0.01, seg=2)   # carcasa trasera
         for sx in (-1, 1):
             fa.ruta([(sx * h * 0.985, -2.655, -0.30), (sx * h * 0.985, -2.62, 0.1), (sx * h * 0.985, -2.66, 0.30)], 0.045, 14, curva=0.1)
+        # burletes (rollos) en el borde del asiento y del respaldo, y cojin lumbar abombado por plaza
+        fa.ruta([(-h + 0.05, SY + 0.0, 0.27), (h - 0.05, SY + 0.0, 0.27)], 0.045, 14, curva=0.0)
+        fa.ruta([(-h + 0.05, -2.20, -0.375), (h - 0.05, -2.20, -0.375)], 0.04, 14, curva=0.0)
+        for i in range(plazas):
+            xc = -h + 0.06 + (W - 0.12) * (i + 0.5) / plazas
+            fa.esfera((xc, -2.52, -0.285), 0.25, s=(0.60, 0.9, 0.14), rot=(-9, 0, 0), sub=3)
         if detalle:
             for i in range(1, plazas):                                              # costuras entre plazas (surcos oscuros) y ribete
                 x = -h + 0.06 + (W - 0.12) * i / plazas
@@ -130,10 +136,10 @@ def gondola(detalle=True, pref="g"):
     HX, HZ = 1.10, 1.30
     # casco inferior, bajo las ventanas
     pa.lofteo([(-2.88, 0.62, 0.95, 0, 0), (-2.85, 0.95, 1.12, 0, 0), (-2.76, 1.06, 1.24, 0, 0), (-2.58, 1.105, 1.295, 0, 0), (-2.32, HX, HZ, 0, 0), (-2.16, HX, HZ, 0, 0)], 56, expo=3.3)
-    da.lofteo([(-2.17, HX + 0.012, HZ + 0.012, 0, 0), (-2.12, HX + 0.012, HZ + 0.012, 0, 0)], 56, expo=3.3)   # junta oscura bajo las ventanas
+    da.lofteo([(-2.21, HX + 0.02, HZ + 0.02, 0, 0), (-2.11, HX + 0.02, HZ + 0.02, 0, 0)], 56, expo=3.3)   # junta oscura bajo las ventanas
     # techo
     pa.lofteo([(-1.30, HX, HZ, 0, 0), (-1.22, HX - 0.01, HZ - 0.01, 0, 0), (-1.12, HX - 0.07, HZ - 0.08, 0, 0), (-1.03, HX - 0.28, HZ - 0.30, 0, 0), (-0.975, 0.62, 0.78, 0, 0), (-0.95, 0.30, 0.42, 0, 0)], 56, expo=3.0)
-    da.lofteo([(-1.31, HX + 0.012, HZ + 0.012, 0, 0), (-1.26, HX + 0.012, HZ + 0.012, 0, 0)], 56, expo=3.3)
+    da.lofteo([(-1.35, HX + 0.02, HZ + 0.02, 0, 0), (-1.25, HX + 0.02, HZ + 0.02, 0, 0)], 56, expo=3.3)
     # ventanas: vidrio ligeramente curvo con montantes
     gl.lofteo([(-2.15, HX - 0.015, HZ - 0.015, 0, 0), (-1.72, HX - 0.002, HZ - 0.002, 0, 0), (-1.32, HX - 0.015, HZ - 0.015, 0, 0)], 56, expo=3.3, tapas=False)
     for sx in (-1, 1):
@@ -143,6 +149,17 @@ def gondola(detalle=True, pref="g"):
         pa.caja((sx * (HX + 0.005), -2.19, 0), (0.05, 0.05, 1.0), bis=0.015)
         me.cil((sx * (HX + 0.045), -1.74, 0.42), 0.016, 0.42, "y", 12, bis=0.003)                                       # asa vertical
         da.caja((sx * (HX + 0.02), -2.03, 0.0), (0.04, 0.05, 0.9), bis=0.012)                                           # zócalo oscuro de la puerta
+    for sx in (-1, 1):
+        for sz in (-1, 1):                                                                                             # pilares de esquina
+            pa.ruta([(sx * 0.885, -2.19, sz * 1.045), (sx * 0.885, -1.30, sz * 1.045)], 0.036, 12, curva=0.0)
+        for z in (-0.64, 0.64):                                                                                        # junta de goma de la puerta
+            da.caja((sx * (HX + 0.012), -1.735, z), (0.03, 0.9, 0.028), bis=0.008, seg=2)
+        da.caja((sx * (HX + 0.012), -1.735, 0.0), (0.02, 0.9, 0.018), bis=0.006)                                       # rendija central (puerta de 2 hojas)
+        me.ruta([(sx * (HX + 0.05), -1.78, -0.12), (sx * (HX + 0.05), -1.78, 0.12)], 0.016, 8, curva=0.0)             # tirador horizontal
+        me.caja((sx * (HX + 0.06), -2.52, 0.0), (0.02, 0.24, 0.56), bis=0.01)                                           # placa con el numero
+        da.caja((sx * (HX + 0.072), -2.52, 0.0), (0.008, 0.15, 0.34), bis=0.004)
+    for sg in (-1, 1):                                                                                                 # defensas de goma en testeros
+        da.caja((0, -2.62, sg * (HZ + 0.02)), (1.5, 0.1, 0.05), bis=0.02, seg=2)
     # piso y bancos
     da.caja((0, -2.81, 0), (2.02, 0.05, 2.38), bis=0.016, seg=2)
     for sx in (-1, 1):
@@ -192,7 +209,10 @@ def percha(detalle=True, pref="p"):
         for sz in (-1, 1):
             me.perno((0.0, 0.07, sz * 0.08), 0.01, "y", 0.012)
     me.ruta([(0, -0.1, 0), (-0.05, -0.2, 0), (off * 0.7, -0.24, 0), (off, -0.27, 0)], 0.019, 12, curva=0.1)    # brazo
-    pa.cil((off, -0.52, 0), 0.062, 0.34, "y", 24, r2=0.056, bis=0.012, seg=2)                            # caja del resorte
+    pa.cil((off, -0.405, 0), 0.062, 0.14, "y", 24, r2=0.060, bis=0.012, seg=2)                           # caja del resorte (mitad superior)
+    pa.cil((off, -0.66, 0), 0.056, 0.10, "y", 24, r2=0.05, bis=0.01, seg=2)                              # mitad inferior; entre ambas se ve el muelle
+    n = 56
+    me.ruta([(off + 0.044 * math.cos(6.28318 * 6.5 * i / n), -0.48 - 0.12 * i / n, 0.044 * math.sin(6.28318 * 6.5 * i / n)) for i in range(n + 1)], 0.0075, 6, curva=0.0)   # muelle helicoidal
     da.cil((off, -0.34, 0), 0.04, 0.05, "y", 16, bis=0.006)
     da.cil((off, -0.70, 0), 0.05, 0.05, "y", 20, r2=0.034, bis=0.006)                                         # boca de salida de la barra
     me.ruta([(off, -0.25, 0), (off, -0.36, 0)], 0.016, 8, curva=0.0)
