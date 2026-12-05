@@ -777,7 +777,8 @@
   const NEW = {}, NEWP = {};
   const NEW_CRIT = ['car_gondola_roja', 'car_silla', 'car_arrastre'];
   const ST_NEW = (() => { try { return localStorage.getItem('skiSt') !== 'old'; } catch (e) { return true; } })();   // estaciones propias (Nuevas) o modelos GLB (Clásicas); se aplica al recargar
-  const NEW_LIFT = ['lift_v2_veh', 'lift_v2_veh_lod'];   // vehículos de andarivel hechos en Blender (alta y baja definición); si no cargan se usan las formas de siempre
+  const NEW_LIFT = ['lift_v2_veh', 'lift_v2_veh_lod'];
+  NEW_LIFT.push('lift_v2_torres');   // torres de andarivel hechas en Blender (módulos con LOD); si no carga se usan las torres de siempre   // vehículos de andarivel hechos en Blender (alta y baja definición); si no cargan se usan las formas de siempre
   const NEW_ST = ['st_gondola_base', 'st_gondola_llegada', 'st_desemb_base', 'st_desemb_llegada', 'st_silla_fija_base', 'st_silla_fija_llegada', 'st_arrastre_base', 'st_arrastre_llegada'];
   if (THREE.GLTFLoader && /^https?:/.test(location.protocol)) {
     const ld = new THREE.GLTFLoader(), all = NEW_CRIT.concat(NEW_LIFT, ST_NEW ? [] : NEW_ST);
@@ -4710,7 +4711,7 @@
   // extremo de un andarivel de carrera: el cable da media vuelta en una rueda propia con su mástil (sg: 1 arriba, -1 abajo)
   function liftEnd(tg, cg, q, gap, sg) {
     const p = a => new V3(q.x + q.lx * gap * Math.cos(a) + sg * q.ux * gap * Math.sin(a), q.y, q.z + q.lz * gap * Math.cos(a) + sg * q.uz * gap * Math.sin(a));
-    for (let k = 0; k < 12; k++) cg.push(tubeGeo(p(k * Math.PI / 12), p((k + 1) * Math.PI / 12), 0.04, 4));
+    cg.push(cableTube(Array.from({ length: 13 }, (_, k) => p(k * Math.PI / 12)), 0.04));
     const gy = bank(q.x, q.z) - 0.4, h = Math.max(0.5, q.y - 0.12 - gy);
     tg.push(new THREE.TorusGeometry(gap - 0.06, 0.07, 8, 32).rotateX(Math.PI / 2).translate(q.x, q.y - 0.12, q.z),
       new THREE.BoxGeometry(2 * gap - 0.1, 0.08, 0.16).translate(q.x, q.y - 0.14, q.z), new THREE.BoxGeometry(0.16, 0.08, 2 * gap - 0.1).translate(q.x, q.y - 0.14, q.z),
@@ -4740,7 +4741,7 @@
   function liftMat(color, kind, map = null) {
     const key = kind + '|' + color + '|' + (map ? map.uuid : '');
     let m = liftCache.get(key);
-    if (!m) { m = new THREE.MeshToonMaterial({ color, map, gradientMap: TOON_RAMP }); m.userData.fin = kind; liftCache.set(key, m); }
+    if (!m) { m = new THREE.MeshToonMaterial({ color, map, gradientMap: TOON_RAMP }); m.userData.fin = kind; if (kind === 'cable') cableMat(m); liftCache.set(key, m); }
     return m;
   }
   function newCar(type) {
@@ -4821,6 +4822,98 @@
   function lodBegin(ms) { for (const m of ms) { m.userData.nh = 0; if (m.userData.lo) m.userData.lo.userData.nh = 0; } }
   function lodPut(m, mat, near) { const t = (near || !m.userData.lo) ? m : m.userData.lo; t.setMatrixAt(t.userData.nh++, mat); }
   function lodEnd(ms) { for (const m of ms) for (const t of m.userData.lo ? [m, m.userData.lo] : [m]) { t.count = t.userData.nh; t.instanceMatrix.needsUpdate = true; } }
+
+  // ---------- torres v2 y cables de 8 lados ----------
+  // ancho mínimo del cable en pantalla: el radio crece con la distancia hasta ~0,6 px (uPx = tamaño de un píxel a 1 m de la cámara)
+  const CABPX = { value: 0.001 };
+  const cableNormal = (() => {
+    const W = 32, H = 64, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), im = g.createImageData(W, H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {   // 6 torones helicoidales: u da la vuelta al cable, v avanza a lo largo
+      const ph = x / W * 6 + y / H, sl = Math.cos(ph * Math.PI * 2) * 0.6, l = Math.hypot(sl, 1), i = (y * W + x) * 4;
+      im.data[i] = (0.5 - sl / l * 0.5) * 255; im.data[i + 1] = 127; im.data[i + 2] = (0.5 + 0.5 / l) * 255; im.data[i + 3] = 255; }
+    g.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+  })();
+  function cableMat(m) {
+    m.normalMap = cableNormal; m.normalScale = new THREE.Vector2(0.9, 0.9);
+    m.onBeforeCompile = sh => { sh.uniforms.uPx = CABPX; sh.vertexShader = 'uniform float uPx;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n{ float dd = length((modelViewMatrix * vec4(transformed, 1.0)).xyz); transformed += normalize(normal) * max(0.0, uPx * dd * 0.62 - 0.04); }'); };
+    m.customProgramCacheKey = () => 'cabpx'; return m;
+  }
+  // tubo continuo de 8 lados por una poligonal (marco por transporte paralelo); v avanza con la longitud, un paso de torón cada 0,5 m
+  function cableTube(pts, r, sides = 8) {
+    const n = pts.length, pos = [], nor = [], uv = [], idx = [], t = new V3(), nn = new V3(), bb = new V3(), pa = new V3();
+    let len = 0; nn.set(0, 1, 0);
+    for (let i = 0; i < n; i++) {
+      t.subVectors(pts[Math.min(n - 1, i + 1)], pts[Math.max(0, i - 1)]).normalize();
+      if (Math.abs(nn.dot(t)) > 0.95) nn.set(1, 0, 0);
+      nn.addScaledVector(t, -nn.dot(t)).normalize(); bb.crossVectors(t, nn);
+      if (i) len += pts[i].distanceTo(pts[i - 1]);
+      for (let j = 0; j <= sides; j++) { const a = j / sides * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+        pa.set(nn.x * c + bb.x * s, nn.y * c + bb.y * s, nn.z * c + bb.z * s);
+        pos.push(pts[i].x + pa.x * r, pts[i].y + pa.y * r, pts[i].z + pa.z * r); nor.push(pa.x, pa.y, pa.z); uv.push(j / sides, len / 0.5); }
+    }
+    for (let i = 0; i < n - 1; i++) for (let j = 0; j < sides; j++) { const a = i * (sides + 1) + j, b = a + sides + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); return g;
+  }
+  // módulos de la torre (GLB de Blender): nombre -> [geometrías por tipo]; null si el GLB no cargó
+  let twModsC;
+  function twMods() {
+    if (twModsC !== undefined) return twModsC;
+    const root = NEW.lift_v2_torres, M = {}; twModsC = null; if (!root) return null;
+    root.traverse(o => { if (o.isMesh && o.geometry) { const mm = /^([a-z_]+?)__([a-z]+)/.exec(o.name); if (mm) ((M[mm[1]] = M[mm[1]] || {})[mm[2]] = (M[mm[1]][mm[2]] || [])).push(o.geometry); } });
+    for (const n in M) for (const k in M[n]) { const a = M[n][k]; M[n][k] = a.length > 1 ? THREE.BufferGeometryUtils.mergeBufferGeometries(a) : a[0]; }
+    if (M.base && M.mast && M.head_fix && M.head_p) twModsC = M;
+    return twModsC;
+  }
+  const TW_ESC = { fixed: 1, gondola: 1.15, detach: 1.3, percha: 0.57 }, TW_PLATO = 0.525, TW_YB = -1.2;
+  const TW_COL = { metal: 0x9ca5af, dark: 0x262b35, conc: 0x9ea1a4, snow: 0xf1f5fa, paint: 0xd9472b, plate: 0xe8b92b }, TW_MATS = {};
+  // piezas de una torre: t = { x, z, G (suelo), ch (altura del cable en la torre), yaw, type, ang }
+  function twSpec(t) {
+    const s = TW_ESC[t.type], ym0 = t.G + TW_PLATO * s, out = [], add = (mod, y, sx = 1, sy = 1, sz = 1, ox = 0) => out.push({ mod, y, sx, sy, sz, ox });
+    if (t.type === 'percha') {
+      for (const ox of t.ang ? [-0.5, 0.5] : [0]) { add('base', t.G, s, s, s, ox); add('mast', ym0, s, Math.max(1, t.ch - 0.6 - ym0), s, ox); }
+      if (t.ang) { add('brace', t.G + (t.ch - t.G) * 0.35); add('brace', t.G + (t.ch - t.G) * 0.7); }
+      add(t.ang ? 'head_pa' : 'head_p', t.ch);
+    } else {
+      add('base', t.G, s, s, s); add('mast', ym0, s, Math.max(1, t.ch + TW_YB - ym0), s); add('pad', ym0, s, s, s);
+      for (let yy = t.ch + TW_YB; yy > ym0 + 2.6; yy -= 4) add('flange', yy, s, s, s);
+      const n = Math.max(1, Math.floor((t.ch + 0.19 - t.G - 2.2) / 3));
+      for (let i = 0; i < n; i++) add('ladder', t.ch + 0.19 - 3 * (i + 1));
+      add({ fixed: 'head_fix', detach: 'head_det', gondola: 'head_gon' }[t.type], t.ch);
+    }
+    return out;
+  }
+  const TW_SETS = [];
+  // list: torres; parent: dónde colgar las mallas; reg: lista de { o, styl } del dominio (cambio de estilo) o null
+  function towersBuild(list, parent, reg) {
+    const M = twMods(); if (!M || !list.length) return;
+    const o3 = new THREE.Object3D(), cnt = {}, items = list.map(t => { const sp = twSpec(t); for (const e of sp) cnt[e.mod] = (cnt[e.mod] || 0) + 1; return { t, sp, near: null }; });
+    const meshes = {};   // 'mod|hi'|'mod|lo' -> [InstancedMesh por tipo]
+    for (const mod in cnt) for (const lod of ['hi', 'lo']) {
+      const src = lod === 'hi' ? M[mod] : M[mod + '_lo']; if (!src) continue;
+      meshes[mod + '|' + lod] = Object.keys(src).map(k => {
+        const m = TW_MATS[k] || (TW_MATS[k] = Object.assign(new THREE.MeshToonMaterial({ color: TW_COL[k] || 0x999999, gradientMap: TOON_RAMP, vertexColors: true }), { userData: { fin: k } }));
+        const im = new THREE.InstancedMesh(src[k], m, cnt[mod]); im.frustumCulled = false; im.castShadow = lod === 'hi'; im.receiveShadow = lod === 'hi'; im.count = 0; parent.add(im);
+        if (reg) reg.push({ o: im, styl: m }); return im; });
+    }
+    const upd = () => {
+      for (const k in meshes) for (const im of meshes[k]) im.count = 0;
+      for (const it of items) {
+        const t = it.t, cs = Math.cos(t.yaw), sn = Math.sin(t.yaw), nr = lodNear(t.x, t.ch - 3, t.z);
+        for (const e of it.sp) {
+          const arr = meshes[e.mod + (nr || !meshes[e.mod + '|lo'] ? '|hi' : '|lo')] || meshes[e.mod + '|hi']; if (!arr) continue;
+          o3.position.set(t.x + e.ox * cs, e.y, t.z - e.ox * sn); o3.rotation.set(0, t.yaw, 0); o3.scale.set(e.sx, e.sy, e.sz); o3.updateMatrix();
+          for (const im of arr) im.setMatrixAt(im.count++, o3.matrix);
+        }
+      }
+      for (const k in meshes) for (const im of meshes[k]) { im.instanceMatrix.needsUpdate = true; im.visible = im.count > 0; }
+    };
+    const S = { items, last: new THREE.Vector3(1e9, 0, 0), tick() { const q = camera.position; if (S.last.distanceToSquared(q) < 4) return; S.last.copy(q); upd(); } };
+    upd(); S.last.copy(camera.position); TW_SETS.push(S);
+  }
+  function twTick() {
+    CABPX.value = 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, renderer.domElement.height);
+    for (const S of TW_SETS) S.tick();
+  }
   function carParts(type, seats = 4) {
     const v2 = liftV2(type, seats); if (v2) return v2;
     if (type === 'percha') {   // pinza, brazo en voladizo, caja del resorte, barra (pm 'bar', largo 1: se estira) y platillo (pm 'plat')
@@ -4900,10 +4993,12 @@
     const pm = liftMat(0x4b5563, 'steel');
     const cm = liftMat(0x1f2937, 'cable');
     const towerGeos = [], cableGeos = [], concGeos = [], m4 = new THREE.Matrix4();
-    if (PERCHA) for (let k = 1; k < PT.length - 1; k++) perchTowerGeo(towerGeos, concGeos, liftX(PT[k].z), PT[k].z, PT[k].gy, PT[k].ch, Math.atan(cxd(PT[k].z)), LG, false);
+    const twv = !!twMods(), twl = [], TT = PERCHA ? 'percha' : (CAR_T === 'detach' || CAR_T === 'gondola') ? CAR_T : 'fixed', cpl = { a: [], b: [] };
+    if (PERCHA) for (let k = 1; k < PT.length - 1; k++) { if (twv) twl.push({ x: liftX(PT[k].z), z: PT[k].z, G: PT[k].gy, ch: PT[k].ch, yaw: Math.atan(cxd(PT[k].z)), type: 'percha', ang: false }); else perchTowerGeo(towerGeos, concGeos, liftX(PT[k].z), PT[k].z, PT[k].gy, PT[k].ch, Math.atan(cxd(PT[k].z)), LG, false); }
     for (let z = 50; HAS_LIFT && z > -LENGTH - 90; z -= (PERCHA ? 10 : 20)) {
       const lx = liftX(z), ly = liftY(z);
-      if (!PERCHA && ((Math.round(z) % 100) + 100) % 100 === 10) {   // Andes Express: una torre cada ~100 m (13 en la bajada)
+      if (twv && !PERCHA && ((Math.round(z) % 100) + 100) % 100 === 10) twl.push({ x: lx, z, G: bank(lx, z), ch: ly, yaw: Math.atan(cxd(z)), type: TT, ang: false });
+      else if (!twv && !PERCHA && ((Math.round(z) % 100) + 100) % 100 === 10) {   // Andes Express: una torre cada ~100 m (13 en la bajada)
         const gy = bank(lx, z) - 0.5, h = ly + 0.6 - gy, R = m4.makeRotationY(Math.atan(cxd(z)));
         const tr = CAR_T === 'detach' ? [0.36, 0.58] : PERCHA ? [0.15, 0.24] : [0.26, 0.42];
         towerGeos.push(new THREE.CylinderGeometry(tr[0], tr[1], h, 10).translate(lx, gy + h / 2, z));
@@ -4915,9 +5010,10 @@
         towerGeos.push(new THREE.BoxGeometry(0.08, h * 0.9, 0.35).translate(0.42, 0, 0).applyMatrix4(R).translate(lx, gy + h * 0.47, z)); // escalerilla
       }
       // tramos de cable de 20 m que siguen la curva y la pendiente (todos en una sola malla)
-      for (let a = z; a > Math.max(z - (PERCHA ? 10 : 20), -LENGTH - 90) + 1e-6; a -= 10) { const b = Math.max(a - 10, -LENGTH - 90);
-        for (const dx of [-LG, LG]) cableGeos.push(tubeGeo(new V3(liftX(a) + dx, liftY(a), a), new V3(liftX(b) + dx, liftY(b), b), 0.04, 4)); }
+      for (let a = z; a > Math.max(z - (PERCHA ? 10 : 20), -LENGTH - 90) + 1e-6; a -= 10) { cpl.a.push(new V3(liftX(a) - LG, liftY(a), a)); cpl.b.push(new V3(liftX(a) + LG, liftY(a), a)); }
     }
+    if (HAS_LIFT) { const ze = -LENGTH - 90; cpl.a.push(new V3(liftX(ze) - LG, liftY(ze), ze)); cpl.b.push(new V3(liftX(ze) + LG, liftY(ze), ze)); cableGeos.push(cableTube(cpl.a, 0.04), cableTube(cpl.b, 0.04)); }
+    if (twl.length) towersBuild(twl, world, null);
     if (HAS_LIFT) for (const [z, sg] of [[50, 1], [-LENGTH - 90, -1]]) liftEnd(towerGeos, cableGeos, { x: liftX(z), y: liftY(z), z, ux: 0, uz: 1, lx: 1, lz: 0 }, LG, sg);
     if (towerGeos.length) {
       const towers = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(towerGeos), pm); towers.castShadow = true;
@@ -5083,10 +5179,12 @@
       if (k >= 0) th[k] += worst + 0.2; else { towers.splice(i + 1, 0, wt); th.splice(i + 1, 0, Math.max(7, wy + 1.4)); } }
     const pm = liftMat(0x5c6470, 'steel'), cm = liftMat(0x20262e, 'cable');
     const tg = [], cg = [];
+    const twv = !!twMods(), twl = [];
     for (let k = 1; k < towers.length - 1; k++) { const p = gp(towers[k]), h = topY(towers[k]) + 0.8 - p.y;
+      if (twv) { twl.push({ x: p.x, z: p.z, G: p.y, ch: topY(towers[k]), yaw: Math.atan2(dir.x, dir.z), type: 'gondola', ang: false }); continue; }
       tg.push(new THREE.CylinderGeometry(0.3, 0.5, h, 8).translate(p.x, p.y + h / 2, p.z), new THREE.BoxGeometry(5.6, 0.35, 0.5).rotateY(Math.atan2(dir.x, dir.z) + Math.PI / 2).translate(p.x, p.y + h, p.z)); }
-    for (let t = 0; t < LEN; t += 10) for (const sg of [-2.4, 2.4]) {
-      const a = gp(t), b = gp(t + 10); cg.push(tubeGeo(new V3(a.x + side.x * sg, topY(t), a.z + side.z * sg), new V3(b.x + side.x * sg, topY(t + 10), b.z + side.z * sg), 0.035, 4)); }
+    for (const sg of [-2.4, 2.4]) { const cp = []; for (let t = 0; t <= LEN; t += 10) { const a = gp(t); cp.push(new V3(a.x + side.x * sg, topY(t), a.z + side.z * sg)); } cg.push(cableTube(cp, 0.035)); }
+    if (twl.length) towersBuild(twl, world, null);
     for (const [t, sg] of [[0, 1], [LEN, -1]]) liftEnd(tg, cg, { x: gp(t).x, y: topY(t), z: gp(t).z, ux: -dir.x, uz: -dir.z, lx: -side.x, lz: -side.z }, 2.4, sg);
     // estaciones: la de arriba (Bajo Zero) al lado de la meta
     const st = new THREE.Group(), stM = new THREE.MeshLambertMaterial({ color: 0xd9dde3 }), glassM = new THREE.MeshLambertMaterial({ color: 0x334155 });
@@ -5373,7 +5471,7 @@
   // los objetos compartidos (arcos, carteles, banderas, edificios, público...) pasan a PBR en el modo realista
   const FIN = {
     paint: { roughness: 0.55, metalness: 0.1, clearcoat: 0.3, envMapIntensity: 0.55 }, metal: { roughness: 0.42, metalness: 0.75, envMapIntensity: 0.7 }, dark: { roughness: 0.55, metalness: 0.3 }, fabric: { roughness: 0.92, metalness: 0 },
-    glass: { roughness: 0.05, metalness: 0, transparent: true, opacity: 0.55 }, steel: { roughness: 0.45, metalness: 0.6 }, cable: { roughness: 0.5, metalness: 0.6 },
+    conc: { roughness: 0.92, metalness: 0 }, snow: { roughness: 0.75, metalness: 0 }, plate: { roughness: 0.5, metalness: 0.3 }, glass: { roughness: 0.05, metalness: 0, transparent: true, opacity: 0.55 }, steel: { roughness: 0.45, metalness: 0.6 }, cable: { roughness: 0.5, metalness: 0.6 },
   };
   function toReal(m) {
     if (Array.isArray(m)) return m.map(toReal);
@@ -5382,7 +5480,8 @@
     let r;
     if (m.userData.fin) {   // sillas, góndolas, torres y cables: cada acabado con su brillo
       if (m.userData.fin === 'paint' && !m.map) col.multiplyScalar(0.55);   // las carrocerías claras se quemaban contra la nieve
-      r = new THREE.MeshPhysicalMaterial(Object.assign({ color: col, map: m.map || null }, FIN[m.userData.fin]));
+      r = new THREE.MeshPhysicalMaterial(Object.assign({ color: col, map: m.map || null, vertexColors: !!m.vertexColors }, FIN[m.userData.fin]));
+      if (m.userData.fin === 'cable') cableMat(r);
       realCache.set(m, r); return r;
     }
     if (m.isMeshBasicMaterial) { r = m.clone(); r.color = col; }
@@ -6538,7 +6637,7 @@
       const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now;
       if (!paused && !window.__skiFreeze) { if (ms <= 250 && !document.hidden) adapt(ms); if (DOM.on) domainStep(dt); else if (state === 'ride') rideStep(dt); else step(dt); }   // __skiFreeze: congela la imagen para pruebas desde la consola
       { const sp = DOM.on ? DOM.p : P; if (SNOWC.on && sp && Number.isFinite(sp.x) && Number.isFinite(sp.z)) { const rd = DOM.on && DOM.ride, nm = DOM.on ? 'dom' : 'race', x = rd ? skier.position.x : sp.x, z = rd ? skier.position.z : sp.z; SNOWC.update(nm, x, z); SNOWP.update(nm, x, z, rd ? -skier.rotation.y : sp.h || 0); } }   // mapa de compresión: solo se redibuja con trazos nuevos o desplazamiento
-      pasoApply();
+      pasoApply(); twTick();
       if (!window.__skiHold) { const ac = activeComp(); if (ac) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; ac.render(); } else renderer.render(scene, camera); }   // __skiHold: deja en pantalla una imagen hecha a mano (pruebas)
       errN = 0; if (++okN > 90) { okN = 90; hideCrash(); }
     } catch (e) {
@@ -7603,22 +7702,24 @@
         SNOWC.track('dom', line(0, 0.06, 0), SNOWC.brush(true, 0.35, 0, 0));   // la misma huella de polvo que deja el jugador
       }
       // torres y cable
-      const tg = [], tg2 = [], cg = [], gs = [-gap, gap];
+      const tg = [], tg2 = [], cg = [], gs = [-gap, gap], twv = !!twMods(), twl = [];
       for (let i = 1; i < T.length - 1; i++) solid(T[i][0], T[i][1], 0, 0, { x: T[i][0], z: T[i][1], s: (type === 'percha' ? 0.55 : type === 'detach' ? 0.68 : type === 'gondola' ? 0.53 : 0.53) / 1.1 });
       for (let i = 1; i < T.length - 1; i++) {
         if (type === 'percha') { const a = T[i - 1], b = T[i], c = T[i + 1], u1 = [b[0] - a[0], b[1] - a[1]], u2 = [c[0] - b[0], c[1] - b[1]], l1 = Math.hypot(u1[0], u1[1]) || 1, l2 = Math.hypot(u2[0], u2[1]) || 1,
             ang = Math.acos(Math.max(-1, Math.min(1, (u1[0] * u2[0] + u1[1] * u2[1]) / (l1 * l2)))), yw = Math.atan2(u1[0] / l1 + u2[0] / l2, u1[1] / l1 + u2[1] / l2);
-          perchTowerGeo(tg, tg2, b[0], b[1], gT[i], ch[i], yw, gap, ang > 0.17); continue; }   // torre de ángulo (poste doble) si el cable gira más de ~10°
-        const q = at(cum[i]), R = new THREE.Matrix4().makeRotationY(q.yaw), gy = gT[i] - 0.4, h = ch[i] - gT[i] + 0.9, rr = type === 'percha' ? [0.15, 0.24] : type === 'detach' ? [0.36, 0.58] : [0.28, 0.45];
+          if (twv) twl.push({ x: b[0], z: b[1], G: gT[i], ch: ch[i], yaw: yw, type: 'percha', ang: ang > 0.17 }); else perchTowerGeo(tg, tg2, b[0], b[1], gT[i], ch[i], yw, gap, ang > 0.17); continue; }   // torre de ángulo (poste doble) si el cable gira más de ~10°
+        const q = at(cum[i]); if (twv) { twl.push({ x: T[i][0], z: T[i][1], G: gT[i], ch: ch[i], yaw: q.yaw, type, ang: false }); continue; }
+        const R = new THREE.Matrix4().makeRotationY(q.yaw), gy = gT[i] - 0.4, h = ch[i] - gT[i] + 0.9, rr = type === 'percha' ? [0.15, 0.24] : type === 'detach' ? [0.36, 0.58] : [0.28, 0.45];
         tg.push(new THREE.CylinderGeometry(rr[0], rr[1], h, 10).translate(T[i][0], gy + h / 2, T[i][1]));
         tg2.push(new THREE.CylinderGeometry(rr[1] * 1.12, rr[1] * 1.18, 3.4, 10).translate(T[i][0], gy + 1.7, T[i][1]));   // como en las fotos: la base de cada torre es roja-naranja
         tg.push(new THREE.CylinderGeometry(0.21, 0.21, gap * 2 + 1.2, 10).rotateZ(Math.PI / 2).applyMatrix4(R).translate(T[i][0], ch[i] + 0.5, T[i][1]));
         for (const sg of gs) for (const dd of (type === 'percha' ? [0] : [-0.8, 0, 0.8])) tg.push(new THREE.CylinderGeometry(0.2, 0.2, 0.1, 12).rotateZ(Math.PI / 2).translate(sg, 0, dd).applyMatrix4(R).translate(T[i][0], ch[i] - 0.24, T[i][1])); }
       if (type === 'percha') { for (let i = 0; i < T.length - 1; i++) { const sp = cum[i + 1] - cum[i], m = Math.max(4, Math.ceil(sp / 8));
-        for (const sg of gs) { let prev = null; for (let k = 0; k <= m; k++) { const f = k / m, v = new V3(T[i][0] + (T[i + 1][0] - T[i][0]) * f + (NL[i][0] * (1 - f) + NL[i + 1][0] * f) * sg, ch[i] * (1 - f) + ch[i + 1] * f - 4 * f * (1 - f) * pSag(sp), T[i][1] + (T[i + 1][1] - T[i][1]) * f + (NL[i][1] * (1 - f) + NL[i + 1][1] * f) * sg); if (prev) cg.push(tubeGeo(prev, v, 0.045, 4)); prev = v; } } } }
+        for (const sg of gs) { const cp = []; for (let k = 0; k <= m; k++) { const f = k / m, v = new V3(T[i][0] + (T[i + 1][0] - T[i][0]) * f + (NL[i][0] * (1 - f) + NL[i + 1][0] * f) * sg, ch[i] * (1 - f) + ch[i + 1] * f - 4 * f * (1 - f) * pSag(sp), T[i][1] + (T[i + 1][1] - T[i][1]) * f + (NL[i][1] * (1 - f) + NL[i + 1][1] * f) * sg); cp.push(v); } cg.push(cableTube(cp, 0.045)); } } }
       if (type !== 'percha') for (let i = 0; i < T.length - 1; i++) { const sp = cum[i + 1] - cum[i], m = Math.max(1, Math.ceil(sp / 10)), a = T[i], b = T[i + 1], sx = -(b[1] - a[1]) / (sp || 1), sz = (b[0] - a[0]) / (sp || 1);   // el cable pasa justo por cada torre
-        for (const sg of gs) { let prev = null; for (let k = 0; k <= m; k++) { const f = k / m, v = new V3(a[0] + (b[0] - a[0]) * f + sx * sg, ch[i] * (1 - f) + ch[i + 1] * f - 4 * f * (1 - f) * sag(sp), a[1] + (b[1] - a[1]) * f + sz * sg); if (prev) cg.push(tubeGeo(prev, v, 0.04, 4)); prev = v; } } }
+        for (const sg of gs) { const cp = []; for (let k = 0; k <= m; k++) { const f = k / m, v = new V3(a[0] + (b[0] - a[0]) * f + sx * sg, ch[i] * (1 - f) + ch[i + 1] * f - 4 * f * (1 - f) * sag(sp), a[1] + (b[1] - a[1]) * f + sz * sg); cp.push(v); } cg.push(cableTube(cp, 0.04)); } }
       const pm = liftMat(0x5c6470, 'steel'), cm = liftMat(0x1f262e, 'cable');
+      if (twl.length) towersBuild(twl, DOM.group, DOM.mats);
       if (tg.length) { const tw = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(tg), pm); tw.castShadow = true; DOM.group.add(tw); DOM.mats.push({ o: tw, styl: pm }); }
       if (tg2.length) { const om = type === 'percha' ? liftMat(0x8d9094, 'steel') : liftMat(0xd9472b, 'paint'), tb = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(tg2), om); DOM.group.add(tb); DOM.mats.push({ o: tb, styl: om }); }
       const cb = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(cg), cm); DOM.group.add(cb); DOM.mats.push({ o: cb, styl: cm });
