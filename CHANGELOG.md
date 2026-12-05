@@ -169,3 +169,17 @@ Total: 25 pistas principales (23 nombres), 77 secundarias, 26 caminos. Las demá
 ## Fase 8 (ajuste)
 
 - Las líneas de velocidad se desvanecen al salir de la carrera y durante el viaje en andarivel de la carrera (antes se apagaban de golpe). La velocidad percibida se reinicia al empezar una carrera y el FOV queda en 58 tras el viaje, sin saltar.
+
+## Diseño 3D v2 · E0 (preparación)
+
+- `?paso=N` (1-7) en la dirección muestra el juego como en cada paso del diseño 3D (1 arcilla, 2 colores planos, 3 texturas, 4 material, 5 luces, 6 sombras, 7 niebla y partículas); sin parámetro, el juego normal.
+- `blender/control/escena_valle.py`: escena de control con el sol, el cielo y la exposición del juego para los renders de cada paso.
+- `docs/medidas-e0.md`: medidas de partida (triángulos, draw calls, carga).
+- Borrado `models/skier_new.wasm` (13 MB sin usar).
+
+## Diseño 3D · pasos 2-8 del entorno
+
+- Rocas gris pardo con textura propia en el shader (grano, estratos, liquen, rugosidad variable); madera con veta; agujas con variación de tono y contraluz.
+- Luz por hora: relleno, contraluz, exposición, tinte de luces y sombras y suavidad de sombra cambian con mañana, mediodía, dorada y ocaso (también en el dominio).
+- Montañas del fondo con faldón y bruma de valle: sin franja blanca bajo ellas. Realista con exposición 0,6 (la nieve ya no se quema).
+- Desenfoque de fondo en menú y pausa (Alta y Ultra); spray con polvo fino y nieve arrastrada por el viento a ras del suelo.
