@@ -699,6 +699,7 @@
   const VN_DIFF = { verde: 'VERDE', azul: 'AZUL', roja: 'ROJA', negra: 'NEGRA', camino: 'CAMINO' };
   // la pista que se carga sale de la dirección (#vn=sol); sin nada, Sol I (se ve detrás del mapa)
   const VN_HASH = (/vn=([a-z]+)/.exec(location.hash) || [])[1];
+  const PASO = (() => { const n = parseInt((/[?&]paso=(\d+)/.exec(location.search) || [])[1], 10); return n >= 1 && n <= 7 ? n : 0; })();   // ?paso=N (1-7): ver el juego como en cada paso del diseño 3D; sin parámetro (o 8) = juego normal
   const VN_ID = VN_RUNS[VN_HASH] ? VN_HASH : 'sol', CFG = Object.assign({ id: VN_ID }, VN_RUNS[VN_ID]);
   const VN_A = VN_NODES[CFG.from], VN_B = VN_NODES[CFG.to], VN_DROP = VN_A.alt - VN_B.alt;
   const VN_LIFT = CFG.lift ? VN_LIFTS.find(l => l.id === CFG.lift) : null, HAS_LIFT = !!VN_LIFT, PERCHA = !!VN_LIFT && VN_LIFT.type === 'percha';
@@ -6374,8 +6375,8 @@
     composerU.addPass(ultraPass); if (bloom) composerU.addPass(bloom); composerU.addPass(grade);
     compSize();
   }
-  const activeComp = () => !composer || quality < 1 ? null : quality >= 3 && composerU ? composerU : composer;
-  const useComp = () => !!composer && quality > 0;
+  const activeComp = () => !composer || quality < 1 || PASO ? null : quality >= 3 && composerU ? composerU : composer;
+  const useComp = () => !!composer && quality > 0 && !PASO;
   // el composer sigue al renderer (tamaño CSS y proporción de píxeles)
   function compSize() {
     if (!composer) return;
@@ -6479,6 +6480,33 @@
   function hideCrash() { const e = $('crash'); if (e) e.style.display = 'none'; }
   renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); ctxLost = true; showCrash('Se perdió la gráfica (WebGL)'); }, false);
   renderer.domElement.addEventListener('webglcontextrestored', () => { showCrash('La gráfica se recuperó, conviene recargar'); }, false);
+  // ?paso=N (solo pruebas de diseño). 1 arcilla gris sin mapas, 2 colores planos, 3 con texturas, 4 material completo,
+  // 5 luces de relleno, 6 sombras, 7 niebla y partículas; 8 (sin parámetro) = juego completo con posproceso. Pasos 1-4: sin sombras, niebla, partículas ni posproceso.
+  const pasoClay = new WeakMap(), pasoDone = new WeakSet(), pasoFlags = { fog: null }; let pasoN = 0;
+  const PASO_MAPS = ['normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'bumpMap', 'emissiveMap', 'lightMap', 'alphaMap', 'envMap', 'displacementMap'];
+  function pasoMat(o, m) {
+    if (!m || m.isShaderMaterial || m.isSpriteMaterial || m.isPointsMaterial || m.isLineBasicMaterial || m.name === 'Outline') return m;
+    if (PASO <= 2) {
+      let c = pasoClay.get(m); if (!c) { const p = { roughness: 0.9, metalness: 0, side: m.side, skinning: !!m.skinning, morphTargets: !!m.morphTargets, vertexColors: m.vertexColors, flatShading: false };
+        if (PASO === 2) p.color = m.color ? m.color.clone() : 0xcccccc; else p.color = 0xb4b4b4; if (PASO === 2) p.vertexColors = m.vertexColors;
+        c = new THREE.MeshStandardMaterial(p); c.name = m.name; if (m.transparent) { c.transparent = true; c.opacity = m.opacity; } pasoClay.set(m, c); }
+      return c;
+    }
+    if (PASO === 3 && !pasoDone.has(m)) { pasoDone.add(m); for (const k of PASO_MAPS) if (m[k]) m[k] = null; m.needsUpdate = true; }
+    return m;
+  }
+  function pasoApply() {
+    if (!PASO) return;
+    if (pasoN++ % 20 === 0) scene.traverse(o => {
+      if (o.isPoints) o.visible = PASO >= 7;
+      if (o.isLight && o.shadow) o.castShadow = PASO >= 6 && o.userData.pasoCast !== false;
+      if (!(o.isMesh || o.isSkinnedMesh) || o.userData.pasoSkip) return;
+      const ms = [].concat(o.material); if (ms.length && ms[0] && ms[0].name === 'Outline' && PASO <= 2) o.visible = false;
+      if (PASO <= 3) { o.userData.pasoOrig = o.userData.pasoOrig || o.material; const mm = [].concat(o.userData.pasoOrig).map(m => pasoMat(o, m)); const nm = Array.isArray(o.userData.pasoOrig) ? mm : mm[0]; if (o.material !== nm) o.material = nm; }
+    });
+    if (PASO >= 5 && fill.intensity === 0) fill.intensity = 0.35;
+    if (PASO < 7) { if (scene.fog) { pasoFlags.fog = scene.fog; scene.fog = null; } }
+  }
   function loop(now) {
     requestAnimationFrame(loop);
     if (ctxLost) return;
@@ -6486,6 +6514,7 @@
       const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now;
       if (!paused && !window.__skiFreeze) { if (ms <= 250 && !document.hidden) adapt(ms); if (DOM.on) domainStep(dt); else if (state === 'ride') rideStep(dt); else step(dt); }   // __skiFreeze: congela la imagen para pruebas desde la consola
       { const sp = DOM.on ? DOM.p : P; if (SNOWC.on && sp && Number.isFinite(sp.x) && Number.isFinite(sp.z)) { const rd = DOM.on && DOM.ride, nm = DOM.on ? 'dom' : 'race', x = rd ? skier.position.x : sp.x, z = rd ? skier.position.z : sp.z; SNOWC.update(nm, x, z); SNOWP.update(nm, x, z, rd ? -skier.rotation.y : sp.h || 0); } }   // mapa de compresión: solo se redibuja con trazos nuevos o desplazamiento
+      pasoApply();
       if (!window.__skiHold) { const ac = activeComp(); if (ac) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; ac.render(); } else renderer.render(scene, camera); }   // __skiHold: deja en pantalla una imagen hecha a mano (pruebas)
       errN = 0; if (++okN > 90) { okN = 90; hideCrash(); }
     } catch (e) {
