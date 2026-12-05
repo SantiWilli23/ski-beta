@@ -474,8 +474,26 @@ def bota(S):
         h += 0.0007 * ruido(co, 40, 4.0, 2)
         return h
     desplazar(cuerpo, f)
-    out.append(marca(cuerpo, "Boots", "Foot" + S))
     sup = Superficie(cuerpo)
+    # la caña sigue a la espinilla: se parte la carcasa a la altura del tobillo con un solape de 2 cm
+    def _mitad(nom, zmin, zmax):
+        bm = bmesh.new()
+        bm.from_mesh(cuerpo.data)
+        malo = [f for f in bm.faces if not (zmin <= f.calc_center_median().z <= zmax)]
+        bmesh.ops.delete(bm, geom=malo, context="FACES")
+        bm.verts.ensure_lookup_table()
+        sob = [v for v in bm.verts if not v.link_faces]
+        bmesh.ops.delete(bm, geom=sob, context="VERTS")
+        me = bpy.data.meshes.new(nom)
+        bm.to_mesh(me)
+        bm.free()
+        ob = bpy.data.objects.new(nom, me)
+        bpy.context.collection.objects.link(ob)
+        return ob
+    bajo = _mitad("BO_bajo_" + S, -1.0, 0.16)
+    alto = _mitad("BO_alto_" + S, 0.14, 2.0)
+    out.append(marca(bajo, "Boots", "Foot" + S))
+    out.append(marca(alto, "Boots", "Shin" + S))
     # suela con tacos
     suela = barrido("bo_suela", [V(x, -0.062, 0.043), V(x, 0.07, 0.044), V(x, 0.236, 0.047)], [0.057, 0.064, 0.048],
                     [0.010, 0.011, 0.009], expo=3.0, lados=34, seg=30, hint=(1, 0, 0), cap=0.3)
@@ -492,6 +510,7 @@ def bota(S):
     # hebillas rigidas: base atornillada, palanca con bisel (Trim) y escalera dentada en el lado opuesto
     defs = [("emp", 0.058), ("emp", 0.120), ("can", 0.150), ("can", 0.205)]
     for kd, v in defs:
+        HB = "Shin" + S if kd == "can" else "Foot" + S
         pp = []
         for q in (-1.0, -0.6, -0.2, 0.2, 0.6, 1.0):
             if kd == "emp":
@@ -507,32 +526,33 @@ def bota(S):
         nl = sup.cercano(pl)[1]
         ne = sup.cercano(pe)[1]
         # base de la palanca + palanca + dos tornillos
-        out.append(marca(caja_biselada("bo_base", pl + nl * 0.003, (0.030, 0.026, 0.008) if kd == "emp" else (0.026, 0.030, 0.008), bisel=0.003), "Poles", "Foot" + S))
+        out.append(marca(caja_biselada("bo_base", pl + nl * 0.003, (0.030, 0.026, 0.008) if kd == "emp" else (0.026, 0.030, 0.008), bisel=0.003), "Poles", HB))
         pal = caja_biselada("bo_palanca", pl + nl * 0.010 + dire * 0.014, (0.046, 0.020, 0.008) if kd == "emp" else (0.020, 0.046, 0.008), bisel=0.0035)
-        out.append(marca(pal, "Trim", "Foot" + S))
+        out.append(marca(pal, "Trim", HB))
         for dd_ in (-0.009, 0.009):
-            out.append(marca(cilindro_biselado("bo_tornillo", pl + nl * 0.007 + V(0, dd_, 0) * (1 if kd == "emp" else 0) + V(0, 0, dd_) * (0 if kd == "emp" else 1), pl + nl * 0.0105 + V(0, dd_, 0) * (1 if kd == "emp" else 0) + V(0, 0, dd_) * (0 if kd == "emp" else 1), 0.0035, lados=10, bisel=0.0006), "Poles", "Foot" + S))
+            out.append(marca(cilindro_biselado("bo_tornillo", pl + nl * 0.007 + V(0, dd_, 0) * (1 if kd == "emp" else 0) + V(0, 0, dd_) * (0 if kd == "emp" else 1), pl + nl * 0.0105 + V(0, dd_, 0) * (1 if kd == "emp" else 0) + V(0, 0, dd_) * (0 if kd == "emp" else 1), 0.0035, lados=10, bisel=0.0006), "Poles", HB))
         # escalera: base + 5 dientes
-        out.append(marca(caja_biselada("bo_base_esc", pe + ne * 0.003, (0.030, 0.034, 0.008) if kd == "emp" else (0.034, 0.030, 0.008), bisel=0.003), "Poles", "Foot" + S))
+        out.append(marca(caja_biselada("bo_base_esc", pe + ne * 0.003, (0.030, 0.034, 0.008) if kd == "emp" else (0.034, 0.030, 0.008), bisel=0.003), "Poles", HB))
         for i in range(5):
             cdi = pe + ne * 0.0095 + dire * (-0.012 + 0.0065 * i) * (-1)
             tam = (0.024, 0.0035, 0.005) if kd == "emp" else (0.0035, 0.024, 0.005)
-            out.append(marca(caja_biselada("bo_diente", cdi, tam, bisel=0.001, seg=1), "Poles", "Foot" + S))
+            out.append(marca(caja_biselada("bo_diente", cdi, tam, bisel=0.001, seg=1), "Poles", HB))
         # arco de union: alambre fino sobre la bota
         arc = cinta(sup, pp, 0.007, 0.004, nombre="bo_alambre", paso=0.004, offset=0.0014, expo=2.0)
-        out.append(marca(arc, "Poles", "Foot" + S))
+        out.append(marca(arc, "Poles", HB))
     # power strap: banda plana con velcro en la parte de arriba
     ps = anillo_toro("bo_power", V(x, 0.066, z0 + 0.232), (0, 0, 1), 0.0635, 0.0036, seg=56, lados=8, achatar=8.5)
-    out.append(marca(ps, "Trim", "Foot" + S))
-    out.append(marca(caja_biselada("bo_velcro", V(x, 0.066 + 0.0675, z0 + 0.232), (0.050, 0.006, 0.026), bisel=0.002), "Poles", "Foot" + S))
+    out.append(marca(ps, "Trim", "Shin" + S))
+    out.append(marca(caja_biselada("bo_velcro", V(x, 0.066 + 0.0675, z0 + 0.232), (0.050, 0.006, 0.026), bisel=0.002), "Poles", "Shin" + S))
     pn = cinta(sup, [V(x + math.sin(a) * 0.062, 0.066 + math.cos(a) * 0.062, z0 + 0.254) for a in
                      [i * math.pi * 2 / 40 for i in range(41)]], 0.012, 0.004, nombre="bo_borde", paso=0.006, cerrada=True)
-    out.append(marca(pn, "Poles", "Foot" + S))
+    out.append(marca(pn, "Poles", "Shin" + S))
     # fijaciones: tope delantero y talonera sobre la suela
     ft = caja_biselada("bi_punta", V(x, 0.252, 0.044), (0.066, 0.034, 0.026), bisel=0.006)
     out.append(marca(ft, "Poles", "Foot" + S))
     fh = caja_biselada("bi_talon", V(x, -0.085, 0.052), (0.066, 0.036, 0.040), bisel=0.007)
     out.append(marca(fh, "Poles", "Foot" + S))
+    bpy.data.objects.remove(cuerpo, do_unlink=True)
     return out
 
 
@@ -657,16 +677,6 @@ def detalles_ropa(jacket, pants):
         ax = (mu - el).normalized()
         for fr, rd in ((0.93, 0.0500), (0.99, 0.0485)):
             out.append(marca(anillo_toro("pu%s" % S, el.lerp(mu, fr) + V(0, 0.004, 0), ax, rd, 0.0052, seg=40, lados=8, achatar=1.8), "Trim" if fr < 0.95 else "Pants"))
-    # --- dobladillo con banda elastica (tapa el borde ondulado de la chaqueta sobre el pantalon)
-    hem = anillo_toro('hem_banda', V(0, 0, 0), (0, 0, 1), 0.16, 0.0115, seg=72, lados=8, achatar=1.0)
-    hem.scale = (1.115, 0.70, 1.0)
-    bpy.context.view_layer.objects.active = hem
-    hem.select_set(True)
-    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
-    hem.location = V(0, 0.006, 0.668)
-    bpy.ops.object.transform_apply(location=True, rotation=False, scale=False)
-    out.append(marca(hem, 'Pants'))
-
     # --- cuello alto con borde enrollado
     out.append(marca(anillo_toro("cuello_borde", V(0, 0.082, 1.106), V(0, 0.10, 1), 0.086, 0.0125, seg=48, lados=10, achatar=1.0), "Pants"))
     return out

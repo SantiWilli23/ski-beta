@@ -27,10 +27,23 @@ bpy.ops.wm.open_mainfile(filepath=os.path.join(CARPETA, "esquiador_v2_tex.blend"
 viejo = bpy.data.objects.get("SkierBody")
 if viejo:
     bpy.data.objects.remove(viejo, do_unlink=True)
+for _o in list(bpy.data.objects):
+    if _o.type == "MESH" and not _o.name.startswith("Body_"):
+        bpy.data.objects.remove(_o, do_unlink=True)
 rig = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
 cuerpos = [o for o in bpy.data.objects if o.name.startswith("Body_")]
 orig = {o.name: o.data.materials[0] for o in cuerpos}
-E2.pose(rig, E2.POSES["agachado"])
+_p = {h: (ax, g) for h, (ax, g) in E2.POSES["agachado"].items()}
+_fx = float(os.environ.get("EV2_FLEX", "0"))
+if _fx:
+    for h_ in ("ThighL", "ThighR"):
+        _p[h_] = (_p[h_][0], _p[h_][1] - _fx)
+    for h_ in ("ShinL", "ShinR"):
+        _p[h_] = (_p[h_][0], _p[h_][1] + _fx)
+E2.pose(rig, _p)
+for _n in os.environ.get("EV2_HIDE", "").split(","):
+    if _n and bpy.data.objects.get("Body_" + _n):
+        bpy.data.objects["Body_" + _n].hide_render = True
 for o in list(bpy.data.objects):
     if o.type == "LIGHT" or o.type == "CAMERA":
         bpy.data.objects.remove(o, do_unlink=True)
@@ -44,7 +57,7 @@ k.luz_control()
 z0 = min((o.matrix_world @ Vector(v))[2] for o in cuerpos for v in o.bound_box)
 suelo = k.terreno("SUELO", tam=24, res=200, alto=0.03, semilla=3)
 suelo.location.z = z0 - 0.02
-cam, centro = ev.camara_alrededor(cuerpos, azimut=150, elevacion=8, factor=1.75, lente=70, centro=Vector((0, 0.1, 0.78)))
+cam, centro = ev.camara_alrededor(cuerpos, azimut=float(os.environ.get("EV2_AZ", "150")), elevacion=8, factor=float(os.environ.get("EV2_F", "1.75")), lente=70, centro=Vector((0, 0.1, float(os.environ.get("EV2_CZ", "0.78")))))
 
 HEX = {"Shirt": "#d9591a", "Pants": "#16275c", "Trim": "#d9591a", "Helmet": "#1a3a8a", "Gloves": "#1a2250",
        "Boots": "#c8cbd2", "Skin": "#c9967a", "GoggleFrame": "#d9591a", "GoggleLens": "#7ea6c4",
@@ -101,9 +114,9 @@ if PASO >= 5:
     sol.data.angle = math.radians(6.0 if PASO == 5 else 1.4)
     if PASO >= 6:
         # rebote de la nieve: el suelo recibe luz y devuelve un relleno calido bajo la chaqueta
-        bpy.context.scene.view_settings.exposure += 0.45
+        bpy.context.scene.view_settings.exposure += 1.0
     else:
-        bpy.context.scene.view_settings.exposure += 0.45
+        bpy.context.scene.view_settings.exposure += 1.0
     bpy.context.scene.cycles.max_bounces = 8
 if PASO >= 7:
     k.niebla(centro=(0, 4, 1.6), tam=(20, 26, 4.0), densidad=0.012, color="#dfe8f2", anisotropia=0.5)

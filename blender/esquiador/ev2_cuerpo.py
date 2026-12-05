@@ -55,10 +55,10 @@ def chaqueta():
     """Chaqueta técnica con volumen: torso, mangas, dobladillo y cuello. Un solo cuerpo con arrugas hechas."""
     piezas = []
     # torso: del dobladillo (z .62) al cuello. y sigue la inclinación del tronco
-    tz = [0.620, 0.700, 0.790, 0.880, 0.960, 1.030, 1.085]
+    tz = [0.660, 0.720, 0.790, 0.880, 0.960, 1.030, 1.085]
     ty = [0.000, 0.012, 0.028, 0.046, 0.062, 0.076, 0.088]
-    tx = [0.178, 0.176, 0.168, 0.176, 0.196, 0.192, 0.105]     # semiancho
-    td = [0.112, 0.110, 0.104, 0.108, 0.118, 0.106, 0.070]    # semigrosor (delante-detrás)
+    tx = [0.200, 0.192, 0.172, 0.176, 0.196, 0.192, 0.105]     # semiancho
+    td = [0.132, 0.124, 0.108, 0.108, 0.118, 0.106, 0.070]    # semigrosor (delante-detrás)
     pts = [(0, y, z) for y, z in zip(ty, tz)]
     torso = barrido("j_torso", pts, tx, td, expo=2.5, lados=64, seg=70, hint=(1, 0, 0), cap=0.5,
                     tapas=(True, True))
@@ -98,8 +98,8 @@ def chaqueta():
             w = math.exp(-(dz / 0.07) ** 2) * smooth(-0.02, 0.1, co.y - 0.03)
             h += 0.0028 * w * (0.5 + 0.5 * math.sin(dz / 0.028 * 2 * math.pi + 3 * ruido(co, 7, 1.3, 2)))
             # dobladillo: la tela cuelga y se arruga
-            if co.z < 0.69:
-                zz = smooth(0.69, 0.625, co.z)
+            if co.z < 0.71:
+                zz = smooth(0.71, 0.665, co.z)
                 h += 0.0025 * zz * math.sin(co.x / 0.045 * 2 * math.pi + 4 * ruido(co, 5, 2.1, 2))
         # hombro/escápulas: caída de tela desde el trapecio
         if co.z > 0.98 and abs(co.x) > 0.08:
@@ -118,8 +118,8 @@ def chaqueta():
 
 def pantalon():
     piezas = []
-    cad = barrido("p_cadera", [(0, -0.004, 0.640), (0, 0.010, 0.700), (0, 0.016, 0.745)], [0.178, 0.166, 0.148],
-                  [0.110, 0.102, 0.090], expo=2.5, lados=56, seg=24, hint=(1, 0, 0), cap=0.5)
+    cad = barrido("p_cadera", [(0, -0.004, 0.625), (0, 0.008, 0.670), (0, 0.012, 0.700)], [0.164, 0.156, 0.142],
+                  [0.098, 0.092, 0.084], expo=2.5, lados=56, seg=24, hint=(1, 0, 0), cap=0.5)
     piezas.append(cad)
     for S in "LR":
         hip, kn, an = [hj(n) for n in ("Thigh" + S, "Shin" + S, "Foot" + S)]
