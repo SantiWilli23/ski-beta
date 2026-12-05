@@ -785,8 +785,8 @@
     const ld = new THREE.GLTFLoader(), all = NEW_CRIT.concat(NEW_LIFT, ST_NEW ? NEW_EST : NEW_ST);
     for (const n of all) NEWP[n] = (async () => {
       const ac = new AbortController(); let idle = 0, tot = 0;
-      // se cancela tras 60 s SIN recibir datos (o 240 s en total). Se cuentan latidos, no reloj: mientras se genera el terreno la página está ocupada y ese rato no cuenta
-      const to = setInterval(() => { if (++idle > 60 || ++tot > 240) ac.abort(); }, 1000);
+      // se cancela tras 25 s SIN recibir datos (o 120 s en total). Se cuentan latidos, no reloj: mientras se genera el terreno la página está ocupada y ese rato no cuenta
+      const to = setInterval(() => { if (++idle > 25 || ++tot > 120) ac.abort(); }, 1000);
       try {
         // el artefacto solo sirve ciertos tipos de archivo: los GLB van con extensión .wasm (son datos binarios, no se ejecutan)
         const r = await fetch('models/' + n + '.wasm', { signal: ac.signal });
@@ -6963,9 +6963,10 @@
     let f = key && FOOT[key];
     if (!f) {
       const tris = [], v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], gp = grp.position; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
-      grp.traverse(m => { if (!m.isMesh) return; const P = m.geometry.attributes.position, ix = m.geometry.index, n = ix ? ix.count : P.count;
+      const eat = m => { if (!m.isMesh) return; const P = m.geometry.attributes.position, ix = m.geometry.index, n = ix ? ix.count : P.count;
         for (let i = 0; i < n; i += 3) { let lo = 1e9; for (let k = 0; k < 3; k++) { v[k].fromBufferAttribute(P, ix ? ix.getX(i + k) : i + k).applyMatrix4(m.matrixWorld); lo = Math.min(lo, v[k].y - gp.y); }
-          if (lo > 4) continue; const t = v.map(q => [q.x - gp.x, q.z - gp.z]); tris.push(t); for (const q of t) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); } } });
+          if (lo > 4) continue; const t = v.map(q => [q.x - gp.x, q.z - gp.z]); tris.push(t); for (const q of t) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); } } };
+      grp.traverse(eat); if (grp.userData.foot) { const fm = grp.userData.foot; grp.add(fm); grp.updateMatrixWorld(true); eat(fm); grp.remove(fm); }   // estación v2 con instancias: su cuerpo no cuelga del grupo
       if (!tris.length) { x0 = z0 = -3; x1 = z1 = 3; }
       const bw = x1 - x0, bh = z1 - z0, s = 112 / Math.max(bw, bh, 1), M = 14, cw = Math.ceil(bw * s) + 2 * M, ch = Math.ceil(bh * s) + 2 * M;
       const c0 = document.createElement('canvas'); c0.width = cw; c0.height = ch; const cx = c0.getContext('2d');
@@ -7063,17 +7064,27 @@
       T: (k, R, r, y, sg = 32, rt = 6) => put(k, new THREE.TorusGeometry(R, r, rt, sg).rotateX(Math.PI / 2), 0, y, 0),
       S: (k, x, y, z, a, b, c) => put(k, new THREE.SphereGeometry(1, 12, 7), x, y, z, 0, 0, 0, a, b, c, 0.03),
       at: (x, y, z, rx, ry, rz, fn) => { st.push(cur); cur = cur.clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(E.set(rx, ry, rz)), new THREE.Vector3(1, 1, 1))); fn(); cur = st.pop(); },
-      flush: (M, into) => { for (const k in P) { const m = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(P[k]), M[k]); m.userData.nc = 1; into.add(m); } } };
+      flush: (M, into, one) => {
+        if (one) { const gs = [];   // modo lejano: todo en UNA malla (color de cada material en los vértices) = una llamada de dibujo por estación
+          for (const k in P) { const mg = THREE.BufferGeometryUtils.mergeBufferGeometries(P[k]), cl = mg.attributes.color, c = M[k].color; for (let i = 0; i < cl.count; i++) cl.setXYZ(i, cl.getX(i) * c.r, cl.getY(i) * c.g, cl.getZ(i) * c.b); gs.push(mg); }
+          const m = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(gs), v2Far()); m.userData.nc = 1; into.add(m); return; }
+        for (const k in P) { const m = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(P[k]), M[k]); m.userData.nc = 1; into.add(m); } } };
     return o;
   }
   // módulos de estación v2 (GLB de Blender): se indexan por módulo y material; cada estación los coloca con una matriz y los funde por material
+  // el GLB trae normales y colores cuantizados (bytes, a veces intercalados): se pasan a Float32 sueltos para poder fundirlos y moverlos
+  function v2Flat(g0) {
+    const g = new THREE.BufferGeometry(); if (g0.index) g.setIndex(g0.index.clone());
+    for (const n in g0.attributes) { const a = g0.attributes[n], f = new Float32Array(a.count * a.itemSize), ar = a.array, sc = !a.normalized ? 1 : ar instanceof Int8Array ? 1 / 127 : ar instanceof Uint8Array ? 1 / 255 : ar instanceof Int16Array ? 1 / 32767 : ar instanceof Uint16Array ? 1 / 65535 : 1;   // r128: getX devuelve el valor crudo, hay que desnormalizar a mano
+      for (let i = 0; i < a.count; i++) for (let k = 0; k < a.itemSize; k++) f[i * a.itemSize + k] = [a.getX, a.getY, a.getZ, a.getW][k].call(a, i) * sc; g.setAttribute(n, new THREE.BufferAttribute(f, a.itemSize)); }
+    return g; }
   let V2I;
   function v2Index() {
     if (V2I) return V2I;
     const root = NEW.lift_v2_est; if (!root) return null;
     const idx = {}; root.updateMatrixWorld(true);
     root.traverse(o => { if (!o.isMesh) return; const i = o.name.indexOf('__'); if (i < 0) return;
-      const mod = o.name.slice(0, i), kind = o.name.slice(i + 2).replace(/[._]?d+$/, ''), geo = o.geometry.clone().applyMatrix4(o.matrixWorld); (idx[mod] = idx[mod] || []).push({ kind, geo, gm: o.material }); });
+      const mod = o.name.slice(0, i), kind = o.name.slice(i + 2).replace(/[._]d+$/, ''), geo = v2Flat(o.geometry).applyMatrix4(o.matrixWorld); (idx[mod] = idx[mod] || []).push({ kind, geo, gm: o.material }); });
     return (V2I = Object.keys(idx).length ? idx : null);
   }
   const V2M = {};
@@ -7093,14 +7104,55 @@
     }
     styl.name = real.name = 'v2-' + kind; realCache.set(styl, real); return (V2M[key] = styl);
   }
-  const V2_TINT = { cn: 0xb3b4af, st: 0xa9b0b8, gr: 0x565d66, yl: 0xe3b53a, ac: 0xc4673a, wd: 0x8f6d49, sn: 0xf4f8fc };
+  const V2_TINT = { cn: 0xb3b4af, st: 0xa9b0b8, gr: 0x565d66, yl: 0xe3b53a, ac: 0xc4673a, wd: 0x8f6d49, sn: 0xf4f8fc, wh: 0xe3e5e1, sto: 0x9b968b };
   const V2_RUEDA = [[1.0, '10'], [1.95, '195'], [2.4, '24']];   // GLTFLoader quita los puntos de los nombres
+  const v2Far = () => { if (!V2M._far) { const styl = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }), real = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.85, metalness: 0.05 }); styl.name = real.name = 'v2-lejos'; realCache.set(styl, real); V2M._far = styl; } return V2M._far; };   // estación lejana: una malla con el color en los vértices
+  // estación v2 = UNA geometría fundida por acabado (alta y media definición), igual para todas las estaciones del mismo tipo: se dibuja con instancias compartidas (como las torres)
+  const V2C = {};
+  const V2_NOSH = { yl: 1, lit: 1, sk: 1, rb: 1, gl: 1, ac: 1 };
+  const V2_LO = { rb: 0x383b40, sk: 0xc9987a, lit: 0xffdca8, gl: 0x445766 };   // a media distancia (110-320 m) no se ven las texturas: una sola malla con el color de cada acabado en los vértices
+  function v2Comp(key, VP, type) {
+    if (V2C[key]) return V2C[key];
+    const c = { hi: {}, lo: {} }, all = [];
+    for (const lv of ['hi', 'lo']) {
+      const by = {}; for (const p of VP) for (const q of p[lv]) (by[q.kind] = by[q.kind] || []).push(q.geo.clone().applyMatrix4(p.m));
+      for (const k in by) { const mg = THREE.BufferGeometryUtils.mergeBufferGeometries(by[k]); if (!mg) { console.warn('estación v2: no se pudo fundir', k); continue; } c[lv][k] = mg; if (lv === 'lo') all.push(mg); }
+    }
+    const fg = all.length ? THREE.BufferGeometryUtils.mergeBufferGeometries(all.map(g => { const q = new THREE.BufferGeometry(); q.setAttribute('position', g.attributes.position); q.setIndex(g.index); return q; })) : null;
+    const one = []; for (const k in c.lo) { const g = c.lo[k].clone(), cl = g.attributes.color, hx = k === 'ac' ? ACC[type] : (V2_LO[k] != null ? V2_LO[k] : (V2_TINT[k] != null ? V2_TINT[k] : 0x999999)), cc = new THREE.Color(hx);
+      if (cl) for (let i = 0; i < cl.count; i++) cl.setXYZ(i, cl.getX(i) * cc.r, cl.getY(i) * cc.g, cl.getZ(i) * cc.b); else g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(0).map((_, i) => [cc.r, cc.g, cc.b][i % 3]), 3));
+      for (const n of Object.keys(g.attributes)) if (n !== 'position' && n !== 'normal' && n !== 'color') g.deleteAttribute(n); one.push(g); }
+    c.loOne = one.length ? THREE.BufferGeometryUtils.mergeBufferGeometries(one) : null;
+    c.foot = fg ? new THREE.Mesh(fg, new THREE.MeshBasicMaterial()) : null;   // solo para calcular la sombra de contacto
+    return (V2C[key] = c);
+  }
+  // todas las estaciones del dominio: un InstancedMesh por (tipo de estación, acabado, nivel de detalle); alto a menos de 110 m, medio hasta 320 m (más lejos: la malla sencilla del THREE.LOD de cada estación)
+  function stationsBuild(list, parent, reg) {
+    const grp = {};
+    for (const st of list) { const u = st.userData.v2; (grp[u.key] = grp[u.key] || { u, sts: [] }).sts.push(st); }
+    const sets = [];
+    for (const key in grp) {
+      const { u, sts } = grp[key], lv = { hi: [], lo: [] };
+      for (const l of ['hi', 'lo']) for (const k of (l === 'hi' ? Object.keys(u.comp.hi) : u.comp.loOne ? ['*'] : [])) {
+        const m = l === 'hi' ? v2Mat(k, u.type) : v2Far(), im = new THREE.InstancedMesh(l === 'hi' ? u.comp.hi[k] : u.comp.loOne, m, sts.length); im.frustumCulled = false; im.castShadow = l === 'hi' && !V2_NOSH[k]; im.receiveShadow = true; im.count = 0; im.visible = false; parent.add(im);   // las piezas pequeñas no proyectan sombra (ahorra llamadas en el pase de sombras)
+        if (reg) reg.push({ o: im, styl: m }); lv[l].push(im);
+      }
+      sets.push({ sts, lv });
+    }
+    const upd = () => { const q = camera.position;
+      for (const S of sets) { for (const l of ['hi', 'lo']) for (const im of S.lv[l]) im.count = 0;
+        for (const st of S.sts) { const e = st.matrixWorld.elements, dx = e[12] - q.x, dy = e[13] - q.y, dz = e[14] - q.z, d2 = dx * dx + dy * dy + dz * dz, l = d2 < 110 * 110 ? 'hi' : d2 < 320 * 320 ? 'lo' : null; if (!l) continue;
+          for (const im of S.lv[l]) im.setMatrixAt(im.count++, st.matrixWorld); }
+        for (const l of ['hi', 'lo']) for (const im of S.lv[l]) { im.instanceMatrix.needsUpdate = true; im.visible = im.count > 0; } } };
+    const S = { last: new THREE.Vector3(1e9, 0, 0), tick() { const q = camera.position; if (S.last.distanceToSquared(q) < 4) return; S.last.copy(q); upd(); } };
+    upd(); S.last.copy(camera.position); TW_SETS.push(S);
+  }
   function stNew(type, big, gap, H, opt) {
     const M = snMats(type), K = kit(), S = kit(), { B, C, T, S: Sn, at, put } = K, sol = [], nm = ((opt && opt.name) || '').toUpperCase(), W = gap + 1.8, Wd = 2 * W;
     const sq = (x, z, hw, hd) => sol.push({ x, z, hw, hd });
     // módulos v2 (si cargaron): vm() coloca un módulo (y su versión _lo para media distancia) con posición, giro Y, escala y giro X; si no existe devuelve false y se dibuja la forma de siempre
     const V2 = v2Index(), VP = V2 ? [] : null, vm = (name, x = 0, y = 0, z = 0, ry = 0, sx = 1, sy = 1, sz = 1, rx = 0) => {
-      const hi = V2 && V2[name]; if (!hi) return false;
+      const hi = V2 && (V2[name] || V2[name + '_lo']); if (!hi) return false;
       VP.push({ hi, lo: V2[name + '_lo'] || hi, m: new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, 0, 'YXZ')), new THREE.Vector3(sx, sy, sz)) }); return true; };
     const wheel = (R, y, rx = 0, z = 0) => { const rv = V2 && V2_RUEDA.find(q => Math.abs(q[0] - R) < 0.06); if (rv && vm('rueda' + rv[1], 0, y, z, 0, 1, 1, 1, rx)) return; at(0, y, z, rx, 0, 0, () => {   // rueda horizontal: llanta con goma, canal, aro, 6 diámetros de radios, cubo con tapa y pernos
       T('rb', R, 0.17, 0, 48, 8); T('st', R - 0.22, 0.05, -0.08, 40); T('st', R * 0.5, 0.045, -0.04, 28);
@@ -7127,11 +7179,11 @@
     }); };
     // andén común (fijas, desembragables, góndola): losa que se hunde bajo la nieve (sin flotar), rampa de entrada, líneas de embarque, barandas, luces, nieve en montículos
     const deckV = (z0, z1, w2, rails) => {   // andén v2: losa con rampa y marcas, barandas, postes de luz y montones de nieve
-      const nm = [['f', 3.75, -5.15, 14], ['d', 4.15, -5.55, 14], ['g', 5.8, -9.7, 18]].find(q => Math.abs(q[1] - w2) < 0.06 && Math.abs(q[2] - z0) < 0.06 && q[3] === z1);
+      const nm = [['f', 3.75, -5.15, 14], ['d', 4.15, -5.55, 14], ['g', 5.8, -9.7, 18], ['p', 2.6, -2.5, 10]].find(q => Math.abs(q[1] - w2) < 0.06 && Math.abs(q[2] - z0) < 0.06 && q[3] === z1);
       if (!nm || !vm('anden' + nm[0])) return false;
       for (const s of [-1, 1]) {
-        if (rails) { for (let z = 4; z < z1 - 0.1; z += 2.5) vm('baranda', s * (w2 - 0.1), 0, z); vm('barandaf', s * (w2 - 0.1), 0, z1); }
-        for (const z of [6, 11]) vm('poste', s * (w2 - 0.1), 0, z, s > 0 ? 0 : Math.PI);
+        if (rails) { for (let z = nm[0] === 'p' ? 1 : 4; z < z1 - 0.1; z += 2.5) vm('baranda', s * (w2 - 0.1), 0, z); vm('barandaf', s * (w2 - 0.1), 0, z1); }
+        for (const z of nm[0] === 'p' ? [9.5] : [6, 11]) vm('poste', s * (w2 - 0.1), 0, z, s > 0 ? 0 : Math.PI);
       }
       for (let i = 0; i < 7; i++) { const s = i % 2 ? 1 : -1; vm('monton' + (i % 3), s * (w2 + 0.2 + hs(i, 1, 2) * 0.3), 0, z0 + 1 + hs(i, 2, 3) * (z1 - z0 - 2), hs(i, 7, 1) * 3.14, 0.7 + hs(i, 4, 1) * 0.6, 0.8 + hs(i, 5, 1) * 0.4, 0.8 + hs(i, 6, 2) * 0.8); }
       return true; };
@@ -7144,20 +7196,22 @@
       for (let i = 0; i < 7; i++) { const s = i % 2 ? 1 : -1; Sn('sn', s * (w2 + 0.2 + hs(i, 1, 2) * 0.3), 0.0, z0 + 1 + hs(i, 2, 3) * (L - 2), 0.5 + hs(i, 4, 1) * 0.5, 0.22 + hs(i, 5, 1) * 0.12, 0.9 + hs(i, 6, 2) * 0.9); }
       // plaquetas de embarque en las barandas, legibles desde el andén
       for (const s of [-1, 1]) at(s * (w2 - 0.14), 1.55, 3.4, 0, -s * Math.PI / 2, 0, () => { put('plq', new THREE.PlaneGeometry(1.0, 0.16), 0, 0, 0); }); };
-    const gantry = (zz, y) => { const pv = V2 && (Math.abs(Wd - 7.5) < 0.1 ? 'porticof' : Math.abs(Wd - 8.3) < 0.1 ? 'porticod' : null); if (pv && vm(pv, 0, 0, zz)) return; for (const s of [-1, 1]) C('st', 0.08, 0.1, y + 0.45, s * W, (y + 0.45) / 2, zz, 8); B('st', Wd + 0.3, 0.09, 0.09, 0, y + 0.47, zz, 0, 0.02); };
+    const gantry = (zz, y) => { const pv = V2 && (Math.abs(Wd - 7.5) < 0.1 ? 'porticof' : Math.abs(Wd - 8.3) < 0.1 ? 'porticod' : Math.abs(Wd - 5.6) < 0.1 ? 'porticop' : null); if (pv && vm(pv, 0, 0, zz)) return; for (const s of [-1, 1]) C('st', 0.08, 0.1, y + 0.45, s * W, (y + 0.45) / 2, zz, 8); B('st', Wd + 0.3, 0.09, 0.09, 0, y + 0.47, zz, 0, 0.02); };
     const full = new THREE.Group(), simple = new THREE.Group(), sg = new THREE.Group(), ac = ACC[type], sh = 0.0;
-    const signAt = (w, h, x, y, z, ry) => { for (const f of [0, 1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), txMat(nm, ac)); m.position.set(x, y, z); m.rotation.y = ry + (f ? Math.PI : 0); m.translateZ(0.05); m.userData.nc = 1; sg.add(m); } };
+    const signAt = (w, h, x, y, z, ry) => { const gs = []; for (const f of [0, 1]) { const o = new THREE.Object3D(); o.position.set(x, y, z); o.rotation.y = ry + (f ? Math.PI : 0); o.translateZ(0.05); o.updateMatrix(); gs.push(new THREE.PlaneGeometry(w, h).applyMatrix4(o.matrix)); }   // las dos caras en una sola malla
+      const m = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(gs), txMat(nm, ac)); m.userData.nc = 1; sg.add(m); };
     const hasPlq = () => { const m = STM.plq || (STM.plq = new THREE.MeshBasicMaterial({ map: bannerTex(256, 40, (c, w, h) => { c.fillStyle = '#2d3641'; c.fillRect(0, 0, w, h); c.fillStyle = '#e3b53a'; c.fillRect(0, h - 5, w, 5); c.fillStyle = '#f3f4ef'; c.font = '800 28px "Barlow Condensed", Arial Narrow, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('EMBARQUE', w / 2, h / 2 - 2); }), side: THREE.DoubleSide })); M.plq = m; };
     hasPlq();
     if (type === 'fixed') {
       const by = big ? 0.7 : 0, Hc = H - 0.3 - by;
       deck(-gap - 3.2, 14, W); gantry(-gap - 3.0, 3.0); signAt(Wd - 0.4, (Wd - 0.4) / 6.4, 0, 3.0, -gap - 3.0, 0);
       if (!(V2 && vm('col', 0, by, 0, 0, 1, (H - 0.25 - by) / 3, 1))) { B('cn', 1.4, 0.4, 1.4, 0, by + 0.05, 0, 0, 0.05); C('cn', 0.34, 0.47, Hc, 0, by + 0.25 + Hc / 2, 0, 16); C('st', 0.56, 0.56, 0.12, 0, H - 0.26, 0, 16); B('ac', 0.9, 0.12, 0.9, 0, by + 0.6, 0, 0, 0.03); }
-      wheel(gap, H); ladder(0, -0.5, H - 0.9); catwalk(H - 0.85, -0.5); sq(0, 0, 0.5, 0.5);
-      if (!big) {   // motriz: reductor bajo el cubo, motor con rejillas sobre pedestal, correas
+      wheel(gap, H); if (!V2) { ladder(0, -0.5, H - 0.9); catwalk(H - 0.85, -0.5); } sq(0, 0, 0.5, 0.5);
+      if (!big && V2 && vm('motf')) sq(0, -2.4, 0.8, 1.0);
+      else if (!big) {   // motriz: reductor bajo el cubo, motor con rejillas sobre pedestal, correas
         C('gr', 0.52, 0.52, 0.55, 0, H - 0.65, 0, 16); C('st', 0.12, 0.12, 1.2, 0, H - 0.65, -0.9, 10, Math.PI / 2); B('cn', 1.5, H - 1.8, 1.9, 0, (H - 1.8) / 2, -2.4, 0, 0.05); B('gr', 1.6, 1.15, 2.0, 0, H - 1.2, -2.4, 0, 0.1);
         for (let i = 0; i < 6; i++) for (const s of [-1, 1]) B('st', 0.04, 0.05, 1.3, s * 0.82, H - 1.55 + i * 0.13, -2.4, 0, 0.01); B('ac', 1.64, 0.14, 2.04, 0, H - 0.78, -2.4, 0, 0.03); sq(0, -2.4, 0.8, 1.0);
-      } else at(-(W + 1.5), 0, 0, 0, 0, 0, () => {   // retorno: carro tensor sobre vigas con contrapeso de hormigón (a un costado: no estorba la entrada)
+      } else if (!(V2 && vm('retf', -(W + 1.5), 0, 0))) at(-(W + 1.5), 0, 0, 0, 0, 0, () => {   // retorno: carro tensor sobre vigas con contrapeso de hormigón (a un costado: no estorba la entrada)
         for (const s of [-1, 1]) B('st', 0.2, 0.25, 7.6, s * 0.6, 0.55, -4.3, 0, 0.03); for (const z of [-1.5, -4.5, -7.5]) for (const s of [-1, 1]) B('cn', 0.38, 0.5, 0.38, s * 0.6, 0.25, z, 0, 0.04);
         B('gr', 1.6, 0.22, 1.5, 0, 0.55 + 0.2, 0, 0, 0.04); C('st', 0.28, 0.28, 0.14, 0, 2.0, -8.0, 16, 0, Math.PI / 2); B('st', 0.1, 2.1, 0.1, 0, 1.0, -8.0, 0, 0.02); C('rb', 0.03, 0.03, 8, 0, 2.2, -4.0, 6, Math.PI / 2); B('cn', 1.1, 1.5, 1.1, 0, 0.8, -8.0, 0, 0.06);
       });
@@ -7166,21 +7220,25 @@
     } else if (type === 'detach') {
       const y0 = H + 0.75, y1 = H + 2.35, b = 0.12, Xc = gap + 1.55, Ws = 2 * Xc + 0.6;
       deck(-gap - 3.6, 14, W + 0.4); gantry(-gap - 3.5, 3.0); signAt(Wd - 0.4, (Wd - 0.4) / 6.4, 0, 3.0, -gap - 3.5, 0);
+      if (V2 && vm('termd')) { for (const sx of [-1, 1]) for (const z of [4.6, 7.0, 9.4, 11.8]) sq(sx * 3.5, z, 0.35, 0.35); } else {   // terminal v2: carcasa cerrada + salón con vigas, ventanales y puertas
       const s = new THREE.Shape(); s.moveTo(-2.6, y0); s.lineTo(11.5, y0); s.quadraticCurveTo(12.9, y0, 12.9, y0 + 0.5); s.lineTo(11.4, y1 - 0.1); s.quadraticCurveTo(11.1, y1, 10.7, y1); s.lineTo(-1.2, y1); s.quadraticCurveTo(-3.6, y1, -3.6, y0 + 0.9); s.quadraticCurveTo(-3.6, y0, -2.6, y0);
       const eg = new THREE.ExtrudeGeometry(s, { depth: Ws - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 2, curveSegments: 8 }); eg.translate(0, 0, -(Ws - 2 * b) / 2); eg.rotateY(-Math.PI / 2); put('wh', eg, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0.05);
       B('gl', Ws + 0.08, 0.55, 11.4, 0, H + 1.5, 4.2, 0, 0.05); B('ac', Ws + 0.1, 0.16, 12.2, 0, y0 + 0.2, 4.6, 0, 0.03);
       for (let z = -0.5; z < 10.6; z += 1.6) B('gr', Ws - 0.5, 0.03, 0.05, 0, y1 + b + 0.01, z, 0, 0.01);
       Sn('sn', 0, y1 + b - 0.04, 4.6, Ws / 2 * 0.9, 0.26, 6.2);
       for (const sx of [-1, 1]) { B('st', 0.12, 0.16, 13.4, sx * gap, H + 0.5, 4.8, 0, 0.02); for (const z of [-1.6, 6.5]) { C('cn', 0.28, 0.34, y0, sx * Xc, y0 / 2, z, 14); B('gr', 0.7, 0.14, 0.7, sx * Xc, y0 + 0.07, z, 0, 0.03); sq(sx * Xc, z, 0.34, 0.34); } }
-      for (const z of [-1.6, 6.5]) B('gr', Ws - 0.2, 0.28, 0.3, 0, y0 - 0.14, z, 0, 0.04);
+      for (const z of [-1.6, 6.5]) B('gr', Ws - 0.2, 0.28, 0.3, 0, y0 - 0.14, z, 0, 0.04); }
       wheel(gap, H); if (!(V2 && vm('col', 0, 0, 0, 0, 1, (H - 0.25) / 3, 1))) { C('cn', 0.3, 0.4, H - 0.3, 0, (H - 0.3) / 2, 0, 14); B('cn', 1.2, 0.3, 1.2, 0, 0.1, 0, 0, 0.04); } sq(0, 0, 0.45, 0.45);
-      if (!big) { B('cn', 2.2, 1.4, 2.6, 0, 0.7, -6.2, 0, 0.06); B('gr', 2.0, 1.1, 2.4, 0, 1.9, -6.2, 0, 0.1); for (let i = 0; i < 5; i++) for (const sx of [-1, 1]) B('st', 0.04, 0.05, 1.5, sx * 1.02, 1.55 + i * 0.13, -6.2, 0, 0.01); B('ac', 2.04, 0.14, 2.44, 0, 2.3, -6.2, 0, 0.03); sq(0, -6.2, 1.1, 1.3); }
-      else at(-(W + 2.0), 0, 0, 0, 0, 0, () => { for (const sx of [-1, 1]) B('st', 0.2, 0.25, 6, sx * 0.6, 0.45, -7.4, 0, 0.03); B('gr', 1.6, 0.22, 1.5, 0, 0.3, -4.5, 0, 0.04); B('cn', 1.1, 1.5, 1.1, 0, 0.8, -10.2, 0, 0.06); });
+      if (!big && V2 && vm('motd')) sq(0, -6.2, 1.1, 1.3);
+      else if (!big) { B('cn', 2.2, 1.4, 2.6, 0, 0.7, -6.2, 0, 0.06); B('gr', 2.0, 1.1, 2.4, 0, 1.9, -6.2, 0, 0.1); for (let i = 0; i < 5; i++) for (const sx of [-1, 1]) B('st', 0.04, 0.05, 1.5, sx * 1.02, 1.55 + i * 0.13, -6.2, 0, 0.01); B('ac', 2.04, 0.14, 2.44, 0, 2.3, -6.2, 0, 0.03); sq(0, -6.2, 1.1, 1.3); }
+      else if (!(V2 && vm('retd', -(W + 2.0), 0, 0))) at(-(W + 2.0), 0, 0, 0, 0, 0, () => { for (const sx of [-1, 1]) B('st', 0.2, 0.25, 6, sx * 0.6, 0.45, -7.4, 0, 0.03); B('gr', 1.6, 0.22, 1.5, 0, 0.3, -4.5, 0, 0.04); B('cn', 1.1, 1.5, 1.1, 0, 0.8, -10.2, 0, 0.06); });
       hut(W + 3.1, 2, -Math.PI / 2); sq(W + 3.1, 2, 1.4, 1.3);
       S.B('wh', Ws, 1.6, 16, 0, H + 1.55, 4.7); for (const sx of [-1, 1]) for (const z of [-1.6, 6.5]) S.C('cn', 0.3, 0.3, y0, sx * Xc, y0 / 2, z);
     } else if (type === 'gondola') {
       const Wb = 5.5, z0 = -6.5, z1 = 8.5, Eh = 5.0, Rh = 7.4, a = Math.atan((Rh - Eh) / Wb), L = z1 - z0, zc = (z0 + z1) / 2, ex = Wb + 0.7, sl = Math.hypot(ex, Rh - (Eh - ex * Math.tan(a)));
-      deck(-gap - 1.2 + z0 + 0.4, 18, Wb + 0.3, false); B('cn', 2 * Wb, 3.0, L, 0, 0.18 - 1.5, zc, 0, 0.03);
+      deck(-gap - 1.2 + z0 + 0.4, 18, Wb + 0.3, false);
+      if (V2 && vm('termg')) { for (const sx of [-1, 1]) for (let z = z0; z <= z1 + 0.1; z += 5) sq(sx * Wb, z, 0.4, 0.4); } else {   // edificio v2: zócalo de piedra, paredes de tabla, ventanales y puertas
+      B('cn', 2 * Wb, 3.0, L, 0, 0.18 - 1.5, zc, 0, 0.03);
       for (const sx of [-1, 1]) { B('sto', 0.6, 3.0, L, sx * Wb, 1.15 - 1.5, zc, 0, 0.06); for (let z = z0; z <= z1 + 0.1; z += 5) { B('wd', 0.42, Eh, 0.42, sx * Wb, Eh / 2, z, 0, 0.04); B('sto', 0.8, 3.0, 0.8, sx * Wb, 1.5 - 1.5, z, 0, 0.08); sq(sx * Wb, z, 0.4, 0.4); }
         B('wd', 0.4, 0.4, L + 0.6, sx * Wb, Eh + 0.1, zc, 0, 0.04);
         for (let z = z0 + 2.5; z < z1 - 1; z += 5) { B('st', 0.07, 3.0, 1.2, sx * Wb, 2.75, z, 0, 0.02); B('gl', 0.05, 2.8, 1.05, sx * Wb, 2.75, z, 0, 0.02); }
@@ -7193,40 +7251,40 @@
       const gy = new THREE.Shape(); gy.moveTo(-Wb, Eh); gy.lineTo(Wb, Eh); gy.lineTo(0, Rh); gy.lineTo(-Wb, Eh); put('wd', new THREE.ExtrudeGeometry(gy, { depth: 0.2, bevelEnabled: false }), 0, 0.1, z1 + 0.1);
       B('gl', 4.4, 1.6, 0.06, 0, Eh + 1.2, z1 + 0.34, 0, 0.02);
       for (let i = 0; i < 9; i++) put('sn', new THREE.ConeGeometry(0.035, 0.2 + hs(i, 8, 1) * 0.5, 5).rotateX(Math.PI), -Wb - 0.3 + i * (2 * Wb + 0.6) / 8, Eh - 0.3, z1 + 0.5);
-      for (const s of [-1, 1]) { B('lit', 0.3, 0.12, 0.2, s * 2.4, Eh - 0.35, z1 + 0.2, 0, 0.02); }
+      for (const s of [-1, 1]) { B('lit', 0.3, 0.12, 0.2, s * 2.4, Eh - 0.35, z1 + 0.2, 0, 0.02); } }
       wheel(gap, H); if (!(V2 && vm('col', 0, 0, 0, 0, 1, (H - 0.25) / 3, 1))) { C('cn', 0.34, 0.44, H - 0.3, 0, (H - 0.3) / 2, 0, 16); B('cn', 1.3, 0.3, 1.3, 0, 0.2, 0, 0, 0.05); } sq(0, 0, 0.5, 0.5);
       for (let z = -3; z <= 7; z += 2) for (const sx of [-1, 1]) B('st', 0.1, 0.12, 1.6, sx * gap, H + 0.95, z, 0, 0.015);
-      if (!big) { B('gr', 1.8, 1.2, 2.2, 0, 0.7, -4.2, 0, 0.08); B('ac', 1.84, 0.14, 2.24, 0, 1.0, -4.2, 0, 0.03); }
+      if (!big && !(V2 && vm('motg'))) { B('gr', 1.8, 1.2, 2.2, 0, 0.7, -4.2, 0, 0.08); B('ac', 1.84, 0.14, 2.24, 0, 1.0, -4.2, 0, 0.03); }
       hut(Wb + 3.0, 2.5, -Math.PI / 2); sq(Wb + 3.0, 2.5, 1.4, 1.3);
       signAt(5.0, 0.78, 0, Eh + 1.2, z1 + 0.42, 0);
       S.B('sto', 2 * Wb, 1.2, L, 0, 0.6, zc); S.B('wd', 2 * Wb, Eh - 1.1, L, 0, 1.2 + (Eh - 1.1) / 2, zc); S.B('gr', 2 * Wb + 1.4, 2.4, L + 1.4, 0, Eh + 0.9, zc);
     } else {   // arrastre: torre esbelta con polea inclinada, caseta pequeña, tensor y contrapeso en la base, motor en la cima
       const hh = H + 0.3;
+      if (!(V2 && vm('ptorre'))) {
       for (const s of [-1, 1]) C('st', 0.08, 0.11, hh, s * 0.5, hh / 2, -1.5, 10, 0, -s * 0.045);
       for (let y = 0.7; y < hh - 0.8; y += 1.1) { const w = 1.0 - 0.05 * y / hh; B('st', 0.04, 1.25, 0.04, 0, y + 0.55, -1.5, 0, 0.01, 0, 0.7); B('st', 0.04, 1.25, 0.04, 0, y + 0.55, -1.5, 0, 0.01, 0, -0.7); B('st', w, 0.045, 0.045, 0, y + 1.1, -1.5, 0, 0.01); }
-      B('cn', 1.5, 0.35, 0.9, 0, 0.1, -1.5, 0, 0.04); B('gr', 1.5, 0.12, 1.6, 0, H - 0.25, -0.9, 0, 0.03); B('ac', 1.4, 0.1, 0.1, 0, H - 0.12, -1.55, 0, 0.02); B('st', 0.16, 0.16, 1.5, 0, H - 0.3, -0.75, 0, 0.02);
+      B('cn', 1.5, 0.35, 0.9, 0, 0.1, -1.5, 0, 0.04); B('gr', 1.5, 0.12, 1.6, 0, H - 0.25, -0.9, 0, 0.03); B('ac', 1.4, 0.1, 0.1, 0, H - 0.12, -1.55, 0, 0.02); B('st', 0.16, 0.16, 1.5, 0, H - 0.3, -0.75, 0, 0.02); }
       wheel(gap, H, -0.14, 0); sq(0, -1.5, 0.8, 0.5);
       if (!big) { B('gr', 1.3, 1.0, 1.4, 0, 0.55, -3.3, 0, 0.08); B('ac', 1.34, 0.12, 1.44, 0, 0.8, -3.3, 0, 0.03); sq(0, -3.3, 0.7, 0.75); }
       else { for (const s of [-1, 1]) B('st', 0.16, 0.2, 6, s * (gap + 0.25), 0.5, -4.6, 0, 0.02); for (const z of [-1.5, -4.5, -7.5]) for (const s of [-1, 1]) B('cn', 0.3, 0.45, 0.3, s * (gap + 0.25), 0.22, z, 0, 0.03); B('cn', 0.8, 1.2, 0.8, -(gap + 1.6), 0.6, -4.6, 0, 0.06); }
       hut(gap + 3.4, -1.0, -Math.PI / 2, 2.2, 2.0, 2.3); sq(gap + 3.4, -1.0, 1.2, 1.1);
-      // sin andén de losa: se esquía hasta la caseta; sendero con barandas cortas, luces y plaquetas
-      for (const s of [-1, 1]) { for (let z = 1; z <= 9; z += 2) B('st', 0.05, 0.95, 0.05, s * (gap + 1.6), 0.5, z, 0, 0.01); B('st', 0.04, 0.04, 8, s * (gap + 1.6), 0.95, 5, 0, 0.01); C('gr', 0.05, 0.07, 3.0, s * (gap + 1.6), 1.5, 9.5, 8); B('gr', 0.4, 0.09, 0.26, s * (gap + 1.4), 3.0, 9.5, 0, 0.02); B('lit', 0.34, 0.03, 0.2, s * (gap + 1.4), 2.95, 9.5, 0, 0.01); at(s * (gap + 1.58), 1.5, 3.4, 0, -s * Math.PI / 2, 0, () => put('plq', new THREE.PlaneGeometry(0.9, 0.14))); }
-      for (let i = 0; i < 5; i++) { const s = i % 2 ? 1 : -1; Sn('sn', s * (gap + 1.9 + hs(i, 1, 2) * 0.3), 0, -1 + hs(i, 2, 3) * 8, 0.5 + hs(i, 4, 1) * 0.4, 0.22, 0.8 + hs(i, 6, 2) * 0.8); }
+      // andén corto v2 (losa, barandas, luces) y pórtico; sin v2: sendero con barandas cortas, luces y plaquetas
+      const pv2 = V2 && deckV(-2.5, 10, 2.6, true);
+      if (pv2) { gantry(-2.3, 3.0); for (const s of [-1, 1]) at(s * (2.6 - 0.14), 1.55, 3.4, 0, -s * Math.PI / 2, 0, () => { put('plq', new THREE.PlaneGeometry(1.0, 0.16), 0, 0, 0); }); }
+      else for (const s of [-1, 1]) { for (let z = 1; z <= 9; z += 2) B('st', 0.05, 0.95, 0.05, s * (gap + 1.6), 0.5, z, 0, 0.01); B('st', 0.04, 0.04, 8, s * (gap + 1.6), 0.95, 5, 0, 0.01); C('gr', 0.05, 0.07, 3.0, s * (gap + 1.6), 1.5, 9.5, 8); B('gr', 0.4, 0.09, 0.26, s * (gap + 1.4), 3.0, 9.5, 0, 0.02); B('lit', 0.34, 0.03, 0.2, s * (gap + 1.4), 2.95, 9.5, 0, 0.01); at(s * (gap + 1.58), 1.5, 3.4, 0, -s * Math.PI / 2, 0, () => put('plq', new THREE.PlaneGeometry(0.9, 0.14))); }
+      if (!pv2) for (let i = 0; i < 5; i++) { const s = i % 2 ? 1 : -1; Sn('sn', s * (gap + 1.9 + hs(i, 1, 2) * 0.3), 0, -1 + hs(i, 2, 3) * 8, 0.5 + hs(i, 4, 1) * 0.4, 0.22, 0.8 + hs(i, 6, 2) * 0.8); }
       for (const s of [-1, 1]) C('st', 0.05, 0.06, 2.8, s * (gap + 1.6), 1.4, -1.5, 8);
       signAt(2.2, 0.34, -(gap + 1.6), 2.9, -1.5, Math.PI / 2 + 0.0);
       S.C('st', 0.14, 0.14, hh, 0, hh / 2, -1.5, 6); S.C('rb', gap, gap, 0.25, 0, H, 0, 10);
     }
-    K.flush(M, full); S.flush(M, simple);
-    let mid = null;
-    if (VP && VP.length) {   // tres niveles: v2 completo (0 m), v2 simple (>110 m: ruedas, columna y caseta con menos polígonos) y la forma sencilla de siempre (>320 m)
-      mid = new THREE.Group(); full.children.forEach(c => mid.add(c.clone()));
-      for (const [lv, grp] of [['hi', full], ['lo', mid]]) {
-        const by = {}; for (const p of VP) for (const q of p[lv]) (by[q.kind] = by[q.kind] || []).push(q.geo.clone().applyMatrix4(p.m));
-        for (const k in by) { const mg = THREE.BufferGeometryUtils.mergeBufferGeometries(by[k]); if (!mg) { console.warn('estación v2: no se pudo fundir', k); continue; } const m = new THREE.Mesh(mg, v2Mat(k, type)); m.userData.nc = 1; grp.add(m); }
-      }
+    K.flush(M, full); S.flush(M, simple, true);
+    let mid = null, v2u = null;
+    if (VP && VP.length) {   // v2: el cuerpo de la estación no se dibuja aquí sino con instancias compartidas (stationsBuild); el grupo conserva carteles y lo que no tiene módulo
+      const key = type + '|' + big + '|' + H + '|' + gap, comp = v2Comp(key, VP, type);
+      v2u = { key, type, comp }; mid = new THREE.Group();   // nivel medio: solo los carteles (el cuerpo va en instancias)
     }
     full.add(sg); if (mid) mid.add(sg.clone());
-    const lod = new THREE.LOD(); lod.addLevel(full, 0); if (mid) lod.addLevel(mid, 110); lod.addLevel(simple, 320); const g = new THREE.Group(); g.add(lod); g.userData.sol = sol; return g;
+    const lod = new THREE.LOD(); lod.addLevel(full, 0); if (mid) lod.addLevel(mid, 110); lod.addLevel(simple, 320); const g = new THREE.Group(); g.add(lod); g.userData.sol = sol; if (v2u) { g.userData.v2 = v2u; g.userData.foot = v2u.comp.foot; } return g;
   }
 
   function domStation(type, big, gap, hgt, opt) {
@@ -7810,7 +7868,7 @@
     await vnYield('real: rocas');
     // ---- andariveles: estaciones, torres, cable y vehículos
     const solid = (x, z, ex, ez, q) => { for (let i = Math.floor((x - ex) / 20); i <= Math.floor((x + ex) / 20); i++) for (let j = Math.floor((z - ez) / 20); j <= Math.floor((z + ez) / 20); j++) { const kk = j * 10000 + i; if (!DOM.rocks.has(kk)) DOM.rocks.set(kk, []); DOM.rocks.get(kk).push(q); } };   // obstáculos en la misma rejilla de 20 m que las rocas
-    const twAll = [];
+    const twAll = [], stAll = [];
     for (const L of lifts) {
       const type = L.type, T = L.T.slice(), real0 = L.l.len === 1630 && type === 'percha', gap = type === 'gondola' ? 2.4 : type === 'percha' ? 1.0 : 1.95, hgt = type === 'gondola' ? 13 : type === 'percha' ? 5.2 : 9.5;
       const hE = ST_NEW && !real0 ? ({ fixed: 3.75, detach: 3.75, gondola: 3.15 }[type] || hgt) : (HEND[type] || hgt);   // Nuevas: el asiento sale a ~0,55 m de la nieve del andén
@@ -7888,7 +7946,7 @@
             if (o.geometry.type !== 'BoxGeometry' && o.geometry.type !== 'CylinderGeometry' && o.geometry.type !== 'TorusGeometry') model = true; });
           if (model) solid(pp.x, pp.z, 0, 0, { x: pp.x, z: pp.z, s: 0.22 / 1.1 }); }   // y el mástil de la rueda propia
         st.position.set(pp.x, y - 0.2, pp.z); st.rotation.y = yaw;
-        st.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; DOM.mats.push({ o, styl: o.material }); } }); DOM.group.add(st);
+        st.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; DOM.mats.push({ o, styl: o.material }); } }); DOM.group.add(st); if (st.userData.v2) { st.updateMatrixWorld(true); stAll.push(st); }
         { const cs = contactShadow(st, yaw, 1.0, type + big); DOM.group.add(cs); DOM.mats.push({ o: cs, styl: cs.material }); }
       }
       if (L.shop) { const h = shopHouse(L.shop); h.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; DOM.mats.push({ o, styl: o.material }); } }); DOM.group.add(h);
@@ -7911,6 +7969,7 @@
       await vnTick();
     }
     if (twAll.length) towersBuild(twAll, DOM.group, DOM.mats);
+    if (stAll.length) stationsBuild(stAll, DOM.group, DOM.mats);
     await vnYield('real: andariveles');
     // ---- grafo para la guía de ruta: nodos = pistas (0..R-1) y andariveles (R..R+L-1)
     {
