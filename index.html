@@ -777,9 +777,10 @@
   const NEW = {}, NEWP = {};
   const NEW_CRIT = ['car_gondola_roja', 'car_silla', 'car_arrastre'];
   const ST_NEW = (() => { try { return localStorage.getItem('skiSt') !== 'old'; } catch (e) { return true; } })();   // estaciones propias (Nuevas) o modelos GLB (Clásicas); se aplica al recargar
+  const NEW_LIFT = ['lift_v2_veh', 'lift_v2_veh_lod'];   // vehículos de andarivel hechos en Blender (alta y baja definición); si no cargan se usan las formas de siempre
   const NEW_ST = ['st_gondola_base', 'st_gondola_llegada', 'st_desemb_base', 'st_desemb_llegada', 'st_silla_fija_base', 'st_silla_fija_llegada', 'st_arrastre_base', 'st_arrastre_llegada'];
   if (THREE.GLTFLoader && /^https?:/.test(location.protocol)) {
-    const ld = new THREE.GLTFLoader(), all = NEW_CRIT.concat(ST_NEW ? [] : NEW_ST);
+    const ld = new THREE.GLTFLoader(), all = NEW_CRIT.concat(NEW_LIFT, ST_NEW ? [] : NEW_ST);
     for (const n of all) NEWP[n] = (async () => {
       const ac = new AbortController(); let idle = 0, tot = 0;
       // se cancela tras 25 s SIN recibir datos (o 120 s en total). Se cuentan latidos, no reloj: mientras se genera el terreno la página está ocupada y ese rato no cuenta
@@ -2670,7 +2671,7 @@
     }
   }
 
-  await newWait(NEW_CRIT);   // el esquiador y los vehículos (los demás modelos grandes siguen bajando)
+  await newWait(NEW_CRIT.concat(NEW_LIFT));   // el esquiador y los vehículos (los demás modelos grandes siguen bajando)
   await vnYield("esquiador ----------");
   // ---------- esquiador ----------
   const skier = new THREE.Group();
@@ -4796,7 +4797,32 @@
     }
     CARX[key] = out; return wrap(out);
   }
+  // vehículos v2 (Blender): cada tipo trae malla de alta definición y otra simplificada (LOD por distancia en los bucles de updateLift / domLifts / góndola)
+  function liftV2(type, seats) {
+    const hi = NEW.lift_v2_veh, lo = NEW.lift_v2_veh_lod; if (!hi) return null;
+    const pre = type === 'fixed' ? 'fija' + seats : type === 'detach' ? 'desemb' + seats : type;
+    const grab = (root, p) => { const out = new Map(); root.traverse(o => { if (o.isMesh && o.name.indexOf(p + '__') === 0) out.set(o.name.slice(p.length + 2), o.geometry); }); return out; };
+    const H = grab(hi, pre); if (!H.size) return null;
+    const Lw = lo ? grab(lo, pre) : new Map();
+    return [...H].map(([nm, geo]) => {
+      let kind = nm, pm; const mm = /^(fix|bar|plat)_(.*)$/.exec(nm); if (mm) { pm = mm[1]; kind = mm[2]; }
+      const color = kind === 'metal' ? 0xa3acb6 : kind === 'dark' ? 0x252c36 : kind === 'glass' ? 0x3c5068 : kind === 'fabric' ? (type === 'detach' ? 0x232a38 : 0x3a4250) : CAR_COL[type === 'fixed' ? 'fixed' : type];
+      return { geo, geoLo: Lw.get(nm), color, kind, pm };
+    });
+  }
+  // malla alta + malla baja de cada pieza; lodBegin / lodPut / lodEnd reparten cada instancia según la distancia a la cámara
+  const LOD_D2 = 70 * 70;
+  function lodMesh(p, mat, N, parent) {
+    const im = new THREE.InstancedMesh(p.geo, mat, N); im.userData.pm = p.pm; im.frustumCulled = false; im.castShadow = true; parent.add(im);
+    if (p.geoLo) { const lo = new THREE.InstancedMesh(p.geoLo, mat, N); lo.frustumCulled = false; lo.castShadow = true; parent.add(lo); im.userData.lo = lo; }
+    return im;
+  }
+  const lodNear = (x, y, z) => { const q = camera.position, dx = x - q.x, dy = y - q.y, dz = z - q.z; return dx * dx + dy * dy + dz * dz < LOD_D2; };
+  function lodBegin(ms) { for (const m of ms) { m.userData.nh = 0; if (m.userData.lo) m.userData.lo.userData.nh = 0; } }
+  function lodPut(m, mat, near) { const t = (near || !m.userData.lo) ? m : m.userData.lo; t.setMatrixAt(t.userData.nh++, mat); }
+  function lodEnd(ms) { for (const m of ms) for (const t of m.userData.lo ? [m, m.userData.lo] : [m]) { t.count = t.userData.nh; t.instanceMatrix.needsUpdate = true; } }
   function carParts(type, seats = 4) {
+    const v2 = liftV2(type, seats); if (v2) return v2;
     if (type === 'percha') {   // pinza, brazo en voladizo, caja del resorte, barra (pm 'bar', largo 1: se estira) y platillo (pm 'plat')
       const mk = (a, c, kind, pm) => ({ geo: THREE.BufferGeometryUtils.mergeBufferGeometries(a), color: c, kind, pm });
       const o = -PL.off, bx = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
@@ -4900,29 +4926,28 @@
     }
   }
   // silla de 4, 3 o 2 plazas según el andarivel; en las perchas, un platillo al final de una barra
-  const chairParts = carParts(CAR_T, CAR_SEATS).map(p => { const im = new THREE.InstancedMesh(p.geo, liftMat(p.color, p.kind, p.map), NCH * 2); im.userData.pm = p.pm; return im; });
-  chairParts.forEach(m => { m.frustumCulled = false; m.castShadow = true; world.add(m); });
+  const chairParts = carParts(CAR_T, CAR_SEATS).map(p => lodMesh(p, liftMat(p.color, p.kind, p.map), NCH * 2, world));
   const d2 = new THREE.Object3D();
   // línea de carrera: s = 0 abajo (z = -LENGTH-90) y sube hacia +z; percha: la subida va por -x, así el brazo (que sale hacia -x local) queda hacia afuera
   const RLINE = HAS_LIFT ? (() => { const sp = PERCHA ? 3 : 4;
     return liftLoop(LSPAN, LG, s => { const z = -LENGTH - 90 + s, d = s <= 0 || s >= LSPAN ? 0 : cxd(z), n = Math.hypot(d, 1); return { x: liftX(z), y: liftY(z), z, ux: d / n, uz: 1 / n, lx: PERCHA ? -1 : 1, lz: 0 }; },
       sp, CAR_T === 'detach' ? 0.45 : CAR_T === 'gondola' ? 0.55 : sp, NCH * 2); })() : null;
   function updateLift(time) {
-    if (!RLINE) return; RLINE.tick(time);
+    if (!RLINE) return; RLINE.tick(time); lodBegin(chairParts);
     for (let i = 0; i < NCH * 2; i++) {
-      const v = RLINE.pose(RLINE.uOf(RLINE.tau(i))), cy = v.y, mine = RLINE.mine === i;
+      const v = RLINE.pose(RLINE.uOf(RLINE.tau(i))), cy = v.y, mine = RLINE.mine === i, nr = lodNear(v.x, cy - 2, v.z);
       d2.position.set(v.x, cy, v.z);
       if (PERCHA) {   // sin silla ni balanceo: pinza y brazo con el cable; la barra va recogida (la que llevas se alarga hasta la entrepierna)
         d2.rotation.set(0, v.yaw, 0); d2.scale.set(1, 1, 1);
         const lb = mine ? Math.max(0.4, cy - (bank(v.x + v.q.lx * PL.off, v.z) + PL.crotch) - PL.top) : PL.ret;
-        for (const m of chairParts) { const pm = m.userData.pm; d2.position.y = pm === 'bar' ? cy - PL.top : pm === 'plat' ? cy - PL.top - lb : cy; d2.scale.y = pm === 'bar' ? lb : 1; d2.updateMatrix(); m.setMatrixAt(i, d2.matrix); }
+        for (const m of chairParts) { const pm = m.userData.pm; d2.position.y = pm === 'bar' ? cy - PL.top : pm === 'plat' ? cy - PL.top - lb : cy; d2.scale.y = pm === 'bar' ? lb : 1; d2.updateMatrix(); lodPut(m, d2.matrix, nr); }
         d2.scale.y = 1; continue;
       }
       d2.rotation.set(0, v.yaw, mine ? 0 : Math.sin(time * 1.3 + i) * 0.04);
       d2.updateMatrix();
-      chairParts.forEach(m => m.setMatrixAt(i, d2.matrix));
+      chairParts.forEach(m => lodPut(m, d2.matrix, nr));
     }
-    chairParts.forEach(m => m.instanceMatrix.needsUpdate = true);
+    lodEnd(chairParts);
   }
 
   await vnYield("chalets ----------");
@@ -5073,19 +5098,18 @@
     world.add(new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(tg), pm), new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(cg), cm));
     // cabinas de 6 plazas (color sin dato: gris neutro), separadas ~36 m, a 5 m/s
     const NC = Math.floor(LEN / 36) * 2;
-    const cabParts = carParts('gondola').map(p => new THREE.InstancedMesh(p.geo, liftMat(p.color, p.kind, p.map), NC));
-    cabParts.forEach(m => { m.castShadow = true; m.frustumCulled = false; world.add(m); });
+    const cabParts = carParts('gondola').map(p => lodMesh(p, liftMat(p.color, p.kind, p.map), NC, world));
     const o3 = new THREE.Object3D();
     const ln = liftLoop(LEN, 2.4, s => { const t = LEN - s, p = gp(t); return { x: p.x, y: topY(t), z: p.z, ux: -dir.x, uz: -dir.z, lx: -side.x, lz: -side.z }; }, 5, 0.55, NC);
     VN_GONDOLA = { gp, topY, LEN, side, dir, ln };
     vnUpd.push(time => {
-      ln.tick(time);
+      ln.tick(time); lodBegin(cabParts);
       for (let i = 0; i < NC; i++) {
         const v = ln.pose(ln.uOf(ln.tau(i)));
         o3.position.set(v.x, v.y, v.z); o3.rotation.set(0, v.yaw, 0); o3.updateMatrix();
-        cabParts.forEach(m => m.setMatrixAt(i, o3.matrix));
+        const nr = lodNear(v.x, v.y - 2, v.z); cabParts.forEach(m => lodPut(m, o3.matrix, nr));
       }
-      cabParts.forEach(m => { m.instanceMatrix.needsUpdate = true; });
+      lodEnd(cabParts);
     });
   }
 
@@ -5348,7 +5372,7 @@
   });
   // los objetos compartidos (arcos, carteles, banderas, edificios, público...) pasan a PBR en el modo realista
   const FIN = {
-    paint: { roughness: 0.55, metalness: 0.1, clearcoat: 0.3, envMapIntensity: 0.55 }, metal: { roughness: 0.42, metalness: 0.75, envMapIntensity: 0.7 }, dark: { roughness: 0.55, metalness: 0.3 },
+    paint: { roughness: 0.55, metalness: 0.1, clearcoat: 0.3, envMapIntensity: 0.55 }, metal: { roughness: 0.42, metalness: 0.75, envMapIntensity: 0.7 }, dark: { roughness: 0.55, metalness: 0.3 }, fabric: { roughness: 0.92, metalness: 0 },
     glass: { roughness: 0.05, metalness: 0, transparent: true, opacity: 0.55 }, steel: { roughness: 0.45, metalness: 0.6 }, cable: { roughness: 0.5, metalness: 0.6 },
   };
   function toReal(m) {
@@ -7625,7 +7649,7 @@
         const s = top ? tot : 0, q = at(s), a = (top ? u - tot : u - 2 * tot - TURN) / gap, sg = top ? 1 : -1, c = Math.cos(a), n = Math.sin(a);
         return { s, up: false, x: q.x + sg * (q.lx * gap * c + q.ux * gap * n), y: cableY(s), z: q.z + sg * (q.lz * gap * c + q.uz * gap * n), yaw: Math.atan2(sg * (q.ux * c - q.lx * n), sg * (q.uz * c - q.lz * n)), q }; };
       const sp = { gondola: 36, detach: 30, fixed: 16, percha: 15 }[type], speed = LIFT_SPEED[type], NC = Math.max(4, Math.floor(tot / sp)) * 2;
-      const parts = carParts(type, L.l.seats).map(p => { const m = liftMat(p.color, p.kind, p.map), im = new THREE.InstancedMesh(p.geo, m, NC); im.userData.pm = p.pm; im.castShadow = true; im.frustumCulled = false; DOM.group.add(im); DOM.mats.push({ o: im, styl: m }); return im; });
+      const parts = carParts(type, L.l.seats).map(p => { const m = liftMat(p.color, p.kind, p.map), im = lodMesh(p, m, NC, DOM.group); DOM.mats.push({ o: im, styl: m }); if (im.userData.lo) DOM.mats.push({ o: im.userData.lo, styl: m }); return im; });
       // reloj: tabla de tiempo sobre el circuito; góndola y desembragable frenan en el andén (la góndola no baja de 0,55 m/s para que las cabinas no se monten)
       const vMin = type === 'gondola' ? 0.55 : type === 'detach' ? 0.3 : speed, vel = u => { u %= PU; const d = u < tot ? Math.min(u, tot - u) : u < tot + TURN || u >= 2 * tot + TURN ? 0 : Math.min(u - tot - TURN, 2 * tot + TURN - u); return vMin + (speed - vMin) * smr(5, 28, d); };
       const NU = Math.ceil(PU / 0.5), du = PU / NU, tt = new Float64Array(NU + 1); for (let k = 0; k < NU; k++) tt[k + 1] = tt[k] + du / vel((k + 0.5) * du);
@@ -7943,17 +7967,17 @@
       if (L.vis !== vis) { L.vis = vis; for (const m of L.parts) m.visible = vis; }
       if (!vis) continue;
       const sh = L === rideL || polyDist2(L.T, cam.x, cam.z) < 150 * 150;   // solo dan sombra los que están a menos de 150 m
-      if (L.sh !== sh) { L.sh = sh; for (const m of L.parts) m.castShadow = sh; }
-      const perch = L.type === 'percha';
+      if (L.sh !== sh) { L.sh = sh; for (const m of L.parts) { m.castShadow = sh; if (m.userData.lo) m.userData.lo.castShadow = sh; } }
+      const perch = L.type === 'percha'; lodBegin(L.parts);
       for (let i = 0; i < L.NC; i++) {
-        const v = L.pose(L.uOf(vehTau(L, i))), cy = v.y, mine = L === rideL && DOM.ride.i === i && DOM.ride.on;
+        const v = L.pose(L.uOf(vehTau(L, i))), cy = v.y, mine = L === rideL && DOM.ride.i === i && DOM.ride.on, nr = lodNear(v.x, cy - 2, v.z);
         dObj.position.set(v.x, cy, v.z); dObj.rotation.set(0, v.yaw, 0); dObj.scale.set(1, 1, 1);
         const lb = mine && perch ? Math.max(0.4, cy - (dH(v.x + v.q.lx * PL.off, v.z + v.q.lz * PL.off) + PL.crotch) - PL.top) : PL.ret;   // la percha que llevas se alarga hasta la entrepierna
         if (perch) {   // pinza y brazo van con el cable; la barra va recogida (solo el esquiador que sube la lleva extendida) y el platillo cuelga de su extremo
-          for (const m of L.parts) { const pm = m.userData.pm; dObj.position.y = pm === 'bar' ? cy - PL.top : pm === 'plat' ? cy - PL.top - lb : cy; dObj.scale.y = pm === 'bar' ? lb : 1; dObj.updateMatrix(); m.setMatrixAt(i, dObj.matrix); } }
-        else { dObj.updateMatrix(); for (const m of L.parts) m.setMatrixAt(i, dObj.matrix); }
+          for (const m of L.parts) { const pm = m.userData.pm; dObj.position.y = pm === 'bar' ? cy - PL.top : pm === 'plat' ? cy - PL.top - lb : cy; dObj.scale.y = pm === 'bar' ? lb : 1; dObj.updateMatrix(); lodPut(m, dObj.matrix, nr); } }
+        else { dObj.updateMatrix(); for (const m of L.parts) lodPut(m, dObj.matrix, nr); }
       }
-      for (const m of L.parts) m.instanceMatrix.needsUpdate = true;
+      lodEnd(L.parts);
     }
   }
   function domAnim(dt, o) {
