@@ -33,6 +33,8 @@ KINDS = {
     "gl": ("glass", "#445766", None, 1.0, (0.04, 0.10), 0.0),
     "sn": ("snow", "#f4f8fc", "nieve", 1.6, (0.38, 0.7), 0.0),
     "lit": ("lit", "#ffdca8", None, 1.0, (0.5, 0.5), 0.0),
+    "wh": ("paint-offwhite", "#e3e5e1", "acero", 0.8, (0.40, 0.62), 0.1),
+    "sto": ("concrete-stone", "#9b968b", "concreto", 1.2, (0.78, 0.97), 0.0),
     "sk": ("skin", "#c9987a", None, 1.0, (0.6, 0.8), 0.0),
 }
 ORDEN_KINDS = list(KINDS)
@@ -255,7 +257,7 @@ class GE(Grupo):
         self._add(bm, M(c, rot, s))
 
     def caja(self, c, s, rot=(0, 0, 0), bis=0.008, seg=1):
-        super().caja(c, s, rot, bis, 1)
+        super().caja(c, s, rot, bis if self.detalle else 0.0, 1)
 
     def bola(self, c, r, s=(1, 1, 1), sub=2):
         self.esfera(c, r, s, sub)
@@ -335,8 +337,8 @@ class GE(Grupo):
         return ob
 
 
-def grupos():
-    return {kd: GE(kd) for kd in KINDS}
+def grupos(det=True):
+    return {kd: GE(kd, det) for kd in KINDS}
 
 
 def fin(gs, nombre, ruido=0.0):
@@ -429,10 +431,52 @@ def nieve_plano(g, c, w, d, th, rot=(0, 0, 0), res=0.12, faldon=0.05, sem=0, red
     g.rejilla(nx, nz, lambda u, v: f(u, v) / 1.0, c, rot, (w, 1, d), faldon=faldon)
 
 
+def nevar_grupo(src, dst, grosor=0.2, res=0.16, caida=0.55, cornisa=0.45, ruido=0.35, suav=3, sem=0, desde=0.55, copiar=True):
+    """Nieve con k.nevar (kit de la skill) sobre la geometría de `src` (un GE de superficies que miran arriba): subdivide, apila nieve
+    con ruido, y deja el borde con caída y cornisa (el borde sale y baja). El resultado se añade a `dst`; `src` pasa tal cual a su propio grupo."""
+    bm = src.bm.copy()
+    for _ in range(8):
+        largas = [e for e in bm.edges if e.calc_length() > res]
+        if not largas:
+            break
+        bmesh.ops.subdivide_edges(bm, edges=largas, cuts=1, use_grid_fill=True)
+    bmesh.ops.triangulate(bm, faces=bm.faces)
+    bm.transform(ROT)
+    me = bpy.data.meshes.new("nv-ref")
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new("nv-ref", me)
+    k._enlazar(ob, "GEO")
+    sn = k.nevar(ob, grosor=grosor, desde=desde, ruido=ruido, suavizar=suav, semilla=sem)
+    b2 = bmesh.new()
+    b2.from_mesh(sn.data)
+    b2.transform(ROT.inverted())
+    b2.verts.ensure_lookup_table()
+    cen = {}
+    for v in b2.verts:
+        if v.is_boundary and v.link_faces:
+            c = Vector((0, 0, 0))
+            for f in v.link_faces:
+                c += f.calc_center_median()
+            cen[v.index] = c / len(v.link_faces)
+    for i, c in cen.items():
+        v = b2.verts[i]
+        d = Vector((v.co.x - c.x, 0, v.co.z - c.z))
+        if d.length > 1e-6:
+            d.normalize()
+        v.co += d * (cornisa * grosor) + Vector((0, -caida * grosor, 0))
+    b2.normal_update()
+    dst.raw(b2)
+    for o in (sn, ob):
+        me2 = o.data
+        bpy.data.objects.remove(o)
+        bpy.data.meshes.remove(me2)
+
+
 def tablas(g, x0, x1, y, h, z, sentido=1, sem=0, sombra=0.012):
     """Una hilada de tabla traslapada (machihembrada) de x0 a x1 a la altura y, en el plano z."""
     r = random.Random(sem + int(y * 100))
-    g.caja(((x0 + x1) / 2, y, z), (x1 - x0 - 0.004, h, 0.026), rot=(sentido * 3.5, 0, 0), bis=0.004, seg=1)
+    g.caja(((x0 + x1) / 2, y, z), (x1 - x0 - 0.004, h, 0.026), rot=(sentido * 3.5, 0, 0), bis=0.0, seg=1)
 
 
 def pared_con_huecos(g, fn, w, h, y0, huecos, z, sentido, sem=0):
@@ -460,10 +504,10 @@ def pared_con_huecos(g, fn, w, h, y0, huecos, z, sentido, sem=0):
 
 
 # ------------------------------------------------------------------ RUEDA con carcasa y techo nevado
-def rueda(R, det=True, nombre="rueda"):
-    G = grupos()
+def rueda(R, det=True, nombre="rueda", lados=None):
+    G = grupos(det)
     rb, st, gr, sn, cn = G["rb"], G["st"], G["gr"], G["sn"], G["cn"]
-    L = (int(R * 30) + 28) if det else 28
+    L = lados or ((int(R * 22) + 22) if det else 24)
     prof = [(-0.12, -0.16), (0.03, -0.16), (0.055, -0.135), (0.055, -0.075), (-0.035, -0.05), (-0.035, 0.05), (0.055, 0.075), (0.055, 0.135), (0.03, 0.16), (-0.12, 0.16)]
     rb.aro([(R + r, y) for r, y in prof], lados=L, bis=0.006)          # forro de goma con canal para el cable
     for sy in (-1, 1):                                                     # bridas laterales con pernos
@@ -506,46 +550,13 @@ def rueda(R, det=True, nombre="rueda"):
                 st.tornillo(((R + 0.515) * math.sin(a), yy, (R + 0.515) * math.cos(a)), 0.014, "z", 0.012)
     # techo: plato de chapa con borde, sobre vigas a modo de cabios
     rp = [(0.5, 0.52), (R + 0.52, 0.52), (R + 0.52, 0.60), (0.5, 0.60)]
-    gr.aro(rp, lados=int(L * 0.55) + 2, a0=a0, a1=a1, bis=0.008)
+    rf = GE("gr")                      # plato del techo: sobre él cae la nieve con k.nevar
+    rf.aro(rp, lados=int(L * 0.55) + 2, a0=a0, a1=a1, bis=0.008)
     for i in range(7):
         a = a0 + (a1 - a0) * i / 6
         gr.caja(((R / 2 + 0.3) * math.sin(a), 0.47, (R / 2 + 0.3) * math.cos(a)), (R - 0.1, 0.1, 0.07), rot=(0, math.degrees(a) - 90, 0), bis=0.01)
-    # nieve del techo (sector con espesor y borde caído)
-    nr, na = (max(6, int(R * 3)), int(L * 0.3)) if det else (3, 8)
-    sem = int(R * 10)
-
-    def sector(sn_g):
-        bm = bmesh.new()
-        g = []
-        for j in range(na + 1):
-            a = a0 + (a1 - a0) * j / na
-            fila = []
-            for i in range(nr + 1):
-                r = 0.5 + (R + 0.52 - 0.5) * i / nr
-                e = min(i / nr, 1 - i / nr, j / na * 6, (1 - j / na) * 6, 1.0)
-                e = min(1.0, e * 3.2)
-                e = e * e * (3 - 2 * e)
-                h = 0.60 + 0.16 * e * (1 + 0.5 * _ruido(r * math.sin(a), r * math.cos(a), 1.3, sem))
-                if e < 0.5:
-                    h -= 0.03 * (1 - e * 2)
-                fila.append(bm.verts.new((r * math.sin(a), h, r * math.cos(a))))
-            g.append(fila)
-        for j in range(na):
-            for i in range(nr):
-                bm.faces.new((g[j][i], g[j + 1][i], g[j + 1][i + 1], g[j][i + 1]))
-        bm.normal_update()
-        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-        for f in bm.faces:       # que mire hacia arriba
-            if f.normal.y < 0:
-                f.normal_flip()
-        borde = [e for e in bm.edges if e.is_boundary]
-        r_ = bmesh.ops.extrude_edge_only(bm, edges=borde)
-        for v in [e for e in r_["geom"] if isinstance(e, bmesh.types.BMVert)]:
-            v.co.y -= 0.07
-        bm.normal_update()
-        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-        sn_g.raw(bm)
-    sector(sn)
+    nevar_grupo(rf, sn, grosor=0.2, res=0.26 if det else 0.8, sem=int(R * 10), caida=0.5, cornisa=0.4, ruido=0.5)
+    gr.raw(rf.bm)
     if det:      # carámbanos bajo el borde del techo
         for i in range(22):
             a = a0 + (a1 - a0) * (i + 0.3) / 22
@@ -558,7 +569,7 @@ def rueda(R, det=True, nombre="rueda"):
 
 # ------------------------------------------------------------------ COLUMNA (altura de referencia 3 m hasta la brida)
 def columna(det=True, nombre="col"):
-    G = grupos()
+    G = grupos(det)
     cn, st, gr = G["cn"], G["st"], G["gr"]
     cn.caja((0, -0.5, 0), (1.5, 1.5, 1.5), bis=0.05, seg=2)
     cn.caja((0, 0.12, 0), (1.3, 0.26, 1.3), bis=0.04, seg=2)
@@ -582,7 +593,7 @@ def columna(det=True, nombre="col"):
 
 # ------------------------------------------------------------------ ANDÉN de hormigón
 def anden(w2, z0, z1, det=True, nombre="anden"):
-    G = grupos()
+    G = grupos(det)
     cn, st, yl, gr = G["cn"], G["st"], G["yl"], G["gr"]
     L = z1 - z0
     zc = (z0 + z1) / 2
@@ -616,7 +627,7 @@ def anden(w2, z0, z1, det=True, nombre="anden"):
 
 # ------------------------------------------------------------------ BARANDA, POSTE DE LUZ, PÓRTICO
 def baranda(solo_poste=False, det=True, nombre="baranda"):
-    G = grupos()
+    G = grupos(det)
     st, gr, yl = G["st"], G["gr"], G["yl"]
     gr.cil((0, 0.62, 0), 0.028, 1.1, "y", 14, bis=0.003)
     gr.esfera((0, 1.18, 0), 0.034, sub=2)
@@ -635,7 +646,7 @@ def baranda(solo_poste=False, det=True, nombre="baranda"):
 
 
 def poste_luz(det=True, nombre="poste"):
-    G = grupos()
+    G = grupos(det)
     st, gr, lit, sn = G["st"], G["gr"], G["lit"], G["sn"]
     st.caja((0, 0.095, 0), (0.34, 0.02, 0.34), bis=0.006)
     gr.cil((0, 1.75, 0), 0.085, 3.3, "y", 16, r2=0.05, bis=0.004)
@@ -650,12 +661,15 @@ def poste_luz(det=True, nombre="poste"):
     lit.caja((-0.42, 3.395, 0), (0.46, 0.012, 0.24), bis=0.0)
     for i in range(5):
         st.caja((-0.42 + (i - 2) * 0.09, 3.51, 0), (0.025, 0.03, 0.26), bis=0.004)
-    sn.esfera((-0.42, 3.52, 0), 0.2, (1.2, 0.1, 0.8), sub=2)
+    lc = GE("gr")
+    lc.caja((-0.42, 3.505, 0), (0.58, 0.02, 0.32), bis=0.006)
+    nevar_grupo(lc, sn, grosor=0.09, res=0.12, sem=1)
+    gr.raw(lc.bm)
     return fin(G, nombre)
 
 
 def portico(Wd, det=True, nombre="portico"):
-    G = grupos()
+    G = grupos(det)
     st, gr, sn, yl = G["st"], G["gr"], G["sn"], G["yl"]
     W = Wd / 2
     for s in (-1, 1):
@@ -679,7 +693,10 @@ def portico(Wd, det=True, nombre="portico"):
         st.caja((0, y, 0.0), (2 * x1, mk, mk), bis=0.008)
     for s in (-1, 1):
         st.caja((s * x1, 3.0, 0.0), (mk, 1.0, mk), bis=0.008)
-    nieve_plano(sn, (0, 3.93, 0), ln, 0.5, 0.11, res=0.14 if det else 0.5, faldon=0.05, sem=2)
+    pc = GE("gr")
+    pc.caja((0, 3.935, 0), (ln, 0.05, 0.42), bis=0.01)           # pletina sobre la viga: apoyo de la nieve
+    nevar_grupo(pc, sn, grosor=0.11, res=0.12 if det else 0.4, sem=2)
+    gr.raw(pc.bm)
     if det:
         for i in range(14):
             x = -ln / 2 + 0.2 + i * (ln - 0.4) / 13
@@ -690,7 +707,7 @@ def portico(Wd, det=True, nombre="portico"):
 
 # ------------------------------------------------------------------ CASETA del operador
 def caseta(det=True, nombre="caseta", w=2.6, d=2.4, h=2.4):
-    G = grupos()
+    G = grupos(det)
     cn, st, gr, wd, gl, sn, lit, ac, sk, yl = (G[q] for q in ("cn", "st", "gr", "wd", "gl", "sn", "lit", "ac", "sk", "yl"))
     y0 = 0.25
     cn.caja((0, y0 - 1.3, 0), (w + 0.3, 2.6, d + 0.3), bis=0.04, seg=2)
@@ -754,16 +771,17 @@ def caseta(det=True, nombre="caseta", w=2.6, d=2.4, h=2.4):
     a = 0.40
     sl = (w / 2) / math.cos(a) + 0.42
     yr = y0 + h
+    tc = GE("gr")                      # chapa del techo: sobre ella cae la nieve con k.nevar
     for s in (-1, 1):
         cxr, cyr = s * (w / 4 + 0.07), yr + (w / 4) * math.tan(a) + 0.07
-        gr.caja((cxr, cyr, 0), (sl, 0.07, d + 0.7), rot=(0, 0, -s * math.degrees(a)), bis=0.012)
+        tc.caja((cxr, cyr, 0), (sl, 0.07, d + 0.7), rot=(0, 0, -s * math.degrees(a)), bis=0.012)
         if det:
             for i in range(16):
                 z = -d / 2 - 0.3 + i * (d + 0.6) / 15
                 dx, dy = math.cos(a) * 0, 0
                 st.caja((cxr + s * 0.0, cyr + 0.05, z), (sl - 0.04, 0.025, 0.028), rot=(0, 0, -s * math.degrees(a)), bis=0.004)
-        # nieve sobre el faldón (se gira con la pendiente)
-        nieve_plano(sn, (cxr, cyr + 0.1, 0), sl * 0.97, d + 0.9, 0.2, rot=(0, 0, -s * math.degrees(a)), res=0.13 if det else 0.5, faldon=0.09, sem=4 + int(s))
+    nevar_grupo(tc, sn, grosor=0.2, res=0.14 if det else 0.45, sem=4)
+    gr.raw(tc.bm)
     wd.caja((0, yr + (w / 2) * math.tan(a) + 0.14, 0), (0.1, 0.1, d + 0.74), bis=0.015)
     for s in (-1, 1):                        # frontón de tablas
         for q in (1, 2, 3):
@@ -796,5 +814,7 @@ def monton(variante=0, nombre="monton"):
         v.co.x *= 1.0 + 0.2 * n
         v.co.z *= 1.0 + 0.2 * n
         v.co.y = max(v.co.y, -0.15) * (0.9 + 0.2 * n)
-    sn.raw(bm, M((0, 0, 0), (0, variante * 40, 0), (1.0, 0.45, 1.5 - 0.3 * variante)))
+    nu = GE("cn")                       # núcleo (no se exporta): k.nevar apila la nieve encima
+    nu.raw(bm, M((0, 0, 0), (0, variante * 40, 0), (1.0, 0.45, 1.5 - 0.3 * variante)))
+    nevar_grupo(nu, sn, grosor=0.34, res=0.26, ruido=0.55, caida=0.2, cornisa=0.1, desde=0.15, suav=4, sem=variante + 2)
     return fin(G, nombre)

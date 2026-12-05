@@ -5,13 +5,15 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
 import estaciones as E
+import estaciones2 as E2
 
 salida = sys.argv[sys.argv.index("--") + 1]
 bpy.ops.wm.read_factory_settings(use_empty=True)
 mods = {}
-for R in (1.0, 1.95, 2.4):
-    mods[f"rueda{R}"] = E.rueda(R, True, f"rueda{R}")
-    mods[f"rueda{R}_lo"] = E.rueda(R, False, f"rueda{R}_lo")
+mods["rueda1.95"] = E.rueda(1.95, True, "rueda1.95")
+mods["rueda1.95_lo"] = E.rueda(1.95, False, "rueda1.95_lo")
+for R in (1.0, 2.4):      # ruedas poco vistas de cerca (percha, dentro del edificio de góndola): un solo nivel, de detalle medio
+    mods[f"rueda{R}_lo"] = E.rueda(R, False, f"rueda{R}_lo", lados=int(R * 14) + 24)
 mods["col"] = E.columna(True, "col"); mods["col_lo"] = E.columna(False, "col_lo")
 for n, a in (("f", (3.75, -5.15, 14)), ("d", (4.15, -5.55, 14)), ("g", (5.8, -9.7, 18))):
     mods["anden" + n] = E.anden(*a, True, "anden" + n)
@@ -21,6 +23,7 @@ mods["porticof"] = E.portico(7.5, True, "porticof"); mods["porticod"] = E.portic
 mods["caseta"] = E.caseta(True, "caseta"); mods["caseta_lo"] = E.caseta(False, "caseta_lo")
 for i in range(3):
     mods[f"monton{i}"] = E.monton(i, f"monton{i}")
+mods.update(E2.todos())
 tot = 0
 for n, obs in mods.items():
     if not n.endswith("_lo"):
