@@ -371,9 +371,14 @@
   }
   @media (max-width: 480px) {
     #navTxt { max-width: calc(100vw - 214px); }
+    body.touch #navTxt small { display: none; }
+    #msg .credits { bottom: 3px; font-size: 8px; line-height: 1.2; }
     body.touch #touch .tr { bottom: 112px; }
     #pause .pbtns button { padding: 12px 20px; font-size: 16px; }
     .bigBox { padding: 12px; }
+  }
+  @media (max-height: 480px) {
+    body.touch #navTxt { max-width: 180px; padding: 7px 9px; } body.touch #navTxt b { font-size: 16px; } body.touch #navTxt span { font-size: 12px; } body.touch #navTxt small { display: none; }
   }
 </style>
 </head>
@@ -1387,6 +1392,10 @@
         const mv = (x, z) => Math.abs(x * uz - z * ux) > 0.05 || Math.abs(x * ux + z * uz) > 0.25, dx = (ax + bx - q.ax - q.bx) / 2, dz = (az + bz - q.az - q.bz) / 2, d = Math.hypot(dx, dz);
         if (!mv(ax - q.ax, az - q.az) && !mv(bx - q.bx, bz - q.bz) && bp[1] < q.d + 0.04) return;
         if (d > l * 0.7 && d < 6) S.stamp((q.ax + q.bx) / 2, (q.az + q.bz) / 2, (ax + bx) / 2, (az + bz) / 2, bp);
+      }
+      if (q.on) {   // de lado (derrape): el esquí barre un área; posiciones intermedias para que el surco sea continuo aunque haya pocas imágenes por segundo
+        const la = Math.abs((ax - q.ax) * uz - (az - q.az) * ux), lb = Math.abs((bx - q.bx) * uz - (bz - q.bz) * ux), lat = Math.max(la, lb), K = lat < 1.5 ? Math.min(6, Math.ceil(lat / Math.max(0.03, bp[0] * 0.9))) : 1;
+        for (let k = 1; k < K; k++) { const t = k / K; S.stamp(q.ax + (ax - q.ax) * t, q.az + (az - q.az) * t, q.bx + (bx - q.bx) * t, q.bz + (bz - q.bz) * t, bp); }
       }
       S.stamp(ax, az, bx, bz, bp); q.on = true; q.ax = ax; q.az = az; q.bx = bx; q.bz = bz; q.d = bp[1];
     };
@@ -5395,7 +5404,7 @@
     VIS.real.visible = SKYG.real.visible = real; if (raceSn) raceSn.patch.material = real ? raceSn.real : raceSn.styl;
     if (skierStyl) skierStyl.visible = !real || !skierReal;
     if (skierReal) skierReal.visible = real;
-    renderer.toneMappingExposure = real ? 0.62 : 1;
+    renderer.toneMappingExposure = real ? 0.72 : 1;
     renderer.outputEncoding = real ? THREE.sRGBEncoding : THREE.LinearEncoding;
     syncOut(); SNK.k.value = real ? 1.6 : 1;
     scene.fog = real ? fogReal : fogStyl;
@@ -6316,7 +6325,7 @@
     composerU.addPass(new THREE.RenderPass(scene, camera));
     const vs = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
     const zv = 'uniform mat4 P; float zOf(float d){ return -P[3][2] / (d * 2.0 - 1.0 + P[2][2]); }\n' +
-               'vec3 vpos(vec2 uv, float d){ float z = zOf(d); return vec3((uv * 2.0 - 1.0) * vec2(z / P[0][0], z / P[1][1]) * -1.0, z); }\n';
+               'vec3 vpos(vec2 uv, float d){ float z = zOf(d); return vec3((uv * 2.0 - 1.0 + P[2].xy) * vec2(z / P[0][0], z / P[1][1]) * -1.0, z); }\n';
     const aoMat = new THREE.ShaderMaterial({ extensions: { derivatives: true }, uniforms: { tDepth: { value: null }, P: { value: new THREE.Matrix4() }, R: { value: 0.7 } }, vertexShader: vs,
       fragmentShader: 'varying vec2 vUv; uniform sampler2D tDepth; uniform float R;\n' + zv + `
         void main(){
@@ -6376,7 +6385,7 @@
   }
   // contraste / saturación / brillo de la salida (en el dominio, algo más fuertes que en la carrera)
   const domOn = () => { try { return DOM.on; } catch (e) { return false; } };   // DOM se declara más abajo
-  const lookOf = () => domOn() ? (MODE === 'real' ? [1.08, 1.1, 1] : [1.06, 1.15, 0.97]) : (MODE === 'real' ? [1.05, 1.06, 1.07] : [1.03, 1.06, 1]);
+  const lookOf = () => domOn() ? (MODE === 'real' ? [1.08, 1.1, 1] : [1.06, 1.15, 0.97]) : (MODE === 'real' ? [1.05, 1.06, 1.13] : [1.03, 1.06, 1]);
   // salida: con composer el renderer no hace tone mapping (lo hace el pase final); sin él (Baja) lo hace el renderer y el contraste va en un filtro CSS
   function syncOut() {
     const real = MODE === 'real', c = useComp(), tm = real && !c ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
@@ -6484,9 +6493,11 @@
       if (errN >= 3) showCrash('Algo falló');
     }
   }
+  // celular en vertical: la imagen sube para que los botones no tapen al esquiador ni su huella
+  function touchView() { const w = innerWidth, h = innerHeight; if (document.body.classList.contains('touch') && h > w) camera.setViewOffset(w, h, 0, Math.round(h * 0.2), w, h); else if (camera.view) camera.clearViewOffset(); }
   addEventListener('resize', () => {
     renderer.setSize(innerWidth, innerHeight); compSize();
-    camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+    camera.aspect = innerWidth / innerHeight; touchView(); camera.updateProjectionMatrix();
   });
   await vnYield("pausa, selector de estilo y");
   // ---------- pausa, selector de estilo y preferencia guardada ----------
@@ -8751,7 +8762,7 @@
   // ---------- capa táctil: escribe en keys{} las mismas teclas del juego y llama a las mismas funciones ----------
   {
     const el = $('touch'); let on = false;
-    const enable = () => { if (on) return; on = true; document.body.classList.add('touch'); const m = $('mTouch'); if (m) { m.textContent = 'Controles táctiles: ◀ ▶ girar · ▲ avanzar · Freno · Cuña · Saltar · Subir · Mapa'; m.classList.remove('hide'); } };
+    const enable = () => { if (on) return; on = true; document.body.classList.add('touch'); touchView(); const m = $('mTouch'); if (m) { m.textContent = 'Controles táctiles: ◀ ▶ girar · ▲ avanzar · Freno · Cuña · Saltar · Subir · Mapa'; m.classList.remove('hide'); } };
     const isTouch = () => !!window.matchMedia && (matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 1 && /Android|iPhone|iPad|Mobi/i.test(navigator.userAgent)));
     if (isTouch()) enable();
     addEventListener('pointerdown', e => { if (e.pointerType === 'touch') enable(); }, { passive: true });
