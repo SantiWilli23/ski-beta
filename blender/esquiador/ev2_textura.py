@@ -27,7 +27,7 @@ MATS = {
     "SkiOrange": ((0.92, 0.40, 0.06), 0.3, 0.0, "plastico", 2, 0.2),
     "Poles": ((0.04, 0.04, 0.045), 0.38, 0.35, "metal", 4, 0.3),
 }
-TAM = 1024
+TAM = 768
 
 
 def _tile_noise(n, f, rng):

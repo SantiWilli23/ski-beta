@@ -144,8 +144,11 @@ def construir(salida):
     def add(ob, mat, hueso=None):
         partes.append((ob, mat, hueso))
 
-    add(C.chaqueta(), "Shirt")
-    add(C.pantalon(), "Pants")
+    ch, pa = C.chaqueta(), C.pantalon()
+    add(ch, "Shirt")
+    add(pa, "Pants")
+    for o in E.detalles_ropa(ch, pa):
+        add(o, o["mat"], None)
     add(E.cuello(), "Pants")
     add(E.cabeza(), "Skin")
     cas = E.casco()

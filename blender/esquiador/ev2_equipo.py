@@ -25,25 +25,27 @@ def cabeza():
     p = []
     p.append(elipsoide("h_craneo", V(0, 0.118, 1.215), (0.118, 0.160, 0.150), sub=5))
     p.append(elipsoide("h_mandibula", V(0, 0.115, 1.075), (0.088, 0.112, 0.070), sub=5))
-    p.append(elipsoide("h_menton", V(0, 0.232, 1.030), (0.036, 0.040, 0.030), sub=4))
+    p.append(elipsoide("h_menton", V(0, 0.205, 1.030), (0.046, 0.048, 0.034), sub=4))
     for s in (-1, 1):
-        p.append(elipsoide("h_pomulo", V(0.068 * s, 0.200, 1.132), (0.036, 0.046, 0.034), sub=4))
-        p.append(elipsoide("h_mejilla", V(0.062 * s, 0.180, 1.088), (0.036, 0.050, 0.036), sub=4))
-        p.append(elipsoide("h_ala", V(0.019 * s, 0.288, 1.108), (0.012, 0.016, 0.012), sub=3))
+        p.append(elipsoide("h_pomulo", V(0.072 * s, 0.196, 1.130), (0.040, 0.048, 0.036), sub=4))
+        p.append(elipsoide("h_mejilla", V(0.062 * s, 0.178, 1.086), (0.036, 0.050, 0.036), sub=4))
+        p.append(elipsoide("h_ala", V(0.022 * s, 0.262, 1.100), (0.016, 0.020, 0.016), sub=4))
         p.append(elipsoide("h_oreja", V(0.112 * s, 0.105, 1.165), (0.012, 0.030, 0.040), sub=3))
-    p.append(elipsoide("h_nariz", V(0, 0.262, 1.125), (0.014, 0.024, 0.028), sub=4))
-    p.append(elipsoide("h_punta", V(0, 0.288, 1.102), (0.012, 0.012, 0.010), sub=3))
-    p.append(elipsoide("h_labio_sup", V(0, 0.268, 1.072), (0.024, 0.012, 0.0085), sub=4))
-    p.append(elipsoide("h_labio_inf", V(0, 0.262, 1.052), (0.025, 0.012, 0.010), sub=4))
+        p.append(elipsoide("h_labio_sup", V(0.0125 * s, 0.252, 1.0735), (0.017, 0.016, 0.0095), sub=4))
+        p.append(elipsoide("h_comisura", V(0.030 * s, 0.240, 1.0625), (0.011, 0.014, 0.008), sub=4))
+    p.append(elipsoide("h_puente", V(0, 0.246, 1.145), (0.0105, 0.026, 0.030), giro=(-0.35, 0, 0), sub=4))
+    p.append(elipsoide("h_nariz", V(0, 0.250, 1.120), (0.016, 0.028, 0.028), sub=4))
+    p.append(elipsoide("h_punta", V(0, 0.276, 1.102), (0.018, 0.018, 0.016), sub=4))
+    p.append(elipsoide("h_labio_inf", V(0, 0.250, 1.0505), (0.026, 0.015, 0.011), sub=4))
     p.append(barrido("h_cuello", [(0, 0.085, 0.98), (0, 0.098, 1.05), (0, 0.11, 1.12)], [0.050, 0.052, 0.058],
                      [0.050, 0.052, 0.058], lados=32, seg=14, cap=0.2))
-    c = fundir("CABEZA", p, voxel=0.0042, suavizar=10)
+    c = fundir("CABEZA", p, voxel=0.0045, suavizar=14)
 
     def f(co, nrm, i):
         h = 0.0
         d = abs(co.z - 1.0625) + abs(co.x) * 0.2
-        if co.y > 0.24 and d < 0.004 and abs(co.x) < 0.026:
-            h -= 0.0016 * (1 - d / 0.004)
+        if co.y > 0.24 and d < 0.0045 and abs(co.x) < 0.034:
+            h -= 0.0024 * (1 - d / 0.0045)
         for s in (-1, 1):
             dd = V(co.x - 0.032 * s, co.y - 0.262, co.z - 1.075).length
             if co.y > 0.2 and dd < 0.012:
@@ -56,7 +58,7 @@ def cabeza():
         w = 1.0 if (v.co.y > 0.15 or v.co.z < 1.14) else 0.0
         vg.add([v.index], w, "REPLACE")
     dm = c.modifiers.new("dec", "DECIMATE")
-    dm.ratio = 0.4
+    dm.ratio = 0.6
     dm.vertex_group = "cara"
     dm.vertex_group_factor = 1.0
     bpy.context.view_layer.objects.active = c
@@ -384,7 +386,7 @@ def bota(S):
                    tapas=(False, True), cap=0.2)
     lengua = barrido("bo_lengua", [V(x, 0.095, z0 + 0.052), V(x, 0.098, z0 + 0.12), V(x, 0.11, z0 + 0.19)], [0.028, 0.036, 0.040],
                      [0.016, 0.018, 0.016], expo=2.5, lados=24, seg=14, hint=(1, 0, 0), cap=0.5)
-    cuerpo = fundir("BO_" + S, [pies, caña, lengua], voxel=0.0044, suavizar=5)
+    cuerpo = fundir("BO_" + S, [pies, caña], voxel=0.0044, suavizar=5)
 
     def f(co, nrm, i):
         h = 0.0
@@ -400,8 +402,17 @@ def bota(S):
     suela = barrido("bo_suela", [V(x, -0.062, 0.043), V(x, 0.07, 0.044), V(x, 0.236, 0.047)], [0.057, 0.064, 0.048],
                     [0.010, 0.011, 0.009], expo=3.0, lados=34, seg=30, hint=(1, 0, 0), cap=0.3)
     out.append(marca(suela, "Poles", "Foot" + S))
-    # hebillas: 2 sobre el empeine y 2 en la cana, cada una banda + palanca + gancho
-    defs = [("emp", 0.060), ("emp", 0.118), ("can", 0.150), ("can", 0.205)]
+    # solapa del empeine que se superpone, lengueta y puntera de goma con aristas marcadas
+    for nm_, c_, dn_, up_, an_, al_, mt_, gr_ in (
+            ("bo_puntera", V(x, 0.222, 0.085), V(0, 0.8, 0.5), V(0, 0, 1), 0.078, 0.040, "Poles", 0.0045),):
+        pq = parche(sup, c_, dn_, up_, an_, al_, grosor=gr_, borde=0.004, borde_alto=0.0035, expo=4.0, nombre=nm_, n=20)
+        if pq is not None:
+            out.append(marca(pq, mt_, "Foot" + S))
+    # tacos de la suela
+    for yy, ll in ((-0.056, 0.040), (0.222, 0.040)):
+        out.append(marca(caja_biselada("bo_taco", V(x, yy, 0.036), (0.066, ll, 0.016), bisel=0.004), "Poles", "Foot" + S))
+    # hebillas rigidas: base atornillada, palanca con bisel (Trim) y escalera dentada en el lado opuesto
+    defs = [("emp", 0.058), ("emp", 0.120), ("can", 0.150), ("can", 0.205)]
     for kd, v in defs:
         pp = []
         for q in (-1.0, -0.6, -0.2, 0.2, 0.6, 1.0):
@@ -413,26 +424,30 @@ def bota(S):
                 pp.append(loc)
         if len(pp) < 4:
             continue
-        brd = cinta(sup, pp, 0.026, 0.0045, nombre="bo_banda", paso=0.004, offset=0.0006)
-        out.append(marca(brd, "Trim", "Foot" + S))
-        ext = pp[-1] if sg > 0 else pp[0]
-        nr_ = sup.cercano(ext)[1]
-        pal = caja_biselada("bo_palanca", ext + nr_ * 0.006, (0.020, 0.010, 0.030) if kd == "emp" else (0.012, 0.014, 0.030), bisel=0.0025)
-        out.append(marca(pal, "Poles", "Foot" + S))
-        ins = pp[0] if sg > 0 else pp[-1]
-        gan = caja_biselada("bo_gancho", ins + sup.cercano(ins)[1] * 0.005, (0.010, 0.010, 0.022), bisel=0.002)
-        out.append(marca(gan, "Poles", "Foot" + S))
-    # power strap: banda ancha arriba de la caña
-    ruta = []
-    for t in range(-6, 7):
-        a = math.radians(30 * t / 6 * 6)
-        a = t / 6 * math.radians(180)
-        ruta.append(V(x + math.sin(a) * 0.060, 0.066 + math.cos(a) * 0.060 + 0.0, z0 + 0.226))
-    ps = cinta(sup, [V(x + math.sin(a) * 0.062, 0.066 + math.cos(a) * 0.062, z0 + 0.226) for a in
-                     [i * math.pi * 2 / 40 for i in range(41)]], 0.034, 0.0045, nombre="bo_power", paso=0.006, cerrada=True, offset=0.0004)
+        pl, pe = (pp[-1], pp[0]) if sg > 0 else (pp[0], pp[-1])     # palanca en el lado de fuera, escalera dentro
+        dire = (pe - pl).normalized()
+        nl = sup.cercano(pl)[1]
+        ne = sup.cercano(pe)[1]
+        # base de la palanca + palanca + dos tornillos
+        out.append(marca(caja_biselada("bo_base", pl + nl * 0.003, (0.030, 0.026, 0.008) if kd == "emp" else (0.026, 0.030, 0.008), bisel=0.003), "Poles", "Foot" + S))
+        pal = caja_biselada("bo_palanca", pl + nl * 0.010 + dire * 0.014, (0.046, 0.020, 0.008) if kd == "emp" else (0.020, 0.046, 0.008), bisel=0.0035)
+        out.append(marca(pal, "Trim", "Foot" + S))
+        for dd_ in (-0.009, 0.009):
+            out.append(marca(cilindro_biselado("bo_tornillo", pl + nl * 0.007 + V(0, dd_, 0) * (1 if kd == "emp" else 0) + V(0, 0, dd_) * (0 if kd == "emp" else 1), pl + nl * 0.0105 + V(0, dd_, 0) * (1 if kd == "emp" else 0) + V(0, 0, dd_) * (0 if kd == "emp" else 1), 0.0035, lados=10, bisel=0.0006), "Poles", "Foot" + S))
+        # escalera: base + 5 dientes
+        out.append(marca(caja_biselada("bo_base_esc", pe + ne * 0.003, (0.030, 0.034, 0.008) if kd == "emp" else (0.034, 0.030, 0.008), bisel=0.003), "Poles", "Foot" + S))
+        for i in range(5):
+            cdi = pe + ne * 0.0095 + dire * (-0.012 + 0.0065 * i) * (-1)
+            tam = (0.024, 0.0035, 0.005) if kd == "emp" else (0.0035, 0.024, 0.005)
+            out.append(marca(caja_biselada("bo_diente", cdi, tam, bisel=0.001, seg=1), "Poles", "Foot" + S))
+        # arco de union: alambre fino sobre la bota
+        arc = cinta(sup, pp, 0.007, 0.004, nombre="bo_alambre", paso=0.004, offset=0.0014, expo=2.0)
+        out.append(marca(arc, "Poles", "Foot" + S))
+    # power strap: banda plana con velcro en la parte de arriba
+    ps = anillo_toro("bo_power", V(x, 0.066, z0 + 0.232), (0, 0, 1), 0.0635, 0.0036, seg=56, lados=8, achatar=8.5)
     out.append(marca(ps, "Trim", "Foot" + S))
-    # cuello de goma y puntera
-    pn = cinta(sup, [V(x + math.sin(a) * 0.062, 0.066 + math.cos(a) * 0.062, z0 + 0.250) for a in
+    out.append(marca(caja_biselada("bo_velcro", V(x, 0.066 + 0.0675, z0 + 0.232), (0.050, 0.006, 0.026), bisel=0.002), "Poles", "Foot" + S))
+    pn = cinta(sup, [V(x + math.sin(a) * 0.062, 0.066 + math.cos(a) * 0.062, z0 + 0.254) for a in
                      [i * math.pi * 2 / 40 for i in range(41)]], 0.012, 0.004, nombre="bo_borde", paso=0.006, cerrada=True)
     out.append(marca(pn, "Poles", "Foot" + S))
     # fijaciones: tope delantero y talonera sobre la suela
@@ -494,3 +509,81 @@ def todo_el_equipo():
         obs += bota(S)
         obs += esqui(S)
     return obs
+
+
+# ------------------------------------------------------------------ detalles de la ropa (costuras, cremallera, bolsillos, punos, cuello)
+
+def _ray_pts(sup, orig_dir_list):
+    out = []
+    for o, d in orig_dir_list:
+        loc, nr = sup.rayo(V(o), V(d), 1.5)
+        if loc is not None:
+            out.append(loc)
+    return out
+
+
+def detalles_ropa(jacket, pants):
+    """Piezas que se suman a chaqueta y pantalon: pespuntes, cremallera con dientes y tirador, bolsillos con solapa,
+    punos con elastico y cuello enrollado. Van como piezas flexibles (los pesos salen de la malla vieja)."""
+    out = []
+    sj = Superficie(jacket)
+    sp = Superficie(pants)
+    # --- cremallera central: cinta + dientes + tirador
+    zs = [0.645 + 0.0125 * i for i in range(33)]               # del dobladillo al cuello
+    cen = _ray_pts(sj, [((0, 0.6, z), (0, -1, 0)) for z in zs])
+    if len(cen) > 10:
+        out.append(marca(cinta(sj, cen, 0.014, 0.0028, nombre="z_cinta", paso=0.004, offset=0.0004, expo=3.0), "Poles"))
+        for i, p in enumerate(remuestrear_(cen, 0.0085)):
+            nr = sj.cercano(p)[1]
+            out.append(marca(caja_biselada("z_diente", p + nr * 0.0042, (0.0075 if i % 2 else 0.005, 0.0035, 0.0045), bisel=0.0007, seg=1), "Trim"))
+        top = cen[-1]
+        nr = sj.cercano(top)[1]
+        out.append(marca(caja_biselada("z_tirador", top + nr * 0.008 + V(0, 0, -0.010), (0.011, 0.004, 0.022), bisel=0.0018), "Poles"))
+        out.append(marca(caja_biselada("z_tirador2", top + nr * 0.0095 + V(0, 0, -0.026), (0.008, 0.003, 0.016), bisel=0.0015), "Trim"))
+    # --- bolsillos con solapa en el pecho (solapa) y la cadera
+    for sg in (-1, 1):
+        for cz, an, al in ((0.935, 0.074, 0.048), (0.745, 0.105, 0.082)):
+            c = V(0.085 * sg if cz > 0.9 else 0.100 * sg, 0.18, cz)
+            loc, nr = sj.rayo(c, V(0, -1, 0), 0.6)
+            if loc is None:
+                continue
+            pq = parche(sj, loc, V(0, 1, 0.12), V(0, 0, 1), an, al, grosor=0.0045, borde=0.0035, borde_alto=0.003, expo=3.0,
+                        nombre="bolsillo", n=16)
+            if pq is not None:
+                out.append(marca(pq, "Shirt"))
+            # cierre del bolsillo: linea oscura (cremallera de la boca) justo bajo la solapa
+            lp = [loc + V(an * 0.5 * t, 0, al * 0.5 + 0.0) for t in (-1, -0.5, 0, 0.5, 1)]
+            lp = _ray_pts(sj, [((p.x, 0.6, p.z), (0, -1, 0)) for p in lp])
+            if len(lp) >= 4:
+                out.append(marca(cinta(sj, lp, 0.004, 0.0022, nombre="bolsillo_zip", paso=0.004, offset=0.0006), "Poles"))
+    # --- pespuntes: hombros y costados (chaqueta), costado del pantalon
+    for sg in (-1, 1):
+        hom = _ray_pts(sj, [((sg * (0.06 + 0.026 * i), 0.07 + 0.001 * i, 1.4), (0, 0, -1)) for i in range(7)])
+        if len(hom) > 4:
+            out.append(marca(cinta(sj, hom, 0.005, 0.0016, nombre="s_hombro", paso=0.004, offset=0.0003), "Pants"))
+        cos = _ray_pts(sj, [((sg * 0.5, 0.012 + 0.065 * (z - 0.62) , 0.64 + 0.0225 * i), (-sg, 0, 0)) for i, z in
+                            [(i, 0.64 + 0.0225 * i) for i in range(16)]])
+        if len(cos) > 6:
+            out.append(marca(cinta(sj, cos, 0.005, 0.0016, nombre="s_costado", paso=0.004, offset=0.0003), "Pants"))
+        hip, kn, an_ = [hj(n + ("L" if sg > 0 else "R")) for n in ("Thigh", "Shin", "Foot")]
+        pts = []
+        for t in [i / 14 for i in range(15)]:
+            q = hip.lerp(kn, t) if t < 0.5 else kn.lerp(an_, (t - 0.5) * 2 * 0.62)
+            pts.append((V(q.x + sg * 0.4, q.y, q.z + (0.05 if t < 0.1 else 0)), V(-sg, 0, 0)))
+        pc = _ray_pts(sp, pts)
+        if len(pc) > 6:
+            out.append(marca(cinta(sp, pc, 0.005, 0.0016, nombre="s_pantalon", paso=0.004, offset=0.0003), "Trim"))
+    # --- punos con elastico
+    for S in "LR":
+        el, mu = hj("Forearm" + S), hj("Hand" + S)
+        ax = (mu - el).normalized()
+        for fr, rd in ((0.93, 0.0500), (0.99, 0.0485)):
+            out.append(marca(anillo_toro("pu%s" % S, el.lerp(mu, fr) + V(0, 0.004, 0), ax, rd, 0.0052, seg=40, lados=8, achatar=1.8), "Trim" if fr < 0.95 else "Pants"))
+    # --- cuello alto con borde enrollado
+    out.append(marca(anillo_toro("cuello_borde", V(0, 0.094, 1.080), V(0, 0.12, 1), 0.0695, 0.0085, seg=48, lados=10, achatar=1.0), "Pants"))
+    return out
+
+
+def remuestrear_(pts, paso):
+    from ev2_lib import remuestrear
+    return remuestrear(pts, paso)
