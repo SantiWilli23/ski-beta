@@ -202,3 +202,9 @@ Total: 25 pistas principales (23 nombres), 77 secundarias, 26 caminos. Las demá
 - `models/lift_v2_est.wasm` (4,9 MB, cuantizado, 110 k tris). Solo se usa con estaciones "Nuevas"; si no carga, se usan las formas de antes.
 - Instancias compartidas por tipo de estación: detalle alto a menos de 110 m y una sola malla con color por vértice de lejos. Llamadas de dibujo cerca de la base: góndola de 44 a 29, desembragable de 55 a 48, silla fija de 85 a 42 y percha de 60 a 41.
 - Probado: estación de la góndola en los dos estilos, subida en la silla Vaivén y `errN` 0. Falta: medir fps; de lejos, en realista, hay una leve diferencia de tono.
+
+## Diseño 3D v2 · Esquiador base
+
+- Esquiador nuevo modelado en Blender (`blender/esquiador/`) sobre el mismo esqueleto, con los mismos nombres de hueso y la misma animación. Cara con nariz, labios, mentón y pómulos; pelo corto en la nuca; casco con ventilaciones y correa; gafas con montura y cinta; chaqueta con cremallera, bolsillos con solapa y puños; guantes que rodean la empuñadura; botas de carcasa lisa con hebillas; esquís y bastones nuevos.
+- `models/skier_v2.wasm` (5,8 MB con Draco, 322 k tris). Un solo modelo para los dos estilos: toon con contorno en estilizado y material con piel y tela en realista. Si no carga, se usa el cuerpo de antes.
+- Probado en el juego: Clásico, Pro y Fiesta, de frente, de lado y por detrás en los dos estilos, y la caída. `errN` 0. Falta medir fps y las variantes propias (Copa, Freerider, Retro, Cóndor, Yeti), que siguen con el cuerpo de antes.
