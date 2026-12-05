@@ -805,6 +805,18 @@
     })();
   }
   const newWait = names => Promise.all(names.map(n => NEWP[n]));
+  // texturas de nieve horneadas en Blender (polvo, pana, sastrugi, hielo y mapa de variación; 1024 px, JPEG) en models/snow_v2.wasm: 4 bytes con el largo del índice JSON, el índice y los archivos. Si no cargan quedan las de canvas de siempre
+  const SNOWTX = {};
+  SNOWTX.ready = (async () => {
+    if (!/^https?:/.test(location.protocol)) return;
+    try {
+      const r = await fetch('models/snow_v2.wasm'); if (!r.ok) throw new Error('HTTP ' + r.status);
+      const b = await r.arrayBuffer(), il = new DataView(b).getUint32(0, true), ix = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, il))), out = {};
+      await Promise.all(ix.map(async e => { const url = URL.createObjectURL(new Blob([new Uint8Array(b, 4 + il + e.o, e.l)], { type: 'image/jpeg' })), im = new Image(); im.src = url; await im.decode(); URL.revokeObjectURL(url); out[e.n] = im; }));
+      Object.assign(SNOWTX, out);
+    } catch (e) { console.warn('texturas de nieve no cargadas, se usan las de siempre:', e && e.message); }
+  })();
+  const snowSwap = (tex, img) => { if (tex && img) { tex.image = img; tex.needsUpdate = true; } };
 
   // ---------- modelos 3D (GLB) ----------
   const M = {};
@@ -7648,16 +7660,19 @@
       }, (g, S, hd) => { const img = g.createImageData(S, S);
         for (let i = 0; i < S * S; i++) { const h = hd[i * 4] / 255; img.data[i * 4] = 245 + h * 10; img.data[i * 4 + 1] = 247 + h * 8; img.data[i * 4 + 2] = 251 + h * 4; img.data[i * 4 + 3] = 255; }
         g.putImageData(img, 0, 0); }, 3.6);
+      snowSwap(powder.map, SNOWTX.polvo_c); snowSwap(powder.normalMap, SNOWTX.polvo_n);
       const map = powder.map, nmap = powder.normalMap; map.repeat.set(0.75, 0.75); nmap.repeat.set(0.75, 0.75);
       const m = new THREE.MeshPhongMaterial({ color: 0xfdfcfa, vertexColors: true, map, normalMap: nmap, normalScale: new THREE.Vector2(1.1, 1.1), shininess: 2, specular: 0x080a0d });
       // ---- roca volcánica / nieve según la pendiente (normal en mundo): paredes empinadas en roca gris oscura, llanos en nieve; uRockK baja la mezcla en el estilizado
       DOM.rockU = { value: 0.65 };
+      const mkTx = im => { const t = new THREE.Texture(im); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.needsUpdate = true; return t; };
+      const SX = SNOWTX.sastrugi_c && SNOWTX.hielo_c && SNOWTX.var ? { sas: { value: mkTx(SNOWTX.sastrugi_c) }, ice: { value: mkTx(SNOWTX.hielo_c) }, vr: { value: mkTx(SNOWTX.var) } } : null;   // sastrugi, hielo y variación solo aportan color y brillo (sin normal propia)
       m.onBeforeCompile = sh => {
-        sh.uniforms.uRockK = DOM.rockU;
+        sh.uniforms.uRockK = DOM.rockU; if (SX) { sh.uniforms.uSas = SX.sas; sh.uniforms.uIce = SX.ice; sh.uniforms.uVar = SX.vr; }
         sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vRockN; varying vec3 vRockW;\nvoid main() {')
           .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvRockN = mat3(modelMatrix) * objectNormal;')
           .replace('#include <project_vertex>', '#include <project_vertex>\nvRockW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-        sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec3 vRockN; varying vec3 vRockW; uniform float uRockK;
+        sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec3 vRockN; varying vec3 vRockW; uniform float uRockK;${SX ? ' uniform sampler2D uSas, uIce, uVar;' : ''}
           float rkH(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
           float rkN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(rkH(i), rkH(i + vec2(1.0, 0.0)), f.x), mix(rkH(i + vec2(0.0, 1.0)), rkH(i + vec2(1.0, 1.0)), f.x), f.y); }
           void main() {`)
@@ -7665,7 +7680,10 @@
           { float rkA = rkN(vRockW.xz * 0.07), rkB = rkN(vec2(vRockW.x + vRockW.z, vRockW.y * 3.0) * 0.16);
             float rkM = smoothstep(0.14, 0.28, 1.0 - normalize(vRockN).y + (rkA - 0.5) * 0.09 + (rkB - 0.5) * 0.05);
             vec3 rkC = mix(vec3(0.27, 0.25, 0.25), vec3(0.45, 0.41, 0.39), rkB * 0.65 + rkA * 0.35);
-            diffuseColor.rgb = mix(diffuseColor.rgb, pow(rkC, vec3(/*ROCKGAM*/1.0)), rkM * uRockK); }`);
+            diffuseColor.rgb = mix(diffuseColor.rgb, pow(rkC, vec3(/*ROCKGAM*/1.0)), rkM * uRockK);
+${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (1.0 - rkM) * smoothstep(0.35, 0.65, rkA), iceW = smoothstep(0.80, 0.92, rkB) * smoothstep(60.0, 300.0, wH) * (1.0 - rkM);
+            vec3 sasC = texture2D(uSas, vRockW.xz / 14.0).rgb, iceC = texture2D(uIce, vRockW.xz / 9.0).rgb;
+            diffuseColor.rgb *= mix(vec3(1.0), clamp(sasC / 0.975, 0.0, 1.05), sasW) * mix(vec3(1.0), clamp(iceC / 0.975, 0.0, 1.05), iceW) * mix(0.965, 1.02, texture2D(uVar, vRockW.xz * 0.0031).r);` : ''} }`);
       };
       m.customProgramCacheKey = () => 'domRock';
       DOM.terrainMat = m; SNOWC.apply(m); snowSparkle(m);
@@ -9228,7 +9246,7 @@
   $('rKick').textContent = 'Valle Nevado · ' + CFG.n;
   { const m = runLen(CFG.id); $('mKick').textContent = `Valle Nevado · ${CFG.n} · ${CFG.c} · de ${VN_A.n} (${fmt(VN_A.alt)} m) a ${VN_B.n} (${fmt(VN_B.alt)} m) · media ${m.deg.toFixed(0)}° · ${GATES.length} puertas`; }
 
-  if (DOMAIN) { await newWait(NEW_ENV.concat(ST_NEW ? NEW_EST : NEW_ST)); await buildDomain(); buildMapCanvas(); domSaveLoad(); }
+  if (DOMAIN) { await newWait(NEW_ENV.concat(ST_NEW ? NEW_EST : NEW_ST)); await SNOWTX.ready; snowSwap(pisteMaps.map, SNOWTX.pana_c); snowSwap(pisteMaps.normalMap, SNOWTX.pana_n); await buildDomain(); buildMapCanvas(); domSaveLoad(); }
   $('mBtn').disabled = false; $('mBtn').textContent = 'Empezar';
   if (!saved) openSelector('first');   // primera vez: se elige el estilo antes de empezar
   else if (VN_RIDE) startRide(VN_RIDE);                   // venías a subir en este andarivel
