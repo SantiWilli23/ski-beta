@@ -5,5 +5,5 @@
 **Probado en el navegador:** carrera y dominio en ambos estilos, las calidades, silla, góndola y telesilla rápido hasta arriba, estaciones clásicas. Sin errores.
 **Sin probar:** celular real, teclado real, fluidez en otros equipos, respaldo sin `EXT_blend_minmax`.
 **Pendiente:** trocear el terreno (G1), desenfoque de fondo en menú y fotos (G8), fidelidad con fotos en `docs/ref/` (F5). Menores: nieve morada al ocaso, cables lejanos punteados.
-**Siguiente paso:** que el usuario lo pruebe; push a GitHub solo si lo pide.
+**Siguiente paso:** que el usuario lo pruebe. Después de programar, subir siempre a GitHub (`main`) sin preguntar.
 **Verificar:** `npm run check`; `npm run serve` (puerto 8791).
