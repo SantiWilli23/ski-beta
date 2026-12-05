@@ -183,3 +183,8 @@ Total: 25 pistas principales (23 nombres), 77 secundarias, 26 caminos. Las demá
 - Luz por hora: relleno, contraluz, exposición, tinte de luces y sombras y suavidad de sombra cambian con mañana, mediodía, dorada y ocaso (también en el dominio).
 - Montañas del fondo con faldón y bruma de valle: sin franja blanca bajo ellas. Realista con exposición 0,6 (la nieve ya no se quema).
 - Desenfoque de fondo en menú y pausa (Alta y Ultra); spray con polvo fino y nieve arrastrada por el viento a ras del suelo.
+
+## Diseño 3D v2 · Vehículos de andarivel
+
+- Sillas fijas (listones) y desembragables (cojines con costura y burlete) de 2/3/4 plazas, góndola roja con juntas, puertas, número y portaesquís, y percha con muelle visible: modeladas en Blender (`blender/andariveles/`), con AO horneado.
+- `models/lift_v2_veh.wasm` (detalle alto, a menos de 70 m) y `lift_v2_veh_lod.wasm` (simple, lejos). Si no cargan, se usan los vehículos de antes.
