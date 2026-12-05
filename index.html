@@ -7668,7 +7668,7 @@
       };
       m.customProgramCacheKey = () => 'domRock';
       DOM.terrainMat = m; SNOWC.apply(m); snowSparkle(m);
-      const mesh = new THREE.Mesh(geo, m); mesh.receiveShadow = true; mesh.frustumCulled = false; DOM.group.add(mesh); DOM.terrain = mesh; DOM.mats.push({ o: mesh, styl: m, snow: 1.05 });
+      DOM.terrain = { geometry: geo, material: m };   // malla maestra (no se dibuja): al final de buildDomain se parte en trozos que comparten vértices de borde y normales
     }
     DG.rockK = rockK;
     // ---- dónde está pisada la nieve: distancia a las pistas principales, enlaces, saltos, parque, andenes y perchas (lo demás es nieve virgen, más alta)
@@ -8060,6 +8060,20 @@
         off[k] = P.array[k * 3 + 1] - H[k];
       }
       P.needsUpdate = C.needsUpdate = true;
+      // ---- terreno en trozos de 64x64 celdas (512 m): la cámara descarta los que no ve. Cada trozo copia sus vértices de la malla maestra (con altura, color y normales ya definitivos): los bordes coinciden exactamente
+      {
+        const CK = 64, PA = P.array, CA = C.array, NA = g.attributes.normal.array, UA = g.attributes.uv.array, mm = DOM.terrainMat, ms = []; DOM.terrainChunks = [];
+        for (let j0 = 0; j0 < nz - 1; j0 += CK) for (let i0 = 0; i0 < nx - 1; i0 += CK) {
+          const i1 = Math.min(nx - 1, i0 + CK), j1 = Math.min(nz - 1, j0 + CK), w = i1 - i0 + 1, h = j1 - j0 + 1, cp = new Float32Array(w * h * 3), cc = new Float32Array(w * h * 3), cn = new Float32Array(w * h * 3), cu = new Float32Array(w * h * 2), ci = new Uint16Array((w - 1) * (h - 1) * 6);
+          for (let jj = 0; jj < h; jj++) for (let ii = 0; ii < w; ii++) { const k = (j0 + jj) * nx + i0 + ii, t = jj * w + ii;
+            for (let e = 0; e < 3; e++) { cp[t * 3 + e] = PA[k * 3 + e]; cc[t * 3 + e] = CA[k * 3 + e]; cn[t * 3 + e] = NA[k * 3 + e]; } cu[t * 2] = UA[k * 2]; cu[t * 2 + 1] = UA[k * 2 + 1]; }
+          let t = 0; for (let jj = 0; jj < h - 1; jj++) for (let ii = 0; ii < w - 1; ii++) { const a = jj * w + ii, b = a + w; ci[t++] = a; ci[t++] = b; ci[t++] = a + 1; ci[t++] = b; ci[t++] = b + 1; ci[t++] = a + 1; }
+          const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.BufferAttribute(cp, 3)); cg.setAttribute('color', new THREE.BufferAttribute(cc, 3)); cg.setAttribute('normal', new THREE.BufferAttribute(cn, 3)); cg.setAttribute('uv', new THREE.BufferAttribute(cu, 2)); cg.setIndex(new THREE.BufferAttribute(ci, 1));
+          cg.computeBoundingSphere(); cg.boundingSphere.radius += 4;
+          const cm = new THREE.Mesh(cg, mm); cm.receiveShadow = true; DOM.group.add(cm); ms.push(cm); DOM.terrainChunks.push(cm);
+        }
+        DOM.mats.push({ o: { set material(v) { for (const c of ms) c.material = v; }, get material() { return ms[0].material; } }, styl: mm, snow: 1.05 });
+      }
       Object.assign(sn, { off, nrm: g.attributes.normal.array, col: C.array, uv: 16, mat: DOM.terrainMat, parent: DOM.group, H: dH });
       if (SNOWP.build('dom', sn)) DOM.mats.push({ o: sn.patch, styl: sn.styl, snow: 1.05 });
     }
