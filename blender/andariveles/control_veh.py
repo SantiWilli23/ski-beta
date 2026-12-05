@@ -86,7 +86,10 @@ k.cerrar_paso(4, "shading")
 
 # ---- PASO 5: sol del valle (0xffe4c2), cielo 0x9ec0ff
 SOL = (-7, -5, 7)
-k.luces(objetivo=(0, 0, -1.8), sol=5.0, sol_desde=SOL, relleno=120, contra=300, fuerza_cielo=0.9, cielo=("#9ec0ff", "#d7e0ee"), color_sol="#ffe4c2")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "control"))
+import escena_valle as ev  # noqa: E402
+ev.luces_valle(objetivo=(0, 0, -1.8))
+bpy.context.scene.view_settings.exposure = 0.35
 k.cerrar_paso(5, "luces")
 
 # ---- PASO 6
