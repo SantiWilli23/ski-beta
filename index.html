@@ -782,9 +782,10 @@
   const NEW_LIFT = ['lift_v2_veh', 'lift_v2_veh_lod'];   // vehículos de andarivel hechos en Blender (alta y baja definición); si no cargan se usan las formas de siempre
   NEW_LIFT.push('lift_v2_torres');   // torres de andarivel hechas en Blender (módulos con LOD); si no carga se usan las torres de siempre
   const NEW_EST = ['lift_v2_est'];   // módulos de estación hechos en Blender (rueda, andén, columna, caseta, barandas, postes, pórtico, nieve); solo con las estaciones Nuevas. Si no cargan, stNew usa sus formas de siempre
+  const NEW_ENV = ['env_v2'];   // rocas, pinos y cornisas de nieve hechos en Blender (Draco, con LOD cercano); si no carga se queda lo de siempre
   const NEW_ST = ['st_gondola_base', 'st_gondola_llegada', 'st_desemb_base', 'st_desemb_llegada', 'st_silla_fija_base', 'st_silla_fija_llegada', 'st_arrastre_base', 'st_arrastre_llegada'];
   if (THREE.GLTFLoader && /^https?:/.test(location.protocol)) {
-    const ld = new THREE.GLTFLoader(), all = NEW_CRIT.concat(NEW_SKIER, NEW_LIFT, ST_NEW ? NEW_EST : NEW_ST);
+    const ld = new THREE.GLTFLoader(), all = NEW_CRIT.concat(NEW_SKIER, NEW_LIFT, NEW_ENV, ST_NEW ? NEW_EST : NEW_ST);
     if (THREE.DRACOLoader) { const dr = new THREE.DRACOLoader(); dr.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/draco/gltf/'); ld.setDRACOLoader(dr); }
     for (const n of all) NEWP[n] = (async () => {
       const ac = new AbortController(); let idle = 0, tot = 0;
@@ -7887,10 +7888,95 @@
       for (const arr of cells.values()) {
         const im = new THREE.InstancedMesh(geo, rm, arr.length); let cx = 0, cy = 0, cz = 0, rad = 0;
         for (const q of arr) { cx += q.x; cy += q.y; cz += q.z; } cx /= arr.length; cy /= arr.length; cz /= arr.length;
-        arr.forEach((q, i) => { o.position.set(q.x, q.y, q.z); o.rotation.set(0, q.a, 0); o.scale.set(q.s * 1.3, q.s, q.s); o.updateMatrix(); im.setMatrixAt(i, o.matrix); rad = Math.max(rad, Math.hypot(q.x - cx, q.y - cy, q.z - cz) + q.s * 2.2); });
+        arr.forEach((q, i) => { o.position.set(q.x, q.y, q.z); o.rotation.set(0, q.a, 0); o.scale.set(q.s * 1.3, q.s, q.s); o.updateMatrix(); im.setMatrixAt(i, o.matrix); q.fm = im; q.fi = i; q.fmat = o.matrix.clone(); rad = Math.max(rad, Math.hypot(q.x - cx, q.y - cy, q.z - cz) + q.s * 2.2); });
         im.castShadow = quality >= 2; im.receiveShadow = true; im.frustumCulled = false; DOM.group.add(im); DOM.mats.push({ o: im, styl: rm });
         DOM.rockCells.push({ im, bs: new THREE.Sphere(new THREE.Vector3(cx, cy, cz), rad + 20) });
       }
+      // ---- M1: rocas, pinos y cornisas hechos en Blender (env_v2). Lejos siguen las formas simples; cerca se dibuja el modelo con detalle (LOD por distancia, se actualiza cada 6 cuadros). Sin el GLB no se hace nada
+      if (NEW.env_v2) try {
+        const root = NEW.env_v2, E = {}; root.updateMatrixWorld(true);
+        root.traverse(o => { if (o.isMesh) E[o.name.replace(/\d{3}$/, '')] = o; });
+        const baked = o => o.geometry.clone().applyMatrix4(o.matrixWorld);
+        const baseOf = o => { const g = baked(o); g.computeBoundingBox(); const b = g.boundingBox; return { x: (b.min.x + b.max.x) / 2, y: b.min.y, z: (b.min.z + b.max.z) / 2, h: b.max.y - b.min.y }; };
+        const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy()), mcache = new Map(), users = new Map();
+        const mkMat = (o, sf, ex) => {   // un material por tipo de acabado: estilizado (Lambert, mapa lineal) y realista (PBR, mapa sRGB). La nieve va sin addSurface para que el tinte de roca no la ponga gris
+          const gm = o.material; if (mcache.has(gm)) return mcache.get(gm);
+          let ml = null; if (gm.map) { ml = gm.map.clone(); ml.encoding = THREE.LinearEncoding; ml.anisotropy = aniso; ml.needsUpdate = true; gm.map.anisotropy = aniso; }
+          const styl = new THREE.MeshLambertMaterial(Object.assign({ map: ml, color: 0xffffff }, ex)), real = new THREE.MeshStandardMaterial(Object.assign({ map: gm.map || null, color: 0xffffff, roughness: sf === 'snow' ? 0.72 : 0.9, metalness: 0, envMapIntensity: 0.8 }, ex));
+          styl.name = real.name = 'env-' + sf; if (sf !== 'snow') { addSurface(styl, sf); addSurface(real, sf); } realCache.set(styl, real); mcache.set(gm, styl); return styl;
+        };
+        const part = (o, b, sf, ex) => o ? { geo: baked(o).translate(-b.x, -b.y, -b.z), mat: mkMat(o, sf, ex) } : null;
+        const rockV = [], pineV = [], cornV = [];
+        for (let i = 0; i < 8; i++) { const m = E['roca' + i + '_masa']; if (!m) continue; const b = baseOf(m); rockV.push({ b, parts: [part(m, b, 'rock'), part(E['roca' + i + '_nieve'], b, 'snow')].filter(Boolean) }); }
+        for (let i = 0; i < 3; i++) { const t = E['pino' + i + '_tronco']; if (!t) continue; const b = baseOf(t); pineV.push({ b, parts: [part(t, b, 'wood'), part(E['pino' + i + '_agujas'], b, 'needle', { side: THREE.DoubleSide }), part(E['pino' + i + '_nieve'], b, 'snow')].filter(Boolean) }); }
+        for (let i = 0; i < 3; i++) { const c = E['cornisa' + i]; if (!c) continue; const b = baseOf(c); cornV.push({ b, parts: [part(c, b, 'snow')] }); }
+        const ZERO = new THREE.Matrix4().makeScale(0, 0, 0), BIG = new THREE.Sphere(new THREE.Vector3(), 1e9), NONE = new THREE.Sphere(new THREE.Vector3(1e9, 1e9, 1e9), 1);
+        const use = (mat, im) => { if (!users.has(mat)) users.set(mat, []); users.get(mat).push(im); };
+        const nearIMs = (vars, cap) => vars.map(v => v.parts.map(p => { const im = new THREE.InstancedMesh(p.geo, p.mat, cap), ent = { im, bs: NONE }; im.count = 0; im.frustumCulled = false; im.castShadow = quality >= 2; im.receiveShadow = true; im.ent = ent; DOM.group.add(im); DOM.rockCells.push(ent); use(p.mat, im); return im; }));
+        const mt = new THREE.Matrix4(), q4 = new THREE.Quaternion(), p3 = new THREE.Vector3(), s3 = new THREE.Vector3(), yAx = new THREE.Vector3(0, 1, 0);
+        const setM = (im, k, x, y, z, a, sx, sy, sz) => { q4.setFromAxisAngle(yAx, a); mt.compose(p3.set(x, y, z), q4, s3.set(sx, sy, sz)); im.setMatrixAt(k, mt); };
+        const setNear = (q, on) => { q.near = on; if (q.fm) { q.fm.setMatrixAt(q.fi, on ? ZERO : q.fmat); q.fm.instanceMatrix.needsUpdate = true; } };
+        const mkGroup = (items, R0, R1, cap, vars, place) => {   // items cercanos (los más próximos, hasta cap) con el modelo detallado; el resto sigue con su forma simple
+          const ims = nearIMs(vars, cap), prev = new Set();
+          return (cx, cz) => {
+            const sel = []; for (const q of items) { const dx = q.x - cx, dz = q.z - cz, d = dx * dx + dz * dz, R = R0 + R1 * q.s; if (d < R * R) sel.push([d, q]); }
+            if (sel.length > cap) { sel.sort((a, b) => a[0] - b[0]); sel.length = cap; }
+            const now = new Set(), cnt = ims.map(() => 0);
+            for (const [, q] of sel) { now.add(q); const k = cnt[q.v]++, pl = place(q); for (const im of ims[q.v]) setM(im, k, pl[0], pl[1], pl[2], pl[3], pl[4], pl[5], pl[6]); if (!q.near) setNear(q, true); }
+            for (const q of prev) if (!now.has(q)) setNear(q, false);
+            prev.clear(); for (const q of now) prev.add(q);
+            ims.forEach((v, i) => v.forEach(im => { im.count = cnt[i]; im.instanceMatrix.needsUpdate = true; im.ent.bs = cnt[i] ? BIG : NONE; }));
+          };
+        };
+        const ups = [];
+        if (rockV.length) {   // las rocas de siempre (misma posición, tamaño y choque) toman una de las variantes según su posición
+          for (const q of list) q.v = Math.floor(hash2(q.x * 0.37, q.z * 0.71) * rockV.length) % rockV.length;
+          ups.push(mkGroup(list, 40, 45, 56, rockV, q => { const sc = q.s * 0.8, b = rockV[q.v].b; return [q.x, q.y + 0.28 * q.s - 0.2 * b.h * sc, q.z, q.a, sc * 1.1, sc, sc * 0.95]; }));
+        }
+        let nPine = 0, nCorn = 0;
+        if (pineV.length) {   // pinos: escasos, agrupados, bajo el límite del bosque y fuera de las pistas
+          let sd2 = 4141; const r2 = () => (sd2 = (sd2 * 16807) % 2147483647) / 2147483647, pl = [];
+          const okP = (x, z) => { const k = dCell(x, z); if (k < 0) return false; const h = dH(x, z); if (h > 20) return false; const nr = DG.bestR[k] >= 0 ? DG.bestD[k] - DG.bestW[k] : 99; if (nr < 14 || rockK[k] > 0.35) return false;
+            if (Math.hypot(dH(x + 6, z) - dH(x - 6, z), dH(x, z + 6) - dH(x, z - 6)) / 12 > 0.7) return false; return !stationPts.some(q => Math.hypot(q[0] - x, q[1] - z) < 40); };
+          for (let t = 0; t < 40000 && pl.length < 640; t++) {
+            const x0 = gx0 + r2() * (nx - 1) * DCELL, z0 = gz0 + r2() * (nz - 1) * DCELL; if (!okP(x0, z0)) continue;
+            for (let j = 0, n = 4 + Math.floor(r2() * 9); j < n && pl.length < 640; j++) { const x = x0 + (r2() - 0.5) * 50, z = z0 + (r2() - 0.5) * 50; if (!okP(x, z)) continue; pl.push({ x, z, s: 0.85 + r2() * 0.8, y: dH(x, z) + dV(x, z) - 0.1, a: r2() * 6.28, v: Math.floor(r2() * pineV.length) }); }
+          }
+          nPine = pl.length; DOM.envPos = DOM.envPos || {}; DOM.envPos.pines = pl;
+          if (pl.length) {
+            const cn = (rad, h, y, c, seg) => { const g = new THREE.ConeGeometry(rad, h, seg, 1, true).translate(0, y + h / 2, 0), n = g.attributes.position.count, col = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.toArray(col, i * 3); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g; };
+            const gr = new THREE.Color(0x2e4a35), gr2 = new THREE.Color(0x3d5c43).lerp(new THREE.Color(0xdfe8ee), 0.25), tr = new THREE.Color(0x3d2c20), tg = new THREE.CylinderGeometry(0.16, 0.22, 1.6, 5).translate(0, 0.8, 0), tn = tg.attributes.position.count, tc = new Float32Array(tn * 3);
+            for (let i = 0; i < tn; i++) tr.toArray(tc, i * 3); tg.setAttribute('color', new THREE.BufferAttribute(tc, 3));
+            const fg = THREE.BufferGeometryUtils.mergeBufferGeometries([tg, cn(1.9, 3.4, 1.2, gr, 7), cn(1.45, 2.9, 3.0, gr2, 7), cn(0.95, 2.5, 4.7, gr2, 7)]);
+            const fm = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }), pc = new Map(), o2 = new THREE.Object3D();
+            for (const q of pl) { const ck = Math.floor(q.x / 800) + ',' + Math.floor(q.z / 800); let c = pc.get(ck); if (!c) pc.set(ck, c = []); c.push(q); }
+            for (const arr of pc.values()) {
+              const im = new THREE.InstancedMesh(fg, fm, arr.length); let cx = 0, cy = 0, cz = 0, rad = 0;
+              for (const q of arr) { cx += q.x; cy += q.y; cz += q.z; } cx /= arr.length; cy /= arr.length; cz /= arr.length;
+              arr.forEach((q, i) => { o2.position.set(q.x, q.y, q.z); o2.rotation.set(0, q.a, 0); o2.scale.set(q.s, q.s, q.s); o2.updateMatrix(); im.setMatrixAt(i, o2.matrix); q.fm = im; q.fi = i; q.fmat = o2.matrix.clone(); rad = Math.max(rad, Math.hypot(q.x - cx, q.y - cy, q.z - cz) + 12); });
+              im.name = 'env-pino-lejos'; im.castShadow = quality >= 2; im.receiveShadow = true; im.frustumCulled = false; DOM.group.add(im); use(fm, im); DOM.rockCells.push({ im, bs: new THREE.Sphere(new THREE.Vector3(cx, cy, cz), rad + 20) });
+            }
+            ups.push(mkGroup(pl, 70, 30, 36, pineV, q => [q.x, q.y, q.z, q.a, q.s, q.s, q.s]));
+          }
+        }
+        if (cornV.length) {   // cornisas de nieve en las crestas (convexas y altas), con el labio hacia el lado de sotavento
+          let sd3 = 9091; const r3 = () => (sd3 = (sd3 * 16807) % 2147483647) / 2147483647, cl = [];
+          for (let t = 0; t < 60000 && cl.length < 160; t++) {
+            const x = gx0 + r3() * (nx - 1) * DCELL, z = gz0 + r3() * (nz - 1) * DCELL, k = dCell(x, z); if (k < 0) continue;
+            const h0 = dH(x, z); if (h0 < 250) continue;
+            let m = 0; for (let a = 0; a < 8; a++) m += dH(x + Math.cos(a * 0.7854) * 22, z + Math.sin(a * 0.7854) * 22); m /= 8; if (h0 - m < 3) continue;
+            const gx = (dH(x + 4, z) - dH(x - 4, z)) / 8, gz = (dH(x, z + 4) - dH(x, z - 4)) / 8, sl = Math.hypot(gx, gz); if (sl < 0.15 || sl > 1.1) continue;
+            const nr = DG.bestR[k] >= 0 ? DG.bestD[k] - DG.bestW[k] : 99; if (nr < 10 || stationPts.some(q => Math.hypot(q[0] - x, q[1] - z) < 40)) continue;
+            if (cl.some(c => Math.hypot(c.x - x, c.z - z) < 30)) continue;
+            cl.push({ x, z, s: 2.4 + r3() * 1.8, y: h0 + dV(x, z), a: Math.atan2(gx, gz), v: Math.floor(r3() * cornV.length) });
+          }
+          nCorn = cl.length; DOM.envPos = DOM.envPos || {}; DOM.envPos.corn = cl;
+          if (cl.length) ups.push(mkGroup(cl, 260, 0, 32, cornV, q => [q.x, q.y - 0.25 * q.s, q.z, q.a, q.s, q.s * 0.9, q.s]));
+        }
+        for (const [styl, ims] of users) DOM.mats.push({ o: { set material(v) { for (const i of ims) i.material = v; }, get material() { return ims[0].material; } }, styl });
+        let tk = 0; DOM.envUpdate = cam => { if (tk++ % 6) return; for (const u of ups) u(cam.x, cam.z); };
+        DOM.envInfo = { rocas: rockV.length, pinos: nPine, cornisas: nCorn, variantesPino: pineV.length, variantesCornisa: cornV.length };
+      } catch (e) { console.warn('env_v2: se queda lo de siempre', e && e.message); }
     }
     await vnYield('real: rocas');
     // ---- andariveles: estaciones, torres, cable y vehículos
@@ -8311,6 +8397,7 @@
   }
   function domLifts(time, cam) {
     camera.updateMatrixWorld(); dFm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); dFr.setFromProjectionMatrix(dFm);
+    if (DOM.envUpdate) DOM.envUpdate(cam);
     if (DOM.rockCells) for (const c of DOM.rockCells) { const dx = c.bs.center.x - cam.x, dz = c.bs.center.z - cam.z, lim = 4500 + c.bs.radius; c.im.visible = dx * dx + dz * dz < lim * lim && dFr.intersectsSphere(c.bs); }   // a más de 4,5 km una roca no llega a un píxel
     const rideL = DOM.ride ? DOM.ride.L : null;
     for (const L of DOM.lifts) {
@@ -9141,7 +9228,7 @@
   $('rKick').textContent = 'Valle Nevado · ' + CFG.n;
   { const m = runLen(CFG.id); $('mKick').textContent = `Valle Nevado · ${CFG.n} · ${CFG.c} · de ${VN_A.n} (${fmt(VN_A.alt)} m) a ${VN_B.n} (${fmt(VN_B.alt)} m) · media ${m.deg.toFixed(0)}° · ${GATES.length} puertas`; }
 
-  if (DOMAIN) { await newWait(ST_NEW ? NEW_EST : NEW_ST); await buildDomain(); buildMapCanvas(); domSaveLoad(); }
+  if (DOMAIN) { await newWait(NEW_ENV.concat(ST_NEW ? NEW_EST : NEW_ST)); await buildDomain(); buildMapCanvas(); domSaveLoad(); }
   $('mBtn').disabled = false; $('mBtn').textContent = 'Empezar';
   if (!saved) openSelector('first');   // primera vez: se elige el estilo antes de empezar
   else if (VN_RIDE) startRide(VN_RIDE);                   // venías a subir en este andarivel
