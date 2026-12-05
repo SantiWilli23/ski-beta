@@ -83,17 +83,17 @@ guardar("polvo_c", color(h, (0.975, 0.985, 1.0), (0.90, 0.94, 0.995)))
 guardar("polvo_n", normales(h, 3.6 * 0.5), True)
 H_POLVO = h
 
-# ---------------- PANA: surcos paralelos de pisanieve (numero entero de surcos para que cierre) con deriva y cortes
-v = (np.arange(S)[:, None] / S) * np.ones((1, S))
-warp = (pnoise(S, 3.2, 11) - 0.5) * 0.9 + (pnoise(S, 2.0, 12) - 0.5) * 0.25
-fase = 2 * math.pi * (40 * v + warp * 1.2)
+# ---------------- PANA: surcos finos (~4-5 cm) que corren a lo largo de la pista (el eje v de la textura va por la pista en el juego)
+u = (np.arange(S)[None, :] / S) * np.ones((S, 1))
+warp = (pnoise(S, 3.2, 11, aniso=(1.0, 0.18)) - 0.5) * 0.9 + (pnoise(S, 2.0, 12, aniso=(1.0, 0.25)) - 0.5) * 0.25
+fase = 2 * math.pi * (192 * u + warp * 0.9)             # 192 surcos por repeticion de 9 m: ~4,7 cm cada uno
 sur = 0.5 + 0.5 * np.sin(fase)
-sur = sur ** 1.3                                       # lomos mas anchos que los valles, como la pana
-rotos = suav(pnoise(S, 2.6, 13), 0.45, 0.62)           # tramos donde el surco se aplana (nieve removida)
-h = 0.62 * sur * (0.45 + 0.55 * rotos) + 0.26 * pnoise(S, 1.2, 14) + 0.12 * pnoise(S, 2.5, 15)
+sur = sur ** 1.2
+rotos = suav(pnoise(S, 2.6, 13, aniso=(1.0, 0.2)), 0.42, 0.62)   # tramos largos donde el surco se aplana (nieve removida)
+h = 0.5 * sur * (0.4 + 0.6 * rotos) + 0.3 * pnoise(S, 1.2, 14, aniso=(1.0, 0.3)) + 0.2 * pnoise(S, 2.5, 15)
 h = (h - h.min()) / (h.max() - h.min())
-guardar("pana_c", color(h, (0.985, 0.99, 1.0), (0.925, 0.955, 0.995)))
-guardar("pana_n", normales(h, 3.2 * 0.6), True)
+guardar("pana_c", color(0.25 + 0.5 * h, (0.985, 0.99, 1.0), (0.94, 0.965, 0.997)))
+guardar("pana_n", normales(h, 0.9 * 0.6), True)
 H_PANA = h
 
 # ---------------- SASTRUGI: crestas esculpidas por el viento, alargadas en una direccion, con borde afilado

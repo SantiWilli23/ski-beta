@@ -24,6 +24,21 @@ for o in bpy.data.objects:
 for o in list(bpy.data.objects):
     if o.type != "MESH":
         bpy.data.objects.remove(o)
+# peso: el juego no usa mapas de normales y la nieve va blanca y lisa sin textura -> se quitan (los de nieve tambien sin UV)
+for o in bpy.data.objects:
+    nieve = "nieve" in o.name or o.name.startswith("cornisa")
+    for m in o.data.materials:
+        if not m or not m.node_tree:
+            continue
+        for n in list(m.node_tree.nodes):
+            if n.type == "NORMAL_MAP" or (n.type == "TEX_IMAGE" and (nieve or (n.image and n.image.colorspace_settings.name == "Non-Color"))):
+                m.node_tree.nodes.remove(n)
+    if nieve:
+        while o.data.uv_layers:
+            o.data.uv_layers.remove(o.data.uv_layers[0])
+for im in list(bpy.data.images):
+    if im.users == 0:
+        bpy.data.images.remove(im)
 kw = dict(filepath=salida, export_format="GLB", export_yup=True, export_apply=False,
           export_image_format="JPEG", export_image_quality=76, export_materials="EXPORT",
           export_cameras=False, export_lights=False, export_animations=False, export_skins=False,

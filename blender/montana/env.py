@@ -33,9 +33,30 @@ TIPOS = [
     ((1.85, 0.8, 0.62), 0.38, 0.09, 0.070, 17),   # alargada
     ((0.95, 0.9, 0.7), 0.28, 0.07, 0.035, 18),    # canto pequeño
 ]
+def fracturar(o, sem, n=12):
+    """Roca andina: cortes planos (caras de fractura) con aristas vivas sobre la masa redondeada."""
+    r = random.Random(sem * 13 + 5)
+    vs = o.data.vertices
+    for _ in range(n):
+        nv = Vector((r.gauss(0, 1), r.gauss(0, 1), r.gauss(0, 0.85)))
+        if nv.length < 1e-3:
+            continue
+        nv.normalize()
+        if nv.z < -0.25:
+            nv.z = -nv.z
+        sup = max(v.co.dot(nv) for v in vs)
+        d = sup * r.uniform(0.58, 0.82)
+        for v in vs:
+            t = v.co.dot(nv) - d
+            if t > 0:
+                v.co -= nv * (t * 0.97)
+    o.data.update()
+
+
 rocas, capas = [], []
 for i, (esc, bul, med, gri, sem) in enumerate(TIPOS):
     o = k.masa(f"roca{i}_masa", radio=1.0, escala=esc, subdiv=7, semilla=sem, bultos=bul, medio=med, grietas=gri, fino=0.006)
+    fracturar(o, sem)
     # estratos: ligera ondulación horizontal en la altura (la roca de Farellones es estratificada)
     for v in o.data.vertices:
         v.co.z += 0.035 * math.sin(v.co.z * 9.0 + sem) * (1 + 0.5 * math.sin(v.co.x * 3 + v.co.y * 2))
@@ -112,6 +133,15 @@ if EXPORTAR:
     sel = []
     for i, o in enumerate(rocas):
         sel.append(o)
+    for o in rocas:   # reduccion propia: aristas de fractura marcadas (suavizado por angulo) y sin que el exportador decime despues
+        bpy.ops.object.select_all(action="DESELECT")
+        o.select_set(True)
+        bpy.context.view_layer.objects.active = o
+        o.data.calc_loop_triangles()
+        m = o.modifiers.new("D", "DECIMATE")
+        m.ratio = 3500 / max(1, len(o.data.loop_triangles))
+        bpy.ops.object.modifier_apply(modifier=m.name)
+        bpy.ops.object.shade_smooth_by_angle(angle=math.radians(40))
     k.exportar_juego(rocas, EXPORTAR + ".rocas.glb", textura=1024, max_tris=3600)
     k.exportar_juego(capas, EXPORTAR + ".nieve.glb", textura=512, max_tris=2200)
     k.exportar_juego(cornisas, EXPORTAR + ".corn.glb", textura=512, max_tris=2600)
