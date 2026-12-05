@@ -195,3 +195,10 @@ Total: 25 pistas principales (23 nombres), 77 secundarias, 26 caminos. Las demá
 - `models/lift_v2_torres.wasm` (2,5 MB) con detalle alto y bajo por distancia. Todas las torres del dominio van en un solo grupo de instancias (`towersBuild`). Si no carga, se usan las torres de antes.
 - Cables de 8 lados con ancho mínimo en píxeles: los cables lejanos ya no salen punteados.
 - Medido en la misma vista: 478 llamadas de dibujo frente a 419 de antes y 4,48 M de triángulos frente a 4,71 M. Probado: subida y bajada en la silla Vaivén, los dos estilos y `errN` 0.
+
+## Diseño 3D v2 · Estaciones de andarivel
+
+- Terminales propias modeladas en Blender (`blender/andariveles/estaciones2.py`). La góndola y el desembragable tienen carcasa cerrada con techo nevado, salón con vigas, ventanales y puertas, y andén de hormigón con marcas. La percha lleva andén y pórtico nuevos. Techos y montones con nieve (`k.nevar`), con caída y cornisa.
+- `models/lift_v2_est.wasm` (4,9 MB, cuantizado, 110 k tris). Solo se usa con estaciones "Nuevas"; si no carga, se usan las formas de antes.
+- Instancias compartidas por tipo de estación: detalle alto a menos de 110 m y una sola malla con color por vértice de lejos. Llamadas de dibujo cerca de la base: góndola de 44 a 29, desembragable de 55 a 48, silla fija de 85 a 42 y percha de 60 a 41.
+- Probado: estación de la góndola en los dos estilos, subida en la silla Vaivén y `errN` 0. Falta: medir fps; de lejos, en realista, hay una leve diferencia de tono.
