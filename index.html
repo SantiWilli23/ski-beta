@@ -4685,7 +4685,7 @@
   // vehículos de Tripo: la cabina roja, la silla y el platillo del arrastre (simplificados porque se repiten decenas de veces)
   const CARX = {};
   // color único por tipo de andarivel (sin dato real de color: uno parejo por andarivel, el mismo de sus estaciones)
-  const CAR_COL = { gondola: 0xc9ced6, detach: 0x1f3a6b, fixed: 0x6f7c8c, percha: 0x7b746c };   // percha: gris cálido de metal (sin dato real de color)
+  const CAR_COL = { gondola: 0xb3262a, detach: 0x1f3a6b, fixed: 0x6f7c8c, percha: 0x7b746c };   // percha: gris cálido de metal (sin dato real de color)
   // percha J-bar: el brazo sale PL.off hacia afuera del cable; la caja del resorte cuelga PL.top bajo el cable; recogida, la barra mide PL.ret
   const PL = { off: 0.3, top: 0.7, ret: 1.0, crotch: 0.95 };
   // silla: asiento a CHAIR.seat bajo el cable y reposapiés CHAIR.foot bajo el asiento; góndola: piso de la cabina a GOND.floor bajo el cable
@@ -4737,10 +4737,10 @@
   }
   // material toon de los andariveles; userData.fin dice qué acabado PBR le toca en el modo realista (ver toReal)
   const liftCache = new Map();
-  function liftMat(color, kind, map = null) {
-    const key = kind + '|' + color + '|' + (map ? map.uuid : '');
+  function liftMat(color, kind, map = null, vc = false) {
+    const key = kind + '|' + color + '|' + (map ? map.uuid : '') + (vc ? '|vc' : '');
     let m = liftCache.get(key);
-    if (!m) { m = new THREE.MeshToonMaterial({ color, map, gradientMap: TOON_RAMP }); m.userData.fin = kind; liftCache.set(key, m); }
+    if (!m) { m = new THREE.MeshToonMaterial({ color, map, gradientMap: TOON_RAMP, vertexColors: vc }); m.userData.fin = kind; liftCache.set(key, m); }
     return m;
   }
   function newCar(type) {
@@ -4807,7 +4807,12 @@
     return [...H].map(([nm, geo]) => {
       let kind = nm, pm; const mm = /^(fix|bar|plat)_(.*)$/.exec(nm); if (mm) { pm = mm[1]; kind = mm[2]; }
       const color = kind === 'metal' ? 0xa3acb6 : kind === 'dark' ? 0x252c36 : kind === 'glass' ? 0x3c5068 : kind === 'fabric' ? (type === 'detach' ? 0x232a38 : 0x3a4250) : CAR_COL[type === 'fixed' ? 'fixed' : type];
-      return { geo, geoLo: Lw.get(nm), color, kind, pm };
+      // AO horneado en el color de vertice (3 componentes); si la malla baja no lo trae se rellena con la media
+      const vc3 = (g, fill) => { const a = g.attributes.color; if (a && a.itemSize === 3) return true; const n = g.attributes.position.count, arr = new Float32Array(n * 3);
+        if (a) for (let i = 0; i < n; i++) { arr[i * 3] = arr[i * 3 + 1] = arr[i * 3 + 2] = a.array[i * a.itemSize]; } else arr.fill(fill);
+        g.setAttribute('color', new THREE.BufferAttribute(arr, 3)); return !!a || fill < 1; };
+      const gl = Lw.get(nm); const vc = vc3(geo, 1); if (gl) vc3(gl, 0.85);
+      return { geo, geoLo: gl, color, kind, pm, vc };
     });
   }
   // malla alta + malla baja de cada pieza; lodBegin / lodPut / lodEnd reparten cada instancia según la distancia a la cámara
@@ -4926,7 +4931,7 @@
     }
   }
   // silla de 4, 3 o 2 plazas según el andarivel; en las perchas, un platillo al final de una barra
-  const chairParts = carParts(CAR_T, CAR_SEATS).map(p => lodMesh(p, liftMat(p.color, p.kind, p.map), NCH * 2, world));
+  const chairParts = carParts(CAR_T, CAR_SEATS).map(p => lodMesh(p, liftMat(p.color, p.kind, p.map, p.vc), NCH * 2, world));
   const d2 = new THREE.Object3D();
   // línea de carrera: s = 0 abajo (z = -LENGTH-90) y sube hacia +z; percha: la subida va por -x, así el brazo (que sale hacia -x local) queda hacia afuera
   const RLINE = HAS_LIFT ? (() => { const sp = PERCHA ? 3 : 4;
@@ -5098,7 +5103,7 @@
     world.add(new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(tg), pm), new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(cg), cm));
     // cabinas de 6 plazas (color sin dato: gris neutro), separadas ~36 m, a 5 m/s
     const NC = Math.floor(LEN / 36) * 2;
-    const cabParts = carParts('gondola').map(p => lodMesh(p, liftMat(p.color, p.kind, p.map), NC, world));
+    const cabParts = carParts('gondola').map(p => lodMesh(p, liftMat(p.color, p.kind, p.map, p.vc), NC, world));
     const o3 = new THREE.Object3D();
     const ln = liftLoop(LEN, 2.4, s => { const t = LEN - s, p = gp(t); return { x: p.x, y: topY(t), z: p.z, ux: -dir.x, uz: -dir.z, lx: -side.x, lz: -side.z }; }, 5, 0.55, NC);
     VN_GONDOLA = { gp, topY, LEN, side, dir, ln };
@@ -7649,7 +7654,7 @@
         const s = top ? tot : 0, q = at(s), a = (top ? u - tot : u - 2 * tot - TURN) / gap, sg = top ? 1 : -1, c = Math.cos(a), n = Math.sin(a);
         return { s, up: false, x: q.x + sg * (q.lx * gap * c + q.ux * gap * n), y: cableY(s), z: q.z + sg * (q.lz * gap * c + q.uz * gap * n), yaw: Math.atan2(sg * (q.ux * c - q.lx * n), sg * (q.uz * c - q.lz * n)), q }; };
       const sp = { gondola: 36, detach: 30, fixed: 16, percha: 15 }[type], speed = LIFT_SPEED[type], NC = Math.max(4, Math.floor(tot / sp)) * 2;
-      const parts = carParts(type, L.l.seats).map(p => { const m = liftMat(p.color, p.kind, p.map), im = lodMesh(p, m, NC, DOM.group); DOM.mats.push({ o: im, styl: m }); if (im.userData.lo) DOM.mats.push({ o: im.userData.lo, styl: m }); return im; });
+      const parts = carParts(type, L.l.seats).map(p => { const m = liftMat(p.color, p.kind, p.map, p.vc), im = lodMesh(p, m, NC, DOM.group); DOM.mats.push({ o: im, styl: m }); if (im.userData.lo) DOM.mats.push({ o: im.userData.lo, styl: m }); return im; });
       // reloj: tabla de tiempo sobre el circuito; góndola y desembragable frenan en el andén (la góndola no baja de 0,55 m/s para que las cabinas no se monten)
       const vMin = type === 'gondola' ? 0.55 : type === 'detach' ? 0.3 : speed, vel = u => { u %= PU; const d = u < tot ? Math.min(u, tot - u) : u < tot + TURN || u >= 2 * tot + TURN ? 0 : Math.min(u - tot - TURN, 2 * tot + TURN - u); return vMin + (speed - vMin) * smr(5, 28, d); };
       const NU = Math.ceil(PU / 0.5), du = PU / NU, tt = new Float64Array(NU + 1); for (let k = 0; k < NU; k++) tt[k + 1] = tt[k] + du / vel((k + 0.5) * du);
