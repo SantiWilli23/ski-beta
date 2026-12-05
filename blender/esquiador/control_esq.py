@@ -60,7 +60,7 @@ suelo.location.z = z0 - 0.02
 cam, centro = ev.camara_alrededor(cuerpos, azimut=float(os.environ.get("EV2_AZ", "150")), elevacion=8, factor=float(os.environ.get("EV2_F", "1.75")), lente=70, centro=Vector((0, 0.1, float(os.environ.get("EV2_CZ", "0.78")))))
 
 HEX = {"Shirt": "#d9591a", "Pants": "#16275c", "Trim": "#d9591a", "Helmet": "#1a3a8a", "Gloves": "#1a2250",
-       "Boots": "#c8cbd2", "Skin": "#c9967a", "GoggleFrame": "#d9591a", "GoggleLens": "#7ea6c4",
+       "Boots": "#c8cbd2", "Skin": "#c9967a", "Hair": "#2a1a10", "GoggleFrame": "#d9591a", "GoggleLens": "#7ea6c4",
        "SkiNavy": "#16275c", "SkiOrange": "#d9591a", "Poles": "#25262a"}
 
 

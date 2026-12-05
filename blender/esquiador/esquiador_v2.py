@@ -36,7 +36,7 @@ HUESOS = ["Root", "Pelvis", "Spine", "Chest", "Head", "UpperArmL", "ForearmL", "
           "HandR", "ThighL", "ShinL", "FootL", "ThighR", "ShinR", "FootR"]
 # las piezas rigidas (equipo) van a un solo hueso; la ropa y la piel heredan los pesos de la malla vieja
 RIGIDAS = {"Helmet", "GoggleFrame", "GoggleLens", "Gloves", "Boots", "SkiNavy", "SkiOrange", "Poles", "Trim"}
-GRUPOS = ["Shirt", "Pants", "Trim", "Helmet", "Gloves", "Boots", "Skin", "GoggleFrame", "GoggleLens", "SkiNavy",
+GRUPOS = ["Hair", "Shirt", "Pants", "Trim", "Helmet", "Gloves", "Boots", "Skin", "GoggleFrame", "GoggleLens", "SkiNavy",
           "SkiOrange", "Poles"]
 COLOR_ARCILLA = (0.62, 0.62, 0.6, 1.0)
 
@@ -150,7 +150,9 @@ def construir(salida):
     for o in E.detalles_ropa(ch, pa):
         add(o, o["mat"], None)
     add(E.cuello(), "Pants")
-    add(E.cabeza(), "Skin")
+    cab_ = E.cabeza()
+    add(cab_, "Skin")
+    add(E.pelo(cab_), "Hair", "Head")
     cas = E.casco()
     gaf = E.gafas(cas[0])
     for o in cas + gaf:
@@ -168,6 +170,12 @@ def construir(salida):
         if mat in RIGIDAS and hueso:
             W = np.zeros((n, len(HUESOS)), dtype=np.float32)
             W[:, HUESOS.index(hueso)] = 1.0
+            if ob.get("mezcla"):
+                zz = np.array([v.co.z for v in ob.data.vertices])
+                t = np.clip((zz - 0.12) / 0.14, 0, 1)
+                t = t * t * (3 - 2 * t)
+                W[:, HUESOS.index(hueso)] = 1.0 - t
+                W[:, HUESOS.index(ob["mezcla"])] = t
         else:
             W = limitar(suavizar_pesos(ob.data, transferir(ob, viejo, Wv, bvh), 4, 0.5))
         por_mat[mat].append(ob)

@@ -19,7 +19,8 @@ MATS = {
     "Trim": ((0.92, 0.36, 0.05), 0.55, 0.0, "goma", 6, 0.4),
     "Helmet": ((0.05, 0.12, 0.48), 0.22, 0.0, "plastico", 3, 0.25),
     "Gloves": ((0.05, 0.07, 0.25), 0.7, 0.0, "cuero", 7, 0.8),
-    "Boots": ((0.82, 0.83, 0.86), 0.32, 0.0, "plastico", 3, 0.3),
+    "Boots": ((0.82, 0.83, 0.86), 0.32, 0.0, "plastico", 3, 0.03),
+    "Hair": ((0.10, 0.065, 0.045), 0.8, 0.0, "cuero", 6, 0.5),
     "Skin": ((0.80, 0.56, 0.44), 0.55, 0.0, "piel", 5, 0.3),
     "GoggleFrame": ((0.92, 0.40, 0.06), 0.5, 0.0, "goma", 5, 0.4),
     "GoggleLens": ((0.42, 0.62, 0.78), 0.06, 0.0, None, 1, 0.0),
@@ -66,7 +67,7 @@ def altura(tipo, rng):
     elif tipo == "metal":
         h = _tile_noise(n, 256, rng) * 0.2 + (np.sin(2 * np.pi * Y * 180 + _tile_noise(n, 6, rng) * 6) * 0.5 + 0.5) * 0.15 + 0.6
     else:  # plastico: piel de naranja muy fina y algun roce
-        h = _tile_noise(n, 192, rng) * 0.25 + _tile_noise(n, 24, rng) * 0.1 + 0.55
+        h = _tile_noise(n, 24, rng) * 0.06 + 0.55
     h = (h - h.min()) / (h.max() - h.min() + 1e-6)
     return h.astype(np.float32)
 
@@ -90,6 +91,8 @@ def mapas(tipo, fuerza, rng):
     L = np.sqrt(gx * gx + gy * gy + nz * nz)
     normal = np.stack([-gx / L * 0.5 + 0.5, -gy / L * 0.5 + 0.5, nz / L * 0.5 + 0.5], -1)
     base = 0.80 + 0.20 * h        # detalle multiplicable, casi blanco
+    if tipo == "plastico":
+        base = 0.96 + 0.04 * h    # plastico duro: casi liso, sin manchas de albedo
     return base, normal
 
 

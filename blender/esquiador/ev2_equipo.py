@@ -19,6 +19,21 @@ def marca(ob, mat, hueso=None):
     return ob
 
 
+def pelo(cab):
+    """Pelo corto en la nuca y los lados bajo el casco: casquete sobre la cabeza, por detras y por debajo del borde."""
+    bm = bmesh.new()
+    bm.from_mesh(cab.data)
+    bm.normal_update()
+    malo = [f for f in bm.faces if not (f.calc_center_median().y < 0.115 and 1.10 < f.calc_center_median().z < 1.245)]
+    bmesh.ops.delete(bm, geom=malo, context="FACES")
+    bm.verts.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    for v in bm.verts:
+        v.co = v.co + v.normal * 0.0045
+    o = desde_bm("pelo", bm)
+    return marca(o, "Hair", "Head")
+
+
 # ------------------------------------------------------------------ cabeza (mitad baja de la cara visible)
 
 def _g(P, c, s):
@@ -401,8 +416,8 @@ def guante(S):
     out.append(marca(cuerpo, "Gloves", "Hand" + S))
     sup = Superficie(cuerpo)
     # puño: muñequera de tela sobre la manga
-    cu = barrido("g_puno", [mu - d * 0.0 - V(0, 0.03, 0.0) * 0.5 + V(0, -0.005, 0.0), g0 + up * 0.012 - f * 0.01],
-                 [0.054, 0.053], [0.048, 0.050], expo=2.3, lados=32, seg=10, hint=tuple(l), tapas=(False, False))
+    cu = barrido("g_puno", [mu.lerp(hj("Forearm" + S), 0.30), g0 + up * 0.012 - f * 0.01],
+                 [0.060, 0.056], [0.056, 0.054], expo=2.3, lados=32, seg=10, hint=tuple(l), tapas=(False, False))
     out.append(marca(cu, "Gloves", "Hand" + S))
     # costuras de los dedos y nudillos (cintas)
     for i in range(4):
@@ -471,29 +486,13 @@ def bota(S):
         # nervio de la carcasa y arruga de flexión en el empeine
         if 0.14 < co.z - 0.0 < 0.2 and abs(co.x - x) < 0.065:
             h += 0.0014 * math.sin(co.z * 220)
-        h += 0.0007 * ruido(co, 40, 4.0, 2)
+        h += 0.0001 * ruido(co, 40, 4.0, 2)
         return h
     desplazar(cuerpo, f)
     sup = Superficie(cuerpo)
-    # la caña sigue a la espinilla: se parte la carcasa a la altura del tobillo con un solape de 2 cm
-    def _mitad(nom, zmin, zmax):
-        bm = bmesh.new()
-        bm.from_mesh(cuerpo.data)
-        malo = [f for f in bm.faces if not (zmin <= f.calc_center_median().z <= zmax)]
-        bmesh.ops.delete(bm, geom=malo, context="FACES")
-        bm.verts.ensure_lookup_table()
-        sob = [v for v in bm.verts if not v.link_faces]
-        bmesh.ops.delete(bm, geom=sob, context="VERTS")
-        me = bpy.data.meshes.new(nom)
-        bm.to_mesh(me)
-        bm.free()
-        ob = bpy.data.objects.new(nom, me)
-        bpy.context.collection.objects.link(ob)
-        return ob
-    bajo = _mitad("BO_bajo_" + S, -1.0, 0.16)
-    alto = _mitad("BO_alto_" + S, 0.14, 2.0)
-    out.append(marca(bajo, "Boots", "Foot" + S))
-    out.append(marca(alto, "Boots", "Shin" + S))
+    # una sola carcasa: los pesos pasan del pie a la espinilla entre z 0.12 y 0.26 (ver esquiador_v2)
+    cuerpo["mezcla"] = "Shin" + S
+    out.append(marca(cuerpo, "Boots", "Foot" + S))
     # suela con tacos
     suela = barrido("bo_suela", [V(x, -0.062, 0.043), V(x, 0.07, 0.044), V(x, 0.236, 0.047)], [0.057, 0.064, 0.048],
                     [0.010, 0.011, 0.009], expo=3.0, lados=34, seg=30, hint=(1, 0, 0), cap=0.3)
@@ -510,7 +509,8 @@ def bota(S):
     # hebillas rigidas: base atornillada, palanca con bisel (Trim) y escalera dentada en el lado opuesto
     defs = [("emp", 0.058), ("emp", 0.120), ("can", 0.150), ("can", 0.205)]
     for kd, v in defs:
-        HB = "Shin" + S if kd == "can" else "Foot" + S
+        HB = "Foot" + S
+        n0 = len(out)
         pp = []
         for q in (-1.0, -0.6, -0.2, 0.2, 0.6, 1.0):
             if kd == "emp":
@@ -540,6 +540,9 @@ def bota(S):
         # arco de union: alambre fino sobre la bota
         arc = cinta(sup, pp, 0.007, 0.004, nombre="bo_alambre", paso=0.004, offset=0.0014, expo=2.0)
         out.append(marca(arc, "Poles", HB))
+        if kd == "can":
+            for o_ in out[n0:]:
+                o_["mezcla"] = "Shin" + S
     # power strap: banda plana con velcro en la parte de arriba
     ps = anillo_toro("bo_power", V(x, 0.066, z0 + 0.232), (0, 0, 1), 0.0635, 0.0036, seg=56, lados=8, achatar=8.5)
     out.append(marca(ps, "Trim", "Shin" + S))
@@ -552,7 +555,6 @@ def bota(S):
     out.append(marca(ft, "Poles", "Foot" + S))
     fh = caja_biselada("bi_talon", V(x, -0.085, 0.052), (0.066, 0.036, 0.040), bisel=0.007)
     out.append(marca(fh, "Poles", "Foot" + S))
-    bpy.data.objects.remove(cuerpo, do_unlink=True)
     return out
 
 

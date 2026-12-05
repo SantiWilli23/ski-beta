@@ -57,7 +57,7 @@ def chaqueta():
     # torso: del dobladillo (z .62) al cuello. y sigue la inclinación del tronco
     tz = [0.660, 0.720, 0.790, 0.880, 0.960, 1.030, 1.085]
     ty = [0.000, 0.012, 0.028, 0.046, 0.062, 0.076, 0.088]
-    tx = [0.200, 0.192, 0.172, 0.176, 0.196, 0.192, 0.105]     # semiancho
+    tx = [0.208, 0.204, 0.192, 0.176, 0.196, 0.192, 0.105]     # semiancho
     td = [0.132, 0.124, 0.108, 0.108, 0.118, 0.106, 0.070]    # semigrosor (delante-detrás)
     pts = [(0, y, z) for y, z in zip(ty, tz)]
     torso = barrido("j_torso", pts, tx, td, expo=2.5, lados=64, seg=70, hint=(1, 0, 0), cap=0.5,
@@ -68,7 +68,7 @@ def chaqueta():
         sh, el, mu = hj("UpperArm" + S), hj("Forearm" + S), hj("Hand" + S)
         top = sh + V((-0.06 if S == "L" else 0.06, -0.004, 0.035))
         # manga: sale del hombro, pasa por el codo (algo de volumen) y termina en el puño sobre el guante
-        pu = [top, sh, sh.lerp(el, 0.5), el, el.lerp(mu, 0.5) + V(0, 0, 0.003), mu.lerp(el, -0.08) + V(0, 0.015, 0)]
+        pu = [top, sh, sh.lerp(el, 0.5), el, el.lerp(mu, 0.5) + V(0, 0, 0.003), mu.lerp(el, 0.10)]
         rr = [0.075, 0.072, 0.066, 0.060, 0.054, 0.050]
         rr2 = [0.070, 0.068, 0.062, 0.057, 0.052, 0.050]
         arm = barrido("j_manga" + S, pu, rr, rr2, expo=2.2, lados=40, seg=60, hint=(0, 1, 0), tapas=(True, False),
@@ -123,7 +123,7 @@ def pantalon():
     piezas.append(cad)
     for S in "LR":
         hip, kn, an = [hj(n) for n in ("Thigh" + S, "Shin" + S, "Foot" + S)]
-        top = hip + V(0.0, -0.01, 0.07)
+        top = hip + V(0.0, -0.01, 0.02)
         dd = (an - kn).normalized()
         fin = kn + dd * ((0.205 - kn.z) / dd.z)
         pu = [top, hip, hip.lerp(kn, 0.5) + V(0.004 * (1 if S == "L" else -1), 0.012, 0.0), kn,
