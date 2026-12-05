@@ -839,8 +839,9 @@
         const c = m.color ? m.color.clone().convertLinearToSRGB() : new THREE.Color(0xffffff);
         if (recolor[m.name] != null) c.setHex(recolor[m.name]);
         else if (/snow/i.test(m.name)) c.setHex(0xf3f7ff);
+        else if (/rock/i.test(m.name)) c.setHex(/\.\d+$/.test(m.name) ? 0x6f6a64 : 0x77736a);   // roca gris parda (antes azul: se leía azul marino a la sombra)
         const nm = new THREE.MeshLambertMaterial({ color: c, map: m.map || null, skinning: !!o.isSkinnedMesh });
-        nm.name = m.name;
+        nm.name = m.name; if (sfOf(m.name)) addSurface(nm, sfOf(m.name));
         return nm;
       });
       o.material = mats.length === 1 ? mats[0] : mats;
@@ -865,7 +866,7 @@
           map: m.map || null, skinning: !!o.isSkinnedMesh, side: /needle|snow/i.test(m.name) ? THREE.DoubleSide : THREE.FrontSide,
           envMapIntensity: /lens|metal|helmet/i.test(m.name) ? 1.4 : 0.9 });
         if (/snow/i.test(m.name)) nm.color.setRGB(0.86, 0.89, 0.93);   // nieve lineal: blanca pero no "papel"
-        nm.name = m.name;
+        nm.name = m.name; if (sfOf(m.name)) addSurface(nm, sfOf(m.name));
         return nm;
       });
       o.material = mats.length === 1 ? mats[0] : mats;
@@ -1129,7 +1130,7 @@
           const fine = ridged(cx0 * 9 + u * 6, cy0 * 9 + u * 4, 3) - 0.32;                              // aristas pequeñas y corredores de nieve
           const y = Math.max(0, crest * prof + det * crest * 0.16 * prof + fine * crest * 0.045 * prof);
           const pi = i * (R + 1) + j, pk = pi * 3;
-          pos[pk] = Math.cos(th) * r; pos[pk + 1] = y - 35 - sink; pos[pk + 2] = Math.sin(th) * r;
+          pos[pk] = Math.cos(th) * r; pos[pk + 1] = y - 35 - sink - 320 * Math.pow(1 - prof, 3); pos[pk + 2] = Math.sin(th) * r;
           H[pi] = y / L.peak;
         }
       }
@@ -1219,6 +1220,46 @@
   const chainCompile = (m, key, f) => { const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
     m.onBeforeCompile = function (sh, r) { if (prev) prev.call(this, sh, r); f(sh); };
     m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + key; }; m.needsUpdate = true; };
+  // SUPERFICIES (pasos 3 y 4 del diseño): textura propia de cada materia, en el espacio del mundo (sin UV ni repetición).
+  // roca: grano, estratos claros, zonas cálidas y frías y liquen; madera: veta estirada; agujas: tono irregular y, a contraluz, luz que las atraviesa.
+  // En los PBR la rugosidad también varía con la textura (roca húmeda/seca, madera gastada).
+  const SF_GLSL = `varying vec3 vSfW;
+    float sfH(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+    float sfN(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(mix(sfH(i), sfH(i + vec3(1.0, 0.0, 0.0)), f.x), mix(sfH(i + vec3(0.0, 1.0, 0.0)), sfH(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+                 mix(mix(sfH(i + vec3(0.0, 0.0, 1.0)), sfH(i + vec3(1.0, 0.0, 1.0)), f.x), mix(sfH(i + vec3(0.0, 1.0, 1.0)), sfH(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z); }
+    float sfF(vec3 p) { return sfN(p) * 0.5 + sfN(p * 2.03) * 0.25 + sfN(p * 4.01) * 0.125 + sfN(p * 8.1) * 0.0625; }`;
+  const SF_COL = {
+    rock: `float sfK = sfF(vSfW * 0.9), sfB = sfN(vSfW * 0.16 + 3.1);
+      float sfV = 1.0 - smoothstep(0.0, 0.1, abs(sin(vSfW.y * 2.2 + sfK * 7.0 + vSfW.x * 0.35)));
+      diffuseColor.rgb *= mix(vec3(1.08, 1.0, 0.88), vec3(0.9, 0.95, 1.05), sfB) * mix(0.62, 1.16, sfK);
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.5 + 0.03, sfV * 0.3);
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.35, 1.18, 0.5), smoothstep(0.64, 0.8, sfN(vSfW * 1.8 + 7.0)) * 0.5);`,
+    wood: `float sfK = sfF(vec3(vSfW.x * 5.0, vSfW.y * 0.5, vSfW.z * 5.0));
+      diffuseColor.rgb *= mix(0.72, 1.12, sfK) * (0.93 + 0.07 * sin(sfK * 40.0));`,
+    needle: `float sfK = sfF(vSfW * 1.3);
+      diffuseColor.rgb *= mix(vec3(0.8, 0.86, 0.8), vec3(1.1, 1.08, 0.9), sfK);`,
+  };
+  const addSurface = (m, kind) => { if (!m || m.userData.sf) return; m.userData.sf = kind;
+    chainCompile(m, 'sf' + kind, sh => {
+      sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vSfW;\nvoid main() {')
+        .replace('#include <project_vertex>', `#include <project_vertex>
+          { vec4 sfw = vec4(transformed, 1.0);
+          #ifdef USE_INSTANCING
+            sfw = instanceMatrix * sfw;
+          #endif
+            vSfW = (modelMatrix * sfw).xyz; }`);
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', SF_GLSL + '\nvoid main() {')
+        .replace('#include <color_fragment>', '#include <color_fragment>\n' + SF_COL[kind])
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = clamp(roughnessFactor * mix(0.7, 1.25, sfK), 0.04, 1.0);');
+      if (kind === 'needle') sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', `#if NUM_DIR_LIGHTS > 0 && ( defined( STANDARD ) || defined( TOON ) )
+        { float sfT = pow(max(dot(directionalLights[0].direction, normalize(-vViewPosition)), 0.0), 3.0);
+          reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * vec3(1.0, 1.0, 0.7) * sfT * 0.6; }
+        #endif
+        #include <aomap_fragment>`);
+    }); };
+  const tagTree = mdl => mdl && mdl.parts.forEach(({ mat }) => { if (!/snow/i.test(mat.name || '')) addSurface(mat, /bark|wood|trunk/i.test(mat.name || '') ? 'wood' : 'needle'); });
+  const sfOf = name =>/rock/i.test(name || '') ? 'rock' : /bark|trunk/i.test(name || '') ? 'wood' : /needle|leaf|leaves|foliage/i.test(name || '') ? 'needle' : null;
   // árboles: se mecen más arriba que abajo, con rachas que recorren el bosque (instanciado: cada árbol con su fase)
   const addSway = m => { if (!m || m.userData.sway) return; m.userData.sway = true;
     chainCompile(m, 'sway', sh => { sh.uniforms.windT = WIND.t; sh.uniforms.windK = WIND.k;
@@ -2082,7 +2123,7 @@
 
   if (!M.pine) {   // respaldo procedural si no cargan los modelos
     const layers = [{ R: 2.2, H: 2.8, y: 1.9 }, { R: 1.75, H: 2.5, y: 3.2 }, { R: 1.25, H: 2.2, y: 4.4 }];
-    const leaf = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const leaf = new THREE.MeshLambertMaterial({ color: 0xffffff }); addSurface(leaf, 'needle');
     const white = new THREE.MeshLambertMaterial({ color: 0xf7fbff });
     const meshes = [];
     const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.32, 1.6, 6).translate(0, 0.8, 0), new THREE.MeshLambertMaterial({ color: 0x5d4128 }), trees.length);
@@ -2112,13 +2153,13 @@
     for (let i = 0; i < pp.count; i++) {
       const y = pp.getY(i), top = y > 0.25;
       const n = 0.85 + 0.15 * Math.sin(i * 12.9);
-      cc.set(top ? [0.96, 0.98, 1] : [0.42 * n, 0.46 * n, 0.52 * n], i * 3);
+      cc.set(top ? [0.96, 0.98, 1] : [0.5 * n, 0.48 * n, 0.45 * n], i * 3);
       pp.setXYZ(i, pp.getX(i) * (0.9 + 0.2 * Math.sin(i * 3.1)), y, pp.getZ(i) * (0.9 + 0.2 * Math.cos(i * 2.3)));
     }
     rockGeo.setAttribute('color', new THREE.BufferAttribute(cc, 3));
     rockGeo.computeVertexNormals();
   }
-  const rockMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  const rockMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }); addSurface(rockMat, 'rock');
   for (const o of obstacles) {
     if (!o.rock) continue;
     o.r = 0.95 * o.rock;
@@ -2140,6 +2181,7 @@
     // medidas reales de cada modelo: alto, radio de la copa y altura a la que empieza (lo que no es tronco)
     for (const k in kinds) {
       if (!kinds[k]) continue;
+      tagTree(kinds[k]);
       let H = 0, R = 0, h0 = Infinity, rLow = 0;
       for (const { geo, mat } of kinds[k].parts) {
         geo.computeBoundingBox(); const b = geo.boundingBox;
@@ -2156,7 +2198,7 @@
     }
     // versiones lejanas (menos polígonos) para lo que está a más de ~18 m del borde
     const lo = {}, loH = { pine: 7.5, pine_small: 4.6, spruce: 10.5, fir: 6, pine_tall: 13, pine_wide: 8.5, pine_heavy: 7.2, pine_bare: 7 };
-    for (const k in loH) lo[k] = M[k + '_lo'] ? part(k + '_lo', loH[k]) : null;
+    for (const k in loH) { lo[k] = M[k + '_lo'] ? part(k + '_lo', loH[k]) : null; tagTree(lo[k]); }
     // sombras: los de la pista y la primera fila del borde (los que se ven cerca); el resto no, por rendimiento
     const off = t => Math.abs(t.x - cx(t.z));
     for (const k in kinds) {
@@ -2285,6 +2327,7 @@
     const rp = (k, h, o = {}) => M[k] && modelParts(M[k], h, 1, Object.assign({ real: true }, o));
     const RK = { spruce: rp('real_spruce', 10), snow: rp('real_spruce_snow', 8.8), pine: rp('real_pine', 13.5), young: rp('real_young', 5.2) };
     const RL = { spruce: rp('real_spruce_lo', 10), snow: rp('real_spruce_snow_lo', 8.8), pine: rp('real_pine_lo', 13.5), young: rp('real_young_lo', 5.2) };
+    for (const k in RK) { tagTree(RK[k]); tagTree(RL[k]); }
     const realKind = t => ({ pine: 'spruce', pine_small: 'young', spruce: 'spruce', fir: 'snow', pine_tall: 'pine', pine_wide: 'snow',
       pine_heavy: 'snow', pine_bare: 'pine', q_pine: 'pine', q_birch: 'young', q_dead: 'pine' })[t.type] || 'spruce';
     const off = t => Math.abs(t.x - cx(t.z));
@@ -2299,6 +2342,7 @@
     if (M.real_boulder && ROCKS.length) {
       const inTrack = r => Math.abs(r.x - cx(r.z)) < hw(r.z);
       const RR = [rp('real_boulder', 1.5), rp('real_outcrop', 1.15), rp('real_slab', 2.3)];
+      RR.forEach(m => m && m.parts.forEach(({ mat }) => { if (!/snow/i.test(mat.name || '')) addSurface(mat, 'rock'); }));
       instanceAll(RR[0], ROCKS.filter(inTrack), true, CHUNK, null, VIS.real);
       RR.forEach((m, i) => instanceAll(m, ROCKS.filter(r => !inTrack(r) && Math.floor(r.r * 3) === i), i === 2, CHUNK, null, VIS.real));
     }
@@ -2342,7 +2386,7 @@
     for (const [k, seed] of [[0, 1.3], [1, 7.7], [2, 4.1]]) {
       const list = spots(420, 2.5, 75, 1.8), g = lumpy(1, seed, 0.62), cap = lumpy(1, seed + 0.5, 0.35);
       const place = (o, d, capK) => { const sc = 0.25 + o.s * o.s * 1.1; d.position.set(o.x, o.y + sc * (capK ? 0.3 : -0.05), o.z); d.rotation.set(0, o.a, 0); d.scale.set(sc * (capK ? 1.04 : 1), sc * (capK ? 0.9 : 1), sc * (capK ? 1.04 : 1)); };
-      inst(g, std([0x6e5848, 0x5d5b5c, 0x8a6a50][k], 0.55, 0.02, { envMapIntensity: 1.1 }), list, (o, d) => place(o, d, 0), true);
+      { const rm = std([0x6e5848, 0x5d5b5c, 0x8a6a50][k], 0.6, 0.02, { envMapIntensity: 1.1 }); addSurface(rm, 'rock'); inst(g, rm, list, (o, d) => place(o, d, 0), true); }
       inst(cap, snowM, list, (o, d) => place(o, d, 1));
     }
     // matorrales y abetos jóvenes enterrados en la nieve (con nieve en las puntas)
@@ -2446,10 +2490,10 @@
       { r0: 225, r1: 325, peak: 82, base: 0, freq: 1.6, seed: 73 },
     ];
     const snowC = new THREE.Color(0xeef2f7).convertSRGBToLinear(), rockA = new THREE.Color(0x5d4b3f).convertSRGBToLinear(),
-          rockB = new THREE.Color(0x8c6c52).convertSRGBToLinear(), forest = new THREE.Color(0x26332b).convertSRGBToLinear(), c = new THREE.Color();
+          rockB = new THREE.Color(0x8c6c52).convertSRGBToLinear(), forest = new THREE.Color(0x26332b).convertSRGBToLinear(), hazeR = new THREE.Color(0xb9c6d6).convertSRGBToLinear(), c = new THREE.Color();
     for (const [li, L] of layers.entries()) {
       await vnTick();
-      const A = 1500, R = 52, NV = (A + 1) * (R + 1), pos = new Float32Array(NV * 3), idx = new Uint32Array(A * R * 6), H = new Float64Array(NV);
+      const A = 1500, R = 52, NV = (A + 1) * (R + 1), pos = new Float32Array(NV * 3), idx = new Uint32Array(A * R * 6), H = new Float64Array(NV), Dp = new Float32Array(NV);
       for (let i = 0; i <= A; i++) {
         const th = i / A * Math.PI * 2, cx0 = Math.cos(th) * L.freq + L.seed, cy0 = Math.sin(th) * L.freq;
         const crest = vnCrest(th, li, L.base + (L.peak - L.base) * Math.pow(ridged(cx0, cy0, 5), 1.6) * (0.55 + 0.45 * fbm(cx0 * 0.5 + 9, cy0 * 0.5, 2))), sink = vnSink(th, li);
@@ -2462,8 +2506,8 @@
           let y = Math.max(0, crest * prof + det * crest * 0.3 * prof + fine * crest * 0.08 * prof + micro * crest * 0.022 * prof);
           y += Math.sin(y * 0.45 + fbm(cx0 * 4, u * 3, 2) * 3) * 0.6 * prof;   // escalones de estratos
           const pi = i * (R + 1) + j, pk = pi * 3;
-          pos[pk] = Math.cos(th) * r; pos[pk + 1] = y - 35 - sink; pos[pk + 2] = Math.sin(th) * r;
-          H[pi] = y / L.peak;
+          pos[pk] = Math.cos(th) * r; pos[pk + 1] = y - 35 - sink - 320 * Math.pow(1 - prof, 3); pos[pk + 2] = Math.sin(th) * r;
+          H[pi] = y / L.peak; Dp[pi] = Math.pow(1 - prof, 3);
         }
       }
       for (let i = 0, q = 0; i < A; i++) for (let j = 0; j < R; j++, q += 6) { const a = i * (R + 1) + j, b = a + R + 1; idx[q] = a; idx[q + 1] = b; idx[q + 2] = a + 1; idx[q + 3] = b; idx[q + 4] = b + 1; idx[q + 5] = a + 1; }
@@ -2479,6 +2523,7 @@
         const s = Math.max(0, Math.min(1, hold)) * Math.min(1, hf * 3 + 0.25);
         c.lerp(snowC, Math.max(s, vnGlacier(Math.atan2(z, x), li) * Math.min(1, Math.max(0, (hf - 0.3) * 3.5))));
         if (false && hf < 0.04 + n * 0.08 && ny > 0.7) c.lerp(forest, 0.45 + n * 0.2);   // bosque abajo en la cercana (sin franja negra)
+        c.lerp(hazeR, Math.min(0.95, Math.max(Dp[v] * 1.8, Math.pow(1 - Math.min(1, hf * 2.6), 1.5) * 0.98) + li * 0.05));   // bruma de valle: el pie de la montaña se funde con el aire
         col[v * 3] = c.r; col[v * 3 + 1] = c.g; col[v * 3 + 2] = c.b;
       }
       geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -4581,7 +4626,7 @@
     g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
   })();
   const N = 640;
-  const sprayPos = new Float32Array(N * 3), sprayVel = new Float32Array(N * 3), sprayLife = new Float32Array(N);
+  const sprayPos = new Float32Array(N * 3), sprayVel = new Float32Array(N * 3), sprayLife = new Float32Array(N), sprayFine = new Uint8Array(N);
   for (let i = 0; i < N; i++) sprayPos[i * 3 + 1] = -999;
   const sprayGeo = new THREE.BufferGeometry();
   sprayGeo.setAttribute('position', new THREE.BufferAttribute(sprayPos, 3));
@@ -4593,16 +4638,19 @@
     for (let k = 0; k < n; k++) {
       const i = sprayI = (sprayI + 1) % N;
       sprayPos.set([x + (Math.random() - .5) * .4, y0 + 0.08, z + (Math.random() - .5) * .4], i * 3);
-      sprayVel.set([vx + (Math.random() - .5) * 3, (1.5 + Math.random() * 2.5) * up, vz + (Math.random() - .5) * 3], i * 3);
-      sprayLife[i] = 0.5 + Math.random() * 0.4;
+      // paso 7: uno de cada tres es polvo fino: sale más lento, el aire lo frena y queda flotando (la nube que deja un giro o una frenada)
+      const fine = sprayFine[i] = k % 3 === 2 ? 1 : 0, kv = fine ? 0.55 : 1;
+      sprayVel.set([(vx + (Math.random() - .5) * 3) * kv, (1.5 + Math.random() * 2.5) * up * kv, (vz + (Math.random() - .5) * 3) * kv], i * 3);
+      sprayLife[i] = fine ? 1.1 + Math.random() * 0.8 : 0.5 + Math.random() * 0.4;
     }
   }
   function updateSpray(dt) {
     for (let i = 0; i < N; i++) {
       if (sprayLife[i] <= 0) { sprayPos[i * 3 + 1] = -9999; continue; }
       sprayLife[i] -= dt;
-      sprayVel[i * 3 + 1] -= 9 * dt;
-      for (let a = 0; a < 3; a++) sprayPos[i * 3 + a] += sprayVel[i * 3 + a] * dt;
+      const fine = sprayFine[i], drag = Math.max(0, 1 - dt * (fine ? 3.2 : 0.8));
+      sprayVel[i * 3 + 1] -= (fine ? 1.6 : 9) * dt;
+      for (let a = 0; a < 3; a++) { sprayVel[i * 3 + a] *= drag; sprayPos[i * 3 + a] += sprayVel[i * 3 + a] * dt; }
       // el suelo baja con la pendiente: cada copo se posa sobre la nieve que tiene debajo
       const fl = (DOM.on ? dS(sprayPos[i * 3], sprayPos[i * 3 + 2]) : gY(sprayPos[i * 3 + 2])) + 0.05;
       if (sprayPos[i * 3 + 1] < fl) { sprayPos[i * 3 + 1] = fl; sprayVel[i * 3 + 1] = 0; }
@@ -4619,8 +4667,32 @@
   flakeGeo.setAttribute('position', new THREE.BufferAttribute(flakePos, 3));
   const flakes = new THREE.Points(flakeGeo, new THREE.PointsMaterial({ map: puffTex, size: 0.22, transparent: true, opacity: 0.9, depthWrite: false }));
   flakes.frustumCulled = false; scene.add(flakes);
+  // paso 7: nieve arrastrada por el viento a ras del suelo (Alta y Ultra): hilos de polvo que corren con las rachas y se levantan un poco en las lomas
+  const DR = 360, drPos = new Float32Array(DR * 3), drPh = new Float32Array(DR);
+  for (let i = 0; i < DR; i++) { drPos.set([(Math.random() - .5) * 60, -9999, (Math.random() - .5) * 80], i * 3); drPh[i] = Math.random(); }
+  const drGeo = new THREE.BufferGeometry(); drGeo.setAttribute('position', new THREE.BufferAttribute(drPos, 3));
+  const drift = new THREE.Points(drGeo, new THREE.PointsMaterial({ map: puffTex, size: 0.16, transparent: true, opacity: 0.32, depthWrite: false }));
+  drift.frustumCulled = false; scene.add(drift);
+  const DRW = new THREE.Vector2(0.78, -0.62);   // el viento sopla en diagonal sobre la pista
+  function updateDrift(dt) {
+    drift.visible = quality >= 2;
+    if (!drift.visible) return;
+    const t = WIND.t.value, gust = Math.max(0, Math.sin(t * 0.35) * 0.6 + Math.sin(t * 0.13 + 1.7) * 0.4), sp = (3 + gust * 7) * WIND.k.value;
+    drift.material.opacity = (MODE === 'real' ? 0.22 : 0.3) * (0.25 + gust);
+    const cx0 = camera.position.x, cz0 = camera.position.z;
+    for (let i = 0; i < DR; i++) {
+      const o = i * 3, ph = drPh[i];
+      let x = drPos[o] + DRW.x * sp * (0.7 + ph * 0.6) * dt, z = drPos[o + 2] + DRW.y * sp * (0.7 + ph * 0.6) * dt;
+      if (x - cx0 > 30) x -= 60; else if (x - cx0 < -30) x += 60;
+      if (z - cz0 > 40) z -= 80; else if (z - cz0 < -40) z += 80;
+      const g = DOM.on ? dH(x, z) : bank(x, z);
+      drPos[o] = x; drPos[o + 2] = z; drPos[o + 1] = g + 0.05 + ph * ph * (0.25 + gust * 0.9) + Math.sin(t * 3 + i) * 0.04;
+    }
+    drGeo.attributes.position.needsUpdate = true;
+  }
   const camW = new THREE.Vector3();
   function updateFlakes(dt) {
+    updateDrift(dt);
     const bx = 25, by = 14, bz = 35;
     for (let i = 0; i < F; i++) {
       const o = i * 3;
@@ -5399,7 +5471,7 @@
         metalness: m.isMeshPhongMaterial && m.shininess > 50 ? 0.6 : metal });
       if (m.emissive) r.emissive = m.emissive.clone().convertSRGBToLinear();
     }
-    r.name = m.name; if (m.userData.sway) addSway(r); realCache.set(m, r); return r;
+    r.name = m.name; if (m.userData.sway) addSway(r); if (m.userData.sf) addSurface(r, m.userData.sf); realCache.set(m, r); return r;
   }
   const PARTICLES = {
     stylized: { spray: [0.42, 0.62], flakes: [0.22, 0.9], dust: 0.09 },
@@ -5408,9 +5480,10 @@
   // hora del día: tiñe luz solar, hemisférica, niebla y fondo sobre los valores base de cada estilo (el mediodía no cambia nada)
   // el: altura del sol en grados (más bajo = sombras largas y luz rojiza); horT/horK: teñido del horizonte del cielo estilizado
   const TOD = { mediodia: null,
-    manana: { sun: 0xffd6c4, sunK: 0.92, hemi: 0xa9bde8, fog: 0xc9d6ee, mix: 0.35, el: 24, horT: [1, 0.78, 0.66], horK: 0.35 },
-    dorada: { sun: 0xffb872, sunK: 0.88, hemi: 0xc2b0d8, fog: 0xf0d2b8, mix: 0.4, el: 12, horT: [1, 0.66, 0.38], horK: 0.55 },
-    ocaso: { sun: 0xff8a50, sunK: 0.7, hemi: 0xb59ac8, fog: 0xf3b9a0, mix: 0.5, el: 5, horT: [1, 0.45, 0.3], horK: 0.7 } };
+    manana: { sun: 0xffd6c4, sunK: 0.92, hemi: 0xa9bde8, fog: 0xc9d6ee, mix: 0.35, el: 24, horT: [1, 0.78, 0.66], horK: 0.35, fillK: 0.85, rimK: 1.15, exp: 1.02, hi: [0.02, 0.008, -0.012], lo: [-0.01, 0, 0.022], soft: 1.2 },
+    dorada: { sun: 0xffb06a, sunK: 0.95, hemi: 0xa7b2dc, fog: 0xf0d2b8, mix: 0.42, el: 12, horT: [1, 0.66, 0.38], horK: 0.55, fillK: 0.6, rimK: 1.6, exp: 1.1, hi: [0.045, 0.018, -0.03], lo: [-0.014, -0.004, 0.03], soft: 1.5 },
+    ocaso: { sun: 0xff8a50, sunK: 0.85, hemi: 0x98a4d2, fog: 0xf3b9a0, mix: 0.5, el: 5, horT: [1, 0.45, 0.3], horK: 0.7, fillK: 0.45, rimK: 1.8, exp: 1.18, hi: [0.055, 0.012, -0.03], lo: [-0.012, -0.006, 0.036], soft: 1.9 } };
+  const GRADE0 = { hi: [0.014, 0.005, -0.012], lo: [-0.012, 0, 0.022] };
   const todBase = { styl: fogStyl.color.clone(), bg: bgStyl.clone(), real: fogReal.color.clone() }, domBase = new THREE.Color(0xa9c7ee), SUN0 = SUN_DIR.clone();
   let todName = 'mediodia', envTod = 'mediodia'; try { todName = localStorage.getItem('skiTOD') || 'mediodia'; } catch (e) {}
   if (TOD[todName] === undefined) todName = 'mediodia';
@@ -5421,8 +5494,15 @@
     SUN_DIR.set(SUN0.x / hz * Math.cos(e), Math.sin(e), SUN0.z / hz * Math.cos(e));
     const hk = t ? t.horK : 0, ht = t ? t.horT : [1, 0.6, 0.4]; sky.material.uniforms.horK.value = hk; sky.material.uniforms.horT.value.set(ht[0], ht[1], ht[2]);
     if (envTod !== todName) { envTod = todName; rebuildEnv(); }   // reflejos de la hora (el cielo y el mapa se rehacen solo al cambiar de hora)
+    // paso 5: relleno más débil y contraluz más fuerte (y del color del sol) cuanto más bajo está el sol; exposición y gradación de la hora
+    const real = MODE === 'real';
+    fill.intensity = (real ? 0.34 : 0.1) * (t ? t.fillK : 1); rim.intensity = (real ? 0.9 : 0.18) * (t ? t.rimK : 1);
+    rim.color.setHex(0xfff1dc); if (t) rim.color.lerp(new THREE.Color(t.sun), 0.6);
+    if (real) renderer.toneMappingExposure = 0.6 * (t ? t.exp : 1);
+    try { if (grade) { const g = t || GRADE0; grade.uniforms.hiT.value.fromArray(g.hi); grade.uniforms.loT.value.fromArray(g.lo); } } catch (e) {}   // grade se crea más abajo
+    sun.shadow.radius = (real ? 2 : 3) * (t ? t.soft : 1);   // paso 6: con el sol bajo, sombras largas y de borde más suave
     if (!t) return;
-    sun.color.lerp(new THREE.Color(t.sun), 0.7); sun.intensity *= t.sunK; hemi.color.lerp(new THREE.Color(t.hemi), 0.6);
+    sun.color.lerp(new THREE.Color(t.sun), real ? 0.85 : 0.7); sun.intensity *= t.sunK; hemi.color.lerp(new THREE.Color(t.hemi), 0.6);
     const fc = new THREE.Color(t.fog);
     fogReal.color.lerp(fc, t.mix); fogStyl.color.lerp(fc, t.mix); bgStyl.lerp(fc, t.mix);
   }
@@ -5434,7 +5514,7 @@
     VIS.real.visible = SKYG.real.visible = real; if (raceSn) raceSn.patch.material = real ? raceSn.real : raceSn.styl;
     if (skierStyl) skierStyl.visible = !real || !skierReal;
     if (skierReal) skierReal.visible = real;
-    renderer.toneMappingExposure = real ? 0.72 : 1;
+    renderer.toneMappingExposure = real ? 0.6 : 1;
     renderer.outputEncoding = real ? THREE.sRGBEncoding : THREE.LinearEncoding;
     syncOut(); SNK.k.value = real ? 1.6 : 1;
     scene.fog = real ? fogReal : fogStyl;
@@ -6311,9 +6391,9 @@
       for (const t of [bloom.renderTargetBright].concat(bloom.renderTargetsHorizontal, bloom.renderTargetsVertical)) t.texture.type = THREE.HalfFloatType;
     }
     grade = new THREE.ShaderPass({
-      uniforms: { tDiffuse: { value: null }, px: { value: new THREE.Vector2() }, exposure: { value: 1 }, tone: { value: 0 }, srgb: { value: 0 }, contrast: { value: 1 }, sat: { value: 1 }, bright: { value: 1 }, vig: { value: 0.07 }, sharp: { value: 0.3 }, tint: { value: 1 }, aa: { value: 0 } },
+      uniforms: { tDiffuse: { value: null }, px: { value: new THREE.Vector2() }, exposure: { value: 1 }, tone: { value: 0 }, srgb: { value: 0 }, contrast: { value: 1 }, sat: { value: 1 }, bright: { value: 1 }, vig: { value: 0.07 }, sharp: { value: 0.3 }, tint: { value: 1 }, aa: { value: 0 }, hiT: { value: new THREE.Vector3(0.014, 0.005, -0.012) }, loT: { value: new THREE.Vector3(-0.012, 0, 0.022) }, dof: { value: 0 }, focus: { value: new THREE.Vector2(0.5, 0.45) } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `varying vec2 vUv; uniform sampler2D tDiffuse; uniform vec2 px; uniform float exposure, tone, srgb, contrast, sat, bright, vig, sharp, tint, aa;
+      fragmentShader: `varying vec2 vUv; uniform sampler2D tDiffuse; uniform vec2 px; uniform float exposure, tone, srgb, contrast, sat, bright, vig, sharp, tint, aa, dof; uniform vec3 hiT, loT; uniform vec2 focus;
         vec3 T(vec2 u) { return texture2D(tDiffuse, u).rgb; } float Y(vec3 c) { float l = dot(c, vec3(0.299, 0.587, 0.114)); return l / (1.0 + l); }
         const mat3 AIn = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
         const mat3 AOut = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
@@ -6325,7 +6405,10 @@
             vec2 dr = vec2((sw + se) - (nw + ne), (nw + sw) - (ne + se)); dr = clamp(dr / (min(abs(dr.x), abs(dr.y)) + max((nw + ne + sw + se) * 0.03125, 0.0078)), -8.0, 8.0) * px;
             vec3 a = 0.5 * (T(vUv - dr / 6.0) + T(vUv + dr / 6.0)), b = a * 0.5 + 0.25 * (T(vUv - dr * 0.5) + T(vUv + dr * 0.5)); float yb = Y(b);
             if (hi - lo > max(0.03, hi * 0.1)) c = yb < lo || yb > hi ? a : b; }
-          if (sharp > 0.0) { vec3 n = (texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb + texture2D(tDiffuse, vUv - vec2(px.x, 0.0)).rgb + texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb + texture2D(tDiffuse, vUv - vec2(0.0, px.y)).rgb) * 0.25; c += clamp((c - n) * sharp, -0.08, 0.08); }
+          if (dof > 0.0) {   // paso 8: desenfoque de disco (12 muestras) que crece con la distancia al punto enfocado
+            vec2 fd = (vUv - focus) * vec2(px.y / px.x, 1.0); float rr = dof * smoothstep(0.1, 0.5, length(fd)) * 14.0;
+            if (rr > 0.3) { vec3 acc = c; for (int i = 0; i < 12; i++) { float a = float(i) * 2.39996, q = sqrt((float(i) + 0.5) / 12.0); acc += T(vUv + vec2(cos(a), sin(a)) * q * rr * px); } c = acc / 13.0; } }
+          if (sharp > 0.0 && dof < 0.01) { vec3 n = (texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb + texture2D(tDiffuse, vUv - vec2(px.x, 0.0)).rgb + texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb + texture2D(tDiffuse, vUv - vec2(0.0, px.y)).rgb) * 0.25; c += clamp((c - n) * sharp, -0.08, 0.08); }
           c = max(c, 0.0) * exposure;
           if (tone > 0.5) { c = AIn * (c / 0.6); c = (c * (c + 0.0245786) - 0.000090537) / (c * (0.983729 * c + 0.432951) + 0.238081); c = clamp(AOut * c, 0.0, 1.0); }
           if (srgb > 0.5) c = mix(pow(c, vec3(0.41666)) * 1.055 - 0.055, c * 12.92, vec3(lessThanEqual(c, vec3(0.0031308))));
@@ -6335,7 +6418,7 @@
             vec3 x = max(c - 0.78, 0.0) / 0.2; c = min(c, 0.78) + 0.2 * (1.0 - exp(-x));
             l = dot(c, vec3(0.2126, 0.7152, 0.0722)); }
           c = mix(vec3(l), c, sat);
-          c += tint * ((1.0 - smoothstep(0.0, 0.55, l)) * vec3(-0.012, 0.0, 0.022) + smoothstep(0.3, 0.55, l) * (1.0 - smoothstep(0.62, 0.8, l)) * vec3(0.014, 0.005, -0.012));
+          c += tint * ((1.0 - smoothstep(0.0, 0.55, l)) * loT + smoothstep(0.3, 0.55, l) * (1.0 - smoothstep(0.62, 0.8, l)) * hiT);
           c = ((c - 0.5) * contrast + 0.5) * bright;
           vec2 d = vUv - 0.5; c *= 1.0 - vig * dot(d, d) * 2.0;
           c += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
@@ -6536,6 +6619,15 @@
     if (PASO >= 5 && fill.intensity === 0) fill.intensity = 0.35;
     if (PASO < 7) { if (scene.fog) { pasoFlags.fog = scene.fog; scene.fog = null; } }
   }
+  // paso 8: profundidad de campo en el menú y la pausa (Alta y Ultra): el esquiador nítido y el resto se desenfoca hacia los bordes
+  const msgEl = $('msg'), dofV = new THREE.Vector3(); let dofK = 0;
+  function dofStep(dt) {
+    const want = quality >= 2 && (paused || !msgEl.classList.contains('hide')) ? 1 : 0;
+    dofK += (want - dofK) * Math.min(1, dt * 3); if (dofK < 0.01 && !want) dofK = 0;
+    grade.uniforms.dof.value = window.__dof != null ? window.__dof : dofK;
+    if (dofK > 0 || window.__dof) { dofV.copy(skier.position); dofV.y += 1; dofV.project(camera);
+      if (Math.abs(dofV.x) < 1.2 && Math.abs(dofV.y) < 1.2 && dofV.z < 1) grade.uniforms.focus.value.set(dofV.x * 0.5 + 0.5, dofV.y * 0.5 + 0.5); else grade.uniforms.focus.value.set(0.5, 0.45); }
+  }
   function loop(now) {
     requestAnimationFrame(loop);
     if (ctxLost) return;
@@ -6544,7 +6636,7 @@
       if (!paused && !window.__skiFreeze) { if (ms <= 250 && !document.hidden) adapt(ms); if (DOM.on) domainStep(dt); else if (state === 'ride') rideStep(dt); else step(dt); }   // __skiFreeze: congela la imagen para pruebas desde la consola
       { const sp = DOM.on ? DOM.p : P; if (SNOWC.on && sp && Number.isFinite(sp.x) && Number.isFinite(sp.z)) { const rd = DOM.on && DOM.ride, nm = DOM.on ? 'dom' : 'race', x = rd ? skier.position.x : sp.x, z = rd ? skier.position.z : sp.z; SNOWC.update(nm, x, z); SNOWP.update(nm, x, z, rd ? -skier.rotation.y : sp.h || 0); } }   // mapa de compresión: solo se redibuja con trazos nuevos o desplazamiento
       pasoApply();
-      if (!window.__skiHold) { const ac = activeComp(); if (ac) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; ac.render(); } else renderer.render(scene, camera); }   // __skiHold: deja en pantalla una imagen hecha a mano (pruebas)
+      if (!window.__skiHold) { const ac = activeComp(); if (ac) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; dofStep(dt); ac.render(); } else renderer.render(scene, camera); }   // __skiHold: deja en pantalla una imagen hecha a mano (pruebas)
       errN = 0; if (++okN > 90) { okN = 90; hideCrash(); }
     } catch (e) {
       errN++; okN = 0; if (errN <= 3 || errN % 600 === 0) console.error('Error en el bucle del juego', e);
@@ -7543,7 +7635,7 @@
       const geo = new THREE.IcosahedronGeometry(1, 1), p = geo.attributes.position;
       for (let i = 0; i < p.count; i++) { const k = 0.72 + 0.56 * hash2(p.getX(i) * 3.1, p.getY(i) * 2.7 + p.getZ(i) * 4.3); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.66, p.getZ(i) * k); }
       geo.computeVertexNormals();
-      const rm = new THREE.MeshLambertMaterial({ color: 0x7a5844 }), list = [], stationPts = lifts.flatMap(L => [L.T[0], L.T[L.T.length - 1]]);
+      const rm = new THREE.MeshLambertMaterial({ color: 0x7a7068 }), list = [], stationPts = lifts.flatMap(L => [L.T[0], L.T[L.T.length - 1]]); addSurface(rm, 'rock');
       for (let tries = 0; tries < 60000 && list.length < 4200; tries++) {
         const x = gx0 + r() * (nx - 1) * DCELL, z = gz0 + r() * (nz - 1) * DCELL, k = dCell(x, z); if (k < 0) continue;
         const rk = rockK[k], near = DG.bestR[k] >= 0 ? DG.bestD[k] - DG.bestW[k] : 99;
@@ -7769,7 +7861,7 @@
     }
     DOM.group.traverse(o => { const t = o.isSprite && o.material.map, e = real ? THREE.sRGBEncoding : THREE.LinearEncoding; if (t && t.encoding !== e) { t.encoding = e; t.needsUpdate = o.material.needsUpdate = true; } });   // carteles: mismos colores en los dos estilos
     if (DOM.rockU) DOM.rockU.value = real ? 0.92 : 0.65;
-    if (real) { renderer.toneMappingExposure = 0.72; fogReal.density = 0.00003; }
+    if (real) { renderer.toneMappingExposure = 0.6; fogReal.density = 0.00003; }
     syncOut();   // contraste/saturación: en el pase final (o filtro CSS en Baja)
     hemi.intensity = real ? 0.4 : 0.8; sun.intensity = real ? 3.0 : 1.1; sun.color.setHex(0xffe6c6); hemi.color.setHex(real ? 0x8fb0e6 : 0xb4cbf6); hemi.groundColor.setHex(real ? 0xbcc6d6 : 0xd0d7ea);   // relleno moderado: las sombras son azuladas, no negras, y la luz del norte modela el relieve
   }
