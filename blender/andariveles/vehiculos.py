@@ -43,6 +43,10 @@ def silla(plazas=4, desemb=False, detalle=True, pref="s"):
             for sx in (-1, 1):
                 for sz in (-1, 1):
                     me.perno((sx * 0.052, 0.062, sz * 0.105), 0.011, "y", 0.014)
+            for sz in (-0.11, 0.11):                                                   # ruedas guia de la pinza
+                for sx in (-1, 1):
+                    da.cil((sx * 0.09, -0.045, sz), 0.038, 0.04, "x", 18, bis=0.004)
+                    me.cil((sx * 0.112, -0.045, sz), 0.014, 0.014, "x", 12)
             da.cil((0, 0.0, 0.205), 0.034, 0.07, "z", 16, bis=0.004)   # entrada del cable
             da.cil((0, 0.0, -0.205), 0.034, 0.07, "z", 16, bis=0.004)
     else:   # desembragable: cuerpo largo con ruedas guía, palanca y muelle
@@ -95,17 +99,21 @@ def silla(plazas=4, desemb=False, detalle=True, pref="s"):
                 for y in (-2.47, -2.72):
                     me.perno((sx * (h - 0.06), y, -0.36 + (y + 2.6) * -0.1), 0.009, "z", 0.008)
     else:
-        fa.caja((0, SY - 0.06, 0.0), (W - 0.06, 0.12, 0.50), rot=(-3, 0, 0), bis=0.05, seg=5)
-        fa.caja((0, -2.52, -0.325), (W - 0.06, 0.62, 0.11), rot=(-9, 0, 0), bis=0.05, seg=5)
+        cw = (W - 0.10) / plazas - 0.025
+        for i in range(plazas):    # un cojin continuo por plaza (asiento y respaldo), con canal entre plazas
+            xc = -h + 0.05 + (W - 0.10) * (i + 0.5) / plazas
+            fa.caja((xc, SY - 0.06, 0.0), (cw, 0.12, 0.50), rot=(-3, 0, 0), bis=0.05, seg=5)
+            fa.caja((xc, -2.52, -0.325), (cw, 0.62, 0.11), rot=(-9, 0, 0), bis=0.05, seg=5)
+            da.ruta([(xc - cw * 0.40, SY + 0.004, -0.21), (xc + cw * 0.40, SY + 0.004, -0.21), (xc + cw * 0.40, SY + 0.004, 0.21), (xc - cw * 0.40, SY + 0.004, 0.21), (xc - cw * 0.40, SY + 0.004, -0.21)], 0.0035, 6, curva=0.02, tapa=False)   # costura perimetral
+            da.ruta([(xc, SY + 0.006, -0.22), (xc, SY + 0.006, 0.22)], 0.0035, 6, curva=0.0)                                                   # pliegue central
+            da.ruta([(xc - cw * 0.40, -2.52 + 0.27, -0.372), (xc + cw * 0.40, -2.52 + 0.27, -0.372), (xc + cw * 0.40, -2.52 - 0.27, -0.307), (xc - cw * 0.40, -2.52 - 0.27, -0.307), (xc - cw * 0.40, -2.52 + 0.27, -0.372)], 0.0035, 6, curva=0.02, tapa=False)
+            da.ruta([(xc, -2.52 + 0.27, -0.372), (xc, -2.52 - 0.27, -0.307)], 0.0035, 6, curva=0.0)
         pa.caja((0, -2.52, -0.385), (W - 0.04, 0.60, 0.02), rot=(-9, 0, 0), bis=0.01, seg=2)   # carcasa trasera
         for sx in (-1, 1):
             fa.ruta([(sx * h * 0.985, -2.655, -0.30), (sx * h * 0.985, -2.62, 0.1), (sx * h * 0.985, -2.66, 0.30)], 0.045, 14, curva=0.1)
         # burletes (rollos) en el borde del asiento y del respaldo, y cojin lumbar abombado por plaza
         fa.ruta([(-h + 0.05, SY + 0.0, 0.27), (h - 0.05, SY + 0.0, 0.27)], 0.045, 14, curva=0.0)
         fa.ruta([(-h + 0.05, -2.20, -0.375), (h - 0.05, -2.20, -0.375)], 0.04, 14, curva=0.0)
-        for i in range(plazas):
-            xc = -h + 0.06 + (W - 0.12) * (i + 0.5) / plazas
-            fa.esfera((xc, -2.52, -0.285), 0.25, s=(0.60, 0.9, 0.14), rot=(-9, 0, 0), sub=3)
         if detalle:
             for i in range(1, plazas):                                              # costuras entre plazas (surcos oscuros) y ribete
                 x = -h + 0.06 + (W - 0.12) * i / plazas
@@ -119,6 +127,10 @@ def silla(plazas=4, desemb=False, detalle=True, pref="s"):
     a = h * 0.93
     me.ruta([(-a, -2.44, -0.30), (-a, -2.64, 0.35), (a, -2.64, 0.35), (a, -2.44, -0.30)], 0.021, 14, curva=0.07)
     da.cil((0, -2.64, 0.35), 0.033, 2 * a - 0.34, "x", 16, bis=0.006)
+    for sx in (-1, 1):                                                                  # bisagra: pivote con tapa a cada lado
+        da.cil((sx * (a + 0.012), -2.44, -0.30), 0.036, 0.03, "x", 18, bis=0.005)
+        me.cil((sx * (a + 0.032), -2.44, -0.30), 0.018, 0.012, "x", 12)
+        da.cil((sx * (a - 0.045), -2.44, -0.30), 0.032, 0.05, "x", 18, bis=0.004)
     # reposapiés
     b = h * 0.85
     me.ruta([(-b, -3.04, 0.33), (-b, -3.52, 0.46), (b, -3.52, 0.46), (b, -3.04, 0.33)], 0.0235, 12, curva=0.06)
@@ -157,7 +169,8 @@ def gondola(detalle=True, pref="g"):
         da.caja((sx * (HX + 0.012), -1.735, 0.0), (0.02, 0.9, 0.018), bis=0.006)                                       # rendija central (puerta de 2 hojas)
         me.ruta([(sx * (HX + 0.05), -1.78, -0.12), (sx * (HX + 0.05), -1.78, 0.12)], 0.016, 8, curva=0.0)             # tirador horizontal
         me.caja((sx * (HX + 0.06), -2.52, 0.0), (0.02, 0.24, 0.56), bis=0.01)                                           # placa con el numero
-        da.caja((sx * (HX + 0.072), -2.52, 0.0), (0.008, 0.15, 0.34), bis=0.004)
+        for dz, pol in ((-0.12, [(-0.04, -0.09), (0.04, -0.09), (0.04, 0.09), (-0.04, 0.09)]), (0.12, [(-0.07, 0.09), (0.07, 0.09), (0.07, 0.05), (-0.01, -0.09), (-0.07, -0.09), (0.0, 0.03), (-0.07, 0.03)])):   # numero 17 en relieve
+            da.extruir([(p[0] * sx * -1 if False else p[0], p[1]) for p in pol], 0.012, c=(sx * (HX + 0.075), -2.52, dz), rot=(0, 90 * sx, 0), bis=0.002, seg=1)
     for sg in (-1, 1):                                                                                                 # defensas de goma en testeros
         da.caja((0, -2.62, sg * (HZ + 0.02)), (1.5, 0.1, 0.05), bis=0.02, seg=2)
     # piso y bancos
@@ -192,6 +205,10 @@ def gondola(detalle=True, pref="g"):
                 da.caja((sx * (HX + 0.30), -2.52, z), (0.30, 0.06, 0.14), bis=0.015, seg=2)
                 da.caja((sx * (HX + 0.30), -2.40, z), (0.30, 0.05, 0.14), bis=0.015, seg=2)
             me.ruta([(sx * (HX + 0.30), -2.46, -0.78), (sx * (HX + 0.30), -2.46, 0.78)], 0.011, 8, curva=0.0)
+        for sx in (-1, 1):   # esquis en el portaesquis (dos pares)
+            for dx in (0.22, 0.38):
+                da.caja((sx * (HX + dx), -2.462, 0.0), (0.075, 0.03, 1.9), bis=0.01, seg=2)
+                me.caja((sx * (HX + dx), -2.462, 0.18), (0.07, 0.034, 0.12), bis=0.01)
         # luz del techo y aletas
         da.caja((0, -1.31, 0), (0.30, 0.02, 0.5), bis=0.006)
     return _fin([me, pa, da, gl, fa], 0.0006, 11, prefijo=pref + "__")
