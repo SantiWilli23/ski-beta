@@ -188,3 +188,10 @@ Total: 25 pistas principales (23 nombres), 77 secundarias, 26 caminos. Las demá
 
 - Sillas fijas (listones) y desembragables (cojines con costura y burlete) de 2/3/4 plazas, góndola roja con juntas, puertas, número y portaesquís, y percha con muelle visible: modeladas en Blender (`blender/andariveles/`), con AO horneado.
 - `models/lift_v2_veh.wasm` (detalle alto, a menos de 70 m) y `lift_v2_veh_lod.wasm` (simple, lejos). Si no cargan, se usan los vehículos de antes.
+
+## Diseño 3D v2 · Torres y cables de andarivel
+
+- Torres por módulos modeladas en Blender (`blender/andariveles/torres.py`): zapata de hormigón con nieve, mástil estirable con bridas y base pintada, escalera con jaula, cabezal con cruceta, pasarela y balancines de poleas (silla fija, desembragable, góndola y percha, con torre de ángulo de doble poste). Mismas posiciones y alturas de antes.
+- `models/lift_v2_torres.wasm` (2,5 MB) con detalle alto y bajo por distancia. Todas las torres del dominio van en un solo grupo de instancias (`towersBuild`). Si no carga, se usan las torres de antes.
+- Cables de 8 lados con ancho mínimo en píxeles: los cables lejanos ya no salen punteados.
+- Medido en la misma vista: 478 llamadas de dibujo frente a 419 de antes y 4,48 M de triángulos frente a 4,71 M. Probado: subida y bajada en la silla Vaivén, los dos estilos y `errN` 0.
