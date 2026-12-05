@@ -25,7 +25,7 @@ def exportar(salida, repo, destino=None, draco=True):
         kw.update(export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=7,
                   export_draco_position_quantization=14, export_draco_normal_quantization=10,
                   export_draco_texcoord_quantization=12, export_draco_color_quantization=8,
-                  export_draco_generic_quantization=12)
+                  export_draco_generic_quantization=0)
     props = bpy.ops.export_scene.gltf.get_rna_type().properties.keys()
     kw = {k: v for k, v in kw.items() if k in props}
     bpy.ops.export_scene.gltf(**kw)
