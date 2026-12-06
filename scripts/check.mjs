@@ -27,7 +27,7 @@ const listOf = name => {
   if (!m) { bad('no se encontró ' + name + ' en index.html'); return []; }
   return JSON.parse(m[1].replace(/'/g, '"'));
 };
-const NEW_CRIT = listOf('NEW_CRIT').concat(listOf('NEW_SKIER')), NEW_ST = listOf('NEW_ST'), OLD_KEYS = listOf('OLD_KEYS');
+const NEW_CRIT = listOf('NEW_CRIT').concat(listOf('NEW_SKIER'), listOf('NEW_ESQ')), NEW_ST = listOf('NEW_ST'), OLD_KEYS = listOf('OLD_KEYS');
 for (const n of NEW_CRIT.concat(NEW_ST)) if (!fs.existsSync(path.join(root, 'models', n + '.wasm'))) bad(`falta models/${n}.wasm`);
 for (const k of OLD_KEYS) if (!fs.existsSync(path.join(root, 'models/old', k + '.wasm'))) bad(`falta models/old/${k}.wasm`);
 ok(`${NEW_CRIT.length + NEW_ST.length} modelos nuevos y ${OLD_KEYS.length} antiguos revisados`);
