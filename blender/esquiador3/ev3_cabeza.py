@@ -95,15 +95,29 @@ def cabeza(M):
     for s in (1, -1):
         ps.append(L.barrido("mandibula", [(s * .066, .082, 1.305), (s * .060, .122, 1.262), (s * .042, .165, 1.247),
                                           (s * .012, .193, 1.2445)], [.014, .0165, .0165, .0155], expo=2, lados=24, seg=28))
-        ps.append(L.elipsoide("pomulo", (s * .044, .176, 1.296), (.0255, .0285, .0250), sub=3))
-        ps.append(L.elipsoide("ala", (s * .0105, .2280, 1.2905), (.0082, .0095, .0066), sub=3))
+        ps.append(L.elipsoide("pomulo", (s * .043, .172, 1.295), (.0245, .0270, .0245), sub=3))
+        ps.append(L.elipsoide("ala", (s * .0105, .2250, 1.2905), (.0082, .0095, .0066), sub=3))
         ps.append(L.elipsoide("oreja", (s * .080, .082, 1.318), (.011, .018, .028), sub=3))
-    ps.append(L.barrido("nariz", [(0, .208, 1.348), (0, .2290, 1.3250), (0, .2400, 1.3040), (0, .2420, 1.2955)],
-                        [.0072, .0076, .0092, .0090], [.0075, .0080, .0095, .0090], expo=2, lados=28, seg=30))
-    ps.append(L.elipsoide("punta", (0, .2420, 1.2955), (.0094, .0096, .0084), sub=3))
+    ps.append(L.barrido("nariz", [(0, .2060, 1.348), (0, .2255, 1.3250), (0, .2362, 1.3045), (0, .2378, 1.2960)],
+                        [.0070, .0072, .0088, .0086], [.0072, .0078, .0092, .0088], expo=2, lados=28, seg=30))
+    ps.append(L.barrido("nariz_base", [(0, .1960, 1.348), (0, .2110, 1.3230), (0, .2215, 1.3030), (0, .2250, 1.2940)],
+                        [.0105, .0125, .0158, .0150], [.0080, .0090, .0095, .0085], expo=2, lados=28, seg=30))
+    ps.append(L.elipsoide("punta", (0, .2378, 1.2958), (.0092, .0092, .0082), sub=3))
     ob = L.unir_simple("cabeza", ps)
     L.remallar(ob, .0023)
-    L.suavizar_malla(ob, 7, .55)
+    L.suavizar_malla(ob, 9, .55)
+    for s in (1, -1):
+        U.alisar_zona(ob, (s * .046, .192, 1.285), .036, 22)
+        U.alisar_zona(ob, (s * .052, .150, 1.252), .034, 22)
+    # mas resolucion en boca y nariz para que el desplazamiento no salga dentado
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    es = [e for e in bm.edges if all(v.co.y > .175 and 1.232 < v.co.z < 1.300 and abs(v.co.x) < .042 for v in e.verts)]
+    bmesh.ops.subdivide_edges(bm, edges=es, cuts=1, use_grid_fill=True)
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
+    bm.to_mesh(ob.data)
+    bm.free()
+    U.alisar_zona(ob, (0, .222, 1.265), .050, 3)
 
     def rasgos(co, n, i):
         if co.y < .15 or co.z > 1.36:
@@ -116,7 +130,7 @@ def cabeza(M):
         zs = 1.2706 - .0022 * u * u + .0011 * _g(ax - .0068, .0042)
         h += .0035 * _g(z - zs, .0030) * L.smooth(.029, .017, ax)
         zl = 1.2640 + .0017 * u * u - .0006 * _g(x, .005)
-        h -= .0042 * _g(z - zl, .00135) * L.smooth(.030, .023, ax)
+        h -= .0030 * _g(z - zl, .00160) * L.smooth(.029, .020, ax)
         h -= .0016 * _g(math.hypot(ax - .0262, z - 1.2662), .0030)
         zi = 1.2572 + .0021 * u * u
         h += .0044 * _g(z - zi, .0036) * L.smooth(.026, .010, ax)
@@ -131,12 +145,12 @@ def cabeza(M):
             h -= .0015 * _g(d, .0026)
             h -= .0012 * _g((co - V(s * .0125, .2335, 1.2955)).length, .0034)
         h += .0014 * _g(math.hypot(x, z - 1.2405), .008) - .0007 * _g(x, .0022) * _g(z - 1.236, .006)
-        h += .00028 * L.ruido(co, 190, 5.0, 3) + .00045 * L.ruido(co, 60, 15.0, 2)
+        h += .00016 * L.ruido(co, 190, 5.0, 3) + .00012 * L.ruido(co, 60, 15.0, 2)
         return h
 
     L.desplazar(ob, rasgos)
     U.borrar_caras(ob, lambda c: c.z > 1.405 or c.z < 1.188 or (c.y < .062 and c.z > 1.315))
-    U.decimar(ob, .72)
+    U.decimar(ob, .50)
     P = B.coords(ob)
     col = np.ones((len(P), 4), dtype=np.float32)
 
@@ -148,7 +162,6 @@ def cabeza(M):
         x, y, z = co
         ax = abs(x)
         u = x / .024
-        L.ruido  # noqa: B018
         if y > .17 and z < 1.36:
             zs = 1.2718 - .0024 * u * u + .0012 * _g(ax - .0068, .0042)
             zb = 1.2560 + .0034 * u * u
@@ -167,23 +180,31 @@ def cabeza(M):
     at = ob.data.color_attributes.new("tinte", "FLOAT_COLOR", "POINT")
     at.data.foreach_set("color", col.ravel())
     M.add(ob, "Skin", W=pesos_cuello(B.coords(ob)))
-    # pelo de la nuca y patillas
-    rnd = np.random.RandomState(7)
-    for n in range(64):
-        if n < 46:
-            az = 112 + 136 * (n + rnd.uniform(-.4, .4)) / 45
-            p = pc(az, borde_el(az) + 7, -.019 - .006 * rnd.rand())
-            largo = .022 + .016 * rnd.rand()
-        else:
-            s = 1 if n % 2 else -1
-            p = V(s * (.0785 + .002 * rnd.rand()), .128 + .014 * rnd.rand(), 1.337 + .006 * rnd.rand())
-            largo = .016 + .012 * rnd.rand()
-        d = V(rnd.uniform(-.25, .25), rnd.uniform(-.2, .2), -1).normalized()
-        haciad = V(p.x, p.y - .085, 0).normalized()
-        q1 = p + d * largo * .5 + haciad * .003
-        q2 = p + d * largo - haciad * .001
-        o = L.barrido("mechon", [p, q1, q2], [.0030, .0022, .0004], [.0014, .0011, .0003], expo=2, lados=6, seg=6,
-                      hint=tuple(haciad.cross(V(0, 0, 1))), tapas=(False, False))
+    pelo(M)
+
+
+def pelo(M):
+    """Casquete de nuca con mechones en relieve y borde irregular, mas patillas pegadas a la cara."""
+    o = L.elipsoide("nuca_pelo", (0, .082, 1.348), (.0845, .0940, .0900), sub=5)
+
+    def borde(c):
+        a = math.atan2(c.x, c.y - .082)
+        return 1.272 + .010 * math.cos(2 * a) + .006 * L.ruido(V(c.x, c.y, 0), 130, 2.0, 2)
+
+    U.borrar_caras(o, lambda c: c.y > .092 or c.z > 1.372 or c.z < borde(c))
+
+    def hebras(co, n, i):
+        a = math.atan2(co.x, co.y - .082)
+        w = L.ruido(co, 55, 9.0, 2)
+        h = .0019 * abs(math.sin(a * 34 + 3.2 * w + 60 * co.z * w)) + .0009 * abs(math.sin(a * 83 + 5 * w))
+        return h - .0016 + .0008 * L.ruido(co, 240, 1.0, 2)
+
+    L.desplazar(o, hebras)
+    M.add(o, "Hair", W=pesos_cuello(B.coords(o)))
+    for s in (1, -1):
+        o = L.barrido("patilla", [(s * .0790, .128, 1.352), (s * .0795, .134, 1.328), (s * .0755, .139, 1.304)],
+                      [.0095, .0080, .0016], [.0030, .0026, .0008], expo=2, lados=22, seg=18, hint=(0, 1, 0))
+        L.desplazar(o, lambda co, n, i: .0009 * abs(math.sin(co.y * 2100 + 4 * L.ruido(co, 80, 3.0, 2))) - .0004)
         M.add(o, "Hair", W=pesos_cuello(B.coords(o)))
 
 
@@ -276,7 +297,7 @@ def casco(M, version):
         U.borrar_caras(o, lambda f, c=c, s=s: (f.x - c.x) * s < -.006)
         M.add(o, "Collar", hueso="Head")
         # barboquejo: dos ramales que bajan desde la orejera hasta el mentón
-        ruta = [(s * .114, .078, 1.250), (s * .097, .112, 1.2335), (s * .066, .156, 1.2225), (s * .034, .188, 1.2205),
+        ruta = [(s * .122, .076, 1.252), (s * .099, .112, 1.2340), (s * .066, .156, 1.2225), (s * .034, .188, 1.2205),
                 (0, .2025, 1.2220)]
         o = L.barrido("barbo", ruta, .0062, .0017, expo=4, lados=14, seg=30, hint=(0, 0, 1), tapas=(True, False))
         M.add(o, "Strap", hueso="Head")

@@ -268,7 +268,7 @@ VISTAS = {"frente": (0.0, 4.6, 0.2, 0.75, 36), "34": (0.7, 4.6, 0.2, 0.75, 36), 
           "perfil": (1.5708, 0.8, 0.0, 1.31, 32), "casco": (0.55, 1.0, 0.35, 1.40, 32), "nuca": (3.5, 0.9, 0.2, 1.36, 32)}
 
 
-CENTROS = {"codo": (-.2, .08), "codo2": (.2, .08)}
+CENTROS = {"codo": (-.2, .08), "codo2": (.2, .08), "perfil": (0, .14), "cara": (0, .1), "cara34": (0, .12)}
 
 
 def renderizar(salida, vistas, ancho=760, alto=900, motor="BLENDER_EEVEE", muestras=32, prefijo=""):

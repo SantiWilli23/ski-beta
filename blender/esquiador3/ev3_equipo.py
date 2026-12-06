@@ -129,9 +129,9 @@ def bota(M, s, version):
     x = s * .119
     # carcasa inferior
     ruta = [(x, y, z) for y, z in ((-.046, .092), (-.012, .097), (.040, .101), (.090, .093), (.140, .081), (.188, .071),
-                                   (.210, .067))]
-    base = L.barrido("carcasa", ruta, [.049, .061, .063, .064, .062, .052, .037], [.040, .054, .061, .052, .040, .030, .021],
-                     expo=2.5, lados=48, seg=58, hint=(1, 0, 0), cap=.55)
+                                   (.206, .066))]
+    base = L.barrido("carcasa", ruta, [.049, .061, .063, .064, .062, .052, .043], [.040, .054, .061, .052, .040, .030, .025],
+                     expo=2.7, lados=44, seg=52, hint=(1, 0, 0), cap=.30)
 
     def surcos(co, n, i):
         h = 0.0
@@ -241,11 +241,11 @@ def guante(M, D, s, version):
     # protectores de nudillo, uno por dedo
     for i in range(4):
         p, n = sup.cercano(V(s * .204, .300, .8415 + .0203 * i))
-        o = L.elipsoide("nudillo", (0, 0, 0), (.0095, .0068, .0042), sub=2)
+        o = L.elipsoide("nudillo", (0, 0, 0), (.0100, .0072, .0028), sub=2)
         n = V(n).normalized()
         t = (V(s, -.25, 0) - n * V(s, -.25, 0).dot(n)).normalized()
         m = Matrix((t, n.cross(t).normalized(), n)).transposed().to_4x4()
-        m.translation = p + n * .0006
+        m.translation = p - n * .0004
         o.data.transform(m)
         M.add(o, "Strap", hueso=hueso)
         # costura a lo largo del dedo

@@ -595,6 +595,8 @@ class Cuerpo:
         H += .0030 * np.clip((t - 1.40) / .12, 0, 1)
         if self.v == "b":
             H += .0050 * np.clip((t - 1.350) / .035, 0, 1)
+        for s in (1, -1):
+            H -= .0085 * np.exp(-(np.linalg.norm(P - np.array((s * .068, -.115, .720)), axis=1) / .056) ** 2)
         # bajo la chaqueta el pantalón queda metido
         H -= .0052 * np.clip((z - .752) / .024, 0, 1)
         B.poner_coords(Q, P + N * H[:, None])
