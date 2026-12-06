@@ -66,7 +66,7 @@ for i, (esc, bul, med, gri, sem) in enumerate(TIPOS):
     rocas.append(o)
     capas.append(k.nevar(o, grosor=0.2, desde=0.5, ruido=0.45, semilla=sem))
     capas[-1].name = f"roca{i}_nieve"
-    capas[-1].location = o.location
+    # la nieve ya sale en coordenadas de mundo (nevar): sin ubicacion propia, para no duplicar el desplazamiento al exportar
 
 # cornisas de nieve en cresta: cuña alargada con labio colgante hacia un lado
 cornisas = []
@@ -101,7 +101,7 @@ k.color_base(suelo, NIEVE)
 for o in capas + cornisas:
     k.color_base(o, NIEVE)
 for i, o in enumerate(rocas):
-    k.color_base(o, ("#6d5546", "#5a504d", "#7a5c48", "#4f4a4b", "#66524a", "#58504e", "#725a49", "#615a58")[i])
+    k.color_base(o, ("#86705f", "#766c68", "#8f735d", "#6a6465", "#80695f", "#73696a", "#8a705c", "#7b7370")[i])
 for i, (t, a, n) in enumerate(pinos):
     k.color_base(t, "#3d2c20")
     k.color_base(a, ("#2a4631", "#223f2c", "#2e4c33")[i])
@@ -112,7 +112,7 @@ k.cerrar_paso(2, "color")
 for o in [suelo] + capas + cornisas + [p[2] for p in pinos]:
     k.textura(o, "nieve")
 for i, o in enumerate(rocas):
-    k.textura(o, "piedra", escala=1.2, color2=("#9a8574", "#837872", "#a38c75", "#766e6c", "#8e7a6c", "#80766f", "#9a826c", "#8a8280")[i])
+    k.textura(o, "piedra", escala=1.2, color2=("#b09a88", "#9a8f89", "#b89f86", "#8c8482", "#a38f80", "#978c86", "#ae9680", "#a39b98")[i])
 for t, a, n in pinos:
     k.textura(t, "corteza")
     k.textura(a, "vegetal")
