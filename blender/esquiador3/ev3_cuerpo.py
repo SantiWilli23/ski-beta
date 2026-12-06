@@ -692,8 +692,6 @@ class Cuerpo:
                               borde_alto=.001, n=10, nombre="hebilla_polaina")
                 M.add(ob, "Collar", fuente=F)
                 U.disco(M, loc + n * .0098, n, .0048, .002, "Metal", fuente=F, alisar=0)
-        U.pespunte(M, self.sup_q, [self.sup_q.cercano(V(0, .17, z))[0] for z in (.70, .72, .745, .765)], "PantSeam",
-                   fuente=F)
 
     # -------------------------------------------------------------- cuello
     def cuello(self):

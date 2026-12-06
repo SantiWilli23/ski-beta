@@ -113,7 +113,7 @@ def main():
         color_base(piezas)
     else:
         import ev3_material
-        ev3_material.aplicar(piezas, D, modo)
+        ev3_material.aplicar(piezas, D, modo, version)
     if modo == "export":
         import ev3_export
         ev3_export.exportar(rig, piezas, version, salida)
