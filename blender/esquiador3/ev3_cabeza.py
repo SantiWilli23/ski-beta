@@ -174,7 +174,7 @@ def cabeza(M):
                 mezcla(i, (.28, .20, .18), _g((co - V(s * .0062, .2365, 1.2852)).length, .0036))
             mezcla(i, (1.02, .82, .80), .8 * _g((co - V(0, .248, 1.298)).length, .016))
             # sombra de barba muy suave
-            mezcla(i, (.84, .84, .86), L.smooth(1.285, 1.262, z) * (1 - lab) * (.6 + .4 * L.ruido(co, 300, 2.0, 2)))
+            mezcla(i, (.91, .90, .91), L.smooth(1.285, 1.262, z) * (1 - lab) * (.6 + .4 * L.ruido(co, 300, 2.0, 2)))
         v = 1 + .07 * L.ruido(co, 85, 31.0, 3)
         col[i, :3] *= (v, v * (1 - .02 * L.ruido(co, 40, 3.0, 2)), v)
     at = ob.data.color_attributes.new("tinte", "FLOAT_COLOR", "POINT")

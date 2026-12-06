@@ -107,6 +107,9 @@ def main():
     print("TRIS", sum(tris.values()), tris, flush=True)
     os.makedirs(salida, exist_ok=True)
     ancho, alto = int(os.environ.get("EV3_W", 600)), int(os.environ.get("EV3_H", 700))
+    if modo == "export":
+        import ev3_export
+        ev3_export.preparar(rig, piezas)
     if modo == "1":
         arcilla(piezas)
     elif modo == "2":

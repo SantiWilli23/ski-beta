@@ -17,6 +17,7 @@ from ev3_base import L
 import ev2_textura as T2
 
 TAM = 512
+CHICAS = ("canale", "cordura", "cuero", "cincha", "goma", "piel", "pelo")  # con la mitad de lado basta
 UVE = 10.0  # unidades UV por metro (una repeticion cada 10 cm)
 
 # material -> (textura, fuerza de normal, rugosidad, metal)
@@ -25,8 +26,8 @@ BASE = {
     "PantSeam": ("tela", .8, .66, 0), "PantPanel": ("cordura", .9, .60, 0), "PantCuff": ("cordura", .8, .64, 0),
     "Collar": ("canale", 1.0, .84, 0), "Gloves": ("cuero", .8, .58, 0), "GloveSeam": ("cuero", .7, .52, 0),
     "Strap": ("cincha", .7, .74, 0), "BootStrap": ("goma", .35, .44, 0), "BootSole": ("goma", .8, .86, 0),
-    "Boots": ("plastico", .12, .32, 0), "Helmet": ("plastico", .10, .27, .05), "HelmetRidge": ("goma", .30, .44, .05),
-    "GoggleFrame": ("plastico", .12, .38, 0), "SkiOrange": ("plastico", .12, .34, 0), "Skin": ("piel", .30, .56, 0),
+    "Boots": (None, 0, .32, 0), "Helmet": (None, 0, .27, .05), "HelmetRidge": ("goma", .30, .44, .05),
+    "GoggleFrame": (None, 0, .38, 0), "SkiOrange": (None, 0, .34, 0), "Skin": ("piel", .30, .56, 0),
     "Hair": ("pelo", .9, .62, 0), "Vent": (None, 0, .86, 0), "Zipper": (None, 0, .42, .55),
     "Metal": (None, 0, .30, .95), "GoggleLens": (None, 0, .06, .92),
 }
@@ -39,7 +40,7 @@ POR_VERSION = {
 }
 # detalle de albedo: minimo del multiplicador por textura
 SUELO = {"tela": .82, "ripstop": .84, "nylon": .90, "cordura": .74, "canale": .74, "cuero": .80, "cincha": .72,
-         "goma": .86, "plastico": .965, "piel": .93, "pelo": .55}
+         "goma": .86, "piel": .93, "pelo": .55}
 
 
 def _linea(x, ancho):
@@ -48,7 +49,7 @@ def _linea(x, ancho):
 
 
 def altura(tipo, rng):
-    n = TAM
+    n = TAM // 2 if tipo in CHICAS else TAM
     u = np.arange(n, dtype=np.float32) / n
     X, Y = np.meshgrid(u, u)
     N = lambda f: T2._tile_noise(n, f, rng)  # noqa: E731
@@ -84,11 +85,8 @@ def altura(tipo, rng):
         h = N(110) * .45 + N(40) * .35 + N(9) * .20
     elif tipo == "piel":
         h = N(150) * .42 + N(64) * .28 + N(18) * .18 + N(6) * .12
-    elif tipo == "pelo":
+    else:  # pelo
         h = (np.sin(dos * X * 70 + N(7) * 9 + N(24) * 3) * .5 + .5) * .6 + (np.sin(dos * X * 151 + N(11) * 8) * .5 + .5) * .25 + N(64) * .15
-    else:  # plastico: piel de naranja muy fina y algun roce
-        roce = np.clip(_linea((X * 3 + Y * 9 + N(5) * .8), .012) - .2, 0, 1) * (N(7) > .62)
-        h = N(40) * .5 + N(150) * .3 + N(6) * .2 - roce * .8
     h = (h - h.min()) / (h.max() - h.min() + 1e-6)
     return h.astype(np.float32)
 
@@ -104,16 +102,17 @@ def mapas(tipo):
     h = altura(tipo, rng)
     suelo = SUELO[tipo]
     base = suelo + (1 - suelo) * h
-    base *= 1 - .035 * T2._tile_noise(TAM, 4, rng) * (tipo != "plastico")
+    n = h.shape[0]
+    base *= 1 - .035 * T2._tile_noise(n, 4, rng)
     gx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * 2.2
     gy = (np.roll(h, -1, 0) - np.roll(h, 1, 0)) * 2.2
     largo = np.sqrt(gx * gx + gy * gy + 1)
     normal = np.stack([-gx / largo * .5 + .5, -gy / largo * .5 + .5, 1 / largo * .5 + .5], -1)
     out = []
     for nombre, arr, espacio in (("v3_%s_d" % tipo, base, "sRGB"), ("v3_%s_n" % tipo, normal, "Non-Color")):
-        img = bpy.data.images.new(nombre, TAM, TAM, alpha=False)
+        img = bpy.data.images.new(nombre, n, n, alpha=False)
         img.colorspace_settings.name = espacio
-        rgba = np.ones((TAM, TAM, 4), dtype=np.float32)
+        rgba = np.ones((n, n, 4), dtype=np.float32)
         rgba[..., :3] = arr if arr.ndim == 3 else arr[..., None]
         img.pixels.foreach_set(rgba.astype(np.float32).ravel())
         img.file_format = "JPEG"
@@ -242,6 +241,9 @@ def material(mat, spec, modo):
     tipo, fuerza, rug, met = spec
     hx = U.COLORES.get(mat, ("808080",))[0]
     col = U.lineal(hx) + (1,)
+    viejo = bpy.data.materials.get(mat)
+    if viejo:
+        viejo.name = "viejo_" + mat
     m = bpy.data.materials.new(mat)
     m.use_nodes = True
     nt = m.node_tree
@@ -299,6 +301,9 @@ def material(mat, spec, modo):
 
 
 def aplicar(piezas, D, modo, version="a"):
+    for m in list(bpy.data.materials):
+        if m.users == 0:
+            bpy.data.materials.remove(m)
     tabla = dict(BASE)
     tabla.update(POR_VERSION[version])
     for ob, mat, W in piezas:
