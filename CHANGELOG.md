@@ -212,3 +212,10 @@ Total: 25 pistas principales (23 nombres), 77 secundarias, 26 caminos. Las demá
 ## Hiperrealista: vuelve el esquiador original
 
 - En hiperrealista el esquiador v2 salía mal (naranja amarillento, azul marino claro, piel lavada y esquís cortados). Ese modo vuelve a usar el esquiador original mientras se hace la versión nueva (`REAL_NEW_BODY` en `index.html`). El estilizado sigue con el v2.
+
+## Diseño 3D v2 · Nieve y montaña
+
+- Terreno del dominio en trozos de 128 celdas con descarte fuera de cámara (`?ck=` para probar otros tamaños).
+- Rocas con 8 variantes, pinos y cornisas modelados en Blender (`blender/montana/`, `models/env_v2.wasm`, 2,6 MB) con versión de lejos y respaldo a las formas de antes.
+- Texturas de nieve periódicas de 1024 px (polvo, pana, sastrugi, hielo y variación) en `models/snow_v2.wasm`.
+- Estos cambios afectan a los dos estilos. Pendiente: roca a contraluz algo oscura, corte recto entre roca y nieve, pana tenue, sastrugi y hielo casi no se notan; sin medir fps.
