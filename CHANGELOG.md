@@ -208,3 +208,7 @@ Total: 25 pistas principales (23 nombres), 77 secundarias, 26 caminos. Las demá
 - Esquiador nuevo modelado en Blender (`blender/esquiador/`) sobre el mismo esqueleto, con los mismos nombres de hueso y la misma animación. Cara con nariz, labios, mentón y pómulos; pelo corto en la nuca; casco con ventilaciones y correa; gafas con montura y cinta; chaqueta con cremallera, bolsillos con solapa y puños; guantes que rodean la empuñadura; botas de carcasa lisa con hebillas; esquís y bastones nuevos.
 - `models/skier_v2.wasm` (5,8 MB con Draco, 322 k tris). Un solo modelo para los dos estilos: toon con contorno en estilizado y material con piel y tela en realista. Si no carga, se usa el cuerpo de antes.
 - Probado en el juego: Clásico, Pro y Fiesta, de frente, de lado y por detrás en los dos estilos, y la caída. `errN` 0. Falta medir fps y las variantes propias (Copa, Freerider, Retro, Cóndor, Yeti), que siguen con el cuerpo de antes.
+
+## Hiperrealista: vuelve el esquiador original
+
+- En hiperrealista el esquiador v2 salía mal (naranja amarillento, azul marino claro, piel lavada y esquís cortados). Ese modo vuelve a usar el esquiador original mientras se hace la versión nueva (`REAL_NEW_BODY` en `index.html`). El estilizado sigue con el v2.
