@@ -4,6 +4,10 @@
 
 - Las montañas de carrera tienen estratos, grano de roca, relieve en la luz y nieve que se posa en las repisas, con bruma azulada al fondo. Las formas no cambian.
 
+## Esquiador hiperrealista · Casco moldeado a los lados y nuca
+
+- Los laterales se cierran hacia las orejas y el cuello, y la nuca queda casi tocando la cabeza. El frente no cambia.
+
 ## Modo realista v4 · Nieve fuera de pista y caminos
 
 - Las laderas ya no salen color arena: la luz cálida se compensa sobre la nieve. Rizos de viento en la nieve virgen, manchas de nieve sobre roca y caminos pisados visibles de lejos. Solo shader y color.
