@@ -3,6 +3,10 @@
 ## Rendimiento · solo lo que se ve
 - De los lotes (público, sillas, árboles, rocas) a la gráfica solo van las copias visibles o que dan sombra. Imagen idéntica (0 píxeles distintos); en la carrera hasta 38 % menos triángulos.
 
+## Esquiador hiperrealista · Cabeza más grande
+
+- Cabeza, cuello, casco y antiparras un 12 % más grandes, sin cambiar sus formas.
+
 ## Esquiador hiperrealista · Parte trasera del casco
 
 - La parte de atrás sale algo más de 1 cm, a media altura; el borde y la cima quedan igual.
