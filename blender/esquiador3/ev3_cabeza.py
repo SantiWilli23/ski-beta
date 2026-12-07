@@ -296,12 +296,13 @@ def casco(M, version):
                     + .0004 * L.ruido(co, 120, 4.0, 2))
         U.borrar_caras(o, lambda f, c=c, s=s: (f.x - c.x) * s < -.006)
         M.add(o, "Collar", hueso="Head")
-        # barboquejo: dos ramales que bajan desde la orejera hasta el mentón
-        ruta = [(s * .122, .076, 1.252), (s * .099, .112, 1.2340), (s * .066, .156, 1.2225), (s * .034, .188, 1.2205),
+        # barboquejo: dos ramales que nacen dentro de la orejera y bajan hasta el mentón
+        print("OREJERA", s, tuple(round(v, 4) for v in c))
+        ruta = [tuple(c + V(s * .004, .018, -.014)), (s * .122, .076, 1.252), (s * .099, .112, 1.2340), (s * .066, .156, 1.2225), (s * .034, .188, 1.2205),
                 (0, .2025, 1.2220)]
         o = L.barrido("barbo", ruta, .0062, .0017, expo=4, lados=14, seg=30, hint=(0, 0, 1), tapas=(True, False))
         M.add(o, "Strap", hueso="Head")
-        o = L.barrido("barbo2", [(s * .104, .040, 1.247), (s * .100, .075, 1.236), (s * .090, .118, 1.2320)], .0048,
+        o = L.barrido("barbo2", [tuple(c + V(0, -.008, -.016)), (s * .104, .040, 1.247), (s * .100, .075, 1.236), (s * .090, .118, 1.2320)], .0048,
                       .0015, expo=4, lados=12, seg=14, hint=(0, 0, 1))
         M.add(o, "Strap", hueso="Head")
         bloque(M, "regulador", V(s * .092, .1195, 1.2322), V(s * -.3, .5, -.12), V(s, .55, 0), (.012, .0155, .0050),

@@ -4232,7 +4232,8 @@
   // Los materiales se llaman como los del original, así los colores de cada traje se aplican igual.
   const V3_TELA = /^(Shirt|Pants|JacketSeam|Collar|PantCuff|PantPanel|PantSeam|Zipper)$/, V3_BLANDO = /^(Gloves|GloveSeam|Strap|BootStrap|BootSole|Hair)$/,
         V3_DURO = /^(Helmet|HelmetRidge|Boots|SkiOrange|GoggleFrame)$/, V3_SOMBRA = /^(Shirt|Pants|JacketSeam|Collar|Gloves|Skin|Helmet|Boots|BootSole)$/,
-        V3_KEEP = /^(SkiNavy|SkiBase|SkiEdge|SkiOrange|Skis|Binding|Grip|Poles)$/;
+        V3_KEEP = /^(SkiNavy|SkiBase|SkiEdge|SkiOrange|Skis|Binding|Grip|Poles)$/,
+        V3_TONO = { Shirt: 0.9, JacketSeam: 0.9, Boots: 0.76, GoggleFrame: 0.8, GoggleLens: 0.47 };   // con el sol real se quemaban: se bajan (también sobre el color de cada traje)
   function attachV3(model) {
     const src = ESQ && NEW[ESQ], body = model && model.getObjectByName('SkierBody'); if (!src || !body) return;
     let ref = null; body.children.forEach(m => { if (m.isSkinnedMesh && !ref) ref = m; }); if (!ref) return;
@@ -4245,15 +4246,21 @@
       SI.needsUpdate = true;
       [m0.map, m0.normalMap].forEach(t => { if (t) t.anisotropy = 8; });
       const mat = new THREE.MeshPhysicalMaterial({ color: m0.color.clone(), map: m0.map || null, normalMap: m0.normalMap || null, roughness: m0.roughness, metalness: m0.metalness,
-        vertexColors: !!geo.attributes.color, skinning: true });
+        vertexColors: !!geo.attributes.color, skinning: true, side: m0.side });   // cuello, correas y solapas son láminas: se ven por las dos caras
       if (m0.normalMap) mat.normalScale.copy(m0.normalScale);
       mat.name = nm;
       if (tela || V3_BLANDO.test(nm)) { mat.envMapIntensity = 0.75; if (m0.map) { mat.roughnessMap = m0.map; mat.roughness = Math.min(1, m0.roughness * 1.15); } }   // el tejido también varía la rugosidad
       else if (duro) { mat.clearcoat = 1; mat.clearcoatRoughness = 0.08; mat.envMapIntensity = 1.25; }
-      else if (lens) mat.envMapIntensity = 1.7;
+      else if (lens) mat.envMapIntensity = 1.2;
       else if (nm === 'Metal') mat.envMapIntensity = 1.3;
       else if (nm === 'Skin') mat.envMapIntensity = 0.5;
       else mat.envMapIntensity = 0.35;
+      if (nm === 'Boots') mat.envMapIntensity = 1;
+      if (nm === 'GoggleFrame') { mat.clearcoat = 0.35; mat.envMapIntensity = 0.65; }
+      if (/^Glove/.test(nm)) { mat.roughnessMap = null; mat.roughness = 0.8; mat.envMapIntensity = 0.45; mat.normalScale.multiplyScalar(0.5); }   // cuero mate, sin chispas
+      if (nm === 'Skin') mat.normalScale.multiplyScalar(0.6);
+      if (nm === 'Shirt') mat.normalScale.multiplyScalar(0.85);
+      mat.userData.k = V3_TONO[nm] || 1; mat.color.multiplyScalar(mat.userData.k);
       if (tela) addCloth(mat);   // costuras y cremalleras vibran junto con la tela que tienen debajo
       if (!lens) rimLight(mat, [0.55, 0.65, 0.8], 3.0, duro ? 0.16 : nm === 'Skin' ? 0.14 : 0.28);
       const sm = new THREE.SkinnedMesh(geo, mat); sm.name = 'V3_' + nm; sm.bind(ref.skeleton, ref.bindMatrix);
@@ -4305,7 +4312,7 @@
         if (hex == null) mt.color.copy(mt.userData.c0); else { mt.color.setHex(hex); if (real) mt.color.convertSRGBToLinear(); } });
       const V3 = !!(model.userData.v3 && !SKIN.v && !SKIN.yeti);   // trajes que usan el cuerpo v3 (hiperrealista)
       (model.userData.v3 || []).forEach(m => { m.visible = V3; const mt = m.material; if (!mt.userData.c0) mt.userData.c0 = mt.color.clone();
-        const hex = SKIN.colors[mt.name]; if (hex == null) mt.color.copy(mt.userData.c0); else mt.color.setHex(hex).convertSRGBToLinear(); });
+        const hex = SKIN.colors[mt.name]; if (hex == null) mt.color.copy(mt.userData.c0); else mt.color.setHex(hex).convertSRGBToLinear().multiplyScalar(mt.userData.k); });
       model.traverse(o => {
         if (!o.isMesh || o.userData.yeti || o.userData.yetiOutline || o.userData.outlineOf || o.userData.newBody || o.userData.v3) return;
         for (const m of [].concat(o.material)) {
