@@ -6,6 +6,7 @@ import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 
 import ev3_base as B
 import ev3_util as U
@@ -40,10 +41,71 @@ def _cr(p, t):
     return .5 * (2 * p1 + (-p0 + p2) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (-p0 + 3 * p1 - 3 * p2 + p3) * f ** 3)
 
 
-def radio(az, el):
+MOLDE = None            # radios ajustados al cráneo: filas el -60..90, columnas |az| 0..180, de 5 en 5
+HUECO = .0172            # separación entre la piel y la cara exterior del casco
+
+
+def _tabla(az, el):
     a = abs((az + 180) % 360 - 180) / 30
     e = (min(max(el, -30), 90) + 30) / 15
     return _cr([_cr(f, a) for f in RADIOS], e)
+
+
+def radio(az, el):
+    if MOLDE is None:
+        return _tabla(az, el)
+    a = abs((az + 180) % 360 - 180) / 5
+    e = (min(max(el, -60), 90) + 60) / 5
+    i, j = min(int(e), len(MOLDE) - 2), min(int(a), len(MOLDE[0]) - 2)
+    u, v = e - i, a - j
+    return float((MOLDE[i, j] * (1 - v) + MOLDE[i, j + 1] * v) * (1 - u)
+                 + (MOLDE[i + 1, j] * (1 - v) + MOLDE[i + 1, j + 1] * v) * u)
+
+
+def _final(p):
+    """Dónde acaba un punto del diseño después de cenir()."""
+    return Vector((p.x * CENIDO[0], PIVOTE.y + (p.y - PIVOTE.y) * CENIDO[1], PIVOTE.z + (p.z - PIVOTE.z) * CENIDO[2]))
+
+
+def moldear(piel):
+    """Cierra lados y nuca sobre el cráneo real. El frente (donde van las antiparras) no cambia."""
+    global MOLDE
+    MOLDE = None
+    verts, caras = [], []
+    for ob in piel:
+        n = len(verts)
+        verts += [ob.matrix_world @ v.co for v in ob.data.vertices]
+        caras += [[n + i for i in p.vertices] for p in ob.data.polygons]
+    bvh = BVHTree.FromPolygons(verts, caras)
+    els, azs = np.arange(-60, 91, 5), np.arange(0, 181, 5)
+    base = np.array([[_tabla(a, e) for a in azs] for e in els])
+    meta = base.copy()
+    o = _final(C)
+    for i, el in enumerate(els):
+        for j, az in enumerate(azs):
+            r = []
+            for s in (1, -1):
+                d = _final(C + direccion(s * az, el)) - o
+                largo = d.length
+                d.normalize()
+                hit = bvh.ray_cast(o + d * .4, -d, .4)
+                if hit[0] is not None:
+                    r.append(((hit[0] - o).length + HUECO) / largo)
+            if r:
+                meta[i, j] = max(r)
+    # ensanchar y suavizar para que no copie orejas ni quede dentado
+    def vecinos(m, f, k):
+        p = np.pad(m, k, mode="edge")
+        return np.array([[f(p[i:i + 2 * k + 1, j:j + 2 * k + 1]) for j in range(m.shape[1])] for i in range(m.shape[0])])
+    meta = vecinos(vecinos(meta, np.max, 1), np.mean, 3)
+    t = np.clip((azs - 48) / 37, 0, 1)
+    w = t * t * (3 - 2 * t)
+    MOLDE = base + (np.minimum(meta, base) - base) * w[None, :]
+    bajo = np.clip((20 - els) / 45, 0, 1)            # el borde bajo se curva hacia orejas y cuello
+    MOLDE *= 1 - .09 * (bajo * bajo * (3 - 2 * bajo))[:, None] * w[None, :]
+    MOLDE[-1, :] = MOLDE[-1].mean()
+    for az, el in ((90, -45), (90, -15), (180, -45), (180, -15), (180, 15)):
+        print("MOLDE az", az, "el", el, round(_tabla(az, el), 3), "->", round(radio(az, el), 3), flush=True)
 
 
 def direccion(az, el):
@@ -63,7 +125,7 @@ def borde_z(az):
 
 def borde_el(az):
     z = borde_z(az)
-    lo, hi = -30.0, 60.0
+    lo, hi = -60.0, 60.0
     for _ in range(30):
         m = (lo + hi) / 2
         if pc(az, m).z < z:
@@ -158,20 +220,33 @@ def casco(M, version):
                   .0017, .0023, "HelmetRidge", expo=2.4, paso=.003, lados=5)
     # orejeras acolchadas con su costura
     for s in (1, -1):
-        e = borde_el(90)
-        c = pc(s * 94, e) - direccion(s * 94, e) * .016 + V(0, -.002, -.006)
+        # a la altura de la oreja, no en el borde (que ahora se mete hacia el cuello)
+        lo, hi = -60.0, 30.0
+        for _ in range(28):
+            e = (lo + hi) / 2
+            lo, hi = (e, hi) if pc(94, e).z < 1.300 else (lo, e)
+        c = pc(s * 94, e) - direccion(s * 94, e) * .012 + V(0, -.002, -.006)
         o = L.elipsoide("orejera", c, (.0125, .0360, .0285), sub=4)
         L.desplazar(o, lambda co, n, i, c=c: -.0019 * _g(math.hypot((co.y - c.y) / .026, (co.z - c.z) / .0205) - 1, .075)
                     + .0004 * L.ruido(co, 120, 4.0, 2))
         U.borrar_caras(o, lambda f, c=c, s=s: (f.x - c.x) * s < -.006)
+        # nada de la orejera puede atravesar la calota, que aquí se curva hacia dentro
+        def dentro(p, margen):
+            d = p - C
+            r = d.length
+            lim = radio(math.degrees(math.atan2(d.x, d.y)), math.degrees(math.asin(d.z / r))) - margen
+            return C + d * (lim / r) if r > lim else p.copy()
+
+        for v in o.data.vertices:
+            v.co = dentro(v.co, .0040)
         M.add(o, "Collar", hueso="Head")
         # barboquejo: dos ramales que nacen dentro de la orejera y bajan hasta el mentón
         print("OREJERA", s, tuple(round(v, 4) for v in c))
-        ruta = [tuple(c + V(-s * .006, .006, -.002)), (s * .122, .076, 1.252), (s * .099, .112, 1.2340), (s * .066, .156, 1.2225), (s * .034, .188, 1.2205),
+        ruta = [tuple(dentro(c + V(-s * .006, .006, -.002), .009)), (s * .097, .076, 1.252), (s * .099, .112, 1.2340), (s * .066, .156, 1.2225), (s * .034, .188, 1.2205),
                 (0, .2025, 1.2220)]
         o = L.barrido("barbo", ruta, .0062, .0017, expo=4, lados=14, seg=30, hint=(0, 0, 1), tapas=(True, False))
         M.add(o, "Strap", hueso="Head")
-        o = L.barrido("barbo2", [tuple(c + V(-s * .006, -.006, -.004)), (s * .104, .040, 1.247), (s * .100, .075, 1.236), (s * .090, .118, 1.2320)], .0048,
+        o = L.barrido("barbo2", [tuple(dentro(c + V(-s * .006, -.006, -.004), .009)), (s * .088, .048, 1.250), (s * .100, .075, 1.236), (s * .090, .118, 1.2320)], .0048,
                       .0015, expo=4, lados=12, seg=14, hint=(0, 0, 1))
         M.add(o, "Strap", hueso="Head")
         bloque(M, "regulador", V(s * .092, .1195, 1.2322), V(s * -.3, .5, -.12), V(s, .55, 0), (.012, .0155, .0050),
@@ -267,7 +342,7 @@ def antiparras(M, D, sup):
 
     # correa con grosor siguiendo el casco
     def el_z(az, z):
-        lo, hi = -25.0, 75.0
+        lo, hi = -55.0, 75.0
         for _ in range(28):
             m = (lo + hi) / 2
             if pc(az, m).z < z:
@@ -321,7 +396,7 @@ def cenir(M, desde):
         inv = mw.inverted()
         for v in ob.data.vertices:
             p = mw @ v.co
-            t = min(max((p.z - 1.232) / .075, 0), 1)
+            t = min(max((p.z - 1.230) / .028, 0), 1)
             t = t * t * (3 - 2 * t)
             p.x *= CENIDO[0]
             p.y = PIVOTE.y + (p.y - PIVOTE.y) * (1 - (1 - CENIDO[1]) * t)
@@ -334,6 +409,8 @@ def construir(D, rig, M, version):
     import ev3_cara
     ev3_cara.construir(M, D)
     desde = len(M.partes)
+    bpy.context.view_layer.update()
+    moldear([p[0] for p in M.partes if p[1] == "Skin"])
     sup = casco(M, version)
     if not os.environ.get('EV3_SIN_GAFAS'):      # solo para mirar el rostro en los renders de control
         antiparras(M, D, sup)
@@ -350,4 +427,6 @@ def construir(D, rig, M, version):
             el = math.degrees(math.asin(q.z / max(q.length, 1e-6)))
             if el > borde_el(az) + 3 if p.z > 1.30 else False:
                 peor = max(peor, q.length / radio(az, el))
+    for a in (0, 90, 135, 180):
+        print("MOLDE borde az", a, "z", round(_final(pc(a, borde_el(a))).z, 3), "y", round(_final(pc(a, borde_el(a))).y, 3), flush=True)
     print("HOLGURA piel/casco", round(peor, 3), flush=True)
