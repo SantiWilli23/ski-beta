@@ -1,5 +1,9 @@
 # Cambios
 
+## Esquiador hiperrealista · Parte trasera del casco
+
+- La parte de atrás sale algo más de 1 cm, a media altura; el borde y la cima quedan igual.
+
 ## Esquiador hiperrealista · Cuello y copa del casco
 
 - Cabeza unos 3 cm más arriba y buff algo más bajo: ahora se ve el cuello.
