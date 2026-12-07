@@ -43,6 +43,9 @@ def _cr(p, t):
 
 MOLDE = None            # radios ajustados al cráneo: filas el -60..90, columnas |az| 0..180, de 5 en 5
 HUECO = .0172            # separación entre la piel y la cara exterior del casco
+CIMA = .1300             # radio en la coronilla
+LLENO = 2.35             # 2 = cúpula elíptica; más alto, más redonda de hombros
+SUBE = .028              # cuánto sube la cabeza entera para que se vea el cuello
 
 
 def _tabla(az, el):
@@ -103,7 +106,14 @@ def moldear(piel):
     MOLDE = base + (np.minimum(meta, base) - base) * w[None, :]
     bajo = np.clip((20 - els) / 45, 0, 1)            # el borde bajo se curva hacia orejas y cuello
     MOLDE *= 1 - .09 * (bajo * bajo * (3 - 2 * bajo))[:, None] * w[None, :]
-    MOLDE[-1, :] = MOLDE[-1].mean()
+    # copa redonda: sobre los 10 grados cada meridiano es un cuarto de superelipse, todos con la misma cima
+    c10, s10 = math.cos(math.radians(10)), math.sin(math.radians(10))
+    r10 = MOLDE[list(els).index(10)]
+    rh = c10 / (r10 ** -LLENO - (s10 / CIMA) ** LLENO) ** (1 / LLENO)
+    rad = np.radians(els)[:, None]
+    copa = ((np.abs(np.cos(rad)) / rh[None, :]) ** LLENO + (np.abs(np.sin(rad)) / CIMA) ** LLENO) ** (-1 / LLENO)
+    t = np.clip((els - 0) / 20, 0, 1)
+    MOLDE += (copa - MOLDE) * (t * t * (3 - 2 * t))[:, None]
     for az, el in ((90, -45), (90, -15), (180, -45), (180, -15), (180, 15)):
         print("MOLDE az", az, "el", el, round(_tabla(az, el), 3), "->", round(radio(az, el), 3), flush=True)
 
@@ -242,11 +252,11 @@ def casco(M, version):
         M.add(o, "Collar", hueso="Head")
         # barboquejo: dos ramales que nacen dentro de la orejera y bajan hasta el mentón
         print("OREJERA", s, tuple(round(v, 4) for v in c))
-        ruta = [tuple(dentro(c + V(-s * .006, .006, -.002), .009)), (s * .097, .076, 1.252), (s * .099, .112, 1.2340), (s * .066, .156, 1.2225), (s * .034, .188, 1.2205),
+        ruta = [tuple(dentro(c + V(-s * .006, .006, -.002), .013)), tuple(dentro(V(s * .097, .076, 1.252), .008)), (s * .099, .112, 1.2340), (s * .066, .156, 1.2225), (s * .034, .188, 1.2205),
                 (0, .2025, 1.2220)]
         o = L.barrido("barbo", ruta, .0062, .0017, expo=4, lados=14, seg=30, hint=(0, 0, 1), tapas=(True, False))
         M.add(o, "Strap", hueso="Head")
-        o = L.barrido("barbo2", [tuple(dentro(c + V(-s * .006, -.006, -.004), .009)), (s * .088, .048, 1.250), (s * .100, .075, 1.236), (s * .090, .118, 1.2320)], .0048,
+        o = L.barrido("barbo2", [tuple(dentro(c + V(-s * .006, -.006, -.004), .013)), tuple(dentro(V(s * .088, .048, 1.250), .008)), (s * .100, .075, 1.236), (s * .090, .118, 1.2320)], .0048,
                       .0015, expo=4, lados=12, seg=14, hint=(0, 0, 1))
         M.add(o, "Strap", hueso="Head")
         bloque(M, "regulador", V(s * .092, .1195, 1.2322), V(s * -.3, .5, -.12), V(s, .55, 0), (.012, .0155, .0050),
@@ -405,8 +415,28 @@ def cenir(M, desde):
         ob.data.update()
 
 
+def alzar(M):
+    """Sube cabeza, casco y antiparras; la piel del cuello se estira desde dentro del buff."""
+    import ev3_cara
+    bpy.context.view_layer.update()
+    for ob, mat, *_ in M.partes[M.desde_cabeza:]:
+        mw = ob.matrix_world.copy()
+        inv = mw.inverted()
+        for v in ob.data.vertices:
+            p = mw @ v.co
+            t = 1.0
+            if mat == "Skin":
+                tope = ev3_cara.borde_buff(p.x, p.y)
+                t = min(max((p.z - tope + .014) / .030, 0), 1)
+                t = t * t * (3 - 2 * t)
+            p.z += SUBE * t
+            v.co = inv @ p
+        ob.data.update()
+
+
 def construir(D, rig, M, version):
     import ev3_cara
+    M.desde_cabeza = len(M.partes)
     ev3_cara.construir(M, D)
     desde = len(M.partes)
     bpy.context.view_layer.update()
@@ -415,13 +445,14 @@ def construir(D, rig, M, version):
     if not os.environ.get('EV3_SIN_GAFAS'):      # solo para mirar el rostro en los renders de control
         antiparras(M, D, sup)
     cenir(M, desde)
+    alzar(M)
     # holgura: 1.0 = la piel toca la carcasa
     peor = 0
     for ob, mat, *_ in M.partes[:desde]:
         if mat != "Skin":
             continue
         for v in ob.data.vertices:
-            p = ob.matrix_world @ v.co
+            p = ob.matrix_world @ v.co - Vector((0, 0, SUBE))
             q = Vector((p.x / CENIDO[0], PIVOTE.y + (p.y - PIVOTE.y) / CENIDO[1], PIVOTE.z + (p.z - PIVOTE.z) / CENIDO[2])) - C
             az = math.degrees(math.atan2(q.x, q.y))
             el = math.degrees(math.asin(q.z / max(q.length, 1e-6)))

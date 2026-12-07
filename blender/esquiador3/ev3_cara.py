@@ -133,7 +133,7 @@ def encajar(ob, D):
     dx, dy = P[:, 0], (P[:, 1] - cy) / 1.07
     r = np.hypot(dx, dy)
     th = np.arctan2(dx, dy)
-    tope = 1.213 + (1.252 - 1.213) * ((1 - np.cos(th)) / 2) ** .8
+    tope = 1.205 + (1.242 - 1.205) * ((1 - np.cos(th)) / 2) ** .8
     w = _sm(tope + .022, tope - .004, P[:, 2])
     rmax = .0565
     f = np.where(r > rmax, rmax / np.maximum(r, 1e-6), 1.0)
@@ -151,9 +151,9 @@ def encajar(ob, D):
 
 
 def borde_buff(x, y):
-    """Altura del borde superior del buff: 1.213 delante, 1.252 detras (aprox. en el eje del cuello)."""
+    """Altura del borde superior del buff: 1.205 delante, 1.242 detras (aprox. en el eje del cuello)."""
     th = math.atan2(x, y - .088)
-    return 1.213 + (1.252 - 1.213) * ((1 - math.cos(th)) / 2) ** .8
+    return 1.205 + (1.242 - 1.205) * ((1 - math.cos(th)) / 2) ** .8
 
 
 def vecinos(ob):

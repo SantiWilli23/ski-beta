@@ -712,8 +712,8 @@ class Cuerpo:
             rt = np.maximum(rt, (np.roll(rt, 1) + rt + np.roll(rt, -1)) / 3)
             zt = (np.roll(zt, 1) + 2 * zt + np.roll(zt, -1)) / 4
         print("boca r %.3f-%.3f z %.3f-%.3f n %d" % (rt.min(), rt.max(), zt.min(), zt.max(), len(ang)))
-        alto_f = {"a": 1.213, "b": 1.220, "c": 1.223}[v]
-        alto_a = {"a": 1.252, "b": 1.258, "c": 1.268}[v]
+        alto_f = {"a": 1.205, "b": 1.220, "c": 1.223}[v]
+        alto_a = {"a": 1.242, "b": 1.258, "c": 1.268}[v]
         n = 110
 
         def punto(th, f, dentro=0.0, extra=0.0):
