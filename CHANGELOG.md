@@ -1,5 +1,11 @@
 # Cambios
 
+## Diseño 3D v3 · Esquiador hiperrealista
+
+- Tres versiones del esquiador original en el modo hiperrealista: A (refinado, por defecto), B (capas) y C (plumón). Se eligen con `?esq=a|b|c`; `?esq=0` deja el original. El estilizado sigue con el v2.
+- A: tejido con relieve fino, costuras, cremallera, bolsillos, botas con hebillas, guantes con dedos, cara con rasgos, casco con rejillas y antiparras con lente espejo; cabeza algo más pequeña.
+- Sin verificar: agachada/curva, caída, fps (unos 350 mil triángulos contra 143 mil del original).
+
 Resumen de lo que dice el `README.md` del proyecto original (antes de pasar a este repositorio). No hay fechas: el README original no las traía.
 
 Notas:
