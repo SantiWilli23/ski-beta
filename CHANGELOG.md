@@ -1,5 +1,9 @@
 # Cambios
 
+## Esquiador hiperrealista · Casco ajustado
+
+- Casco y antiparras más ceñidos a la cabeza (cerca de un 19 % menos de ancho y 13-15 % menos de fondo y alto).
+
 ## Esquiador hiperrealista · Cara nueva
 
 - Cabeza y cara rehechas a partir de la cabeza base CC0 de Blender Studio (Human Base Meshes), con ojos, cejas y labios; antiparras con lente semitransparente que deja ver los ojos, en todos los trajes. Solo la versión A.
