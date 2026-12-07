@@ -150,6 +150,12 @@ def encajar(ob, D):
     print("ENCAJE max %.4f n %d" % (np.linalg.norm(Dz, axis=1).max(), movido.sum()), flush=True)
 
 
+def borde_buff(x, y):
+    """Altura del borde superior del buff: 1.213 delante, 1.252 detras (aprox. en el eje del cuello)."""
+    th = math.atan2(x, y - .088)
+    return 1.213 + (1.252 - 1.213) * ((1 - math.cos(th)) / 2) ** .8
+
+
 def vecinos(ob):
     e = B.aristas(ob)
     deg = np.zeros(len(ob.data.vertices))
@@ -280,7 +286,8 @@ def construir(M, D):
     B.poner_coords(ob, P)
     perfil(ob)
     encajar(ob, D)
-    U.borrar_caras(ob, lambda c: c.z < 1.17 or c.z > 1.45)
+    # el cuello termina 1.6 cm dentro del buff (mas abajo asomaba por la espalda de la chaqueta al agacharse)
+    U.borrar_caras(ob, lambda c: c.z > 1.45 or c.z < borde_buff(c.x, c.y) - .016)
     P = B.coords(ob)
     print("CARA verts", len(P), "min", P.min(0).round(3), "max", P.max(0).round(3), flush=True)
     tinte(ob)
