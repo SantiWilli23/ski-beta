@@ -27,7 +27,7 @@ BASE = {
     "Collar": ("canale", 1.0, .84, 0), "Gloves": ("cuero", .8, .58, 0), "GloveSeam": ("cuero", .7, .52, 0),
     "Strap": ("cincha", .7, .74, 0), "BootStrap": ("goma", .35, .44, 0), "BootSole": ("goma", .8, .86, 0),
     "Boots": (None, 0, .32, 0), "Helmet": (None, 0, .27, .05), "HelmetRidge": ("goma", .30, .44, .05),
-    "GoggleFrame": (None, 0, .38, 0), "SkiOrange": (None, 0, .34, 0), "Skin": ("piel", .30, .56, 0),
+    "GoggleFrame": (None, 0, .38, 0), "SkiOrange": (None, 0, .34, 0), "Skin": ("piel", .14, .56, 0),
     "Hair": ("pelo", .9, .62, 0), "Vent": (None, 0, .86, 0), "Zipper": (None, 0, .42, .55),
     "Metal": (None, 0, .30, .95), "GoggleLens": (None, 0, .06, .92),
 }
@@ -309,6 +309,9 @@ def aplicar(piezas, D, modo, version="a"):
     for ob, mat, W in piezas:
         spec = tabla.get(mat, (None, 0, .6, 0))
         if spec[0]:
+            if ob.get("uv_propia"):          # la cara trae la UV del paquete; el poro va en caja como el resto
+                for capa in list(ob.data.uv_layers):
+                    ob.data.uv_layers.remove(capa)
             uv_caja(ob)
     if modo in ("4", "final", "export"):
         sombreado_vertices(piezas)
