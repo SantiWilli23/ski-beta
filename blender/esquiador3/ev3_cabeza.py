@@ -3,6 +3,7 @@ import math
 import os
 
 import bmesh
+import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
@@ -166,11 +167,11 @@ def casco(M, version):
         M.add(o, "Collar", hueso="Head")
         # barboquejo: dos ramales que nacen dentro de la orejera y bajan hasta el mentón
         print("OREJERA", s, tuple(round(v, 4) for v in c))
-        ruta = [tuple(c + V(s * .004, .018, -.014)), (s * .122, .076, 1.252), (s * .099, .112, 1.2340), (s * .066, .156, 1.2225), (s * .034, .188, 1.2205),
+        ruta = [tuple(c + V(-s * .006, .006, -.002)), (s * .122, .076, 1.252), (s * .099, .112, 1.2340), (s * .066, .156, 1.2225), (s * .034, .188, 1.2205),
                 (0, .2025, 1.2220)]
         o = L.barrido("barbo", ruta, .0062, .0017, expo=4, lados=14, seg=30, hint=(0, 0, 1), tapas=(True, False))
         M.add(o, "Strap", hueso="Head")
-        o = L.barrido("barbo2", [tuple(c + V(0, -.008, -.016)), (s * .104, .040, 1.247), (s * .100, .075, 1.236), (s * .090, .118, 1.2320)], .0048,
+        o = L.barrido("barbo2", [tuple(c + V(-s * .006, -.006, -.004)), (s * .104, .040, 1.247), (s * .100, .075, 1.236), (s * .090, .118, 1.2320)], .0048,
                       .0015, expo=4, lados=12, seg=14, hint=(0, 0, 1))
         M.add(o, "Strap", hueso="Head")
         bloque(M, "regulador", V(s * .092, .1195, 1.2322), V(s * -.3, .5, -.12), V(s, .55, 0), (.012, .0155, .0050),
@@ -306,9 +307,47 @@ def antiparras(M, D, sup):
            hueso="Head")
 
 
+# ------------------------------------------------------------------ talla
+
+PIVOTE = Vector((0, .190, 1.340))   # junto a los ojos: la lente apenas se mueve
+CENIDO = (.81, .85, .875)            # ancho, fondo y alto de casco y antiparras
+
+
+def cenir(M, desde):
+    """Ajusta casco y antiparras a la cabeza. Bajo el mentón solo se estrecha, para no clavar el barboquejo."""
+    bpy.context.view_layer.update()
+    for ob, *_ in M.partes[desde:]:
+        mw = ob.matrix_world.copy()
+        inv = mw.inverted()
+        for v in ob.data.vertices:
+            p = mw @ v.co
+            t = min(max((p.z - 1.232) / .075, 0), 1)
+            t = t * t * (3 - 2 * t)
+            p.x *= CENIDO[0]
+            p.y = PIVOTE.y + (p.y - PIVOTE.y) * (1 - (1 - CENIDO[1]) * t)
+            p.z = PIVOTE.z + (p.z - PIVOTE.z) * (1 - (1 - CENIDO[2]) * t)
+            v.co = inv @ p
+        ob.data.update()
+
+
 def construir(D, rig, M, version):
     import ev3_cara
     ev3_cara.construir(M, D)
+    desde = len(M.partes)
     sup = casco(M, version)
     if not os.environ.get('EV3_SIN_GAFAS'):      # solo para mirar el rostro en los renders de control
         antiparras(M, D, sup)
+    cenir(M, desde)
+    # holgura: 1.0 = la piel toca la carcasa
+    peor = 0
+    for ob, mat, *_ in M.partes[:desde]:
+        if mat != "Skin":
+            continue
+        for v in ob.data.vertices:
+            p = ob.matrix_world @ v.co
+            q = Vector((p.x / CENIDO[0], PIVOTE.y + (p.y - PIVOTE.y) / CENIDO[1], PIVOTE.z + (p.z - PIVOTE.z) / CENIDO[2])) - C
+            az = math.degrees(math.atan2(q.x, q.y))
+            el = math.degrees(math.asin(q.z / max(q.length, 1e-6)))
+            if el > borde_el(az) + 3 if p.z > 1.30 else False:
+                peor = max(peor, q.length / radio(az, el))
+    print("HOLGURA piel/casco", round(peor, 3), flush=True)
