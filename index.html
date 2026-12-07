@@ -1725,6 +1725,47 @@
           #include <fog_fragment>`);
     });
   }
+  // ---------- MODO REALISTA: la nieve de verdad (solo cambia el material realista; el estilizado no se toca) ----------
+  // Pista: pana de pisanieves alineada con la línea de máxima pendiente, en pasadas de 5 m con su tono y su costura; las huellas la borran.
+  // Toda la nieve: lomas suaves de 1 a 4 m que la luz modela. Solo en Alta y Ultra.
+  const SNOWR_GLSL = `
+          uniform float srQ;
+          float srH(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+          float srN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(srH(i), srH(i + vec2(1, 0)), f.x), mix(srH(i + vec2(0, 1)), srH(i + vec2(1, 1)), f.x), f.y); }
+          // una pasada de la máquina en la dirección d: x = pendiente del diente, y = fondo del surco, z = tono de la pasada, w = costura entre pasadas
+          vec4 srCord(vec2 p, vec2 d) {
+            float u = dot(p, vec2(-d.y, d.x)), v = dot(p, d);
+            float sw = u / 5.2 + 0.03 * sin(v * 0.09), id = floor(sw), e = fract(sw);
+            float k = (u + 0.012 * sin(v * 2.3 + id * 4.0)) / 0.19 + srH(vec2(id, 7.0)), a = fract(k) * 6.2831853;
+            float aa = 1.0 - smoothstep(0.2, 0.55, fwidth(u / 0.19)), br = 0.65 + 0.7 * srN(vec2(u * 4.0, v * 6.0));
+            return vec4((sin(a) + 0.45 * sin(2.0 * a)) * aa * br, pow(0.5 + 0.5 * cos(a), 4.0) * aa, srH(vec2(id, 3.0)) - 0.5, 1.0 - smoothstep(0.0, 0.05 + fwidth(sw), min(e, 1.0 - e)));
+          }`;
+  function snowReal(sh, piste) {
+    if (!sh.fragmentShader.includes('varying vec3 vCmpN') || !sh.fragmentShader.includes('#include <emissivemap_fragment>')) return;
+    const mask = sh.fragmentShader.includes('varying float vPS') ? '(1.0 - smoothstep(-0.7, 0.2, vPS))' : piste ? '1.0' : '0.0';
+    sh.uniforms.srQ = SNK.q;
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', SNOWR_GLSL + '\nvoid main() {').replace('#include <emissivemap_fragment>', `
+          if (srQ > 0.5) {
+            vec2 sp = vCmpW.xz; float srD = length(vViewPosition);
+            float pk = ${mask} * (1.0 - smoothstep(0.02, 0.12, texture2D(uCmpTex, cmpU).r) * cmpM);
+            // lomas: dos octavas, se apagan con la distancia para no hervir
+            vec2 q1 = sp * 0.32, q2 = sp * 1.25; float n1 = srN(q1), n2 = srN(q2 + 31.0);
+            vec2 g = vec2(srN(q1 + vec2(0.25, 0.0)) - n1, srN(q1 + vec2(0.0, 0.25)) - n1) * mix(0.34, 0.12, pk) * (1.0 - smoothstep(60.0, 220.0, srD))
+                   + vec2(srN(q2 + vec2(31.25, 31.0)) - n2, srN(q2 + vec2(31.0, 31.25)) - n2) * mix(0.3, 0.1, pk) * (1.0 - smoothstep(14.0, 55.0, srD));
+            vec3 srS = vec3(g.x, 0.0, g.y);
+            if (pk > 0.001) {
+              vec3 wn = normalize(vCmpN); float an = atan(wn.z + 0.004, wn.x) * 3.1830989, ai = floor(an), at = smoothstep(0.42, 0.58, an - ai);
+              vec2 d0 = vec2(cos(ai * 0.314159), sin(ai * 0.314159)), d1 = vec2(cos((ai + 1.0) * 0.314159), sin((ai + 1.0) * 0.314159));
+              vec4 c0 = srCord(sp, d0), c1 = srCord(sp, d1), c = mix(c0, c1, at); vec2 dm = at < 0.5 ? d0 : d1;
+              srS += vec3(-dm.y, 0.0, dm.x) * c.x * 0.145 * pk;
+              float far = 1.0 - smoothstep(120.0, 420.0, srD);
+              diffuseColor.rgb *= mix(vec3(1.0), vec3(0.84, 0.89, 0.96), (c.y * 0.75 + c.w * 0.35 * far) * pk) * (1.0 + c.z * 0.07 * pk * far);
+            }
+            diffuseColor.rgb *= 0.93 + 0.07 * smoothstep(0.2, 0.8, n1) * (1.0 - smoothstep(60.0, 220.0, srD));
+            normal = normalize(normal - (viewMatrix * vec4(srS, 0.0)).xyz);
+          }
+          #include <emissivemap_fragment>`);
+  }
   const BANK_W = 45;
   function bank(x, z) {            // altura del terreno: la pista (gY) más las lomas laterales
     return gY(z) + bankRel(x, z);
@@ -2343,8 +2384,8 @@
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const k = j * nx + i, a = (h[j * nx + Math.min(nx - 1, i + 1)] - h[j * nx + Math.max(0, i - 1)]) / (2 * dx), b = (h[Math.min(nz - 1, j + 1) * nx + i] - h[Math.max(0, j - 1) * nx + i]) / (2 * dz), l = Math.hypot(a, 1, b); nrm[k * 3] = -a / l; nrm[k * 3 + 1] = 1 / l; nrm[k * 3 + 2] = -b / l; }
     const mat = VIS.stylized.children.find(o => o.geometry === groundGeo).material;
     const f = { x0: X0, z0: Z0, dx, dz, nx, nz, h, off, sdf, nrm, col, mat, parent: world, lift: 0.02, H: (x, z) => bank(x, z), uvG: 'vec2(pW.x / ' + (W2 * 2).toFixed(1) + ' + 0.5, (' + z00.toFixed(2) + ' - pW.y) / ' + L2.toFixed(1) + ')' };
-    if (SNOWP.build('race', f)) { raceSn = f; const m = f.styl, pv = m.onBeforeCompile, pk = m.customProgramCacheKey; f.real = m.clone(); f.real.color.setRGB(0.97, 0.985, 1.04); f.real.defines = Object.assign({}, m.defines);   // realista: mismos tonos pasados a lineal
-      f.real.onBeforeCompile = (sh, rr) => { pv.call(m, sh, rr); sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));'); }; f.real.customProgramCacheKey = () => pk.call(m) + 'snowSame'; }
+    if (SNOWP.build('race', f)) { raceSn = f; const m = f.styl, pv = m.onBeforeCompile, pk = m.customProgramCacheKey; f.real = m.clone(); f.real.color.setRGB(0.66, 0.685, 0.74); f.real.defines = Object.assign({}, m.defines);   // realista: mismos tonos pasados a lineal
+      f.real.onBeforeCompile = (sh, rr) => { pv.call(m, sh, rr); sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));'); snowReal(sh, false); }; f.real.customProgramCacheKey = () => pk.call(m) + 'snowSame'; }
   }
 
   await vnYield("MODO HIPERREALISTA: bosque,");
@@ -2383,8 +2424,9 @@
   // Se crean directamente con la geometría y el material clonado del estilizado (antes se construía nieve PBR para luego descartarla).
   {
     const snowSame = styl => { const m = styl.material.clone(); m.defines = styl.material.defines ? Object.assign({}, styl.material.defines) : undefined; const prev = styl.material.onBeforeCompile, prevKey = styl.material.customProgramCacheKey;   // .clone() no copia onBeforeCompile ni la clave: se reasignan del original
-      m.onBeforeCompile = (sh, rr) => { if (prev) prev.call(styl.material, sh, rr); sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));') };
-      m.customProgramCacheKey = () => (prevKey ? prevKey.call(styl.material) : '') + 'snowSame'; m.needsUpdate = true; if (raceSn) m.color.setRGB(0.97, 0.985, 1.04);   /* compensa el sol cálido: nieve blanca */
+      const pis = !!styl.material.userData.piste; if (pis && m.normalScale) m.normalScale.multiplyScalar(0.4);
+      m.onBeforeCompile = (sh, rr) => { if (prev) prev.call(styl.material, sh, rr); sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));'); snowReal(sh, pis); };
+      m.customProgramCacheKey = () => (prevKey ? prevKey.call(styl.material) : '') + 'snowSame' + (pis ? 'P' : ''); m.needsUpdate = true; m.color.setRGB(0.66, 0.685, 0.74);   /* compensa el sol cálido: nieve blanca */
       const o = new THREE.Mesh(styl.geometry, m); o.receiveShadow = true; VIS.real.add(o); return o; };
     if (groundGeo) snowSame(VIS.stylized.children.find(o => o.geometry === groundGeo));
     snowSame(VIS.stylized.children.find(o => o.geometry === pisteGeo));
@@ -7812,7 +7854,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       }
       if (pos.length) {
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
-        const km = DOM.terrainMat.clone(); km.defines = { SNOWPATCH: 1 }; g.setAttribute('uv', new THREE.Float32BufferAttribute(uvK, 2)); km.map = pisteMaps.map; km.normalMap = pisteMaps.normalMap; km.normalScale = new THREE.Vector2(1.1, 1.1); SNOWC.apply(km); snowSparkle(km); const mesh = new THREE.Mesh(g, km); mesh.receiveShadow = true; mesh.frustumCulled = false; DOM.group.add(mesh); DOM.mats.push({ o: mesh, styl: km, snow: 1.05 });
+        const km = DOM.terrainMat.clone(); km.defines = { SNOWPATCH: 1 }; g.setAttribute('uv', new THREE.Float32BufferAttribute(uvK, 2)); km.map = pisteMaps.map; km.normalMap = pisteMaps.normalMap; km.normalScale = new THREE.Vector2(1.1, 1.1); km.userData.piste = true; SNOWC.apply(km); snowSparkle(km); const mesh = new THREE.Mesh(g, km); mesh.receiveShadow = true; mesh.frustumCulled = false; DOM.group.add(mesh); DOM.mats.push({ o: mesh, styl: km, snow: 1.05 });
         const pole = new THREE.CylinderGeometry(0.04, 0.04, 2.4, 6).translate(0, 1.2, 0), flag = new THREE.BoxGeometry(0.6, 0.35, 0.03).translate(0.32, 2.1, 0), pm2 = new THREE.MeshLambertMaterial({ color: 0xff6a1a });
         const g2 = THREE.BufferGeometryUtils.mergeBufferGeometries([pole, flag]), im = new THREE.InstancedMesh(g2, pm2, flags.length), o = new THREE.Object3D();
         flags.forEach(([x, y, z], i) => { o.position.set(x, y, z); o.updateMatrix(); im.setMatrixAt(i, o.matrix); }); im.frustumCulled = false; DOM.group.add(im); DOM.mats.push({ o: im, styl: pm2 });
@@ -7846,7 +7888,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       g.setIndex(new THREE.BufferAttribute(base > 65000 ? new Uint32Array(idx) : new Uint16Array(idx), 1));
       // normales suaves: pendiente del terreno medida a 5 m (así la cinta no se ve como parches angulosos claros y oscuros)
       { const nm = new Float32Array(pos.length), e = 5; for (let v = 0; v < pos.length; v += 3) { const x = pos[v], z = pos[v + 2], gx = (dH(x + e, z) - dH(x - e, z)) / (2 * e), gz = (dH(x, z + e) - dH(x, z - e)) / (2 * e), l = Math.hypot(gx, 1, gz); nm[v] = -gx / l; nm[v + 1] = 1 / l; nm[v + 2] = -gz / l; } g.setAttribute('normal', new THREE.BufferAttribute(nm, 3)); }
-      const mesh = new THREE.Mesh(g, pm); mesh.receiveShadow = true; mesh.frustumCulled = false; DOM.group.add(mesh); SNOWC.apply(pm); snowSparkle(pm); DOM.mats.push({ o: mesh, styl: pm, snow: 0.85 });
+      const mesh = new THREE.Mesh(g, pm); mesh.receiveShadow = true; mesh.frustumCulled = false; DOM.group.add(mesh); pm.userData.piste = true; SNOWC.apply(pm); snowSparkle(pm); DOM.mats.push({ o: mesh, styl: pm, snow: 0.85 });
       // ---- huellas por defecto del dominio: el MISMO pincel que usa el jugador (SNOWC.brush), guardadas en una rejilla de 32 m y repintadas al entrar en el mapa de compresión
       if (SNOWC.ok) {
         const TAUc = Math.PI * 2, trace = (ru, i0, Ltr, f0, amp, wl, ph, soft, carve) => {
@@ -8294,7 +8336,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     mountains.visible = false; mountainsReal.visible = false;
     const real = MODE === 'real';
     for (const m of DOM.mats) {
-      if (real && !m.real) { if (!m.snow) m.real = toReal(m.styl); else { /* la nieve en el modo realista se ve igual que en el estilizado: mismo material y colores (se pasan a lineal para que la salida sRGB devuelva los mismos tonos) */ m.real = m.styl.clone(); if (m.styl.defines) m.real.defines = Object.assign({}, m.styl.defines); const pv = m.styl.onBeforeCompile, pk = m.styl.customProgramCacheKey; m.real.customProgramCacheKey = () => (pk ? pk.call(m.styl) : '') + 'snowSame'; m.real.onBeforeCompile = (sh, rr) => { if (pv) pv.call(m.styl, sh, rr); sh.fragmentShader = sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));").replace("/*ROCKGAM*/1.0", "2.2"); }; m.real.needsUpdate = true; } }
+      if (real && !m.real) { if (!m.snow) m.real = toReal(m.styl); else { /* la nieve en el modo realista se ve igual que en el estilizado: mismo material y colores (se pasan a lineal para que la salida sRGB devuelva los mismos tonos) */ m.real = m.styl.clone(); if (m.styl.defines) m.real.defines = Object.assign({}, m.styl.defines); const pv = m.styl.onBeforeCompile, pk = m.styl.customProgramCacheKey, pis = !!m.styl.userData.piste; if (pis && m.real.normalScale) m.real.normalScale.multiplyScalar(0.4); m.real.customProgramCacheKey = () => (pk ? pk.call(m.styl) : '') + 'snowSame' + (pis ? 'P' : ''); m.real.onBeforeCompile = (sh, rr) => { if (pv) pv.call(m.styl, sh, rr); sh.fragmentShader = sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));").replace("/*ROCKGAM*/1.0", "2.2"); snowReal(sh, pis); }; m.real.needsUpdate = true; } }
       m.o.material = real ? m.real : m.styl;
     }
     DOM.group.traverse(o => { const t = o.isSprite && o.material.map, e = real ? THREE.sRGBEncoding : THREE.LinearEncoding; if (t && t.encoding !== e) { t.encoding = e; t.needsUpdate = o.material.needsUpdate = true; } });   // carteles: mismos colores en los dos estilos

@@ -1,5 +1,10 @@
 # Cambios
 
+## Modo realista v4 · Nieve de pista
+
+- Pana de pisanieves alineada con la pendiente, pasadas de 5 m con tono y costura; las huellas la borran. Lomas suaves que la luz modela y color algo menos quemado. Solo shader y color, en Alta y Ultra; el estilizado no cambia.
+- Sin verificar: celular real y fps.
+
 ## Diseño 3D v3 · Esquiador hiperrealista
 
 - Tres versiones del esquiador original en el modo hiperrealista: A (refinado, por defecto), B (capas) y C (plumón). Se eligen con `?esq=a|b|c`; `?esq=0` deja el original. El estilizado sigue con el v2.
