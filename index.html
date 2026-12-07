@@ -4233,7 +4233,8 @@
   const V3_TELA = /^(Shirt|Pants|JacketSeam|Collar|PantCuff|PantPanel|PantSeam|Zipper)$/, V3_BLANDO = /^(Gloves|GloveSeam|Strap|BootStrap|BootSole|Hair)$/,
         V3_DURO = /^(Helmet|HelmetRidge|Boots|SkiOrange|GoggleFrame)$/, V3_SOMBRA = /^(Shirt|Pants|JacketSeam|Collar|Gloves|Skin|Helmet|Boots|BootSole)$/,
         V3_KEEP = /^(SkiNavy|SkiBase|SkiEdge|SkiOrange|Skis|Binding|Grip|Poles)$/,
-        V3_TONO = { Shirt: 0.9, JacketSeam: 0.9, Boots: 0.76, GoggleFrame: 0.8, GoggleLens: 0.47 };   // con el sol real se quemaban: se bajan (también sobre el color de cada traje)
+        V3_TONO = { Shirt: 0.9, JacketSeam: 0.9, Boots: 0.86, GoggleFrame: 0.8, GoggleLens: 0.47 },
+        V3_TEJIDO = /^(Shirt|Pants|PantPanel)$/, V3_HEAD = 0.91;   // el tejido repite su relieve fino; casco y cabeza un 9 % más pequeños   // con el sol real se quemaban: se bajan (también sobre el color de cada traje)
   function attachV3(model) {
     const src = ESQ && NEW[ESQ], body = model && model.getObjectByName('SkierBody'); if (!src || !body) return;
     let ref = null; body.children.forEach(m => { if (m.isSkinnedMesh && !ref) ref = m; }); if (!ref) return;
@@ -4244,22 +4245,32 @@
       const geo = o.geometry.clone(), SI = geo.attributes.skinIndex, jn = o.skeleton.bones.map(b => b.name);
       for (let i = 0; i < SI.array.length; i++) { const j = BIref[jn[SI.array[i]]]; SI.array[i] = j == null ? 0 : j; }
       SI.needsUpdate = true;
-      [m0.map, m0.normalMap].forEach(t => { if (t) t.anisotropy = 8; });
-      const mat = new THREE.MeshPhysicalMaterial({ color: m0.color.clone(), map: m0.map || null, normalMap: m0.normalMap || null, roughness: m0.roughness, metalness: m0.metalness,
+      let tmap = m0.map, tnor = m0.normalMap;
+      if (V3_TEJIDO.test(nm)) {   // el mapa se repite 4.5 veces (r128 usa una sola transformación UV para todos los mapas): trama fina, no de jersey
+        [tmap, tnor] = [tmap, tnor].map(t => { if (!t) return t; t = t.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4.5, 4.5); t.needsUpdate = true; return t; });
+      }
+      [tmap, tnor].forEach(t => { if (t) t.anisotropy = 8; });
+      const mat = new THREE.MeshPhysicalMaterial({ color: m0.color.clone(), map: tmap || null, normalMap: tnor || null, roughness: m0.roughness, metalness: m0.metalness,
         vertexColors: !!geo.attributes.color, skinning: true, side: m0.side });   // cuello, correas y solapas son láminas: se ven por las dos caras
       if (m0.normalMap) mat.normalScale.copy(m0.normalScale);
       mat.name = nm;
-      if (tela || V3_BLANDO.test(nm)) { mat.envMapIntensity = 0.75; if (m0.map) { mat.roughnessMap = m0.map; mat.roughness = Math.min(1, m0.roughness * 1.15); } }   // el tejido también varía la rugosidad
+      if (tela || V3_BLANDO.test(nm)) { mat.envMapIntensity = 0.75; if (tmap) { mat.roughnessMap = tmap; mat.roughness = Math.min(1, m0.roughness * 1.15); } }   // el tejido también varía la rugosidad
       else if (duro) { mat.clearcoat = 1; mat.clearcoatRoughness = 0.08; mat.envMapIntensity = 1.25; }
-      else if (lens) mat.envMapIntensity = 1.2;
+      else if (lens) { mat.envMapIntensity = 1.35; mat.metalness = 0.85; mat.roughness = 0.06; mat.clearcoat = 1; mat.clearcoatRoughness = 0.04; }   // espejo
       else if (nm === 'Metal') mat.envMapIntensity = 1.3;
       else if (nm === 'Skin') mat.envMapIntensity = 0.5;
       else mat.envMapIntensity = 0.35;
-      if (nm === 'Boots') mat.envMapIntensity = 1;
+      if (nm === 'Boots') { mat.envMapIntensity = 1; mat.clearcoat = 0.3; mat.clearcoatRoughness = 0.3; mat.roughness = 0.22; mat.color.setHex(0xE6E8EC).convertSRGBToLinear(); }
+      if (nm === 'BootSole') { mat.color.setHex(0x18181A).convertSRGBToLinear(); mat.roughness = 0.85; mat.roughnessMap = null; }
+      if (nm === 'Metal') { mat.color.setHex(0xB0B5BC).convertSRGBToLinear(); mat.metalness = 0.9; mat.roughness = 0.32; }   // hebillas de aluminio
+      if (nm === 'Collar') { mat.roughness = 0.9; mat.roughnessMap = null; mat.normalScale.multiplyScalar(0.6); }   // buff de microfibra, mate
       if (nm === 'GoggleFrame') { mat.clearcoat = 0.35; mat.envMapIntensity = 0.65; }
-      if (/^Glove/.test(nm)) { mat.roughnessMap = null; mat.roughness = 0.8; mat.envMapIntensity = 0.45; mat.normalScale.multiplyScalar(0.5); }   // cuero mate, sin chispas
-      if (nm === 'Skin') mat.normalScale.multiplyScalar(0.6);
-      if (nm === 'Shirt') mat.normalScale.multiplyScalar(0.85);
+      if (/^Glove/.test(nm)) { mat.roughnessMap = null; mat.roughness = 0.55; mat.envMapIntensity = 0.45; mat.normalScale.multiplyScalar(0.5); }   // cuero mate, sin chispas
+      if (nm === 'Skin') { mat.normalScale.multiplyScalar(0.6); mat.roughness = 0.58; mat.color.lerp(new THREE.Color(0xD98A7C).convertSRGBToLinear(), 0.14); }   // rubor frío leve
+      if (V3_TEJIDO.test(nm)) {
+        mat.normalScale.set(0.3, 0.3); mat.roughness = 1;
+        if (mat.sheen === null) mat.sheen = new THREE.Color(0.35, 0.35, 0.35);   // r128: sheen es un color   // brillo de tela, no de plástico
+      }
       mat.userData.k = V3_TONO[nm] || 1; mat.color.multiplyScalar(mat.userData.k);
       if (tela) addCloth(mat);   // costuras y cremalleras vibran junto con la tela que tienen debajo
       if (!lens) rimLight(mat, [0.55, 0.65, 0.8], 3.0, duro ? 0.16 : nm === 'Skin' ? 0.14 : 0.28);
@@ -4310,7 +4321,8 @@
         const mt = m.material; if (!mt.userData.c0) mt.userData.c0 = mt.color.clone();
         const hex = SKIN.colors && V2C[mt.name] ? (SKIN.colors[V2C[mt.name]] != null ? SKIN.colors[V2C[mt.name]] : (mt.name === 'Trim' && SKIN.colors.JacketSeam != null ? SKIN.colors.JacketSeam : null)) : null;
         if (hex == null) mt.color.copy(mt.userData.c0); else { mt.color.setHex(hex); if (real) mt.color.convertSRGBToLinear(); } });
-      const V3 = !!(model.userData.v3 && !SKIN.v && !SKIN.yeti);   // trajes que usan el cuerpo v3 (hiperrealista)
+      const V3 = !!(model.userData.v3 && !SKIN.v && !SKIN.yeti);
+      if (real) { const hb = model.getObjectByName('Head'); if (hb) hb.scale.setScalar(V3 ? 0.96 * V3_HEAD : 0.96); }   // trajes que usan el cuerpo v3 (hiperrealista)
       (model.userData.v3 || []).forEach(m => { m.visible = V3; const mt = m.material; if (!mt.userData.c0) mt.userData.c0 = mt.color.clone();
         const hex = SKIN.colors[mt.name]; if (hex == null) mt.color.copy(mt.userData.c0); else mt.color.setHex(hex).convertSRGBToLinear().multiplyScalar(mt.userData.k); });
       model.traverse(o => {
