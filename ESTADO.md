@@ -8,6 +8,6 @@
 **En curso (diseño 3D v2):** unidos E0, vehículos, torres, estaciones, nieve y montaña (`env_v2`, `snow_v2`) y esquiador v2 (solo estilizado).
 **Hecho (pasos 2-8 de la skill, entorno):** rocas gris pardo con textura propia (vetas, liquen), agujas con contraluz, madera con veta; relleno/contraluz/exposición/gradación y suavidad de sombra por hora; desenfoque de fondo en menú y pausa (Alta/Ultra); spray con polvo fino y nieve arrastrada por el viento. Sin franja blanca bajo las montañas (faldón con bruma de valle); realista menos quemado (exposición 0,6); ocaso con nieve cálida, sin lila.
 **Hecho (esquiador v3, hiperrealista):** versión A por defecto (original refinado: tejido fino, casco, botas; cara nueva desde cabeza base CC0, lente semitransparente, casco ceñido y moldeado a la cabeza); `?esq=b|c|0` prueba capas, plumón u original. Gemini la criticó y se aplicó lo barato. Sin verificar: agachada/curva, caída, fps (350k tris), hombros y bajo del pantalón (piden Blender).
-**Realista (solo luz/color/texturas/shaders, sin tocar formas):** nieve (`snowReal`) y montañas (`mtShade`) hechas; siguen rocas, pinos, andariveles, edificios, efectos.
+**Realista (solo luz/color/texturas/shaders, sin tocar formas):** nieve (`snowReal`) montañas (`mtShade`) y rocas (`SF_COL.cap`) hechas; siguen pinos, andariveles, edificios, efectos.
 **Siguiente paso:** probar v3 en celular/otros equipos, medir fps; variantes E2 pausadas en `diseno2-esquiador`. Subir siempre a `main`.
 **Verificar:** `npm run check`; `npm run serve` (puerto 8791).

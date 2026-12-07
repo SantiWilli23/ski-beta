@@ -1,5 +1,9 @@
 # Cambios
 
+## Modo realista v4 · Rocas
+
+- La nieve se posa en las caras de arriba de las rocas y los gorros blancos dejan ver piedra en manchas y bordes. Las formas no cambian.
+
 ## Modo realista v4 · Montañas
 
 - Las montañas de carrera tienen estratos, grano de roca, relieve en la luz y nieve que se posa en las repisas, con bruma azulada al fondo. Las formas no cambian.

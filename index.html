@@ -1246,7 +1246,7 @@
   // SUPERFICIES (pasos 3 y 4 del diseño): textura propia de cada materia, en el espacio del mundo (sin UV ni repetición).
   // roca: grano, estratos claros, zonas cálidas y frías y liquen; madera: veta estirada; agujas: tono irregular y, a contraluz, luz que las atraviesa.
   // En los PBR la rugosidad también varía con la textura (roca húmeda/seca, madera gastada).
-  const SF_GLSL = `varying vec3 vSfW;
+  const SF_GLSL = `varying vec3 vSfW; varying vec3 vSfN;
     float sfH(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
     float sfN(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
       return mix(mix(mix(sfH(i), sfH(i + vec3(1.0, 0.0, 0.0)), f.x), mix(sfH(i + vec3(0.0, 1.0, 0.0)), sfH(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
@@ -1257,12 +1257,23 @@
       float sfV = 1.0 - smoothstep(0.0, 0.1, abs(sin(vSfW.y * 2.2 + sfK * 7.0 + vSfW.x * 0.35)));
       diffuseColor.rgb *= mix(vec3(1.08, 1.0, 0.88), vec3(0.9, 0.95, 1.05), sfB) * mix(0.62, 1.16, sfK);
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.5 + 0.03, sfV * 0.3);
-      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.35, 1.18, 0.5), smoothstep(0.64, 0.8, sfN(vSfW * 1.8 + 7.0)) * 0.5);`,
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.35, 1.18, 0.5), smoothstep(0.64, 0.8, sfN(vSfW * 1.8 + 7.0)) * 0.5);
+      #ifdef STANDARD
+        { float sfS = smoothstep(0.5, 0.82, vSfN.y + (sfF(vSfW * 1.7 + 11.0) - 0.47) * 0.9);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.64, 0.72) * (0.92 + 0.16 * sfN(vSfW * 6.0)), sfS); }
+      #endif`,
     rockenv: `float sfK = sfF(vSfW * 0.9), sfB = sfN(vSfW * 0.16 + 3.1);   // roca de env_v2: liquen gris verdoso apagado, poco y en las grietas (sin el amarillo de la roca de siempre)
       float sfV = 1.0 - smoothstep(0.0, 0.1, abs(sin(vSfW.y * 2.2 + sfK * 7.0 + vSfW.x * 0.35)));
       diffuseColor.rgb *= mix(vec3(1.04, 1.0, 0.94), vec3(0.92, 0.96, 1.04), sfB) * mix(0.66, 1.14, sfK);
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.45 + 0.03, sfV * 0.25);
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.44, 0.48, 0.41), smoothstep(0.64, 0.8, sfN(vSfW * 2.2 + 7.0)) * (1.0 - smoothstep(0.3, 0.55, sfK)) * 0.5);`,
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.44, 0.48, 0.41), smoothstep(0.64, 0.8, sfN(vSfW * 2.2 + 7.0)) * (1.0 - smoothstep(0.3, 0.55, sfK)) * 0.5);
+      #ifdef STANDARD
+        { float sfS = smoothstep(0.5, 0.82, vSfN.y + (sfF(vSfW * 1.7 + 11.0) - 0.47) * 0.9);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.64, 0.72) * (0.92 + 0.16 * sfN(vSfW * 6.0)), sfS); }
+      #endif`,
+    cap: `float sfK = sfF(vSfW * 1.5);
+      { float sfS = smoothstep(0.3, 0.62, vSfN.y + (sfK - 0.47) * 2.8);
+        diffuseColor.rgb = mix(vec3(0.13, 0.115, 0.105) * (0.6 + 0.9 * sfN(vSfW * 3.0)), diffuseColor.rgb * vec3(0.7, 0.73, 0.8) * (0.9 + 0.2 * sfN(vSfW * 0.9 + 4.0)), sfS); }`,
     wood: `float sfK = sfF(vec3(vSfW.x * 5.0, vSfW.y * 0.5, vSfW.z * 5.0));
       diffuseColor.rgb *= mix(0.72, 1.12, sfK) * (0.93 + 0.07 * sin(sfK * 40.0));`,
     needle: `float sfK = sfF(vSfW * 1.3);
@@ -1270,13 +1281,18 @@
   };
   const addSurface = (m, kind) => { if (!m || m.userData.sf) return; m.userData.sf = kind;
     chainCompile(m, 'sf' + kind, sh => {
-      sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vSfW;\nvoid main() {')
+      sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vSfW; varying vec3 vSfN;\nvoid main() {')
         .replace('#include <project_vertex>', `#include <project_vertex>
           { vec4 sfw = vec4(transformed, 1.0);
           #ifdef USE_INSTANCING
             sfw = instanceMatrix * sfw;
           #endif
-            vSfW = (modelMatrix * sfw).xyz; }`);
+            vSfW = (modelMatrix * sfw).xyz;
+            vec3 sfn = vec3(objectNormal);
+          #ifdef USE_INSTANCING
+            sfn = mat3(instanceMatrix) * sfn;
+          #endif
+            vSfN = normalize(mat3(modelMatrix) * sfn); }`);
       sh.fragmentShader = sh.fragmentShader.replace('void main() {', SF_GLSL + '\nvoid main() {')
         .replace('#include <color_fragment>', '#include <color_fragment>\n' + SF_COL[kind])
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = clamp(roughnessFactor * mix(0.7, 1.25, sfK), 0.04, 1.0);');
@@ -2447,7 +2463,7 @@
     if (M.real_boulder && ROCKS.length) {
       const inTrack = r => Math.abs(r.x - cx(r.z)) < hw(r.z);
       const RR = [rp('real_boulder', 1.5), rp('real_outcrop', 1.15), rp('real_slab', 2.3)];
-      RR.forEach(m => m && m.parts.forEach(({ mat }) => { if (!/snow/i.test(mat.name || '')) addSurface(mat, 'rock'); }));
+      RR.forEach(m => m && m.parts.forEach(({ mat }) => addSurface(mat, /snow/i.test(mat.name || '') ? 'cap' : 'rock')));
       instanceAll(RR[0], ROCKS.filter(inTrack), true, CHUNK, null, VIS.real);
       RR.forEach((m, i) => instanceAll(m, ROCKS.filter(r => !inTrack(r) && Math.floor(r.r * 3) === i), i === 2, CHUNK, null, VIS.real));
     }
@@ -2493,7 +2509,7 @@
       const list = spots(420, 2.5, 75, 1.8), g = lumpy(1, seed, 0.62), cap = lumpy(1, seed + 0.5, 0.35);
       const place = (o, d, capK) => { const sc = 0.25 + o.s * o.s * 1.1; d.position.set(o.x, o.y + sc * (capK ? 0.3 : -0.05), o.z); d.rotation.set(0, o.a, 0); d.scale.set(sc * (capK ? 1.04 : 1), sc * (capK ? 0.9 : 1), sc * (capK ? 1.04 : 1)); };
       { const rm = std([0x6e5848, 0x5d5b5c, 0x8a6a50][k], 0.6, 0.02, { envMapIntensity: 1.1 }); addSurface(rm, 'rock'); inst(g, rm, list, (o, d) => place(o, d, 0), true); }
-      inst(cap, snowM, list, (o, d) => place(o, d, 1));
+      { const cm = std(0xf4f8fd, 0.45, 0, { envMapIntensity: 0.9 }); addSurface(cm, 'cap'); inst(cap, cm, list, (o, d) => place(o, d, 1)); }
     }
     // matorrales y abetos jóvenes enterrados en la nieve (con nieve en las puntas)
     { const bushG = THREE.BufferGeometryUtils.mergeBufferGeometries([0, 1, 2, 3].map(i => lumpy(1, 20 + i, 0.8).scale(0.45, 0.5, 0.45).translate(Math.cos(i * 1.7) * 0.32, 0.25 + i * 0.08, Math.sin(i * 1.7) * 0.32)));
