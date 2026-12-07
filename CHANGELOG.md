@@ -1,5 +1,9 @@
 # Cambios
 
+## Modo realista v4 · Nieve fuera de pista y caminos
+
+- Las laderas ya no salen color arena: la luz cálida se compensa sobre la nieve. Rizos de viento en la nieve virgen, manchas de nieve sobre roca y caminos pisados visibles de lejos. Solo shader y color.
+
 ## Modo realista v4 · Nieve de pista
 
 - Pana de pisanieves alineada con la pendiente, pasadas de 5 m con tono y costura; las huellas la borran. Lomas suaves que la luz modela y color algo menos quemado. Solo shader y color, en Alta y Ultra; el estilizado no cambia.
