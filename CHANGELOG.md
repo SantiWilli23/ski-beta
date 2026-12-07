@@ -1,5 +1,11 @@
 # Cambios
 
+## Modo realista v4 · Luz, efectos y montañas lejanas
+
+- Carrera menos lavada: más contraste y color, cielo más azul y algo menos de niebla.
+- Nieve en polvo y copos blancos (antes grises).
+- Montañas lejanas del dominio con roca, estratos y canaletas con nieve.
+
 ## Modo realista v4 · Edificios
 
 - Casas, taller, caseta y vallas con tablas de madera; bases y chimeneas con sillería; edificios de la villa con estuco manchado; techos con escarcha y nieve con sombra. Las formas no cambian.
