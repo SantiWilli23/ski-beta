@@ -1,5 +1,9 @@
 # Cambios
 
+## Modo realista v4 · Edificios
+
+- Casas, taller, caseta y vallas con tablas de madera; bases y chimeneas con sillería; edificios de la villa con estuco manchado; techos con escarcha y nieve con sombra. Las formas no cambian.
+
 ## Modo realista v4 · Andariveles
 
 - Torres, sillas y estaciones con galvanizado manchado, chorreo en la pintura, hormigón con vetas y juntas, y escarcha en las caras de arriba. Las formas no cambian.
