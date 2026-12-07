@@ -1,5 +1,9 @@
 # Cambios
 
+## Modo realista v4 · Laderas rocosas y pinos del dominio
+
+- Las laderas de roca ya no parecen manchas de hollín: estratos, grano, canaletas con nieve y borde quebrado. Los pinos dejan ver agujas verdes entre la nieve y el tronco tiene corteza. Las formas no cambian.
+
 ## Modo realista v4 · Rocas
 
 - La nieve se posa en las caras de arriba de las rocas y los gorros blancos dejan ver piedra en manchas y bordes. Las formas no cambian.

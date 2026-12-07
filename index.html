@@ -1274,10 +1274,22 @@
     cap: `float sfK = sfF(vSfW * 1.5);
       { float sfS = smoothstep(0.3, 0.62, vSfN.y + (sfK - 0.47) * 2.8);
         diffuseColor.rgb = mix(vec3(0.13, 0.115, 0.105) * (0.6 + 0.9 * sfN(vSfW * 3.0)), diffuseColor.rgb * vec3(0.7, 0.73, 0.8) * (0.9 + 0.2 * sfN(vSfW * 0.9 + 4.0)), sfS); }`,
+    pcap: `float sfK = sfF(vSfW * 3.2);
+      { float sfS = smoothstep(0.45, 0.75, vSfN.y + (sfK - 0.47) * 3.0);
+        diffuseColor.rgb = mix(vec3(0.035, 0.075, 0.045) * (0.5 + 1.2 * sfN(vSfW * 7.0)), diffuseColor.rgb * vec3(0.66, 0.7, 0.78), sfS); }`,
     wood: `float sfK = sfF(vec3(vSfW.x * 5.0, vSfW.y * 0.5, vSfW.z * 5.0));
-      diffuseColor.rgb *= mix(0.72, 1.12, sfK) * (0.93 + 0.07 * sin(sfK * 40.0));`,
+      diffuseColor.rgb *= mix(0.72, 1.12, sfK) * (0.93 + 0.07 * sin(sfK * 40.0));
+      #ifdef STANDARD
+        { float sfG = sfN(vec3(vSfW.x * 14.0, vSfW.y * 2.2, vSfW.z * 14.0));   // surcos de la corteza
+          diffuseColor.rgb *= mix(vec3(0.9, 0.85, 0.8), vec3(2.4, 2.0, 1.7), smoothstep(0.25, 0.7, sfG)); }
+      #endif`,
     needle: `float sfK = sfF(vSfW * 1.3);
-      diffuseColor.rgb *= mix(vec3(0.8, 0.86, 0.8), vec3(1.1, 1.08, 0.9), sfK);`,
+      diffuseColor.rgb *= mix(vec3(0.8, 0.86, 0.8), vec3(1.1, 1.08, 0.9), sfK);
+      #ifdef STANDARD
+        { diffuseColor.rgb *= mix(0.6, 1.25, sfN(vSfW * 5.0 + 2.0));   // matas de agujas: hondo oscuro, puntas claras
+          float sfS = smoothstep(0.55, 0.85, abs(vSfN.y) * 0.8 + (sfF(vSfW * 2.3 + 9.0) - 0.47) * 1.9);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.52, 0.57, 0.66), sfS * 0.9); }
+      #endif`,
   };
   const addSurface = (m, kind) => { if (!m || m.userData.sf) return; m.userData.sf = kind;
     chainCompile(m, 'sf' + kind, sh => {
@@ -7858,15 +7870,15 @@
       const map = powder.map, nmap = powder.normalMap; map.repeat.set(0.75, 0.75); nmap.repeat.set(0.75, 0.75);
       const m = new THREE.MeshPhongMaterial({ color: 0xfdfcfa, vertexColors: true, map, normalMap: nmap, normalScale: new THREE.Vector2(1.1, 1.1), shininess: 2, specular: 0x080a0d });
       // ---- roca volcánica / nieve según la pendiente (normal en mundo): paredes empinadas en roca gris oscura, llanos en nieve; uRockK baja la mezcla en el estilizado
-      DOM.rockU = { value: 0.65 };
+      DOM.rockU = { value: 0.65 }; DOM.rockR = { value: 0 };
       const mkTx = im => { const t = new THREE.Texture(im); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.needsUpdate = true; return t; };
       const SX = SNOWTX.sastrugi_c && SNOWTX.hielo_c && SNOWTX.var ? { sas: { value: mkTx(SNOWTX.sastrugi_c) }, ice: { value: mkTx(SNOWTX.hielo_c) }, vr: { value: mkTx(SNOWTX.var) } } : null;   // sastrugi, hielo y variación solo aportan color y brillo (sin normal propia)
       m.onBeforeCompile = sh => {
-        sh.uniforms.uRockK = DOM.rockU; if (SX) { sh.uniforms.uSas = SX.sas; sh.uniforms.uIce = SX.ice; sh.uniforms.uVar = SX.vr; }
+        sh.uniforms.uRockK = DOM.rockU; sh.uniforms.uRockR = DOM.rockR; if (SX) { sh.uniforms.uSas = SX.sas; sh.uniforms.uIce = SX.ice; sh.uniforms.uVar = SX.vr; }
         sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vRockN; varying vec3 vRockW;\nvoid main() {')
           .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvRockN = mat3(modelMatrix) * objectNormal;')
           .replace('#include <project_vertex>', '#include <project_vertex>\nvRockW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-        sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec3 vRockN; varying vec3 vRockW; uniform float uRockK;${SX ? ' uniform sampler2D uSas, uIce, uVar;' : ''}
+        sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec3 vRockN; varying vec3 vRockW; uniform float uRockK, uRockR;${SX ? ' uniform sampler2D uSas, uIce, uVar;' : ''}
           float rkH(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
           float rkN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(rkH(i), rkH(i + vec2(1.0, 0.0)), f.x), mix(rkH(i + vec2(0.0, 1.0)), rkH(i + vec2(1.0, 1.0)), f.x), f.y); }
           void main() {`)
@@ -7874,7 +7886,16 @@
           { float rkA = rkN(vRockW.xz * 0.07), rkB = rkN(vec2(vRockW.x + vRockW.z, vRockW.y * 3.0) * 0.16);
             float rkM = smoothstep(0.14, 0.28, 1.0 - normalize(vRockN).y + (rkA - 0.5) * 0.09 + (rkB - 0.5) * 0.05);
             vec3 rkC = mix(vec3(0.27, 0.25, 0.25), vec3(0.45, 0.41, 0.39), rkB * 0.65 + rkA * 0.35);
-            diffuseColor.rgb = mix(diffuseColor.rgb, pow(rkC, vec3(/*ROCKGAM*/1.0)), rkM * uRockK);
+            if (uRockR > 0.5) {
+              vec3 rw = vRockW; float rs = 1.0 - normalize(vRockN).y;
+              float gr = rkN(vec2((rw.x - rw.z) * 0.45, rw.y * 0.8)) * 0.6 + rkN(rw.xz * 1.2 + rw.y) * 0.4;
+              rkM = smoothstep(0.17, 0.23, rs + (rkA - 0.5) * 0.09 + (gr - 0.5) * 0.2);
+              float st = rkN(vec2((rw.x + rw.z) * 0.018, rw.y * 0.2 + rkN(rw.xz * 0.03) * 3.0));
+              float sn = rkN(vec2((rw.x + rw.z) * 0.05, rw.y * 0.42 + rkN(rw.xz * 0.08) * 2.0)) * 0.55 + rkN(vec2((rw.x + rw.z) * 0.22, rw.y * 0.035)) * 0.45;
+              vec3 rc = mix(vec3(0.12, 0.115, 0.12), vec3(0.34, 0.285, 0.24), smoothstep(0.2, 0.8, st)) * (0.6 + 0.8 * gr);
+              rc = mix(rc, vec3(0.55, 0.59, 0.66), smoothstep(0.5, 0.6, sn + (gr - 0.5) * 0.25 - (rs - 0.3) * 0.35));
+              diffuseColor.rgb = mix(diffuseColor.rgb, rc, rkM * uRockK);
+            } else diffuseColor.rgb = mix(diffuseColor.rgb, pow(rkC, vec3(/*ROCKGAM*/1.0)), rkM * uRockK);
 ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (1.0 - rkM) * smoothstep(0.35, 0.65, rkA), iceW = smoothstep(0.80, 0.92, rkB) * smoothstep(60.0, 300.0, wH) * (1.0 - rkM);
             vec3 sasC = texture2D(uSas, vRockW.xz / 14.0).rgb, iceC = texture2D(uIce, vRockW.xz / 9.0).rgb;
             diffuseColor.rgb *= mix(vec3(1.0), clamp(sasC / 0.975, 0.0, 1.05), sasW) * mix(vec3(1.0), clamp(iceC / 0.975, 0.0, 1.05), iceW) * mix(0.965, 1.02, texture2D(uVar, vRockW.xz * 0.0031).r);` : ''} }`);
@@ -8120,8 +8141,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         };
         const part = (o, b, sf, ex) => { if (!o) return null; let g = baked(o).translate(-b.x, -b.y, -b.z); if (sf === 'snow') { g.deleteAttribute('normal'); g.deleteAttribute('uv'); g = THREE.BufferGeometryUtils.mergeVertices(g, 2e-3); g.computeVertexNormals(); } return { geo: g, mat: mkMat(o, sf, ex) }; };
         const rockV = [], pineV = [], cornV = [];
-        for (let i = 0; i < 8; i++) { const m = E['roca' + i + '_masa']; if (!m) continue; const b = baseOf(m); rockV.push({ b, parts: [part(m, b, 'rock'), part(E['roca' + i + '_nieve'], b, 'snow')].filter(Boolean) }); }
-        for (let i = 0; i < 3; i++) { const t = E['pino' + i + '_tronco']; if (!t) continue; const b = baseOf(t); pineV.push({ b, parts: [part(t, b, 'wood'), part(E['pino' + i + '_agujas'], b, 'needle', { side: THREE.DoubleSide }), part(E['pino' + i + '_nieve'], b, 'snow')].filter(Boolean) }); }
+        const capOf = (pt, kind) => { if (!pt) return pt; const st = pt.mat.clone(), re = realCache.get(pt.mat).clone(); re.name = pt.mat.name; addSurface(re, kind); realCache.set(st, re); pt.mat = st; return pt; };   // nieve sobre roca o pino: bordes rotos solo en realista
+        for (let i = 0; i < 8; i++) { const m = E['roca' + i + '_masa']; if (!m) continue; const b = baseOf(m); rockV.push({ b, parts: [part(m, b, 'rock'), capOf(part(E['roca' + i + '_nieve'], b, 'snow'), 'cap')].filter(Boolean) }); }
+        for (let i = 0; i < 3; i++) { const t = E['pino' + i + '_tronco']; if (!t) continue; const b = baseOf(t); pineV.push({ b, parts: [part(t, b, 'wood'), part(E['pino' + i + '_agujas'], b, 'needle', { side: THREE.DoubleSide }), capOf(part(E['pino' + i + '_nieve'], b, 'snow'), 'pcap')].filter(Boolean) }); }
         for (let i = 0; i < 3; i++) { const c = E['cornisa' + i]; if (!c) continue; const b = baseOf(c); cornV.push({ b, parts: [part(c, b, 'snow')] }); }
         const ZERO = new THREE.Matrix4().makeScale(0, 0, 0), BIG = new THREE.Sphere(new THREE.Vector3(), 1e9), NONE = new THREE.Sphere(new THREE.Vector3(1e9, 1e9, 1e9), 1);
         const use = (mat, im) => { if (!users.has(mat)) users.set(mat, []); users.get(mat).push(im); };
@@ -8422,7 +8444,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       m.o.material = real ? m.real : m.styl;
     }
     DOM.group.traverse(o => { const t = o.isSprite && o.material.map, e = real ? THREE.sRGBEncoding : THREE.LinearEncoding; if (t && t.encoding !== e) { t.encoding = e; t.needsUpdate = o.material.needsUpdate = true; } });   // carteles: mismos colores en los dos estilos
-    if (DOM.rockU) DOM.rockU.value = real ? 0.92 : 0.65;
+    if (DOM.rockU) { DOM.rockU.value = real ? 0.92 : 0.65; DOM.rockR.value = real ? 1 : 0; }
     if (real) { renderer.toneMappingExposure = 0.6; fogReal.density = 0.00003; }
     syncOut();   // contraste/saturación: en el pase final (o filtro CSS en Baja)
     hemi.intensity = real ? 0.4 : 0.8; sun.intensity = real ? 3.0 : 1.1; sun.color.setHex(0xffe6c6); hemi.color.setHex(real ? 0x8fb0e6 : 0xb4cbf6); hemi.groundColor.setHex(real ? 0xbcc6d6 : 0xd0d7ea);   // relleno moderado: las sombras son azuladas, no negras, y la luz del norte modela el relieve
