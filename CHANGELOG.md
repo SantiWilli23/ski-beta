@@ -1,5 +1,9 @@
 # Cambios
 
+## Modo realista v4 · Andariveles
+
+- Torres, sillas y estaciones con galvanizado manchado, chorreo en la pintura, hormigón con vetas y juntas, y escarcha en las caras de arriba. Las formas no cambian.
+
 ## Modo realista v4 · Laderas rocosas y pinos del dominio
 
 - Las laderas de roca ya no parecen manchas de hollín: estratos, grano, canaletas con nieve y borde quebrado. Los pinos dejan ver agujas verdes entre la nieve y el tronco tiene corteza. Las formas no cambian.
