@@ -1,5 +1,11 @@
 # Cambios
 
+## Rendimiento · cálculos que no se veían
+
+- Cielo y montañas lejanas se dibujan después de lo opaco: la gráfica descarta lo tapado antes de calcularlo.
+- Nieve y roca (shaders) calculan cada detalle solo donde su efecto no es cero.
+- Imagen igual (8 casos con reloj y azar fijos: como máximo 0,04 % de píxeles con diferencias). Velocidad: entre nada y el doble según la escena y la medición.
+
 ## Rendimiento · solo lo que se ve
 - De los lotes (público, sillas, árboles, rocas) a la gráfica solo van las copias visibles o que dan sombra. Imagen idéntica (0 píxeles distintos); en la carrera hasta 38 % menos triángulos.
 

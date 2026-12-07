@@ -1162,7 +1162,7 @@
     new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: { sunDir: { value: SUN_DIR }, deep: { value: 0 }, horT: { value: new THREE.Vector3(1, 0.6, 0.4) }, horK: { value: 0 } },
-      vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w; }',
       fragmentShader: `varying vec3 vP; uniform vec3 sunDir; uniform float deep; uniform vec3 horT; uniform float horK;
         void main(){
           float h = clamp(vP.y, 0.0, 1.0);
@@ -1181,7 +1181,7 @@
         }`
     })
   );
-  sky.frustumCulled = false; sky.renderOrder = -2;
+  sky.frustumCulled = false; sky.renderOrder = 1000;   // después de lo opaco, al fondo (z = w)
   SKYG.stylized.add(sky);
 
   // Cordilleras en 3 capas (anillos completos alrededor de la cámara). Cada capa es un relieve continuo
@@ -1254,7 +1254,7 @@
       }
       geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
       const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
-      m.frustumCulled = false;
+      m.frustumCulled = false; m.renderOrder = 900;
       mountains.add(m);
     }
   }
@@ -1830,14 +1830,18 @@
           void main() {`).replace('#include <fog_fragment>', `
           { float ln = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114)) / spK;
             if (spQ > 0.5) {
-              vec2 cp = vSpW.xz * 0.0045 + vec2(windT * 0.012, windT * 0.004);
-              float cs = smoothstep(0.52, 0.72, spN(cp) * 0.6 + spN(cp * 2.3 + 4.0) * 0.4);
-              gl_FragColor.rgb *= 1.0 - 0.08 * cs * smoothstep(0.55, 0.9, ln);
-              vec2 gp = vSpW.xz * 14.0, gc = floor(gp); float h1 = spH(gc), h2 = spH(gc + 17.3), h3 = spH(gc + 41.7), gw = max(length(dFdx(gp)), length(dFdy(gp)));
+              if (ln > 0.55) {
+                vec2 cp = vSpW.xz * 0.0045 + vec2(windT * 0.012, windT * 0.004);
+                float cs = smoothstep(0.52, 0.72, spN(cp) * 0.6 + spN(cp * 2.3 + 4.0) * 0.4);
+                gl_FragColor.rgb *= 1.0 - 0.08 * cs * smoothstep(0.55, 0.9, ln);
+              }
+              vec2 gp = vSpW.xz * 14.0; float gw = max(length(dFdx(gp)), length(dFdy(gp)));
+              if (ln > 0.6 && gw < 0.6) {
+              vec2 gc = floor(gp); float h1 = spH(gc), h2 = spH(gc + 17.3), h3 = spH(gc + 41.7);
               vec3 gn = normalize(vec3((h1 - 0.5) * 1.1, 1.0, (h2 - 0.5) * 1.1)), gh = normalize(normalize(cameraPosition - vSpW) + spSun);
               float gs = pow(max(dot(gn, gh), 0.0), 220.0) * step(0.55, h3) * (1.0 - smoothstep(0.25, 0.6, gw)) * smoothstep(0.6, 0.9, ln)
                 * (1.0 - smoothstep(0.02, 0.05 + gw * 0.8, length(gp - gc - 0.3 - 0.4 * vec2(h2, h1))));   // grano redondo de un par de píxeles, no la celda entera
-              gl_FragColor.rgb += vec3(1.0, 0.98, 0.94) * gs * 1.4 * spK; }
+              gl_FragColor.rgb += vec3(1.0, 0.98, 0.94) * gs * 1.4 * spK; } }
           }
           #include <fog_fragment>`);
     });
@@ -1851,12 +1855,12 @@
           float srN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(srH(i), srH(i + vec2(1, 0)), f.x), mix(srH(i + vec2(0, 1)), srH(i + vec2(1, 1)), f.x), f.y); }
           float srR(vec2 p) { float r = 1.0 - abs(2.0 * srN(p) - 1.0); return r * r; }
           // una pasada de la máquina en la dirección d: x = pendiente del diente, y = fondo del surco, z = tono de la pasada, w = costura entre pasadas
-          vec4 srCord(vec2 p, vec2 d) {
-            float u = dot(p, vec2(-d.y, d.x)), v = dot(p, d);
+          vec4 srCord(vec2 p, vec2 d, vec2 px, vec2 py) {
+            vec2 n = vec2(-d.y, d.x); float u = dot(p, n), v = dot(p, d), ux = dot(px, n), uy = dot(py, n), cv = 0.0027 * cos(v * 0.09);
             float sw = u / 5.2 + 0.03 * sin(v * 0.09), id = floor(sw), e = fract(sw);
             float k = (u + 0.012 * sin(v * 2.3 + id * 4.0)) / 0.19 + srH(vec2(id, 7.0)), a = fract(k) * 6.2831853;
-            float aa = 1.0 - smoothstep(0.2, 0.55, fwidth(u / 0.19)), br = 0.65 + 0.7 * srN(vec2(u * 4.0, v * 6.0));
-            return vec4((sin(a) + 0.45 * sin(2.0 * a)) * aa * br, pow(0.5 + 0.5 * cos(a), 4.0) * aa, srH(vec2(id, 3.0)) - 0.5, 1.0 - smoothstep(0.0, 0.05 + fwidth(sw), min(e, 1.0 - e)));
+            float aa = 1.0 - smoothstep(0.2, 0.55, (abs(ux) + abs(uy)) / 0.19), br = 0.65 + 0.7 * srN(vec2(u * 4.0, v * 6.0));
+            return vec4((sin(a) + 0.45 * sin(2.0 * a)) * aa * br, pow(0.5 + 0.5 * cos(a), 4.0) * aa, srH(vec2(id, 3.0)) - 0.5, 1.0 - smoothstep(0.0, 0.05 + abs(ux / 5.2 + cv * dot(px, d)) + abs(uy / 5.2 + cv * dot(py, d)), min(e, 1.0 - e)));
           }`;
   // distancia a la nieve pisada (caminos, andenes, enlaces) como textura: se ven también lejos sin tocar la malla
   let srSdf = null;
@@ -1877,14 +1881,18 @@
             vec2 sp = vCmpW.xz; float srD = length(vViewPosition);
             float pk = ${mask} * (1.0 - smoothstep(0.02, 0.12, texture2D(uCmpTex, cmpU).r) * cmpM);
             // lomas: dos octavas, se apagan con la distancia para no hervir
-            vec2 q1 = sp * 0.32, q2 = sp * 1.25; float n1 = srN(q1), n2 = srN(q2 + 31.0);
-            vec2 g = vec2(srN(q1 + vec2(0.25, 0.0)) - n1, srN(q1 + vec2(0.0, 0.25)) - n1) * mix(0.34, 0.12, pk) * (1.0 - smoothstep(60.0, 220.0, srD))
-                   + vec2(srN(q2 + vec2(31.25, 31.0)) - n2, srN(q2 + vec2(31.0, 31.25)) - n2) * mix(0.3, 0.1, pk) * (1.0 - smoothstep(14.0, 55.0, srD));
+            vec2 spx = dFdx(sp), spy = dFdy(sp);
+            float k1 = 1.0 - smoothstep(60.0, 220.0, srD), k2 = 1.0 - smoothstep(14.0, 55.0, srD), n1 = 0.0; vec2 g = vec2(0.0);
+            if (k1 > 0.0) { vec2 q1 = sp * 0.32; n1 = srN(q1); g = vec2(srN(q1 + vec2(0.25, 0.0)) - n1, srN(q1 + vec2(0.0, 0.25)) - n1) * mix(0.34, 0.12, pk) * k1; }
+            if (k2 > 0.0) { vec2 q2 = sp * 1.25; float n2 = srN(q2 + 31.0); g += vec2(srN(q2 + vec2(31.25, 31.0)) - n2, srN(q2 + vec2(31.0, 31.25)) - n2) * mix(0.3, 0.1, pk) * k2; }
             vec3 srS = vec3(g.x, 0.0, g.y);
             if (pk > 0.001) {
               vec3 wn = normalize(vCmpN); float an = atan(wn.z + 0.004, wn.x) * 3.1830989, ai = floor(an), at = smoothstep(0.42, 0.58, an - ai);
               vec2 d0 = vec2(cos(ai * 0.314159), sin(ai * 0.314159)), d1 = vec2(cos((ai + 1.0) * 0.314159), sin((ai + 1.0) * 0.314159));
-              vec4 c0 = srCord(sp, d0), c1 = srCord(sp, d1), c = mix(c0, c1, at); vec2 dm = at < 0.5 ? d0 : d1;
+              vec4 c0 = vec4(0.0), c1 = vec4(0.0);
+              if (at < 1.0) c0 = srCord(sp, d0, spx, spy);
+              if (at > 0.0) c1 = srCord(sp, d1, spx, spy);
+              vec4 c = mix(c0, c1, at); vec2 dm = at < 0.5 ? d0 : d1;
               srS += vec3(-dm.y, 0.0, dm.x) * c.x * 0.145 * pk;
               float far = 1.0 - smoothstep(120.0, 420.0, srD);
               diffuseColor.rgb *= mix(vec3(1.0), vec3(0.84, 0.89, 0.96), (c.y * 0.75 + c.w * 0.35 * far) * pk) * (1.0 + c.z * 0.07 * pk * far);
@@ -1893,23 +1901,29 @@
             // las medias tintas pardas (nieve mezclada con roca) pasan a ser manchas: nieve blanca atrapada sobre roca gris
             float lm = dot(diffuseColor.rgb, vec3(0.333)), half_ = smoothstep(0.07, 0.16, lm) * (1.0 - smoothstep(0.4, 0.54, lm)) * (1.0 - pk);
             if (half_ > 0.01) {
-              float pn = mix(srN(sp * 0.11 + 5.0) * 0.65 + srN(sp * 0.47) * 0.35, 0.5, smoothstep(300.0, 900.0, srD));
+              float pn = 0.5;
+              if (srD < 900.0) pn = mix(srN(sp * 0.11 + 5.0) * 0.65 + srN(sp * 0.47) * 0.35, 0.5, smoothstep(300.0, 900.0, srD));
               float cover = smoothstep(0.4, 0.6, pn + (lm - 0.28) * 1.5);
               diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(lm) * vec3(0.78, 0.8, 0.86), vec3(0.55, 0.585, 0.65), cover), half_);
             }
             float open = (1.0 - pk) * smoothstep(0.3, 0.55, dot(diffuseColor.rgb, vec3(0.333)));
             if (open > 0.01) {
-              vec2 wd = vec2(0.83, 0.557), wc = vec2(-0.557, 0.83);
-              vec2 wp = vec2(dot(sp, wd) * 0.28, dot(sp, wc) * 1.1 + 1.6 * srN(sp * 0.11));
-              float zone = smoothstep(0.36, 0.64, srN(sp * 0.047 + 7.0)), wf = open * zone * (1.0 - smoothstep(35.0, 140.0, srD));
-              float h0 = srR(wp), ha = srR(wp + vec2(0.07, 0.0)), hb = srR(wp + vec2(0.0, 0.12));
-              vec2 gw = wd * ((ha - h0) * 4.0) + wc * ((hb - h0) * 9.2);
-              srS += vec3(gw.x, 0.0, gw.y) * 0.075 * wf;
-              diffuseColor.rgb *= mix(vec3(1.0), vec3(0.89, 0.93, 1.0), (1.0 - h0) * wf);
-              float bk = smoothstep(0.3, 0.7, srN(sp * 0.013 + 3.0));
-              diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.935, 0.955, 0.99), vec3(1.025, 1.015, 1.0), bk), open * (1.0 - smoothstep(500.0, 1800.0, srD)));
+              float wfd = 1.0 - smoothstep(35.0, 140.0, srD), wf = 0.0;
+              if (wfd > 0.0) wf = open * smoothstep(0.36, 0.64, srN(sp * 0.047 + 7.0)) * wfd;
+              if (wf > 0.0) {
+                vec2 wd = vec2(0.83, 0.557), wc = vec2(-0.557, 0.83);
+                vec2 wp = vec2(dot(sp, wd) * 0.28, dot(sp, wc) * 1.1 + 1.6 * srN(sp * 0.11));
+                float h0 = srR(wp), ha = srR(wp + vec2(0.07, 0.0)), hb = srR(wp + vec2(0.0, 0.12));
+                vec2 gw = wd * ((ha - h0) * 4.0) + wc * ((hb - h0) * 9.2);
+                srS += vec3(gw.x, 0.0, gw.y) * 0.075 * wf;
+                diffuseColor.rgb *= mix(vec3(1.0), vec3(0.89, 0.93, 1.0), (1.0 - h0) * wf);
+              }
+              if (srD < 1800.0) {
+                float bk = smoothstep(0.3, 0.7, srN(sp * 0.013 + 3.0));
+                diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.935, 0.955, 0.99), vec3(1.025, 1.015, 1.0), bk), open * (1.0 - smoothstep(500.0, 1800.0, srD)));
+              }
             }
-            diffuseColor.rgb *= 0.93 + 0.07 * smoothstep(0.2, 0.8, n1) * (1.0 - smoothstep(60.0, 220.0, srD));
+            diffuseColor.rgb *= 0.93 + 0.07 * smoothstep(0.2, 0.8, n1) * k1;
             normal = normalize(normal - (viewMatrix * vec4(srS, 0.0)).xyz);
           }
           #include <emissivemap_fragment>`).replace('#include <tonemapping_fragment>', `
@@ -2666,7 +2680,7 @@
       'gl_FragColor = vec4( retColor, 1.0 ); { vec3 dSky = normalize( vWorldPosition - cameraPosition ); float hS = max( dSky.y, 0.0 );' +
       ' gl_FragColor.rgb = mix( gl_FragColor.rgb * 1.25, vec3( 0.13, 0.36, 0.92 ) * 1.25, smoothstep( -0.03, 0.24, hS ) * 0.92 * smoothstep( 0.0, 0.35, vSunDirection.y ) ) + vec3( 0.06, 0.08, 0.1 ) * ( 1.0 - smoothstep( 0.0, 0.12, hS ) );' +
       ' float sd = max( dot( dSky, vSunDirection ), 0.0 ); gl_FragColor.rgb += vec3( 1.0, 0.8, 0.52 ) * ( pow( sd, 14.0 ) * 0.22 + pow( sd, 90.0 ) * 0.5 + pow( sd, 900.0 ) * 12.0 ); gl_FragColor.rgb *= 0.82; }'); m.needsUpdate = true; };
-    skyReal = new THREE.Sky(); skyReal.scale.setScalar(420); setSky(skyReal); brightSky(skyReal.material); skyReal.frustumCulled = false;
+    skyReal = new THREE.Sky(); skyReal.scale.setScalar(420); setSky(skyReal); brightSky(skyReal.material); skyReal.frustumCulled = false; skyReal.renderOrder = 1000;
     SKYG.real.add(skyReal);
     envScene = new THREE.Scene(); envSky = new THREE.Sky(); envSky.scale.setScalar(100); setSky(envSky); brightSky(envSky.material); envScene.add(envSky);
     const pm = new THREE.PMREMGenerator(renderer);
@@ -2778,7 +2792,7 @@
       for (let k = 0; k < na.length; k++) na[k] = na[k] * 0.45 + sm[k] * 0.55;   // luz menos rayada; la forma no cambia
       geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setAttribute('aMt', new THREE.BufferAttribute(mt, 3));
       const m = new THREE.Mesh(geo, mtShade(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, envMapIntensity: 0.9 })));
-      m.frustumCulled = false; mountainsReal.add(m);
+      m.frustumCulled = false; m.renderOrder = 900; mountainsReal.add(m);
     }
   }
   SKYG.real.add(mountainsReal);
@@ -7981,13 +7995,18 @@
             vec3 rkC = mix(vec3(0.27, 0.25, 0.25), vec3(0.45, 0.41, 0.39), rkB * 0.65 + rkA * 0.35);
             if (uRockR > 0.5) {
               vec3 rw = vRockW; float rs = 1.0 - normalize(vRockN).y;
-              float gr = rkN(vec2((rw.x - rw.z) * 0.45, rw.y * 0.8)) * 0.6 + rkN(rw.xz * 1.2 + rw.y) * 0.4;
-              rkM = smoothstep(0.17, 0.23, rs + (rkA - 0.5) * 0.09 + (gr - 0.5) * 0.2);
-              float st = rkN(vec2((rw.x + rw.z) * 0.018, rw.y * 0.2 + rkN(rw.xz * 0.03) * 3.0));
-              float sn = rkN(vec2((rw.x + rw.z) * 0.05, rw.y * 0.42 + rkN(rw.xz * 0.08) * 2.0)) * 0.55 + rkN(vec2((rw.x + rw.z) * 0.22, rw.y * 0.035)) * 0.45;
-              vec3 rc = mix(vec3(0.12, 0.115, 0.12), vec3(0.34, 0.285, 0.24), smoothstep(0.2, 0.8, st)) * (0.6 + 0.8 * gr);
-              rc = mix(rc, vec3(0.55, 0.59, 0.66), smoothstep(0.5, 0.6, sn + (gr - 0.5) * 0.25 - (rs - 0.3) * 0.35));
-              diffuseColor.rgb = mix(diffuseColor.rgb, rc, rkM * uRockK);
+              rkM = 0.0;
+              if (rs + (rkA - 0.5) * 0.09 + 0.101 > 0.17) {
+                float gr = rkN(vec2((rw.x - rw.z) * 0.45, rw.y * 0.8)) * 0.6 + rkN(rw.xz * 1.2 + rw.y) * 0.4;
+                rkM = smoothstep(0.17, 0.23, rs + (rkA - 0.5) * 0.09 + (gr - 0.5) * 0.2);
+                if (rkM > 0.0) {
+                  float st = rkN(vec2((rw.x + rw.z) * 0.018, rw.y * 0.2 + rkN(rw.xz * 0.03) * 3.0));
+                  float sn = rkN(vec2((rw.x + rw.z) * 0.05, rw.y * 0.42 + rkN(rw.xz * 0.08) * 2.0)) * 0.55 + rkN(vec2((rw.x + rw.z) * 0.22, rw.y * 0.035)) * 0.45;
+                  vec3 rc = mix(vec3(0.12, 0.115, 0.12), vec3(0.34, 0.285, 0.24), smoothstep(0.2, 0.8, st)) * (0.6 + 0.8 * gr);
+                  rc = mix(rc, vec3(0.55, 0.59, 0.66), smoothstep(0.5, 0.6, sn + (gr - 0.5) * 0.25 - (rs - 0.3) * 0.35));
+                  diffuseColor.rgb = mix(diffuseColor.rgb, rc, rkM * uRockK);
+                }
+              }
             } else diffuseColor.rgb = mix(diffuseColor.rgb, pow(rkC, vec3(/*ROCKGAM*/1.0)), rkM * uRockK);
 ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (1.0 - rkM) * smoothstep(0.35, 0.65, rkA), iceW = smoothstep(0.80, 0.92, rkB) * smoothstep(60.0, 300.0, wH) * (1.0 - rkM);
             vec3 sasC = texture2D(uSas, vRockW.xz / 14.0).rgb, iceC = texture2D(uIce, vRockW.xz / 9.0).rgb;
@@ -8546,7 +8565,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     for (const m of DOM.mats) {
       if (real && !m.real) { if (!m.snow) m.real = toReal(m.styl); else { /* la nieve en el modo realista se ve igual que en el estilizado: mismo material y colores (se pasan a lineal para que la salida sRGB devuelva los mismos tonos) */ m.real = m.styl.clone(); if (m.styl.defines) m.real.defines = Object.assign({}, m.styl.defines); const pv = m.styl.onBeforeCompile, pk = m.styl.customProgramCacheKey, pis = !!m.styl.userData.piste; if (pis && m.real.normalScale) m.real.normalScale.multiplyScalar(0.4); m.real.customProgramCacheKey = () => (pk ? pk.call(m.styl) : '') + 'snowSame' + (pis ? 'P' : ''); m.real.onBeforeCompile = (sh, rr) => { if (pv) pv.call(m.styl, sh, rr); sh.fragmentShader = sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));").replace("/*ROCKGAM*/1.0", "2.2"); snowReal(sh, pis, true); }; m.real.needsUpdate = true; } }
       if (real && m.far && !m.real.userData.far) { m.real.userData.far = 1; chainCompile(m.real, 'domFar', farShade); }
-      m.o.material = real ? m.real : m.styl;
+      m.o.material = real ? m.real : m.styl; if (m.far) m.o.renderOrder = 900;
     }
     DOM.group.traverse(o => { const t = o.isSprite && o.material.map, e = real ? THREE.sRGBEncoding : THREE.LinearEncoding; if (t && t.encoding !== e) { t.encoding = e; t.needsUpdate = o.material.needsUpdate = true; } });   // carteles: mismos colores en los dos estilos
     if (DOM.rockU) { DOM.rockU.value = real ? 0.92 : 0.65; DOM.rockR.value = real ? 1 : 0; }
