@@ -1,5 +1,10 @@
 # Cambios
 
+## Esquiador hiperrealista · Cuello y copa del casco
+
+- Cabeza unos 3 cm más arriba y buff algo más bajo: ahora se ve el cuello.
+- Parte alta del casco redonda, sin punta.
+
 ## Modo realista v4 · Luz, efectos y montañas lejanas
 
 - Carrera menos lavada: más contraste y color, cielo más azul y algo menos de niebla.
