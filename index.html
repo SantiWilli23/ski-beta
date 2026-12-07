@@ -1028,6 +1028,66 @@
     _sp.addScaledVector(_sr, a - _sp.dot(_sr)).addScaledVector(_su, b - _sp.dot(_su));
     sun.target.position.copy(_sp); sun.position.copy(_sp).addScaledVector(SUN_DIR, d);
   }
+  // ---------- rendimiento: de los lotes (público, sillas, árboles, rocas) a la gráfica solo van las copias que se ven en cámara o que pueden dar sombra ----------
+  // La imagen es la misma. Se hace justo antes de dibujar, con la cámara y el sol ya colocados; los datos originales no se tocan (al terminar se devuelven).
+  const CULL = { on: true, drawn: 0, total: 0 };
+  {
+    const memo = new WeakMap(), geoSph = new WeakMap(), used = [], list = [];
+    const frCam = new THREE.Frustum(), pm = new THREE.Matrix4(), mi = new THREE.Matrix4(), sph = new THREE.Sphere(), box = new THREE.Box3();
+    const sphereOf = g => { let b = geoSph.get(g); if (!b) { b = box.setFromBufferAttribute(g.attributes.position).getBoundingSphere(new THREE.Sphere()); geoSph.set(g, b); } return b; };
+    const view = (a, n) => { const v = new THREE.InstancedBufferAttribute(new a.array.constructor(n * a.itemSize), a.itemSize, a.normalized); v.setUsage(THREE.DynamicDrawUsage); return v; };
+    const cull = (o, frSh) => {
+      const full = o.instanceMatrix, col = o.instanceColor, n = o.count;
+      const g = o.geometry; if (n * (g.index ? g.index.count : g.attributes.position.count) < 60000) return;   // lotes ligeros (menos de 20 mil triángulos): revisarlos cuesta más de lo que ahorra
+      let m = memo.get(o);
+      if (!m || m.cap < full.count) memo.set(o, m = { cap: full.count, sph: new Float32Array(full.count * 4), idx: new Int32Array(full.count), len: -1, ver: -1, n: -1, mw: new Float32Array(16), mat: view(full, full.count), col: null, cver: -1 });
+      // esfera de cada copia en el mundo: solo se recalcula si algo se movió
+      const w = o.matrixWorld.elements; let moved = m.ver !== full.version || m.n !== n;
+      for (let k = 0; k < 16 && !moved; k++) if (m.mw[k] !== Math.fround(w[k])) moved = true;
+      if (moved) {
+        const bs = sphereOf(o.geometry);
+        for (let i = 0; i < n; i++) {
+          mi.fromArray(full.array, i * 16).premultiply(o.matrixWorld);
+          sph.copy(bs).applyMatrix4(mi);
+          m.sph[i * 4] = sph.center.x; m.sph[i * 4 + 1] = sph.center.y; m.sph[i * 4 + 2] = sph.center.z; m.sph[i * 4 + 3] = sph.radius * 1.15 + 1.5;   // margen para el viento y los saltos
+        }
+        m.ver = full.version; m.n = n; m.mw.set(w);
+      }
+      const sh = o.castShadow ? frSh : null;
+      let len = 0, changed = moved;
+      for (let i = 0; i < n; i++) {
+        sph.center.set(m.sph[i * 4], m.sph[i * 4 + 1], m.sph[i * 4 + 2]); sph.radius = m.sph[i * 4 + 3];
+        if (frCam.intersectsSphere(sph) || (sh && sh.intersectsSphere(sph))) { if (m.idx[len] !== i) { m.idx[len] = i; changed = true; } len++; }
+      }
+      CULL.total += n; CULL.drawn += len;
+      if (len === n) return;   // se ven todas: se usa el lote original
+      if (len !== m.len) changed = true;
+      m.len = len;
+      if (col && !m.col) { m.col = view(col, full.count); changed = true; }
+      if (col && m.cver !== col.version) { m.cver = col.version; changed = true; }
+      if (changed) {
+        const a = m.mat.array;
+        for (let k = 0; k < len; k++) { const f = m.idx[k] * 16; for (let j = 0; j < 16; j++) a[k * 16 + j] = full.array[f + j]; }
+        m.mat.needsUpdate = true;
+        if (col) { const c = m.col.array, z = col.itemSize; for (let k = 0; k < len; k++) for (let j = 0; j < z; j++) c[k * z + j] = col.array[m.idx[k] * z + j]; m.col.needsUpdate = true; }
+      }
+      used.push([o, full, col, n]);
+      o.instanceMatrix = m.mat; if (col) o.instanceColor = m.col; o.count = len;
+    };
+    scene.onBeforeRender = (r, sc, cam) => {
+      if (!CULL.on) return;
+      CULL.drawn = CULL.total = 0;
+      frCam.setFromProjectionMatrix(pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+      let frSh = null;
+      if (r.shadowMap.enabled && sun.castShadow) { sun.shadow.updateMatrices(sun); frSh = sun.shadow.getFrustum(); }
+      list.length = 0; sc.traverseVisible(o => { if (o.isInstancedMesh && !o.frustumCulled) list.push(o); });
+      for (const o of list) cull(o, frSh);
+    };
+    scene.onAfterRender = () => {
+      for (const [o, full, col, n] of used) { o.instanceMatrix = full; o.instanceColor = col; o.count = n; }
+      used.length = 0;
+    };
+  }
   // luz de relleno fría desde el lado contrario al sol (sin sombras): la cara en sombra de los modelos no queda negra
   const fill = new THREE.DirectionalLight(0xbcd2ff, 0); fill.position.copy(SUN_DIR).multiplyScalar(-1).setY(0.35); scene.add(fill);
   // luz de recorte detrás del esquiador (la pone cada fotograma junto a la cámara): separa la silueta del fondo
@@ -9523,7 +9583,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   else if (DOMAIN) showMenu();                             // el dominio entero: menú y "Empezar"
   else vnOpen();                                           // carrera sin pista elegida: el mapa
 
-  window.__ski = { step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderer, scene, world, sun, camera,
+  window.__ski = { CULL, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderer, scene, world, sun, camera,
                    applyMode, get mode() { return MODE; }, setPause };
   // dificultad (jugabilidad): se recuerda la última elegida
   let savedDiff = null;
