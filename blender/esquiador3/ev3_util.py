@@ -22,7 +22,7 @@ COLORES = {
     "Gloves": ("02040d", .60, 0), "GloveSeam": ("070b1f", .55, 0), "Strap": ("020208", .78, 0),
     "BootSole": ("040508", .85, 0), "Boots": ("adb5c4", .34, 0), "BootStrap": ("02040d", .45, 0),
     "Metal": ("7a8699", .28, .95), "GoggleLens": ("0cc1ff", .07, .92), "GoggleFrame": ("a71502", .38, 0),
-    "SkiOrange": ("a71502", .35, 0),
+    "SkiOrange": ("a71502", .35, 0), "Eye": ("c4b6aa", .12, 0), "Iris": ("ffffff", .10, 0),
 }
 
 
@@ -62,7 +62,7 @@ class Modelo:
         out = []
         bpy.context.view_layer.update()
         for mat, lista in porm.items():
-            vs, fs, ws, ts, n = [], [], [], [], 0
+            vs, fs, ws, ts, uvs, n = [], [], [], [], [], 0
             for ob, _, W, _l in lista:
                 me = ob.data
                 co = B.coords(ob)
@@ -76,6 +76,7 @@ class Modelo:
                 if at is not None:
                     at.data.foreach_get("color", col)
                 ts.append(col.reshape(-1, 4))
+                uvs.append(_uv_por_cara(me))
                 n += len(co)
             nuevo = L.nuevo(prefijo + mat, np.concatenate(vs).tolist(), fs, "FINAL")
             bm = bmesh.new()
@@ -89,11 +90,27 @@ class Modelo:
             bm.free()
             at = nuevo.data.color_attributes.new("tinte", "FLOAT_COLOR", "POINT")
             at.data.foreach_set("color", np.concatenate(ts).astype(np.float32).ravel())
+            if any(u is not None for u in uvs):   # piezas con UV propia (la cara): se conservan
+                uv = np.concatenate([u if u is not None else np.zeros((sum(len(p.vertices) for p in o.data.polygons), 2), np.float32)
+                                     for u, (o, _, _, _) in zip(uvs, lista)])
+                nuevo.data.uv_layers.new(name="UVMap").data.foreach_set("uv", uv.astype(np.float32).ravel())
+                nuevo["uv_propia"] = True
             out.append((nuevo, mat, np.concatenate(ws)))
         for ob, _, _, _ in self.partes:
             bpy.data.objects.remove(ob, do_unlink=True)
         self.partes = []
         return out
+
+
+def _uv_por_cara(me):
+    """UV por esquina en el orden de las caras (el mismo con que juntar() rehace la malla), o None."""
+    if not me.uv_layers:
+        return None
+    uv = np.empty(len(me.loops) * 2, dtype=np.float32)
+    me.uv_layers[0].data.foreach_get("uv", uv)
+    uv = uv.reshape(-1, 2)
+    idx = np.concatenate([np.arange(p.loop_start, p.loop_start + p.loop_total) for p in me.polygons])
+    return uv[idx]
 
 
 def poner_pesos(ob, rig, W):

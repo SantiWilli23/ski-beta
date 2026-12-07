@@ -1,5 +1,6 @@
-"""Cabeza del esquiador v3: cara con nariz, labios y mentón, casco con rejillas y antiparras."""
+"""Cabeza del esquiador v3: casco con rejillas, orejeras, barboquejo y antiparras (la cara esta en ev3_cara)."""
 import math
+import os
 
 import bmesh
 import numpy as np
@@ -8,6 +9,7 @@ from mathutils import Matrix, Vector
 import ev3_base as B
 import ev3_util as U
 from ev3_base import IH, L, V, k
+from ev3_cara import muesca
 from ev3_equipo import bloque, varilla
 
 PI = math.pi
@@ -70,142 +72,8 @@ def borde_el(az):
     return lo
 
 
-# ------------------------------------------------------------------ cara
-
-def pesos_cuello(P):
-    W = np.zeros((len(P), NH), dtype=np.float32)
-    t = np.clip((P[:, 2] - 1.205) / .055, 0, 1)
-    t = t * t * (3 - 2 * t)
-    W[:, IH["Head"]] = t
-    W[:, IH["Chest"]] = 1 - t
-    return W
-
-
 def _g(d, s):
     return math.exp(-(d / s) ** 2)
-
-
-def cabeza(M):
-    ps = [L.elipsoide("craneo", (0, .085, 1.372), (.081, .090, .094), sub=4),
-          L.elipsoide("cara", (0, .143, 1.304), (.0725, .0800, .0680), sub=4),
-          L.elipsoide("boca", (0, .187, 1.2645), (.0370, .0315, .0245), sub=4),
-          L.elipsoide("menton", (0, .1955, 1.2455), (.0275, .0215, .0190), sub=3),
-          L.barrido("cuello", [(0, .062, 1.165), (0, .072, 1.215), (0, .090, 1.262), (0, .100, 1.300)],
-                    [.054, .052, .051, .055], expo=2, lados=32, seg=24)]
-    for s in (1, -1):
-        ps.append(L.barrido("mandibula", [(s * .066, .082, 1.305), (s * .060, .122, 1.262), (s * .042, .165, 1.247),
-                                          (s * .012, .193, 1.2445)], [.014, .0165, .0165, .0155], expo=2, lados=24, seg=28))
-        ps.append(L.elipsoide("pomulo", (s * .043, .172, 1.295), (.0245, .0270, .0245), sub=3))
-        ps.append(L.elipsoide("ala", (s * .0105, .2250, 1.2905), (.0082, .0095, .0066), sub=3))
-        ps.append(L.elipsoide("oreja", (s * .080, .082, 1.318), (.011, .018, .028), sub=3))
-    ps.append(L.barrido("nariz", [(0, .2060, 1.348), (0, .2255, 1.3250), (0, .2362, 1.3045), (0, .2378, 1.2960)],
-                        [.0070, .0072, .0088, .0086], [.0072, .0078, .0092, .0088], expo=2, lados=28, seg=30))
-    ps.append(L.barrido("nariz_base", [(0, .1960, 1.348), (0, .2110, 1.3230), (0, .2215, 1.3030), (0, .2250, 1.2940)],
-                        [.0105, .0125, .0158, .0150], [.0080, .0090, .0095, .0085], expo=2, lados=28, seg=30))
-    ps.append(L.elipsoide("punta", (0, .2378, 1.2958), (.0092, .0092, .0082), sub=3))
-    ob = L.unir_simple("cabeza", ps)
-    L.remallar(ob, .0023)
-    L.suavizar_malla(ob, 9, .55)
-    for s in (1, -1):
-        U.alisar_zona(ob, (s * .046, .192, 1.285), .036, 22)
-        U.alisar_zona(ob, (s * .052, .150, 1.252), .034, 22)
-    # mas resolucion en boca y nariz para que el desplazamiento no salga dentado
-    bm = bmesh.new()
-    bm.from_mesh(ob.data)
-    es = [e for e in bm.edges if all(v.co.y > .175 and 1.232 < v.co.z < 1.300 and abs(v.co.x) < .042 for v in e.verts)]
-    bmesh.ops.subdivide_edges(bm, edges=es, cuts=1, use_grid_fill=True)
-    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
-    bm.to_mesh(ob.data)
-    bm.free()
-    U.alisar_zona(ob, (0, .222, 1.265), .050, 3)
-
-    def rasgos(co, n, i):
-        if co.y < .15 or co.z > 1.36:
-            return 0.0
-        x, z = co.x, co.z
-        ax = abs(x)
-        u = x / .024
-        h = 0.0
-        # labio superior con arco de cupido, comisura y labio inferior
-        zs = 1.2706 - .0022 * u * u + .0011 * _g(ax - .0068, .0042)
-        h += .0035 * _g(z - zs, .0030) * L.smooth(.029, .017, ax)
-        zl = 1.2640 + .0017 * u * u - .0006 * _g(x, .005)
-        h -= .0030 * _g(z - zl, .00160) * L.smooth(.029, .020, ax)
-        h -= .0016 * _g(math.hypot(ax - .0262, z - 1.2662), .0030)
-        zi = 1.2572 + .0021 * u * u
-        h += .0044 * _g(z - zi, .0036) * L.smooth(.026, .010, ax)
-        h -= .0026 * _g(z - (1.2478 + .0010 * u * u), .0031) * L.smooth(.027, .014, ax)
-        # surco del labio y sus dos crestas
-        banda = L.smooth(1.2735, 1.277, z) * L.smooth(1.2875, 1.2845, z)
-        h += banda * (-.0009 * _g(x, .0022) + .0007 * _g(ax - .0048, .0018))
-        # aletas, fosas y pliegue de la nariz a la boca
-        for s in (1, -1):
-            h -= .0042 * _g((co - V(s * .0062, .2365, 1.2862)).length, .0034)
-            d = L.dist_segmento(co, V(s * .0175, .232, 1.2935), V(s * .0335, .212, 1.2655))[0]
-            h -= .0015 * _g(d, .0026)
-            h -= .0012 * _g((co - V(s * .0125, .2335, 1.2955)).length, .0034)
-        h += .0014 * _g(math.hypot(x, z - 1.2405), .008) - .0007 * _g(x, .0022) * _g(z - 1.236, .006)
-        h += .00016 * L.ruido(co, 190, 5.0, 3) + .00012 * L.ruido(co, 60, 15.0, 2)
-        return h
-
-    L.desplazar(ob, rasgos)
-    U.borrar_caras(ob, lambda c: c.z > 1.405 or c.z < 1.188 or (c.y < .062 and c.z > 1.315))
-    U.decimar(ob, .50)
-    P = B.coords(ob)
-    col = np.ones((len(P), 4), dtype=np.float32)
-
-    def mezcla(i, rgb, w):
-        col[i, :3] *= 1 + (np.array(rgb) - 1) * min(max(w, 0), 1)
-
-    for i, p in enumerate(P):
-        co = Vector(p)
-        x, y, z = co
-        ax = abs(x)
-        u = x / .024
-        if y > .17 and z < 1.36:
-            zs = 1.2718 - .0024 * u * u + .0012 * _g(ax - .0068, .0042)
-            zb = 1.2560 + .0034 * u * u
-            lab = L.smooth(zs + .0030, zs + .0006, z) * L.smooth(zb - .0046, zb - .0012, z) * L.smooth(.028, .021, ax)
-            mezcla(i, (.86, .56, .60), lab)
-            zl = 1.2640 + .0017 * u * u
-            mezcla(i, (.42, .30, .30), _g(z - zl, .0011) * L.smooth(.029, .022, ax))
-            for s in (1, -1):
-                mezcla(i, (1.0, .80, .78), .75 * _g((co - V(s * .046, .200, 1.288)).length, .022))
-                mezcla(i, (.28, .20, .18), _g((co - V(s * .0062, .2365, 1.2852)).length, .0036))
-            mezcla(i, (1.02, .82, .80), .8 * _g((co - V(0, .248, 1.298)).length, .016))
-            # sombra de barba muy suave
-            mezcla(i, (.91, .90, .91), L.smooth(1.285, 1.262, z) * (1 - lab) * (.6 + .4 * L.ruido(co, 300, 2.0, 2)))
-        v = 1 + .07 * L.ruido(co, 85, 31.0, 3)
-        col[i, :3] *= (v, v * (1 - .02 * L.ruido(co, 40, 3.0, 2)), v)
-    at = ob.data.color_attributes.new("tinte", "FLOAT_COLOR", "POINT")
-    at.data.foreach_set("color", col.ravel())
-    M.add(ob, "Skin", W=pesos_cuello(B.coords(ob)))
-    pelo(M)
-
-
-def pelo(M):
-    """Casquete de nuca con mechones en relieve y borde irregular, mas patillas pegadas a la cara."""
-    o = L.elipsoide("nuca_pelo", (0, .082, 1.348), (.0845, .0940, .0900), sub=5)
-
-    def borde(c):
-        a = math.atan2(c.x, c.y - .082)
-        return 1.272 + .010 * math.cos(2 * a) + .006 * L.ruido(V(c.x, c.y, 0), 130, 2.0, 2)
-
-    U.borrar_caras(o, lambda c: c.y > .092 or c.z > 1.372 or c.z < borde(c))
-
-    def hebras(co, n, i):
-        a = math.atan2(co.x, co.y - .082)
-        w = L.ruido(co, 55, 9.0, 2)
-        h = .0019 * abs(math.sin(a * 34 + 3.2 * w + 60 * co.z * w)) + .0009 * abs(math.sin(a * 83 + 5 * w))
-        return h - .0016 + .0008 * L.ruido(co, 240, 1.0, 2)
-
-    L.desplazar(o, hebras)
-    M.add(o, "Hair", W=pesos_cuello(B.coords(o)))
-    for s in (1, -1):
-        o = L.barrido("patilla", [(s * .0790, .128, 1.352), (s * .0795, .134, 1.328), (s * .0755, .139, 1.304)],
-                      [.0095, .0080, .0016], [.0030, .0026, .0008], expo=2, lados=22, seg=18, hint=(0, 1, 0))
-        L.desplazar(o, lambda co, n, i: .0009 * abs(math.sin(co.y * 2100 + 4 * L.ruido(co, 80, 3.0, 2))) - .0004)
-        M.add(o, "Hair", W=pesos_cuello(B.coords(o)))
 
 
 # ------------------------------------------------------------------ casco
@@ -372,6 +240,7 @@ def antiparras(M, D, sup):
     bm.to_mesh(lente.data)
     bm.free()
     lente.data.polygons.foreach_set("use_smooth", [True] * len(lente.data.polygons))
+    B.poner_coords(lente, muesca(B.coords(lente)))
     M.add(lente, "GoggleLens", hueso="Head")
     # montura original (aro y junta); la correa y los enganches se rehacen
     marco = D["Body_GoggleFrame"].objeto("marco", col="GEO")
@@ -387,9 +256,11 @@ def antiparras(M, D, sup):
     bm.to_mesh(marco.data)
     bm.free()
     print("montura caras", len(marco.data.polygons), "quitados", len(quitar), flush=True)
+    B.poner_coords(marco, muesca(B.coords(marco)))
     M.add(marco, "GoggleFrame", hueso="Head")
     espuma = D["Body_Collar"].objeto("espuma", col="GEO", filtro=lambda c: (c[:, 2] > 1.27) & (c[:, 1] > .12))
     B.soldar(espuma)
+    B.poner_coords(espuma, muesca(B.coords(espuma)))
     L.desplazar(espuma, lambda co, n, i: .0005 * L.ruido(co, 380, 8.0, 2))
     M.add(espuma, "Vent", hueso="Head")
 
@@ -436,6 +307,8 @@ def antiparras(M, D, sup):
 
 
 def construir(D, rig, M, version):
-    cabeza(M)
+    import ev3_cara
+    ev3_cara.construir(M, D)
     sup = casco(M, version)
-    antiparras(M, D, sup)
+    if not os.environ.get('EV3_SIN_GAFAS'):      # solo para mirar el rostro en los renders de control
+        antiparras(M, D, sup)
