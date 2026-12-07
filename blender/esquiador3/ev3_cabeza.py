@@ -45,6 +45,7 @@ MOLDE = None            # radios ajustados al cráneo: filas el -60..90, columna
 HUECO = .0172            # separación entre la piel y la cara exterior del casco
 CIMA = .1300             # radio en la coronilla
 LLENO = 2.35             # 2 = cúpula elíptica; más alto, más redonda de hombros
+SALIDA = .016            # cuánto sobresale la parte trasera
 SUBE = .028              # cuánto sube la cabeza entera para que se vea el cuello
 
 
@@ -114,6 +115,10 @@ def moldear(piel):
     copa = ((np.abs(np.cos(rad)) / rh[None, :]) ** LLENO + (np.abs(np.sin(rad)) / CIMA) ** LLENO) ** (-1 / LLENO)
     t = np.clip((els - 0) / 20, 0, 1)
     MOLDE += (copa - MOLDE) * (t * t * (3 - 2 * t))[:, None]
+    # la parte trasera sale un poco, sobre todo a media altura; el borde y la cima casi no se mueven
+    t = np.clip((azs - 95) / 70, 0, 1)
+    alto = np.exp(-((els - 18) / 38) ** 2) * np.clip((80 - els) / 30, 0, 1)
+    MOLDE += SALIDA * np.outer(alto, t * t * (3 - 2 * t))
     for az, el in ((90, -45), (90, -15), (180, -45), (180, -15), (180, 15)):
         print("MOLDE az", az, "el", el, round(_tabla(az, el), 3), "->", round(radio(az, el), 3), flush=True)
 
