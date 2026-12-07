@@ -1,5 +1,9 @@
 # Cambios
 
+## Esquiador hiperrealista · Cabeza más grande
+
+- Cabeza, cuello, casco y antiparras un 12 % más grandes, sin cambiar sus formas.
+
 ## Esquiador hiperrealista · Parte trasera del casco
 
 - La parte de atrás sale algo más de 1 cm, a media altura; el borde y la cima quedan igual.
