@@ -1,5 +1,8 @@
 # Cambios
 
+## Esquiador hiperrealista · espalda más lisa
+- La chaqueta (Shirt) suaviza sus normales al cargar (8 pasadas promediando con los vecinos, soldando las costuras de UV): las arrugas horizontales de la espalda ya no se ven como bultos. La forma y la silueta no cambian (no se mueve ningún vértice), así que el pantalón no atraviesa nada.
+
 ## Imagen · nieve de pista, cabeza más grande, ocaso y montañas del fondo
 - Pista apisonada: el surco del esquí se hunde cerca de la mitad (hondura 0,2 → 0,11, labio 0,12 → 0,07). Fuera de pista no cambia.
 - Cabeza, casco y antiparras un 15 % más grandes en los dos estilos (escala del hueso Head).

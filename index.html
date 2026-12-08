@@ -4667,6 +4667,20 @@
         V3_KEEP = /^(SkiNavy|SkiBase|SkiEdge|SkiOrange|Skis|Binding|Grip|Poles)$/,
         V3_TONO = { Shirt: 0.9, JacketSeam: 0.9, Boots: 0.86, GoggleFrame: 0.8, GoggleLens: 0.27 },
         V3_TEJIDO = /^(Shirt|Pants|PantPanel)$/, V3_HEAD = 1.17;   // el tejido repite su relieve fino; cabeza, cuello, casco y antiparras un 12 % mayores que antes   // con el sol real se quemaban: se bajan (también sobre el color de cada traje)
+  // suaviza las normales promediando con los vecinos (soldando vértices repetidos por las costuras de UV): menos arrugas visibles, misma silueta
+  function smoothNormals(g, it) {
+    const P = g.attributes.position, N = g.attributes.normal, I = g.index; if (!N || !I) return;
+    const n = P.count, key = new Map(), w = new Int32Array(n);
+    for (let i = 0; i < n; i++) { const k = Math.round(P.getX(i) * 2e3) + ',' + Math.round(P.getY(i) * 2e3) + ',' + Math.round(P.getZ(i) * 2e3); let id = key.get(k); if (id === undefined) key.set(k, id = key.size); w[i] = id; }
+    const m = key.size, nb = Array.from({ length: m }, () => new Set()), a = I.array;
+    for (let t = 0; t < a.length; t += 3) { const x = w[a[t]], y = w[a[t + 1]], z = w[a[t + 2]]; nb[x].add(y).add(z); nb[y].add(x).add(z); nb[z].add(x).add(y); }
+    let cur = new Float32Array(m * 3); for (let i = 0; i < n; i++) { cur[w[i] * 3] += N.getX(i); cur[w[i] * 3 + 1] += N.getY(i); cur[w[i] * 3 + 2] += N.getZ(i); }
+    for (let k = 0; k < it; k++) { const nx = new Float32Array(m * 3);
+      for (let v = 0; v < m; v++) { let sx = cur[v * 3], sy = cur[v * 3 + 1], sz = cur[v * 3 + 2]; for (const u of nb[v]) { sx += cur[u * 3]; sy += cur[u * 3 + 1]; sz += cur[u * 3 + 2]; }
+        const l = Math.hypot(sx, sy, sz) || 1; nx[v * 3] = sx / l; nx[v * 3 + 1] = sy / l; nx[v * 3 + 2] = sz / l; } cur = nx; }
+    for (let i = 0; i < n; i++) N.setXYZ(i, cur[w[i] * 3], cur[w[i] * 3 + 1], cur[w[i] * 3 + 2]);
+    N.needsUpdate = true;
+  }
   function attachV3(model) {
     const src = ESQ && NEW[ESQ], body = model && model.getObjectByName('SkierBody'); if (!src || !body) return;
     let ref = null; body.children.forEach(m => { if (m.isSkinnedMesh && !ref) ref = m; }); if (!ref) return;
@@ -4677,6 +4691,7 @@
       const geo = o.geometry.clone(), SI = geo.attributes.skinIndex, jn = o.skeleton.bones.map(b => b.name);
       for (let i = 0; i < SI.array.length; i++) { const j = BIref[jn[SI.array[i]]]; SI.array[i] = j == null ? 0 : j; }
       SI.needsUpdate = true;
+      if (nm === 'Shirt') smoothNormals(geo, 8);   // chaqueta: las arrugas horizontales de la espalda se veían como bultos; la forma no cambia, solo la luz
       let tmap = m0.map, tnor = m0.normalMap;
       if (V3_TEJIDO.test(nm)) {   // el mapa se repite 4.5 veces (r128 usa una sola transformación UV para todos los mapas): trama fina, no de jersey
         [tmap, tnor] = [tmap, tnor].map(t => { if (!t) return t; t = t.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4.5, 4.5); t.needsUpdate = true; return t; });
