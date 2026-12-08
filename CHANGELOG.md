@@ -1,5 +1,9 @@
 # Cambios
 
+## Rendimiento · sombra del esquiador más liviana
+- Las costuras de la chaqueta (~26 mil triángulos) y la suela de las botas ya no dibujan sombra: van pegadas a la ropa y la sombra se ve igual.
+- Medido en el notebook del usuario con temporizadores de GPU: el mismo cuadro quieto oscila entre 20 y 120 ms de GPU (la tarjeta Intel se frena sola por energía o temperatura); el código gasta ~25 ms de CPU.
+
 ## Esquiador hiperrealista · cuerpo más grande
 - El cuerpo (y los esquís) un 20 % más grande (`REAL_BODY`); la cabeza se compensa y queda del mismo tamaño que antes. La escala se fija al crear el modelo para que la animación de piernas siga apoyando los esquís en la nieve.
 
