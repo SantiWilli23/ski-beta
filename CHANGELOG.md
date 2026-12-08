@@ -1,5 +1,8 @@
 # Cambios
 
+## Esquiador hiperrealista · cuerpo más grande
+- El cuerpo (y los esquís) un 20 % más grande (`REAL_BODY`); la cabeza se compensa y queda del mismo tamaño que antes. La escala se fija al crear el modelo para que la animación de piernas siga apoyando los esquís en la nieve.
+
 ## Rendimiento · sillas y perchas lejanas en una sola pieza
 - En el dominio, los vehículos lejanos (nivel más simple) de cada andarivel se dibujan como una sola pieza con los colores horneados, en vez de una llamada por parte y material. Llamadas de dibujo en la base, Baja: 799 → 660 en la nube. Se ven igual de lejos.
 
