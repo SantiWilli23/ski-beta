@@ -1,5 +1,13 @@
 # Cambios
 
+## Imagen · nieve de pista, cabeza más grande, ocaso y montañas del fondo
+- Pista apisonada: el surco del esquí se hunde cerca de la mitad (hondura 0,2 → 0,11, labio 0,12 → 0,07). Fuera de pista no cambia.
+- Cabeza, casco y antiparras un 15 % más grandes en los dos estilos (escala del hueso Head).
+- Esquiador: espalda y pecho ya no se simplifican (la cámara los ve siempre); el resto queda al 40 % en vez del 25 %. Solo gasta gráfica.
+- Ocaso: más luz de cielo (×1,45) y más bruma cálida a lo lejos (×1,8): las montañas del fondo ya no quedan casi negras. Dorada y el resto sin cambios.
+- Dominio: el terreno lejano ya no baja a 1 de cada 8 vértices (completo hasta 1,5 km, la mitad hasta 4 km, un cuarto más lejos).
+- Se probó aplanar la espalda de la chaqueta estilizada en el navegador: el pantalón la atravesaba, descartado.
+
 ## Rendimiento y gráficos · menos llamadas, rayos de sol en Baja
 - Medido en el Chrome del usuario (Intel UHD): el procesador gasta ~20 ms por cuadro mandando ~425 llamadas de dibujo; la gráfica va holgada.
 - Montañas de fondo en 5 sectores por capa (hiperrealista, antes 25) y 8 (estilizado, antes 24); suelo de la carrera en 10 trozos (antes 20). Hiperrealista: ~53 → ~12 llamadas por cuadro solo en montañas. Imagen igual.

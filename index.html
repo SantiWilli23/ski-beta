@@ -1618,7 +1618,7 @@
     S.U = U;
     const TAU = Math.PI * 2, CAP = 3072, PLN = 16000, TWO = [[0, 0], [-1, 0], [0, -1], [-1, -1]];
     // pincel: [semianchura del surco, hondura, labio, pulido] (0..1 salvo la anchura, en m)
-    const BR = { groom: [0.07, 0.2, 0.12, 0.6], powder: [0.155, 0.85, 0.35, 0.15] };
+    const BR = { groom: [0.07, 0.11, 0.07, 0.6], powder: [0.155, 0.85, 0.35, 0.15] };
     S.brush = (soft, carve = 0.4, skid = 0, slip = 0) => { const b = soft ? BR.powder : BR.groom, w = 1 + 1.6 * skid + 1.4 * slip + (soft ? 0 : 0.35 * carve);
       return [b[0] * w, Math.min(1, b[1] * (1 + 0.15 * carve) * (1 - 0.2 * skid)), b[2] * (1 + 0.3 * skid), Math.min(1, b[3] + 0.3 * carve)]; };
     S.BR = BR;
@@ -4602,7 +4602,7 @@
   [skierStyl, skierReal].forEach(m => { if (!m) return; m.updateMatrixWorld(true); const iv = m.matrixWorld.clone().invert(); m.userData.rest = {};
     m.traverse(o => { if (o.isBone) m.userData.rest[o.name] = iv.clone().multiply(o.matrixWorld); }); });
   // proporciones: cabeza, casco y gafas un poco más pequeños respecto al cuerpo (escalan desde la base del cráneo)
-  [[skierStyl, 0.86], [skierReal, 0.96]].forEach(([m, k]) => { const hb = m && m.getObjectByName('Head'); if (hb) hb.scale.setScalar(k); });
+  [[skierStyl, 0.86 * 1.15], [skierReal, 0.96]].forEach(([m, k]) => { const hb = m && m.getObjectByName('Head'); if (hb) hb.scale.setScalar(k); });
   // viento: árboles (todo lo instanciado y alto) y ropa de los dos esquiadores
   [VIS.stylized, VIS.real].forEach(gr => gr.traverse(o => { if (!o.isInstancedMesh) return; const g = o.geometry; if (!g.boundingBox) g.computeBoundingBox();
     if (g.boundingBox.max.y - g.boundingBox.min.y > 2.2) [].concat(o.material).forEach(addSway); }));
@@ -4666,7 +4666,7 @@
         V3_DURO = /^(Helmet|HelmetRidge|Boots|SkiOrange|GoggleFrame)$/, V3_SOMBRA = /^(Shirt|Pants|JacketSeam|Collar|Gloves|Skin|Helmet|Boots|BootSole)$/,
         V3_KEEP = /^(SkiNavy|SkiBase|SkiEdge|SkiOrange|Skis|Binding|Grip|Poles)$/,
         V3_TONO = { Shirt: 0.9, JacketSeam: 0.9, Boots: 0.86, GoggleFrame: 0.8, GoggleLens: 0.27 },
-        V3_TEJIDO = /^(Shirt|Pants|PantPanel)$/, V3_HEAD = 1.02;   // el tejido repite su relieve fino; cabeza, cuello, casco y antiparras un 12 % mayores que antes   // con el sol real se quemaban: se bajan (también sobre el color de cada traje)
+        V3_TEJIDO = /^(Shirt|Pants|PantPanel)$/, V3_HEAD = 1.17;   // el tejido repite su relieve fino; cabeza, cuello, casco y antiparras un 12 % mayores que antes   // con el sol real se quemaban: se bajan (también sobre el color de cada traje)
   function attachV3(model) {
     const src = ESQ && NEW[ESQ], body = model && model.getObjectByName('SkierBody'); if (!src || !body) return;
     let ref = null; body.children.forEach(m => { if (m.isSkinnedMesh && !ref) ref = m; }); if (!ref) return;
@@ -4751,6 +4751,7 @@
   // La cara (piel, pelo, antiparras) guarda las dos versiones: completa cuando la cámara la ve de frente y cerca, simplificada cuando mira desde atrás o lejos.
   // Si el simplificador no carga, el esquiador queda como estaba.
   const SLIM = { lib: null, done: new WeakMap(), faces: [], n: 0 };
+  const TORSO_RE = /^(Shirt|Jacket|JacketSeam|Collar|Vest|Back|Torso|Body)$/i;
   const FACE_RE = /^(Skin|Hair|GoggleLens|GoggleFrame|Face|Head|Eyes?|Brows?|Lashes|Teeth|Mouth)$/i;
   import('https://cdn.jsdelivr.net/npm/meshoptimizer@1.3.0/meshopt_simplifier.js')
     .then(m => m.MeshoptSimplifier.ready.then(() => { SLIM.lib = m.MeshoptSimplifier; slimSkier(); }))
@@ -4770,7 +4771,8 @@
       SLIM.done.set(g, 1); if (g.index.count < 6000) return;   // piezas chicas (menos de 2 mil triángulos): no vale la pena
       try {
         const face = FACE_RE.test([].concat(o.material)[0].name || '') || FACE_RE.test(o.name.replace(/^(NewBody|V3)_/, ''));
-        const lo = slimIndex(g, face ? 0.15 : 0.25, face ? 0.02 : 0.006);
+        if (TORSO_RE.test([].concat(o.material)[0].name || '') || TORSO_RE.test(o.name.replace(/^(NewBody|V3)_/, ''))) return;   // espalda y pecho: siempre completos (la cámara los ve todo el rato)
+        const lo = slimIndex(g, face ? 0.15 : 0.4, face ? 0.02 : 0.004);
         if (face) SLIM.faces.push({ g, o, full: g.index, lo, cur: 0 }); else g.setIndex(lo);
       } catch (e) { console.warn('esquiador liviano', o.name, e && e.message); }
     });
@@ -6201,7 +6203,7 @@
   const TOD = { mediodia: null,
     manana: { sun: 0xffd6c4, sunK: 0.92, hemi: 0xa9bde8, fog: 0xc9d6ee, mix: 0.35, el: 24, horT: [1, 0.78, 0.66], horK: 0.35, fillK: 0.85, rimK: 1.15, exp: 1.02, hi: [0.02, 0.008, -0.012], lo: [-0.01, 0, 0.022], soft: 1.2 },
     dorada: { sun: 0xffb06a, sunK: 0.95, hemi: 0xa7b2dc, fog: 0xf0d2b8, mix: 0.42, el: 12, horT: [1, 0.66, 0.38], horK: 0.55, fillK: 0.6, rimK: 1.6, exp: 1.1, hi: [0.045, 0.018, -0.03], lo: [-0.014, -0.004, 0.03], soft: 1.5 },
-    ocaso: { sun: 0xff8a50, sunK: 0.85, hemi: 0xa2afd6, fog: 0xefc6b2, mix: 0.4, el: 5, horT: [1, 0.45, 0.3], horK: 0.7, fillK: 0.45, rimK: 1.8, exp: 1.18, hi: [0.055, 0.012, -0.03], lo: [-0.012, -0.006, 0.036], soft: 1.9 } };
+    ocaso: { sun: 0xff8a50, sunK: 0.85, hemiK: 1.45, fogK: 1.8, hemi: 0xa2afd6, fog: 0xefc6b2, mix: 0.4, el: 5, horT: [1, 0.45, 0.3], horK: 0.7, fillK: 0.45, rimK: 1.8, exp: 1.18, hi: [0.055, 0.012, -0.03], lo: [-0.012, -0.006, 0.036], soft: 1.9 } };
   const GRADE0 = { hi: [0.014, 0.005, -0.012], lo: [-0.012, 0, 0.022] };
   const todBase = { styl: fogStyl.color.clone(), bg: bgStyl.clone(), real: fogReal.color.clone() }, domBase = new THREE.Color(0xa9c7ee), SUN0 = SUN_DIR.clone();
   let todName = 'mediodia', envTod = 'mediodia'; try { todName = localStorage.getItem('skiTOD') || 'mediodia'; } catch (e) {}
@@ -6220,8 +6222,9 @@
     if (real) renderer.toneMappingExposure = 0.6 * (t ? t.exp : 1);
     try { if (grade) { const g = t || GRADE0; grade.uniforms.hiT.value.fromArray(g.hi); grade.uniforms.loT.value.fromArray(g.lo); } } catch (e) {}   // grade se crea más abajo
     sun.shadow.radius = (real ? 2 : 3) * (t ? t.soft : 1);   // paso 6: con el sol bajo, sombras largas y de borde más suave
+    fogReal.density = (dom ? 0.00003 : 0.00065) * (t && t.fogK || 1);   // ocaso: más bruma cálida a lo lejos (las montañas del fondo no quedan negras)
     if (!t) return;
-    sun.color.lerp(new THREE.Color(t.sun), real ? 0.85 : 0.7); sun.intensity *= t.sunK; hemi.color.lerp(new THREE.Color(t.hemi), 0.6);
+    sun.color.lerp(new THREE.Color(t.sun), real ? 0.85 : 0.7); sun.intensity *= t.sunK; hemi.color.lerp(new THREE.Color(t.hemi), 0.6); if (t.hemiK) hemi.intensity *= t.hemiK;   // ocaso: con el sol a 5° las laderas a contraluz quedaban casi negras
     const fc = new THREE.Color(t.fog);
     fogReal.color.lerp(fc, t.mix); fogStyl.color.lerp(fc, t.mix); bgStyl.lerp(fc, t.mix);
   }
@@ -8848,7 +8851,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   function terrainLodUpdate() {
     const T = DOM.terrainLod; if (!T || !T.length) return;
     _tlP.setFromMatrixPosition(camera.matrixWorld); DOM.group.worldToLocal(_tlP);
-    for (const c of T) { const d = c.bb.distanceToPoint(_tlP), k = d < 900 ? 0 : d < 2000 ? 1 : d < 4000 ? 2 : 3;
+    for (const c of T) { const d = c.bb.distanceToPoint(_tlP), k = d < 1500 ? 0 : d < 4000 ? 1 : 2;   // sin el nivel de 1 de cada 8: las montañas del fondo se veían toscas
       if (k !== c.cur) { c.lv[c.cur].visible = false; c.lv[k].visible = true; c.cur = k; } }
   }
   // ---------- jugar el dominio ----------
