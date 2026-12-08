@@ -1,5 +1,11 @@
 # Cambios
 
+## Rendimiento · sillas y góndolas lejanas casi sin triángulos
+- Tercer nivel de detalle para los vehículos de andarivel: a más de 150 m se usa una versión simplificada por agrupación de vértices (`clusterSimplify`, celdas de 30 cm), unas 8 veces más liviana que la versión baja, y sin sombra.
+- Carrera: la versión baja (70-150 m) ya no da sombra (cae fuera del mapa de sombras de 68 m alrededor del esquiador).
+- Árboles: se probó un árbol mínimo para lo lejano, pero ahorraba menos de 0,5 % (ya usaban modelos ligeros) y se descartó.
+- Carrera a mitad de pista en Alta: 2,72 M → 2,31 M triángulos (al empezar el día eran 4,42 M). Baja: 1,81 M → 1,65 M.
+
 ## Rendimiento · sin público y fondo que solo se dibuja si se ve
 - Sin público (`PUBLICO = false` para volver a tenerlo): cada persona eran ~7.600 triángulos.
 - Montañas de fondo (estilizado e hiperrealista) partidas en 24/25 sectores y terreno en 20 trozos que comparten vértices y material: la cámara descarta lo que queda detrás. Imagen igual.
