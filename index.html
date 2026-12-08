@@ -600,6 +600,15 @@
   .gDes button { pointer-events: auto; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; padding: 7px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--soft); color: #fff; font: 700 13px/1 var(--ui); }
   .gDes button i { width: 14px; height: 14px; border-radius: 4px; background: linear-gradient(135deg, var(--a, #888) 50%, var(--b, #ccc) 50%); }
   .gDes button.on { border-color: var(--accent); background: rgba(255,106,43,.2); }
+  /* ropero: una fila de colores por prenda; el primero ("del personaje") deja el color del traje elegido */
+  .rParts { margin-top: 14px; display: grid; gap: 9px; }
+  .rRow > span { display: block; margin-bottom: 5px; font: 700 10.5px/1 var(--ui); letter-spacing: .16em; text-transform: uppercase; color: var(--mute); }
+  .rSw { display: flex; flex-wrap: wrap; gap: 4px; }
+  .rSw button { pointer-events: auto; cursor: pointer; width: 21px; height: 21px; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,.2); background: var(--c, transparent); transition: transform .12s, border-color .12s; }
+  .rSw button.def { background: repeating-linear-gradient(135deg, rgba(255,255,255,.08) 0 4px, rgba(255,255,255,.22) 4px 8px); }
+  .rSw button:hover { transform: scale(1.12); }
+  .rSw button.on { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+  #rNote { margin-top: 10px; }
 
   /* ---- menú de inicio: pestañas bajo el título ---- */
   #msg .mTabs { margin: -6px 0 -4px; border-bottom: 1px solid var(--line); gap: 0; }
@@ -967,13 +976,10 @@
       <div id="gDes" class="gDes"></div>
     </div>
     <div class="pane hide" data-pane-of="gear" data-pane="ropa">
-      <div class="soonBox">
-        <div class="sItem"><b>Chaqueta</b><small>Colores y modelos</small></div>
-        <div class="sItem"><b>Pantalón</b><small>A juego o por separado</small></div>
-        <div class="sItem"><b>Casco y antiparras</b><small>Color del casco y del lente</small></div>
-        <div class="sItem"><b>Botas</b><small>Rígidas o blandas</small></div>
-        <p class="sNote">Por ahora cada personaje trae su traje completo (pestaña Personaje).</p>
-      </div>
+      <div class="gLbl">Conjuntos</div>
+      <div id="rSets" class="gDes"></div>
+      <div id="rParts" class="rParts"></div>
+      <p id="rNote" class="sNote"></p>
     </div>
   </div>
   <div id="blk-rec">
@@ -5044,6 +5050,42 @@
   }
   function saveGear() { try { localStorage.setItem('skiGear', JSON.stringify(SKI)); } catch (e) {} }
 
+  // ---------- ROPERO: color por prenda y tono de piel sobre los trajes Clásico, Glaciar y Fiesta ----------
+  // Solo cambia el color de los materiales que ya existen (ni mallas ni materiales nuevos: no suma llamadas de dibujo). null = color del personaje.
+  // Los demás personajes (Pro, Copa, Freerider, Retro, Cóndor, Yeti) tienen traje propio hecho a mano: no se tocan.
+  const ROPA_PAL = [0xd7262e, 0xff5a1f, 0xf2c14e, 0x1f8a4c, 0x18a6b8, 0x1f4fbf, 0x13283d, 0x5b2dd1, 0xff3fa4, 0xf2f5fa, 0x6b7280, 0x16181d];
+  const ROPA_PARTS = [
+    { id: 'jacket', n: 'Chaqueta', mats: ['Shirt'] },
+    { id: 'accent', n: 'Hombros y detalles', mats: ['JacketSeam', 'Patch', 'HelmetRidge', 'PantSeam', 'PantPanel', 'GloveSeam', 'BootStrap', 'GoggleFrame'] },
+    { id: 'pants', n: 'Pantalón', mats: ['Pants', 'PantCuff'] },
+    { id: 'helmet', n: 'Casco', mats: ['Helmet', 'Vent'] },
+    { id: 'lens', n: 'Antiparras', mats: ['GoggleLens'], pal: [0x9fd8ff, 0xff7a1a, 0xf2c14e, 0xc040ff, 0x3fe08a, 0x2a2f38] },
+    { id: 'gloves', n: 'Guantes', mats: ['Gloves', 'Strap'] },
+    { id: 'boots', n: 'Botas', mats: ['Boots'], pal: [0xe6e8ec, 0x16181d, 0x13283d, 0xd7262e, 0xff5a1f, 0x18a6b8, 0xf2c14e] },
+    { id: 'skin', n: 'Piel', pal: [0xf3d2bd, 0xe0b090, 0xb98263, 0x8a5a42, 0x5a3828] },
+  ];
+  // piel: el color base del modelo (rubor y barba van en el color de vértice) se multiplica por un tono (lineal: hay que exagerar para que se note); e0b090 es el de siempre
+  const SKIN_TONE = { 0xf3d2bd: [1.35, 1.3, 1.28], 0xe0b090: [1, 1, 1], 0xb98263: [0.6, 0.5, 0.42], 0x8a5a42: [0.34, 0.26, 0.21], 0x5a3828: [0.17, 0.12, 0.09] };
+  const ROPA_SETS = [
+    { id: 'pers', n: 'Del personaje', c: null },
+    { id: 'patrulla', n: 'Patrulla', c: { jacket: 0xd7262e, accent: 0xf2f5fa, pants: 0x16181d, helmet: 0xd7262e, lens: 0xff7a1a, gloves: 0x16181d, boots: 0x16181d } },
+    { id: 'cordillera', n: 'Cordillera', c: { jacket: 0x13283d, accent: 0xff5a1f, pants: 0x6b7280, helmet: 0xf2f5fa, lens: 0x9fd8ff, gloves: 0x13283d, boots: 0xe6e8ec } },
+    { id: 'medianoche', n: 'Medianoche', c: { jacket: 0x16181d, accent: 0x5b2dd1, pants: 0x16181d, helmet: 0x16181d, lens: 0xc040ff, gloves: 0x16181d, boots: 0x16181d } },
+    { id: 'bosque', n: 'Bosque', c: { jacket: 0x1f8a4c, accent: 0xf2c14e, pants: 0x16181d, helmet: 0x16181d, lens: 0xf2c14e, gloves: 0x16181d, boots: 0x16181d } },
+    { id: 'polar', n: 'Polar', c: { jacket: 0xf2f5fa, accent: 0x6b7280, pants: 0xf2f5fa, helmet: 0xf2f5fa, lens: 0xf2c14e, gloves: 0xf2f5fa, boots: 0xe6e8ec } },
+  ];
+  const ROPA = {}; ROPA_PARTS.forEach(p => ROPA[p.id] = null);
+  try { const r = JSON.parse(localStorage.getItem('skiRopa') || 'null'); if (r) for (const k in ROPA) if (typeof r[k] === 'number') ROPA[k] = r[k]; } catch (e) {}
+  const ropaOk = () => !!(SKIN.v2 && !SKIN.v && !SKIN.yeti);   // trajes que se pueden vestir
+  function ropaColors() {   // material -> color, solo de las prendas elegidas
+    const o = {}; if (!ropaOk()) return o;
+    for (const p of ROPA_PARTS) if (p.mats && ROPA[p.id] != null) p.mats.forEach(m => o[m] = ROPA[p.id]);
+    if (ROPA.lens != null) o.GoggleLensTop = new THREE.Color(ROPA.lens).multiplyScalar(0.6).getHex();
+    return o;
+  }
+  const skinTone = mt => { const t = ropaOk() && ROPA.skin != null && SKIN_TONE[ROPA.skin]; if (mt.name === 'Skin' && t) mt.color.multiply(new THREE.Color(t[0], t[1], t[2])); };
+  function saveRopa() { try { localStorage.setItem('skiRopa', JSON.stringify(ROPA)); } catch (e) {} }
+
   // ---------- ESQUIADOR MÁS LIVIANO (meshoptimizer, MIT, por CDN) ----------
   // El cuerpo tenía ~330 mil triángulos (botas 49k, bastones 46k...) y se dibuja hasta 3 veces (color, contorno y sombra). Al cargar, cada pieza visible
   // se simplifica en el navegador conservando la forma (error máx. ~0,6 % de su tamaño, bordes fijos). Solo cambia el índice: UV, normales y huesos quedan iguales.
@@ -5088,6 +5130,7 @@
   }
   function applySkin(id, save) {
     SKIN = SKINS.find(s => s.id === id) || SKINS[0];
+    const CC = Object.assign({}, SKIN.colors, ropaColors());   // colores del traje + prendas del ropero
     for (const [model, real] of [[skierStyl, false], [skierReal, true]]) {
       if (!model) continue;
       const NB = !!(SKIN.v2 && model.userData.nb && model.userData.nb.length);
@@ -5095,21 +5138,22 @@
       const V2C = { Trim: 'HelmetRidge', Shirt: 'Shirt', Pants: 'Pants', Helmet: 'Helmet', Gloves: 'Gloves', Boots: 'Boots', GoggleFrame: 'GoggleFrame', GoggleLens: 'GoggleLens', SkiNavy: 'SkiNavy', SkiOrange: 'SkiOrange', Poles: 'Poles' };
       (model.userData.nb || []).forEach(m => { m.visible = NB; if (m.userData.outline) m.userData.outline.visible = NB;
         const mt = m.material; if (!mt.userData.c0) mt.userData.c0 = mt.color.clone();
-        const hex = SKIN.colors && V2C[mt.name] ? (SKIN.colors[V2C[mt.name]] != null ? SKIN.colors[V2C[mt.name]] : (mt.name === 'Trim' && SKIN.colors.JacketSeam != null ? SKIN.colors.JacketSeam : null)) : null;
+        const hex = CC && V2C[mt.name] ? (CC[V2C[mt.name]] != null ? CC[V2C[mt.name]] : (mt.name === 'Trim' && CC.JacketSeam != null ? CC.JacketSeam : null)) : null;
         if (hex == null) mt.color.copy(mt.userData.c0); else { mt.color.setHex(hex); if (real) mt.color.convertSRGBToLinear(); } });
       const V3 = !!(model.userData.v3 && !SKIN.v && !SKIN.yeti);
       if (real) { const hb = model.getObjectByName('Head'); if (hb) hb.scale.setScalar(0.96 * (V3 ? V3_HEAD : 1) / REAL_BODY); }   // trajes que usan el cuerpo v3 (hiperrealista)
       (model.userData.v3 || []).forEach(m => { m.visible = V3; const mt = m.material; if (!mt.userData.c0) mt.userData.c0 = mt.color.clone();
-        const hex = SKIN.colors[mt.name]; if (hex == null) mt.color.copy(mt.userData.c0); else mt.color.setHex(hex).convertSRGBToLinear().multiplyScalar(mt.userData.k); });
+        const hex = CC[mt.name]; if (hex == null) mt.color.copy(mt.userData.c0); else mt.color.setHex(hex).convertSRGBToLinear().multiplyScalar(mt.userData.k); skinTone(mt); });
       model.traverse(o => {
         if (!o.isMesh || o.userData.yeti || o.userData.yetiOutline || o.userData.outlineOf || o.userData.newBody || o.userData.v3) return;
         for (const m of [].concat(o.material)) {
           if (!m.color || m.name === 'Outline') continue;
           if (!m.userData.c0) m.userData.c0 = m.color.clone();
-          const hex = SKIN.colors[m.name];
+          const hex = CC[m.name];
           if (hex == null) m.color.copy(m.userData.c0);
           else if (real) m.color.setHex(hex).convertSRGBToLinear();
           else m.color.setHex(hex);
+          skinTone(m);
         }
         const name = [].concat(o.material)[0].name;
         if (o.userData.logo) { o.visible = !SKIN.yeti && !NB && !SKIN.noLogo; return; }
@@ -5124,7 +5168,7 @@
     document.querySelectorAll('.skinBtn').forEach(b => b.classList.toggle('on', b.dataset.skin === SKIN.id));
     document.querySelectorAll('.skinDesc').forEach(e => { e.innerHTML = '<b>' + SKIN.name + '</b> · ' + SKIN.desc; });
     if (save) { try { localStorage.setItem('skiSkin', SKIN.id); } catch (e) {} }
-    applySkis(); slimSkier();
+    applySkis(); slimSkier(); ropaSync();
   }
 
   await vnYield("animación procedural del esq");
@@ -7867,6 +7911,32 @@
     $('gDes').querySelectorAll('button').forEach(b => b.onclick = () => { SKI.design = b.dataset.ds; saveGear(); applySkin(SKIN.id, false); gearSync(); });
     $('gLen').oninput = ev => { SKI.len = +ev.target.value; saveGear(); applySkis(); gearSync(); };
     gearSync();
+  }
+  // equipo → ropa: conjuntos listos y una fila de colores por prenda (el rayado deja el color del personaje)
+  const hx6 = n => '#' + n.toString(16).padStart(6, '0');
+  function ropaSync() {
+    const box = $('rParts'); if (!box) return;
+    const ok = ropaOk();
+    box.style.opacity = $('rSets').style.opacity = ok ? '' : '.35'; box.style.pointerEvents = $('rSets').style.pointerEvents = ok ? '' : 'none';
+    box.querySelectorAll('button').forEach(b => b.classList.toggle('on', (b.dataset.c === '' ? null : +b.dataset.c) === ROPA[b.dataset.p]));
+    const set = ROPA_SETS.find(t => t.c ? Object.keys(t.c).every(k => ROPA[k] === t.c[k]) : ['jacket', 'accent', 'pants', 'helmet', 'lens', 'gloves', 'boots'].every(k => ROPA[k] == null));
+    $('rSets').querySelectorAll('button').forEach(b => b.classList.toggle('on', !!set && b.dataset.set === set.id));
+    $('rNote').innerHTML = ok ? 'Los colores se guardan en este dispositivo y se ven en el estilo hiperrealista y en el estilizado.'
+      : '<b>' + SKIN.name + '</b> trae su traje propio. La ropa se cambia sobre Clásico, Glaciar o Fiesta. <button class="ghost" id="rUse">Usar Clásico</button>';
+    const u = $('rUse'); if (u) u.onclick = () => applySkin('clasico', true);
+  }
+  {
+    $('rSets').innerHTML = ROPA_SETS.map(t => '<button data-set="' + t.id + '"><i' + (t.c ? ' style="--a:' + hx6(t.c.jacket) + ';--b:' + hx6(t.c.accent) + '"' : '') + '></i>' + t.n + '</button>').join('');
+    $('rSets').querySelectorAll('button').forEach(b => b.onclick = () => {
+      const t = ROPA_SETS.find(x => x.id === b.dataset.set);
+      for (const k of ['jacket', 'accent', 'pants', 'helmet', 'lens', 'gloves', 'boots']) ROPA[k] = t.c ? t.c[k] : null;   // la piel se conserva
+      saveRopa(); applySkin(SKIN.id, false);
+    });
+    $('rParts').innerHTML = ROPA_PARTS.map(p => '<div class="rRow"><span>' + p.n + '</span><div class="rSw">' +
+      '<button class="def" data-p="' + p.id + '" data-c="" title="' + (p.id === 'skin' ? 'Como viene' : 'Del personaje') + '" aria-label="' + p.n + ': ' + (p.id === 'skin' ? 'como viene' : 'del personaje') + '"></button>' +
+      (p.pal || ROPA_PAL).map(c => '<button data-p="' + p.id + '" data-c="' + c + '" style="--c:' + hx6(c) + '" aria-label="' + p.n + ' ' + hx6(c) + '"></button>').join('') + '</div></div>').join('');
+    $('rParts').querySelectorAll('button').forEach(b => b.onclick = () => { ROPA[b.dataset.p] = b.dataset.c === '' ? null : +b.dataset.c; saveRopa(); applySkin(SKIN.id, false); });
+    ropaSync();
   }
   // partida: mapa y tutorial desde la pausa
   $('pMap').onclick = () => { setPause(false); if (DOM.on) { if (!DOM.big) bigToggle(); } else vnOpen(); };
