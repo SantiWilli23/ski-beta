@@ -569,7 +569,7 @@
         <button data-style="stylized" role="radio">Estilizado premium</button><button data-style="real" role="radio">Hiperrealista</button>
       </div>
     </div>
-    <div class="cfgRow" style="margin-top:12px"><span class="cfgLbl">Calidad</span><div class="seg" id="pQual" role="radiogroup" aria-label="Calidad"><button data-q="auto" role="radio">Auto</button><button data-q="3" role="radio">Ultra</button><button data-q="2" role="radio">Alta</button><button data-q="1" role="radio">Media</button><button data-q="0" role="radio">Baja</button></div></div>
+    <div class="cfgRow" style="margin-top:12px"><span class="cfgLbl">Calidad</span><div class="seg" id="pQual" role="radiogroup" aria-label="Calidad"><button data-q="auto" role="radio" title="Ajusta sola la calidad para ir fluido (busca unos 60 fps)">Auto</button><button data-q="3" role="radio" title="Máximos gráficos: supermuestreo, sombras 4096, oclusión y rayos de sol. Pide un PC potente">Ultra</button><button data-q="2" role="radio" title="Gráficos completos: bloom, sombras y desenfoque en el menú">Alta</button><button data-q="1" role="radio" title="Equilibrio: sombras chicas, sin bloom">Media</button><button data-q="0" role="radio" title="Máximo rendimiento: sin sombras ni efectos, resolución al 75 %">Baja</button></div></div>
     <div class="cfgRow" style="margin-top:12px"><span class="cfgLbl">Hora del día</span><div class="seg" id="pTod" role="radiogroup" aria-label="Hora del día"><button data-tod="mediodia" role="radio">Mediodía</button><button data-tod="manana" role="radio">Mañana</button><button data-tod="dorada" role="radio">Dorada</button><button data-tod="ocaso" role="radio">Ocaso</button></div></div>
     <div class="cfgRow"><span class="cfgLbl">Estaciones</span><div class="seg" id="pSt" role="radiogroup" aria-label="Estaciones"><button data-st="new" role="radio">Nuevas</button><button data-st="old" role="radio">Clásicas</button></div></div>
     <button class="linkBtn" id="pStyle">Ver y comparar los dos estilos</button>
@@ -1014,7 +1014,7 @@
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xffe4c2, 0.98);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(3072, 3072);
+  sun.shadow.mapSize.set(2048, 2048);   // carrera en Alta: 68 m en 2048 px = 3,3 cm por texel (más fino que el dominio); Ultra usa 4096
   sun.shadow.bias = -0.0004;
   sun.shadow.radius = 3;
   Object.assign(sun.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 160 });
@@ -1030,10 +1030,10 @@
   }
   // ---------- rendimiento: de los lotes (público, sillas, árboles, rocas) a la gráfica solo van las copias que se ven en cámara o que pueden dar sombra ----------
   // La imagen es la misma. Se hace justo antes de dibujar, con la cámara y el sol ya colocados; los datos originales no se tocan (al terminar se devuelven).
-  const CULL = { on: true, drawn: 0, total: 0 };
+  const CULL = { on: true, drawn: 0, total: 0, crowdD: 250 };   // crowdD: más allá de esta distancia (m) no se dibuja el público (mide pocos píxeles); lo fija la calidad
   {
     const memo = new WeakMap(), geoSph = new WeakMap(), used = [], list = [];
-    const frCam = new THREE.Frustum(), pm = new THREE.Matrix4(), mi = new THREE.Matrix4(), sph = new THREE.Sphere(), box = new THREE.Box3();
+    const camP = new THREE.Vector3(), frCam = new THREE.Frustum(), pm = new THREE.Matrix4(), mi = new THREE.Matrix4(), sph = new THREE.Sphere(), box = new THREE.Box3();
     const sphereOf = g => { let b = geoSph.get(g); if (!b) { b = box.setFromBufferAttribute(g.attributes.position).getBoundingSphere(new THREE.Sphere()); geoSph.set(g, b); } return b; };
     const view = (a, n) => { const v = new THREE.InstancedBufferAttribute(new a.array.constructor(n * a.itemSize), a.itemSize, a.normalized); v.setUsage(THREE.DynamicDrawUsage); return v; };
     const cull = (o, frSh) => {
@@ -1053,10 +1053,11 @@
         }
         m.ver = full.version; m.n = n; m.mw.set(w);
       }
-      const sh = o.castShadow ? frSh : null;
+      const sh = o.castShadow ? frSh : null, far2 = o.userData.crowd ? CULL.crowdD * CULL.crowdD : Infinity;
       let len = 0, changed = moved;
       for (let i = 0; i < n; i++) {
         sph.center.set(m.sph[i * 4], m.sph[i * 4 + 1], m.sph[i * 4 + 2]); sph.radius = m.sph[i * 4 + 3];
+        if (sph.center.distanceToSquared(camP) > far2) continue;
         if (frCam.intersectsSphere(sph) || (sh && sh.intersectsSphere(sph))) { if (m.idx[len] !== i) { m.idx[len] = i; changed = true; } len++; }
       }
       CULL.total += n; CULL.drawn += len;
@@ -1077,7 +1078,7 @@
     scene.onBeforeRender = (r, sc, cam) => {
       if (!CULL.on) return;
       CULL.drawn = CULL.total = 0;
-      frCam.setFromProjectionMatrix(pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+      frCam.setFromProjectionMatrix(pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); camP.setFromMatrixPosition(cam.matrixWorld);
       let frSh = null;
       if (r.shadowMap.enabled && sun.castShadow) { sun.shadow.updateMatrices(sun); frSh = sun.shadow.getFrustum(); }
       list.length = 0; sc.traverseVisible(o => { if (o.isInstancedMesh && !o.frustumCulled) list.push(o); });
@@ -1187,6 +1188,19 @@
   // Cordilleras en 3 capas (anillos completos alrededor de la cámara). Cada capa es un relieve continuo
   // hecho con ruido "ridged" (crestas afiladas, valles suaves), nieve según altura y pendiente, roca en
   // las paredes, bosque abajo en la capa cercana, y perspectiva aérea: cuanto más lejos, más azul y suave.
+  // rendimiento: un anillo de montañas (A columnas x R filas) se parte en sectores que comparten vértices y atributos; la cámara descarta los que quedan
+  // detrás o a los lados (antes se dibujaba el anillo entero: ~384 mil triángulos en estilizado y ~624 mil en hiperrealista). La imagen es la misma.
+  function ringSectors(geo, pos, idx, A, R, mat, group, SEC = 48) {
+    const per = A / SEC, bx = new THREE.Box3(), pv = new THREE.Vector3();
+    for (let k = 0; k < SEC; k++) {
+      const g = new THREE.BufferGeometry();
+      for (const n in geo.attributes) g.setAttribute(n, geo.attributes[n]);
+      g.setIndex(new THREE.BufferAttribute(idx.subarray(k * per * R * 6, (k + 1) * per * R * 6), 1));
+      bx.makeEmpty(); for (let i = k * per; i <= (k + 1) * per; i++) for (let j = 0; j <= R; j++) bx.expandByPoint(pv.fromArray(pos, (i * (R + 1) + j) * 3));
+      g.boundingBox = bx.clone(); g.boundingSphere = bx.getBoundingSphere(new THREE.Sphere());
+      const m = new THREE.Mesh(g, mat); m.renderOrder = 900; group.add(m);
+    }
+  }
   const mountains = new THREE.Group();
   {
     const hazeC = new THREE.Color(0xc6d8ef), snowC = new THREE.Color(0xf4f7fc), snowShade = new THREE.Color(0xc9d8ee);
@@ -1253,9 +1267,7 @@
         col[v * 3] = tmp.r; col[v * 3 + 1] = tmp.g; col[v * 3 + 2] = tmp.b;
       }
       geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
-      m.frustumCulled = false; m.renderOrder = 900;
-      mountains.add(m);
+      ringSectors(geo, pos, idx, A, R, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), mountains, 24);
     }
   }
   SKYG.stylized.add(mountains);
@@ -1964,7 +1976,7 @@
   }
   const W2 = HALF_W + 420, L2 = LENGTH + 1100;
   const rockGround = new THREE.Color(0x8a7462), rockGround2 = new THREE.Color(0x6f655f);   // roca volcánica (Formación Farellones): pardos, ocres, grises
-  let groundGeo = null;   // la usa también el modo hiperrealista (mismo relieve, otros materiales)
+  let groundGeo = null, groundReal = null;   // la usa también el modo hiperrealista (mismo relieve, otros materiales)
 
   // Texturas de nieve generadas en canvas: color (albedo) + mapa de normales para el relieve.
   // tile: lado en px; draw(g, S) pinta la altura en gris (blanco = alto) y se usa para color y normales.
@@ -2595,9 +2607,26 @@
       m.onBeforeCompile = (sh, rr) => { if (prev) prev.call(styl.material, sh, rr); sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));'); snowReal(sh, pis); };
       m.customProgramCacheKey = () => (prevKey ? prevKey.call(styl.material) : '') + 'snowSame' + (pis ? 'P' : ''); m.needsUpdate = true; m.color.setRGB(0.66, 0.685, 0.74);   /* compensa el sol cálido: nieve blanca */
       const o = new THREE.Mesh(styl.geometry, m); o.receiveShadow = true; VIS.real.add(o); return o; };
-    if (groundGeo) snowSame(VIS.stylized.children.find(o => o.geometry === groundGeo));
+    if (groundGeo) groundReal = snowSame(VIS.stylized.children.find(o => o.geometry === groundGeo));
     snowSame(VIS.stylized.children.find(o => o.geometry === pisteGeo));
   }
+  // rendimiento: el terreno (260 x 820 cuadros, ~426 mil triángulos) se dibujaba entero aunque la cámara mira pista abajo. Se parte en trozos de 20 filas
+  // que comparten vértices, colores y material; la cámara (y la sombra) descartan los de atrás. groundGeo sigue intacta para quien la lea. La imagen es la misma.
+  function splitRows(mesh, cols, rows, step) {
+    if (!mesh || !mesh.parent) return;
+    const geo = mesh.geometry, idx = geo.index.array, P = geo.attributes.position.array, bx = new THREE.Box3(), pv = new THREE.Vector3();
+    for (let r0 = 0; r0 < rows; r0 += step) {
+      const r1 = Math.min(rows, r0 + step), g = new THREE.BufferGeometry();
+      for (const n in geo.attributes) g.setAttribute(n, geo.attributes[n]);
+      g.setIndex(new THREE.BufferAttribute(idx.subarray(r0 * cols * 6, r1 * cols * 6), 1));
+      bx.makeEmpty(); for (let v = r0 * (cols + 1); v < (r1 + 1) * (cols + 1); v++) bx.expandByPoint(pv.fromArray(P, v * 3));
+      g.boundingBox = bx.clone(); g.boundingSphere = bx.getBoundingSphere(new THREE.Sphere());
+      const m = new THREE.Mesh(g, mesh.material); m.receiveShadow = mesh.receiveShadow; m.castShadow = mesh.castShadow; m.renderOrder = mesh.renderOrder;
+      m.position.copy(mesh.position); m.quaternion.copy(mesh.quaternion); m.scale.copy(mesh.scale); mesh.parent.add(m);
+    }
+    mesh.parent.remove(mesh);
+  }
+  if (groundGeo) { splitRows(VIS.stylized.children.find(o => o.geometry === groundGeo), 260, 820, 41); splitRows(groundReal, 260, 820, 41); }
   await vnYield("realx");
   // ENTORNO HIPERREALISTA CARGADO DE DETALLE (solo en este estilo, todo instanciado):
   // rocas con nieve encima, matorrales y abetos jóvenes asomando, ramitas y hierba seca saliendo de la nieve, tocones y
@@ -2791,8 +2820,7 @@
       }
       for (let k = 0; k < na.length; k++) na[k] = na[k] * 0.45 + sm[k] * 0.55;   // luz menos rayada; la forma no cambia
       geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setAttribute('aMt', new THREE.BufferAttribute(mt, 3));
-      const m = new THREE.Mesh(geo, mtShade(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, envMapIntensity: 0.9 })));
-      m.frustumCulled = false; m.renderOrder = 900; mountainsReal.add(m);
+      ringSectors(geo, pos, idx, A, R, mtShade(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, envMapIntensity: 0.9 })), mountainsReal, 25);
     }
   }
   SKYG.real.add(mountainsReal);
@@ -5239,16 +5267,43 @@
     });
   }
   // malla alta + malla baja de cada pieza; lodBegin / lodPut / lodEnd reparten cada instancia según la distancia a la cámara
-  const LOD_D2 = 70 * 70;
+  const LOD_D2 = 70 * 70, LOD_F2 = 150 * 150;
+  // Simplifica una malla agrupando sus vértices en celdas de 'cell' metros (vertex clustering): conserva la silueta y deja muy pocos triángulos.
+  // Se usa para el nivel "muy lejos" (más de 150 m): ahí un vehículo mide pocos píxeles. Los colores de vértice se promedian.
+  function clusterSimplify(src, cell) {
+    const P = src.attributes.position, C = src.attributes.color, n = P.count, I = src.index ? src.index.array : null, nt = (I ? I.length : n) / 3;
+    const key = new Map(), map = new Int32Array(n), acc = [], cacc = [];
+    for (let i = 0; i < n; i++) {
+      const k = Math.floor(P.getX(i) / cell) + ',' + Math.floor(P.getY(i) / cell) + ',' + Math.floor(P.getZ(i) / cell);
+      let id = key.get(k); if (id === undefined) { id = acc.length / 4; key.set(k, id); acc.push(0, 0, 0, 0); if (C) cacc.push(0, 0, 0); }
+      map[i] = id; acc[id * 4] += P.getX(i); acc[id * 4 + 1] += P.getY(i); acc[id * 4 + 2] += P.getZ(i); acc[id * 4 + 3]++;
+      if (C) { cacc[id * 3] += C.getX(i); cacc[id * 3 + 1] += C.getY(i); cacc[id * 3 + 2] += C.getZ(i); }
+    }
+    const m = acc.length / 4, pos = new Float32Array(m * 3), col = C ? new Float32Array(m * 3) : null;
+    for (let id = 0; id < m; id++) { const c = acc[id * 4 + 3]; for (let j = 0; j < 3; j++) { pos[id * 3 + j] = acc[id * 4 + j] / c; if (col) col[id * 3 + j] = cacc[id * 3 + j] / c; } }
+    const idx = [], seen = new Set();
+    for (let t = 0; t < nt; t++) {
+      const a = map[I ? I[t * 3] : t * 3], b = map[I ? I[t * 3 + 1] : t * 3 + 1], c = map[I ? I[t * 3 + 2] : t * 3 + 2];
+      if (a === b || b === c || a === c) continue;
+      const s = [a, b, c].sort((x, y) => x - y).join(','); if (seen.has(s)) continue; seen.add(s); idx.push(a, b, c);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); if (col) g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setIndex(idx); g.computeVertexNormals(); return g;
+  }
+  // tres niveles por pieza: alta (< 70 m), baja (< 150 m) y mínima (más lejos, sin sombra: a esa distancia su sombra cae fuera del mapa de sombras)
   function lodMesh(p, mat, N, parent) {
     const im = new THREE.InstancedMesh(p.geo, mat, N); im.userData.pm = p.pm; im.frustumCulled = false; im.castShadow = true; parent.add(im);
     if (p.geoLo) { const lo = new THREE.InstancedMesh(p.geoLo, mat, N); lo.frustumCulled = false; lo.castShadow = true; parent.add(lo); im.userData.lo = lo; }
+    const mg = clusterSimplify(p.geoLo || p.geo, 0.3);
+    if (mg.index.count) { const mn = new THREE.InstancedMesh(mg, mat, N); mn.frustumCulled = false; mn.castShadow = false; parent.add(mn); im.userData.mn = mn; }
     return im;
   }
-  const lodNear = (x, y, z) => { const q = camera.position, dx = x - q.x, dy = y - q.y, dz = z - q.z; return dx * dx + dy * dy + dz * dz < LOD_D2; };
-  function lodBegin(ms) { for (const m of ms) { m.userData.nh = 0; if (m.userData.lo) m.userData.lo.userData.nh = 0; } }
-  function lodPut(m, mat, near) { const t = (near || !m.userData.lo) ? m : m.userData.lo; t.setMatrixAt(t.userData.nh++, mat); }
-  function lodEnd(ms) { for (const m of ms) for (const t of m.userData.lo ? [m, m.userData.lo] : [m]) { t.count = t.userData.nh; t.instanceMatrix.needsUpdate = true; } }
+  // 0 cerca, 1 lejos, 2 muy lejos
+  const lodNear = (x, y, z) => { const q = camera.position, dx = x - q.x, dy = y - q.y, dz = z - q.z, d2 = dx * dx + dy * dy + dz * dz; return d2 < LOD_D2 ? 0 : d2 < LOD_F2 ? 1 : 2; };
+  const lodSet = m => [m, m.userData.lo, m.userData.mn].filter(Boolean);
+  function lodBegin(ms) { for (const m of ms) for (const t of lodSet(m)) t.userData.nh = 0; }
+  function lodPut(m, mat, tier) { const lo = m.userData.lo || m, t = tier === 0 || tier === true ? m : tier === 2 && m.userData.mn ? m.userData.mn : lo; t.setMatrixAt(t.userData.nh++, mat); }
+  function lodEnd(ms) { for (const m of ms) for (const t of lodSet(m)) { t.count = t.userData.nh; t.instanceMatrix.needsUpdate = true; } }
 
   // ---------- torres v2 y cables de 8 lados ----------
   // ancho mínimo del cable en pantalla: el radio crece con la distancia hasta ~0,6 px (uPx = tamaño de un píxel a 1 m de la cámara)
@@ -5327,7 +5382,7 @@
       for (const it of items) {
         const t = it.t, cs = Math.cos(t.yaw), sn = Math.sin(t.yaw), nr = lodNear(t.x, t.ch - 3, t.z);
         for (const e of it.sp) {
-          const arr = meshes[e.mod + (nr || !meshes[e.mod + '|lo'] ? '|hi' : '|lo')] || meshes[e.mod + '|hi']; if (!arr) continue;
+          const arr = meshes[e.mod + (nr === 0 || !meshes[e.mod + '|lo'] ? '|hi' : '|lo')] || meshes[e.mod + '|hi']; if (!arr) continue;
           o3.position.set(t.x + e.ox * cs, e.y, t.z - e.ox * sn); o3.rotation.set(0, t.yaw, 0); o3.scale.set(e.sx, e.sy, e.sz); o3.updateMatrix();
           for (const im of arr) im.setMatrixAt(im.count++, o3.matrix);
         }
@@ -5450,6 +5505,7 @@
   }
   // silla de 4, 3 o 2 plazas según el andarivel; en las perchas, un platillo al final de una barra
   const chairParts = carParts(CAR_T, CAR_SEATS).map(p => lodMesh(p, liftMat(p.color, p.kind, p.map, p.vc), NCH * 2, world));
+  chairParts.forEach(m => { if (m.userData.lo) m.userData.lo.castShadow = false; });   // carrera: a más de 70 m su sombra cae fuera del mapa de sombras (68 m alrededor del esquiador)
   const d2 = new THREE.Object3D();
   // línea de carrera: s = 0 abajo (z = -LENGTH-90) y sube hacia +z; percha: la subida va por -x, así el brazo (que sale hacia -x local) queda hacia afuera
   const RLINE = HAS_LIFT ? (() => { const sp = PERCHA ? 3 : 4;
@@ -5625,6 +5681,7 @@
     // cabinas de 6 plazas (color sin dato: gris neutro), separadas ~36 m, a 5 m/s
     const NC = Math.floor(LEN / 36) * 2;
     const cabParts = carParts('gondola').map(p => lodMesh(p, liftMat(p.color, p.kind, p.map, p.vc), NC, world));
+    cabParts.forEach(m => { if (m.userData.lo) m.userData.lo.castShadow = false; });
     const o3 = new THREE.Object3D();
     const ln = liftLoop(LEN, 2.4, s => { const t = LEN - s, p = gp(t); return { x: p.x, y: topY(t), z: p.z, ux: -dir.x, uz: -dir.z, lx: -side.x, lz: -side.z }; }, 5, 0.55, NC);
     VN_GONDOLA = { gp, topY, LEN, side, dir, ln };
@@ -5702,7 +5759,9 @@
 
   await vnYield("público en la meta ---------");
   // ---------- público en la meta ----------
-  const NSP = 120, spec = [];
+  // PUBLICO = false: sin público (pedido del usuario: cada persona eran ~7.600 triángulos y con 80 a la vista sumaban ~600 mil). Poner true para volver a tenerlo.
+  const PUBLICO = false;
+  const NSP = PUBLICO ? 120 : 0, spec = [];
   const specBody = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 1.2, 0.35).translate(0, 0.6, 0), new THREE.MeshLambertMaterial({ color: 0xffffff }), NSP);
   const specHead = new THREE.InstancedMesh(new THREE.SphereGeometry(0.21, 8, 6).translate(0, 1.45, 0), new THREE.MeshLambertMaterial({ color: 0xf0c39c }), NSP);
   {
@@ -5713,9 +5772,10 @@
       spec.push({ x: side * (hw(-LENGTH) + 1.2 + rnd() * 5), z: -LENGTH + 90 - rnd() * 110, ph: rnd() * 6.28, ry: side > 0 ? -1.4 : 1.4 });
       specBody.setColorAt(i, c.setHex(pal[i % pal.length]));
     }
-    [specBody, specHead].forEach(m => { m.frustumCulled = false; m.castShadow = true; world.add(m); });
+    [specBody, specHead].forEach(m => { m.frustumCulled = false; m.castShadow = true; if (PUBLICO) world.add(m); });
   }
   function updateSpectators(time) {
+    if (!PUBLICO) return;
     for (let i = 0; i < NSP; i++) {
       const s = spec[i];
       d2.position.set(s.x, bank(s.x, s.z) + Math.abs(Math.sin(time * 5 + s.ph)) * 0.25, s.z);
@@ -5727,7 +5787,7 @@
 
   // público con el personaje GLB (copias animadas con camisetas de colores)
   const crowd = [];
-  if (M.spectator) {   // público modelado en Blender: saltan y se mecen, cada uno con su color
+  if (PUBLICO && M.spectator) {   // público modelado en Blender: saltan y se mecen, cada uno con su color
     specBody.visible = specHead.visible = false;
     // instanciado: una malla por material para los 60 (antes eran ~660 piezas sueltas); camiseta y gorro con color por persona
     const pal = [0xe8412c, 0x2b78f0, 0xffc233, 0x17a35f, 0xb146e8, 0xff7aa8, 0x00b8d9, 0xff6d12];
@@ -5751,7 +5811,7 @@
       const im = new THREE.InstancedMesh(me.geometry, mat, NC);
       if (tinted) for (let i = 0; i < NC; i++) im.setColorAt(i, new THREE.Color(me.material.name === 'Shirt' ? pal[i % pal.length] : hats[(i * 3) % hats.length]));
       // esfera que cubre toda la grada de la llegada: fuera de cámara no se dibujan
-      im.castShadow = true; im.frustumCulled = false; world.add(im);   // repartidos por toda la pista
+      im.castShadow = true; im.frustumCulled = false; im.userData.crowd = true; world.add(im);   // repartidos por toda la pista; lejos no se dibujan (CULL.crowdD)
       return im;
     });
     const dd = new THREE.Object3D();
@@ -5767,7 +5827,7 @@
     place(0);
     crowd.push({ update: place });
   }
-  if (M.character_alt && THREE.SkeletonUtils) {
+  if (PUBLICO && M.character_alt && THREE.SkeletonUtils) {
     specBody.visible = specHead.visible = false;
     const pal = [0xe8412c, 0x2b78f0, 0xffc233, 0x17a35f, 0xb146e8, 0xff7aa8, 0x00b8d9];
     const clips = ['Idle', 'Punch', 'Attacking_Idle'].map(n => M.character_alt.animations.find(a => a.name === n)).filter(Boolean);
@@ -6799,17 +6859,22 @@
   // aplica un nivel de calidad: 3 ultra (supermuestreo, sombras 4096, AO y rayos), 2 alta (bloom, resolución y sombras completas), 1 media (composer sin bloom), 0 baja (sin sombras ni composer)
   function applyQuality(q) {
     quality = q; SNOWC.setQuality(q); SNK.q.value = q >= 2 ? 1 : 0;
-    const pr = q === 3 ? Math.min(2, Math.max(devicePixelRatio, 1.5)) : q === 2 ? Math.min(devicePixelRatio, 1.25) : 1;   // Ultra: supermuestreo
+    const pr = q === 3 ? Math.min(2, Math.max(devicePixelRatio, 1.5)) : q === 2 ? Math.min(devicePixelRatio, 1.25) : q === 1 ? 1 : 0.75;   // Ultra: supermuestreo; Baja: dibuja al 75 % de la resolución y el navegador la escala (más fps, imagen algo más blanda)
     if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); compSize(); }
     if (q >= 3 && !composerU && composer) makeUltra();
     else if (q < 3 && composerU) { composerU.renderTarget1.dispose(); composerU.renderTarget2.dispose(); }   // libera la memoria de Ultra
-    const ms = DOM.on ? [1024, 2048, 4096, 4096][q] : q === 3 ? 4096 : q === 2 ? SH0 : 1024;
+    const ms = DOM.on ? [1024, 2048, 3072, 4096][q] : q === 3 ? 4096 : q === 2 ? SH0 : 1024;
     if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
     const sh = q > 0;
     if (renderer.shadowMap.enabled !== sh) { renderer.shadowMap.enabled = sh; scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); }); }
     if (DOM.rockCells) for (const c of DOM.rockCells) c.im.castShadow = q >= 2;
+    if (REALX.dust) REALX.dust.visible = q >= 1;   // Baja: sin polvo de nieve en el aire (hiperrealista)
+    CULL.crowdD = q === 0 ? 90 : q === 1 ? 160 : 250;   // público: Baja solo el cercano
+    syncOutlines();
     syncOut();
   }
+  // Baja: sin contorno negro (estilizado). El contorno redibuja todo el esquiador y el entorno con contorno (~240 mil triángulos más por fotograma)
+  function syncOutlines() { const on = quality >= 1; scene.traverse(o => { if (o.material && !Array.isArray(o.material) && o.material.name === 'Outline') o.material.visible = on; }); }
   function setQualityMode(m, save) {
     qMode = m; slowAcc = slowN = 0;
     if (save !== false) { try { localStorage.setItem('skiQ', m); } catch (e) {} }
@@ -6822,7 +6887,8 @@
     slowAcc += frameMs; slowN++;
     if (slowN < 90) return;
     const avg = slowAcc / slowN; slowAcc = slowN = 0;
-    if (avg > 40 && quality > 0) {   // baja; si acaba de subir y no aguantó, la próxima subida exige más ventanas buenas (sin oscilar)
+    if ((avg > 40 && quality > 0) || (avg > 22 && quality > 1)) {   // bajo ~45 fps deja Alta/Ultra; bajo 25 fps baja hasta Baja (un celular a 30 Hz no cae a Baja sin necesidad).
+      // Si acaba de subir y no aguantó, la próxima subida exige más ventanas buenas (sin oscilar)
       if (performance.now() - upAt < 30000) upNeed = Math.min(64, upNeed * 2);
       applyQuality(Math.min(quality, 2) - 1); okRun = 0;
     } else if (avg < 18 && quality < 2) { if (++okRun >= upNeed) { applyQuality(quality + 1); upAt = performance.now(); okRun = 0; } }   // sube (nunca a Ultra) tras varias ventanas seguidas holgadas
@@ -7080,11 +7146,36 @@
     if (dofK > 0 || window.__dof) { dofV.copy(skier.position); dofV.y += 1; dofV.project(camera);
       if (Math.abs(dofV.x) < 1.2 && Math.abs(dofV.y) < 1.2 && dofV.z < 1) grade.uniforms.focus.value.set(dofV.x * 0.5 + 0.5, dofV.y * 0.5 + 0.5); else grade.uniforms.focus.value.set(0.5, 0.45); }
   }
+  // contador de rendimiento: ?fps=1 en la URL o la tecla F9. fps, ms por fotograma (promedio y peor), draw calls y triángulos de TODO el fotograma (con postproceso incluido) y la calidad activa
+  renderer.info.autoReset = false;
+  const PERF = { on: new URLSearchParams(location.search).has('fps'), el: null, n: 0, acc: 0, worst: 0, t0: 0 };
+  function perfToggle(on) {
+    PERF.on = on;
+    if (on && !PERF.el) { PERF.el = document.createElement('div'); PERF.el.id = 'perfHud';
+      PERF.el.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:9999;padding:6px 8px;border-radius:6px;background:rgba(10,16,28,.78);color:#e8f0ff;font:12px/1.35 ui-monospace,Menlo,Consolas,monospace;white-space:pre;pointer-events:none';
+      document.body.appendChild(PERF.el); }
+    if (PERF.el) PERF.el.style.display = on ? '' : 'none';
+    PERF.n = PERF.acc = PERF.worst = 0; PERF.t0 = performance.now();
+  }
+  addEventListener('keydown', e => { if (e.code === 'F9') { e.preventDefault(); perfToggle(!PERF.on); } });
+  function perfFrame(ms) {
+    const inf = renderer.info.render;
+    if (PERF.on && ms > 0 && ms <= 250) { PERF.n++; PERF.acc += ms; PERF.worst = Math.max(PERF.worst, ms);
+      const now = performance.now();
+      if (now - PERF.t0 >= 500) {
+        const avg = PERF.acc / PERF.n, ql = ['Baja', 'Media', 'Alta', 'Ultra'][quality] + (qMode === 'auto' ? ' (Auto)' : '');
+        PERF.el.textContent = `${(1000 / avg).toFixed(0)} fps  ${avg.toFixed(1)} ms (peor ${PERF.worst.toFixed(0)})\n${inf.calls} draw calls  ${(inf.triangles / 1000).toFixed(0)}k tris\ncalidad ${ql}  px ${renderer.getPixelRatio()}  sombra ${renderer.shadowMap.enabled ? sun.shadow.mapSize.x : 'no'}`;
+        PERF.n = PERF.acc = PERF.worst = 0; PERF.t0 = now; } }
+    renderer.info.reset();
+  }
+  if (PERF.on) perfToggle(true);
+  let outlN = 0;
   function loop(now) {
     requestAnimationFrame(loop);
     if (ctxLost) return;
     try {
-      const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now;
+      const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now; perfFrame(ms);
+      if (quality === 0 && ++outlN >= 120) { outlN = 0; syncOutlines(); }   // contornos creados después (cambio de traje o de estilo) también se apagan en Baja
       if (!paused && !window.__skiFreeze) { if (ms <= 250 && !document.hidden) adapt(ms); if (DOM.on) domainStep(dt); else if (state === 'ride') rideStep(dt); else step(dt); }   // __skiFreeze: congela la imagen para pruebas desde la consola
       { const sp = DOM.on ? DOM.p : P; if (SNOWC.on && sp && Number.isFinite(sp.x) && Number.isFinite(sp.z)) { const rd = DOM.on && DOM.ride, nm = DOM.on ? 'dom' : 'race', x = rd ? skier.position.x : sp.x, z = rd ? skier.position.z : sp.z; SNOWC.update(nm, x, z); SNOWP.update(nm, x, z, rd ? -skier.rotation.y : sp.h || 0); } }   // mapa de compresión: solo se redibuja con trazos nuevos o desplazamiento
       pasoApply(); twTick();
@@ -8426,7 +8517,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         const s = top ? tot : 0, q = at(s), a = (top ? u - tot : u - 2 * tot - TURN) / gap, sg = top ? 1 : -1, c = Math.cos(a), n = Math.sin(a);
         return { s, up: false, x: q.x + sg * (q.lx * gap * c + q.ux * gap * n), y: cableY(s), z: q.z + sg * (q.lz * gap * c + q.uz * gap * n), yaw: Math.atan2(sg * (q.ux * c - q.lx * n), sg * (q.uz * c - q.lz * n)), q }; };
       const sp = { gondola: 36, detach: 30, fixed: 16, percha: 15 }[type], speed = LIFT_SPEED[type], NC = Math.max(4, Math.floor(tot / sp)) * 2;
-      const parts = carParts(type, L.l.seats).map(p => { const m = liftMat(p.color, p.kind, p.map, p.vc), im = lodMesh(p, m, NC, DOM.group); DOM.mats.push({ o: im, styl: m }); if (im.userData.lo) DOM.mats.push({ o: im.userData.lo, styl: m }); return im; });
+      const parts = carParts(type, L.l.seats).map(p => { const m = liftMat(p.color, p.kind, p.map, p.vc), im = lodMesh(p, m, NC, DOM.group); DOM.mats.push({ o: im, styl: m }); if (im.userData.lo) DOM.mats.push({ o: im.userData.lo, styl: m }); if (im.userData.mn) DOM.mats.push({ o: im.userData.mn, styl: m }); return im; });
       // reloj: tabla de tiempo sobre el circuito; góndola y desembragable frenan en el andén (la góndola no baja de 0,55 m/s para que las cabinas no se monten)
       const vMin = type === 'gondola' ? 0.55 : type === 'detach' ? 0.3 : speed, vel = u => { u %= PU; const d = u < tot ? Math.min(u, tot - u) : u < tot + TURN || u >= 2 * tot + TURN ? 0 : Math.min(u - tot - TURN, 2 * tot + TURN - u); return vMin + (speed - vMin) * smr(5, 28, d); };
       const NU = Math.ceil(PU / 0.5), du = PU / NU, tt = new Float64Array(NU + 1); for (let k = 0; k < NU; k++) tt[k + 1] = tt[k] + du / vel((k + 0.5) * du);
@@ -8582,7 +8673,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     clouds.scale.setScalar(12); sky.scale.setScalar(26); cloudsReal.scale.setScalar(26); if (skyReal) skyReal.scale.setScalar(420 * 26);
     camera.near = 0.5; camera.far = 40000; camera.updateProjectionMatrix(); fogStyl.near = 2500; fogStyl.far = 22000; fogReal.density = 0.00003;
     // sombras de los objetos: de una zona de ±80 m (más cerca = más nítidas), suaves; la luz de relleno sube para que no queden negras
-    Object.assign(sun.shadow.camera, { left: -80, right: 80, top: 80, bottom: -80, near: 1, far: 420 }); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.radius = 6; { const ms_ = [1024, 2048, 4096, 4096][quality]; sun.shadow.mapSize.set(ms_, ms_); }
+    Object.assign(sun.shadow.camera, { left: -80, right: 80, top: 80, bottom: -80, near: 1, far: 420 }); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.radius = 6; { const ms_ = [1024, 2048, 3072, 4096][quality]; sun.shadow.mapSize.set(ms_, ms_); }
     if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
     const L = DOM.lifts.find(q => /Bajo Zero/.test(q.l.n)) || DOM.lifts[0];
     const ang = Math.atan2(L.p0.ux, -L.p0.uz), bx = L.A0.x, bz = L.A0.z;

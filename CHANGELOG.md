@@ -1,5 +1,25 @@
 # Cambios
 
+## Rendimiento · sillas y góndolas lejanas casi sin triángulos
+- Tercer nivel de detalle para los vehículos de andarivel: a más de 150 m se usa una versión simplificada por agrupación de vértices (`clusterSimplify`, celdas de 30 cm), unas 8 veces más liviana que la versión baja, y sin sombra.
+- Carrera: la versión baja (70-150 m) ya no da sombra (cae fuera del mapa de sombras de 68 m alrededor del esquiador).
+- Árboles: se probó un árbol mínimo para lo lejano, pero ahorraba menos de 0,5 % (ya usaban modelos ligeros) y se descartó.
+- Carrera a mitad de pista en Alta: 2,72 M → 2,31 M triángulos (al empezar el día eran 4,42 M). Baja: 1,81 M → 1,65 M.
+
+## Rendimiento · sin público y fondo que solo se dibuja si se ve
+- Sin público (`PUBLICO = false` para volver a tenerlo): cada persona eran ~7.600 triángulos.
+- Montañas de fondo (estilizado e hiperrealista) partidas en 24/25 sectores y terreno en 20 trozos que comparten vértices y material: la cámara descarta lo que queda detrás. Imagen igual.
+- Medido en carrera a mitad de pista (conteos, sin GPU real): Alta 3,17 M → 2,72 M triángulos; Baja 2,10 M → 1,81 M. Hiperrealista en Alta 2,95 M → 2,55 M. Dominio sin errores.
+- Esquiador (estilizado, por fotograma con contorno): cabeza ~150 mil (piel 41k, casco 25k, antiparras 12k, pelo 4k, más contornos) y cuerpo ~410 mil (botas 49k, bastones 46k, pantalón 40k, chaqueta 38k, guantes 29k, esquís 24k, más contornos). Más la sombra.
+
+## Rendimiento · contador y calidades más separadas
+- Contador en pantalla: `?fps=1` en la URL o la tecla F9. Muestra fps, ms (promedio y peor), draw calls, triángulos de todo el fotograma, calidad, resolución y tamaño de sombra.
+- Auto busca ~60 fps: deja Alta si el promedio pasa 22 ms (antes solo bajo 25 fps); baja a Baja solo bajo 25 fps.
+- Sombras: carrera en Alta 2048 (antes 3072); dominio en Alta 3072 (antes 4096). Ultra sigue en 4096.
+- Baja de verdad liviana: resolución al 75 %, sin contorno negro (estilizado), sin polvo en el aire y público solo a menos de 90 m. Media: público hasta 160 m; Alta y Ultra hasta 250 m.
+- Cada calidad dice en el botón (al pasar el cursor) qué sacrifica.
+- Medido en la nube (sin GPU real, solo conteos): carrera a mitad de pista, Baja de 2,96 M a 2,10 M triángulos; Alta de 4,42 M a 3,17 M. Lo que más pesa sigue siendo el terreno (~460 mil), el esquiador (~330 mil más ~240 mil de contorno) y el público (~7.600 triángulos por persona).
+
 ## Rendimiento · cálculos que no se veían
 
 - Cielo y montañas lejanas se dibujan después de lo opaco: la gráfica descarta lo tapado antes de calcularlo.
