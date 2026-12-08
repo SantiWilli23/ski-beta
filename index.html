@@ -7431,6 +7431,24 @@
   }
   if (PERF.on) perfToggle(true);
   let outlN = 0;
+  // rendimiento (CPU): lo que no se mueve no recalcula su matriz en cada cuadro. Un objeto que pasa 2 revisiones seguidas (cada 2 s) sin cambiar
+  // posición, giro ni escala se congela; cada cuadro se compara con lo guardado (10 números, más barato que rehacer la matriz) y si cambió vuelve a calcularse solo, para siempre.
+  const FRZ = { list: [], cand: new Map(), movers: new WeakSet(), t: 0, on: true };
+  const frzSnap = o => [o.position.x, o.position.y, o.position.z, o.quaternion.x, o.quaternion.y, o.quaternion.z, o.quaternion.w, o.scale.x, o.scale.y, o.scale.z];
+  const frzSame = (o, a) => o.position.x === a[0] && o.position.y === a[1] && o.position.z === a[2] && o.quaternion.x === a[3] && o.quaternion.y === a[4] && o.quaternion.z === a[5] && o.quaternion.w === a[6] && o.scale.x === a[7] && o.scale.y === a[8] && o.scale.z === a[9];
+  function freezeTick(now) {
+    if (!FRZ.on) return;
+    const L = FRZ.list;
+    for (let i = L.length - 1; i >= 0; i--) { const f = L[i]; if (!frzSame(f.o, f.a)) { f.o.matrixAutoUpdate = true; FRZ.movers.add(f.o); L[i] = L[L.length - 1]; L.pop(); } }
+    if (now - FRZ.t < 2000) return; FRZ.t = now;
+    const next = new Map();
+    scene.traverse(o => {
+      if (!o.matrixAutoUpdate || o.isBone || o.isCamera || o.isLight || FRZ.movers.has(o)) return;
+      const a = frzSnap(o), prev = FRZ.cand.get(o);
+      if (prev && frzSame(o, prev)) { o.updateMatrix(); o.matrixAutoUpdate = false; L.push({ o, a }); } else next.set(o, a);
+    });
+    FRZ.cand = next;
+  }
   function loop(now) {
     requestAnimationFrame(loop);
     if (ctxLost) return;
@@ -7439,7 +7457,7 @@
       if (quality === 0 && ++outlN >= 120) { outlN = 0; syncOutlines(); }   // contornos creados después (cambio de traje o de estilo) también se apagan en Baja
       if (!paused && !window.__skiFreeze) { if (ms <= 250 && !document.hidden) adapt(ms); if (DOM.on) domainStep(dt); else if (state === 'ride') rideStep(dt); else step(dt); }   // __skiFreeze: congela la imagen para pruebas desde la consola
       { const sp = DOM.on ? DOM.p : P; if (SNOWC.on && sp && Number.isFinite(sp.x) && Number.isFinite(sp.z)) { const rd = DOM.on && DOM.ride, nm = DOM.on ? 'dom' : 'race', x = rd ? skier.position.x : sp.x, z = rd ? skier.position.z : sp.z; SNOWC.update(nm, x, z); SNOWP.update(nm, x, z, rd ? -skier.rotation.y : sp.h || 0); } }   // mapa de compresión: solo se redibuja con trazos nuevos o desplazamiento
-      pasoApply(); twTick();
+      pasoApply(); twTick(); freezeTick(now);
       if (!window.__skiHold) { const ac = activeComp(); if (ac) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; dofStep(dt); ac.render(); } else renderer.render(scene, camera); }   // __skiHold: deja en pantalla una imagen hecha a mano (pruebas)
       errN = 0; if (++okN > 90) { okN = 90; hideCrash(); }
     } catch (e) {
@@ -9986,7 +10004,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   else if (DOMAIN) showMenu();                             // el dominio entero: menú y "Empezar"
   else vnOpen();                                           // carrera sin pista elegida: el mapa
 
-  window.__ski = { CULL, SLIM, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderer, scene, world, sun, camera,
+  window.__ski = { CULL, SLIM, FRZ, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderer, scene, world, sun, camera,
                    applyMode, get mode() { return MODE; }, setPause };
   // dificultad (jugabilidad): se recuerda la última elegida
   let savedDiff = null;

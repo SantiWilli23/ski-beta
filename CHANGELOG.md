@@ -1,5 +1,8 @@
 # Cambios
 
+## Rendimiento · lo quieto no recalcula su posición
+- Cada objeto que pasa dos revisiones seguidas (cada 2 s) sin moverse congela su matriz; en cada cuadro se compara con lo guardado y, si cambió, vuelve a calcularse solo para siempre. `scene.updateMatrixWorld`: 0,7 → 0,1 ms en la nube (~2 400 objetos congelados); en el notebook del usuario costaba ~2,6 ms por cuadro.
+
 ## Esquiador hiperrealista · proporciones de hombre
 - Cadera: el pantalón se angosta hasta un 12 % en la franja de la cadera y el bajo de la chaqueta (y lo que cuelga de él) también, sin tocar brazos ni guantes: cadera igual a la cintura, forma en V.
 - Glúteos: se deshace el hundido de la versión anterior (atrás solo un 12 %) y se alisa la superficie trasera del pantalón (10 pasadas de suavizado): casi no se nota la separación entre glúteos.
