@@ -1,5 +1,8 @@
 # Cambios
 
+## Esquiador hiperrealista · glúteos menos marcados
+- En la franja de la cadera, lo que el pantalón sobresale hacia atrás se acerca al centro hasta un 35 % (transición suave); paneles y costuras del pantalón siguen la misma forma. Normales del pantalón suavizadas (12 pasadas).
+
 ## Esquiador hiperrealista · espalda más lisa
 - La chaqueta (Shirt) suaviza sus normales al cargar (8 pasadas promediando con los vecinos, soldando las costuras de UV): las arrugas horizontales de la espalda ya no se ven como bultos. La forma y la silueta no cambian (no se mueve ningún vértice), así que el pantalón no atraviesa nada.
 

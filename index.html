@@ -4681,17 +4681,28 @@
     for (let i = 0; i < n; i++) N.setXYZ(i, cur[w[i] * 3], cur[w[i] * 3 + 1], cur[w[i] * 3 + 2]);
     N.needsUpdate = true;
   }
+  // glúteos: en la franja de la cadera, lo que sobresale hacia atrás (+z en reposo) se acerca al centro (hasta un 35 %), con transición suave arriba y abajo
+  function flatSeat(g, bb) {
+    const P = g.attributes.position, H = bb.max.y - bb.min.y, zc = (bb.min.z + bb.max.z) / 2, yC = bb.max.y - H * 0.2, yR = H * 0.14;
+    for (let i = 0; i < P.count; i++) { const y = P.getY(i), z = P.getZ(i); if (z <= zc) continue;
+      const w = Math.max(0, 1 - Math.pow((y - yC) / yR, 2)); if (w <= 0) continue;
+      P.setZ(i, zc + (z - zc) * (1 - 0.35 * w)); }
+    P.needsUpdate = true; g.computeVertexNormals();
+  }
   function attachV3(model) {
     const src = ESQ && NEW[ESQ], body = model && model.getObjectByName('SkierBody'); if (!src || !body) return;
     let ref = null; body.children.forEach(m => { if (m.isSkinnedMesh && !ref) ref = m; }); if (!ref) return;
     const BIref = {}; ref.skeleton.bones.forEach((b, i) => BIref[b.name] = i);
     const list = []; src.traverse(o => { if (o.isSkinnedMesh) list.push(o); });
+    const pm = list.find(o => o.material.name === 'Pants'), pbb = pm ? new THREE.Box3().setFromBufferAttribute(pm.geometry.attributes.position) : null;
     model.userData.v3 = list.map(o => {
       const m0 = o.material, nm = m0.name, lens = nm === 'GoggleLens', tela = V3_TELA.test(nm), duro = V3_DURO.test(nm);
       const geo = o.geometry.clone(), SI = geo.attributes.skinIndex, jn = o.skeleton.bones.map(b => b.name);
       for (let i = 0; i < SI.array.length; i++) { const j = BIref[jn[SI.array[i]]]; SI.array[i] = j == null ? 0 : j; }
       SI.needsUpdate = true;
-      if (nm === 'Shirt') smoothNormals(geo, 8);   // chaqueta: las arrugas horizontales de la espalda se veían como bultos; la forma no cambia, solo la luz
+      if (nm === 'Shirt') smoothNormals(geo, 8);
+      if (/^Pant/.test(nm) && pbb) flatSeat(geo, pbb);   // pantalón: glúteos menos marcados (se meten hacia el centro; costuras y paneles siguen la misma forma)
+      if (nm === 'Pants' || nm === 'PantPanel') smoothNormals(geo, 12);   // chaqueta: las arrugas horizontales de la espalda se veían como bultos; la forma no cambia, solo la luz
       let tmap = m0.map, tnor = m0.normalMap;
       if (V3_TEJIDO.test(nm)) {   // el mapa se repite 4.5 veces (r128 usa una sola transformación UV para todos los mapas): trama fina, no de jersey
         [tmap, tnor] = [tmap, tnor].map(t => { if (!t) return t; t = t.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4.5, 4.5); t.needsUpdate = true; return t; });
