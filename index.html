@@ -597,7 +597,7 @@
 <button class="lg on" data-f="intermediate"><b style="color:#d62828">◆</b> Roja <small>intermedia</small></button>
 <button class="lg on" data-f="advanced"><b style="color:#151515">◆</b> Negra <small>difícil</small></button>
 <button class="lg on" data-f="freeride"><b style="color:#f2b705">▲</b> Freeride <small>sin pisar</small></button>
-<button class="lg on" data-f="connection"><b style="color:#e8730c">┅</b> Camino</button>
+<button class="lg on" data-f="off"><b style="color:#475569">┈</b> Fuera de pista <small>sin pisar</small></button>
 <span class="lg2">🚡 andarivel · ➤ sentido de bajada · cotas en m</span></div><input id="bigQ" type="search" placeholder="Buscar pista o andarivel" autocomplete="off"></div>
 <div class="bigBody"><canvas id="bigc" width="900" height="1240"></canvas><aside id="bigList"></aside></div><p class="bigNote">Toca una pista o un andarivel del mapa, o elige de la lista: aparece la ruta (amarilla) y una columna amarilla en el juego que marca adónde ir.</p></div></div>
 <div id="results" class="hide">
@@ -8161,6 +8161,7 @@
       for (const q of raw) { if (q === r) continue; for (let i = 0; i < q.xs.length - 14; i += 2) if (Math.hypot(q.xs[i] - ex, q.zs[i] - ez) < 45) { near = true; break; } if (near) break; }
       if (near) continue; let best = null, bd = 1e9; for (const L of lifts) { const d = Math.hypot(L.platB.x - ex, L.platB.z - ez); if (d < bd && L.platB.y <= ey + 2) { bd = d; best = L; } }
       if (best && bd < 1000 && bd > 20) raw.push(mkConn(ex, ez, ey, best.platB.x, best.platB.z, Math.min(best.platB.y, ey - 0.5))); }
+    const MAIN_RE = /^(polka|cuando|tap|eclipse|momia|la momia|retorno (alto|medio|bajo)|sol|sol [12]|can can|milonga|tango 1|lazo|adrenalina|cascada|pirca|vals|shake|twist|el beso|la oficina|snow park)$/;
     for (const r of raw) {
       { const kx = [r.xs[0]], kz = [r.zs[0]], ky = [r.ys[0]], L = r.xs.length;   // quita puntos casi repetidos (uniones de tramos que doblaban hacia atrás y dejaban un escalón)
         for (let i = 1; i < L; i++) if (i === L - 1 || Math.hypot(r.xs[i] - kx[kx.length - 1], r.zs[i] - kz[kz.length - 1]) >= 2.5) { kx.push(r.xs[i]); kz.push(r.zs[i]); ky.push(r.ys[i]); } r.xs = kx; r.zs = kz; r.ys = ky; }
@@ -8176,8 +8177,9 @@
       const tx = new Float32Array(n + 1), tz = new Float32Array(n + 1);
       for (let i = 0; i <= n; i++) { const a = Math.max(0, i - 1), b = Math.min(n, i + 1), dx = r.xs[b] - r.xs[a], dz = r.zs[b] - r.zs[a], dl = Math.hypot(dx, dz) || 1; tx[i] = dx / dl; tz[i] = dz / dl; }
       const ri0 = runs.length, hws = new Float32Array(n + 1); let hm = 0;
-      for (let i = 0; i <= n; i++) { hws[i] = r.conn || r.d === 'connection' ? r.hw : r.hw * (0.74 + 0.52 * fbm(i * 0.025 + ri0 * 13.7, ri0 * 5.3 + 2, 2)); hm = Math.max(hm, hws[i]); }
-      const isC = !!r.conn || r.d === 'connection', main = !!r.n && !isC && r.d !== 'freeride' && /^(polka|cuando|tap|eclipse|momia|la momia|retorno (alto|medio|bajo)|sol|sol [12]|can can|milonga|tango 1|lazo|adrenalina|cascada|pirca|vals|shake|twist|el beso|la oficina|snow park)$/.test(normN(r.n)), minor = !main && !isC && r.d !== 'freeride';   // main = pista principal (nieve de pista y señalización); minor = secundaria, también las sin nombre (nieve fuera de pista); los caminos y los freeride no son ni una ni otra
+      const isMain0 = !!r.n && r.d !== 'freeride' && !r.conn && r.d !== 'connection' && MAIN_RE.test(normN(r.n));   // señalización: las principales, más angostas y parejas (antes 0,74-1,26 × ancho: tramos de hasta 55 m)
+      for (let i = 0; i <= n; i++) { hws[i] = r.conn || r.d === 'connection' ? r.hw : isMain0 ? r.hw * 0.8 * (0.9 + 0.2 * fbm(i * 0.025 + ri0 * 13.7, ri0 * 5.3 + 2, 2)) : r.hw * (0.74 + 0.52 * fbm(i * 0.025 + ri0 * 13.7, ri0 * 5.3 + 2, 2)); hm = Math.max(hm, hws[i]); }
+      const isC = !!r.conn || r.d === 'connection', main = !!r.n && !isC && r.d !== 'freeride' && MAIN_RE.test(normN(r.n)), minor = !main && !isC && r.d !== 'freeride';   // main = pista principal (nieve de pista y señalización); minor = secundaria, también las sin nombre (nieve fuera de pista); los caminos y los freeride no son ni una ni otra
       runs.push({ n: r.n, d: r.d, hw: r.hw, hws, hwMax: hm, free: r.d === 'freeride', minor, main, N: n, xs: Float32Array.from(r.xs), zs: Float32Array.from(r.zs), ys: Float32Array.from(r.ys), tx, tz, conn: !!r.conn });
     }
     DOM.runs = runs;
@@ -8461,7 +8463,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       for (const b of DOM.bannerSpots) (tall[b.ru.d] || (tall[b.ru.d] = [])).push([b.x, b.y, b.z]);
       const mkIM = (geo, arr, col) => { const m = new THREE.MeshLambertMaterial({ color: new THREE.Color(col) }), im = new THREE.InstancedMesh(geo, m, arr.length), o = new THREE.Object3D();
         arr.forEach(([x, y, z], i) => { o.position.set(x, y, z); o.updateMatrix(); im.setMatrixAt(i, o.matrix); }); im.frustumCulled = false; DOM.group.add(im); DOM.mats.push({ o: im, styl: m }); };
-      const pole = new THREE.CylinderGeometry(0.04, 0.04, 2.0, 6).translate(0, 1.0, 0), tallP = new THREE.CylinderGeometry(0.05, 0.05, 3.0, 6).translate(0, 1.5, 0);
+      const pole = new THREE.CylinderGeometry(0.075, 0.075, 2.4, 6).translate(0, 1.2, 0), tallP = new THREE.CylinderGeometry(0.08, 0.08, 3.2, 6).translate(0, 1.6, 0);   // (señalización) balizas más gruesas y altas: se leen de lejos
       for (const k in groups) mkIM(pole, groups[k], PC(k));
       for (const k in tall) mkIM(tallP, tall[k], PC(k));
     }
@@ -8478,13 +8480,12 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         for (let a = cx - R; a <= cx + R; a++) for (let b = cz - R; b <= cz + R; b++) { const L = tG.get(tgk(a, b)); if (!L) continue;
           for (let i = 0; i < L.length; i += 2) { const q = L[i]; if (q === ru) continue; const j = L[i + 1], dx = q.xs[j] - px, dz = q.zs[j] - pz, rr = q.hws[j] + 6; if (dx * dx + dz * dz < rr * rr) return true; } }
         return false; };
-      for (const ru of runs) { if (!(ru.conn || ru.d === 'connection')) continue; for (const sd of [-1, 1]) { let seg = []; for (const q of side(ru, 0, ru.N, 2, sd * (ru.hws[0] + 0.9))) { if (touches(ru, q[0], q[1])) { if (seg.length) fence(seg); seg = []; } else seg.push(q); } if (seg.length) fence(seg); } }
-      // pórtico: dos postes del color de la pista y una viga con ancho de 14 m como máximo; desde cada poste, una valla hasta el borde de la pista
-      const seenA = new Set();
+      // (señalización) sin vallas a los lados de los caminos de enlace: molestaban y hacían parecer pista lo que no lo es
+      // pórtico de entrada: dos postes del color de la pista y una viga (18 m como máximo), con la banderola del nombre encima; sin vallas a los lados
+      const seenA = new Set(); DOM.gates = [];
       for (const ru of runs) { if (!ru.main || ru.N < 40 || seenA.has(ru.n)) continue; seenA.add(ru.n);
-        const i = 3, w = Math.min(7, ru.hws[i] * 0.5), pa = [ru.xs[i] - ru.tz[i] * w, ru.zs[i] + ru.tx[i] * w], pb = [ru.xs[i] + ru.tz[i] * w, ru.zs[i] - ru.tx[i] * w];
-        archP.push([pa, ru.d], [pb, ru.d]); archB.push([pa, pb, ru.d]); hitP.push(pa, pb);
-        for (const sd of [-1, 1]) { const e = [ru.xs[i] - ru.tz[i] * sd * (ru.hws[i] + 0.9), ru.zs[i] + ru.tx[i] * sd * (ru.hws[i] + 0.9)], p0 = sd < 0 ? pa : pb, n = 4, line = []; for (let k = 0; k <= n; k++) line.push([p0[0] + (e[0] - p0[0]) * k / n, p0[1] + (e[1] - p0[1]) * k / n]); fence(line); } }
+        const i = 3, w = Math.min(9, ru.hws[i] * 0.6), pa = [ru.xs[i] - ru.tz[i] * w, ru.zs[i] + ru.tx[i] * w], pb = [ru.xs[i] + ru.tz[i] * w, ru.zs[i] - ru.tx[i] * w];
+        archP.push([pa, ru.d], [pb, ru.d]); archB.push([pa, pb, ru.d]); hitP.push(pa, pb); DOM.gates.push({ x: ru.xs[i], z: ru.zs[i], y: Math.min(dH(pa[0], pa[1]), dH(pb[0], pb[1])), ru }); }
       // red naranja sobre estacas alrededor de la base de cada andarivel (foto de Ballicas): un arco detrás de la estación, la entrada queda libre
       const netRails = [];
       for (const L of lifts) { const b = L.platB, T = L.T, ux = T[1][0] - T[0][0], uz = T[1][1] - T[0][1], ul = Math.hypot(ux, uz) || 1, a0 = Math.atan2(uz / ul, ux / ul), pts = [];
@@ -8498,9 +8499,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         posts.forEach((p, k) => { o.position.set(p[0], dH(p[0], p[1]), p[1]); o.updateMatrix(); im.setMatrixAt(k, o.matrix); });
         const r1 = mk(new THREE.BoxGeometry(0.05, 0.07, 1), rails.length * 2, 0x9a7650); rails.forEach((r, k) => { putRail(r1, k * 2, r[0], r[1], 0.55, 1); putRail(r1, k * 2 + 1, r[0], r[1], 1.1, 1); }); }
       if (netRails.length) { const r2 = mk(new THREE.BoxGeometry(0.04, 0.34, 1), netRails.length, 0xe8502a); o.rotation.order = 'YXZ'; netRails.forEach((r, k) => putRail(r2, k, r[0], r[1], 0.8, 1)); }
-      if (archP.length) { const im = mk(new THREE.CylinderGeometry(0.1, 0.12, 3.5, 8).translate(0, 1.75, 0), archP.length, 0xffffff); o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1);
+      if (archP.length) { const im = mk(new THREE.CylinderGeometry(0.16, 0.18, 4.4, 8).translate(0, 2.2, 0), archP.length, 0xffffff); o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1);
         archP.forEach(([p, d], k) => { o.position.set(p[0], dH(p[0], p[1]), p[1]); o.updateMatrix(); im.setMatrixAt(k, o.matrix); im.setColorAt(k, new THREE.Color(PC(d))); }); im.instanceColor.needsUpdate = true;
-        const bm = mk(new THREE.BoxGeometry(0.5, 0.55, 1), archB.length, 0xffffff); archB.forEach(([a, b, d], k) => { putRail(bm, k, a, b, 3.1, 1, true); bm.setColorAt(k, new THREE.Color(PC(d))); }); bm.instanceColor.needsUpdate = true; }
+        const bm = mk(new THREE.BoxGeometry(0.5, 0.7, 1), archB.length, 0xffffff); archB.forEach(([a, b, d], k) => { putRail(bm, k, a, b, 4.0, 1, true); bm.setColorAt(k, new THREE.Color(PC(d))); }); bm.instanceColor.needsUpdate = true; }
       for (const p of hitP) { const kk = Math.floor(p[1] / 20) * 10000 + Math.floor(p[0] / 20); if (!DOM.rocks.has(kk)) DOM.rocks.set(kk, []); DOM.rocks.get(kk).push({ x: p[0], z: p[1], s: 0.25 }); }
     }
     {   /* vallas de listones de madera (con puntal en diagonal) a los lados de los arrastres, cerca de la base y de la llegada (fotos de Tres Puntas); en la cima de Andes Express, caseta de troncos y valla */
@@ -8780,7 +8781,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
           c.fillStyle = warn ? '#151515' : ln.h ? '#ffb03a' : ln.sub ? '#b6c4dc' : '#fff'; c.font = `${ln.h || ln.big ? 800 : 700} ${ln.big ? 40 : ln.sub ? 25 : 29}px ${FONT}`; c.textBaseline = 'middle'; c.fillText(ln.t, tx, cy, 500 - tx); yy += lh; } });
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, fog: true })); sp.scale.set(wM, wM * H0 / 512, 1); sp.position.set(x, y, z); DOM.group.add(sp); (DOM.sprites || (DOM.sprites = [])).push(sp); return sp;
     };
-    const byName = {}; for (const ru of runs) if (ru.n && (ru.main || ru.conn || ru.d === 'connection') && (!byName[ru.n] || ru.N > byName[ru.n].N)) byName[ru.n] = ru;
+    const byName = {}; for (const ru of runs) if (ru.n && ru.main && (!byName[ru.n] || ru.N > byName[ru.n].N)) byName[ru.n] = ru;   // (señalización) solo pistas principales: los caminos y las fuera de pista no llevan cartel de pista
     // inicio de la pista: cartel grande con el color, la dificultad, el largo, el desnivel y la pendiente media
     for (const nm in byName) { const ru = byName[nm], st = DOM.stat[nm], P = PIST[ru.d] || PIST.novice, i = Math.min(ru.N, 5), hw = ru.hws[i] + 4;
       const l3 = ru.free ? '⚠ Sin pisar ni patrullar · riesgo de avalancha' : ru.conn || ru.d === 'connection' ? `${fm(st.len)} m · casi plano` : `${fm(st.len)} m · ${fm(st.drop)} m de desnivel · pend. media ${pc(st.avg)}`;
@@ -8794,6 +8795,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
           c.fillStyle = '#fff'; c.beginPath(); c.arc(66, 64, 40, 0, 6.3); c.fill(); pistChip(c, ru.d, 66, 64, 24);
           c.fillStyle = dark ? '#151515' : '#fff'; c.font = `800 56px ${FONT}`; c.textBaseline = 'middle'; c.fillText(ru.n, 124, 68, 370); });
         return bMat[k] = new THREE.SpriteMaterial({ map: tex, depthWrite: false, fog: true }); };
+      for (const G of DOM.gates || []) { const sp = new THREE.Sprite(bannerMat(G.ru)); sp.scale.set(8, 2, 1); sp.position.set(G.x, G.y + 5.6, G.z); DOM.group.add(sp); (DOM.sprites || (DOM.sprites = [])).push(sp); }   // entrada: nombre grande sobre el pórtico
       for (const b of DOM.bannerSpots) { if (nb++ > 520) break; const sp = new THREE.Sprite(bannerMat(b.ru)); sp.scale.set(3.7, 0.925, 1); sp.position.set(b.x, b.y + 3.3, b.z); DOM.group.add(sp); (DOM.sprites || (DOM.sprites = [])).push(sp); } }
     // aviso de pendiente fuerte antes del tramo más empinado
     { let nd = 0; for (const nm in byName) { const ru = byName[nm]; if (ru.free || ru.conn || ru.d === 'connection' || ru.max < 0.46 || nd >= 40) continue; const i = Math.max(1, ru.maxI - 10), hw = ru.hws[i] + 3.4; nd++;
@@ -8804,10 +8806,18 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         if (e.to >= R) { const L = DOM.lifts[e.to - R]; px = L.A0.x; pz = L.A0.z; }
         else { const B = runs[e.to]; let bi = 0, bd = 1e9; for (let k = 0; k <= B.N; k += 2) { const d = Math.hypot(B.xs[k] - ex, B.zs[k] - ez); if (d < bd) { bd = d; bi = k; } } const k2 = Math.min(B.N, bi + 8); px = B.xs[k2]; pz = B.zs[k2]; }
         const lat = (px - ex) * (-ru.tz[ru.N]) + (pz - ez) * ru.tx[ru.N]; return lat > 14 ? '→' : lat < -14 ? '←' : '↑'; };
-      for (let l = 0; l < DOM.lifts.length && cnt < 60; l++) { const L = DOM.lifts[l], names = []; for (const e of G.E[R + l]) { const nm = e.to < R ? runs[e.to].n : '🚡 ' + DOM.lifts[e.to - R].l.n; if (nm && !names.includes(nm) && (e.to >= R || !runs[e.to].minor)) names.push(nm); } if (!names.length) continue;
-        sprite([{ t: 'Pistas desde ' + L.l.n, h: true }, ...names.slice(0, 5).map(n => ({ t: n, d: (byName[n] || {}).d }))], L.platT.x + L.p1.uz * 9, dH(L.platT.x, L.platT.z) + 4, L.platT.z - L.p1.ux * 9, 7.5); cnt++; }
-      for (let r = 0; r < R && cnt < 110; r++) { const ru = runs[r]; if (ru.conn || !ru.n || ru.minor) continue; const outs = G.E[r].slice(0, 4), ex = ru.xs[ru.N], ez = ru.zs[ru.N], hw = ru.hws[ru.N] + 3.5;
-        const lines = outs.length ? [{ t: 'Fin de ' + ru.n, h: true }, ...outs.map(e => ({ t: (e.to >= R ? '🚡 ' : '') + arrow(ru, e) + ' ' + nodeName(e.to), d: e.to >= R ? undefined : runs[e.to].d }))] : [{ t: 'Fin de pista', h: true }, { t: ru.n, sub: true }];
+      // (señalización) solo pistas de verdad (sin fuera de pista ni caminos), cada una con su flecha mirando hacia donde sales del andarivel
+      const offR = q => q.minor || q.conn || q.d === 'connection';
+      for (let l = 0; l < DOM.lifts.length && cnt < 60; l++) { const L = DOM.lifts[l], names = [], items = [];
+        for (const e of G.E[R + l]) { const nm = e.to < R ? runs[e.to].n : '🚡 ' + DOM.lifts[e.to - R].l.n; if (!nm || names.includes(nm) || (e.to < R && offR(runs[e.to]))) continue; names.push(nm);
+          const lat = (e.x - L.platT.x) * (-L.p1.uz) + (e.z - L.platT.z) * L.p1.ux; items.push({ t: (lat > 14 ? '→ ' : lat < -14 ? '← ' : '↑ ') + nm, d: e.to < R ? runs[e.to].d : undefined, k: lat }); }
+        if (!items.length) continue; items.sort((a, b) => a.k - b.k);
+        sprite([{ t: 'Pistas desde ' + L.l.n, h: true }, ...items.slice(0, 5)], L.platT.x + L.p1.uz * 9, dH(L.platT.x, L.platT.z) + 4, L.platT.z - L.p1.ux * 9, 8.5); cnt++; }
+      for (let r = 0; r < R && cnt < 110; r++) { const ru = runs[r]; if (ru.conn || !ru.n || ru.minor || ru.d === 'connection') continue; const ex = ru.xs[ru.N], ez = ru.zs[ru.N], hw = ru.hws[ru.N] + 3.5;
+        // (señalización) un camino o una fuera de pista no se nombran: se dice adónde llevan (un salto más), con la flecha del primer tramo
+        const outs = [], seenO = new Set(); for (const e of G.E[r]) { let to = e.to; if (to < R && offR(runs[to])) { const nx = G.E[to].find(f => f.to >= R || !offR(runs[f.to])); if (!nx) continue; to = nx.to; }
+          if (to === r || seenO.has(to)) continue; seenO.add(to); outs.push({ e, to }); if (outs.length >= 4) break; }
+        const lines = outs.length ? [{ t: 'Fin de ' + ru.n, h: true }, ...outs.map(({ e, to }) => ({ t: (to >= R ? '🚡 ' : '') + arrow(ru, e) + ' ' + nodeName(to), d: to >= R ? undefined : runs[to].d }))] : [{ t: 'Fin de pista', h: true }, { t: ru.n, sub: true }];
         sprite(lines, ex + ru.tz[ru.N] * hw, dH(ex, ez) + 3.5, ez - ru.tx[ru.N] * hw, 7); cnt++; } }
     DOM.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 70, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd400, transparent: true, opacity: 0.5, fog: false, side: THREE.DoubleSide, depthWrite: false }));
     DOM.beam.visible = false; DOM.group.add(DOM.beam);
@@ -9291,16 +9301,21 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   const nodeName = n => n < DOM.graph.R ? (DOM.runs[n].n || (DOM.runs[n].conn ? 'camino' : 'pista sin nombre')) : DOM.lifts[n - DOM.graph.R].l.n;
   const fmN = n => Math.round(n).toLocaleString('es-CL');
   let MAPT = null;
-  // pistas del mapa: borde blanco + línea del color real (verde, azul, roja, negra); camino discontinuo, freeride punteado; flechas de bajada
+  // pistas del mapa: borde blanco + línea del color real (verde, azul, roja, negra); freeride punteado; flechas de bajada.
+  // (señalización) Lo que en el juego es nieve sin pisar (secundarias sin cinta y caminos de enlace) va como FUERA DE PISTA: punteado gris fino, sin flechas ni nombre.
+  const mapOff = ru => ru.minor || ru.conn || ru.d === 'connection';
   function mapRuns(x, w2, ws, show, hi) {
     x.lineCap = 'round'; x.lineJoin = 'round';
+    for (let ri = 0; ri < DOM.runs.length; ri++) { const ru = DOM.runs[ri]; if (!mapOff(ru) || !show('off')) continue;
+      x.beginPath(); for (let i = 0; i <= ru.N; i += 2) { const [a, b] = w2(ru.xs[i], ru.zs[i]); i ? x.lineTo(a, b) : x.moveTo(a, b); }
+      x.strokeStyle = 'rgba(71,85,105,.7)'; x.lineWidth = 1.7 * ws; x.setLineDash([1.2 * ws, 4.2 * ws]); x.stroke(); x.setLineDash([]); }
     for (const pass of [0, 1]) for (let ri = 0; ri < DOM.runs.length; ri++) {
-      const ru = DOM.runs[ri], d = ru.d; if (!show(d)) continue; const cam = d === 'connection' || ru.conn, free = d === 'freeride';
+      const ru = DOM.runs[ri], d = ru.d; if (mapOff(ru) || !show(d)) continue; const cam = false, free = d === 'freeride';
       x.beginPath(); for (let i = 0; i <= ru.N; i += 2) { const [a, b] = w2(ru.xs[i], ru.zs[i]); i ? x.lineTo(a, b) : x.moveTo(a, b); }
       if (pass === 0) { x.strokeStyle = 'rgba(255,255,255,.93)'; x.lineWidth = (cam ? 4.8 : 7.6) * ws; x.setLineDash([]); x.stroke(); }
       else { x.strokeStyle = PC(d); x.lineWidth = (cam ? 2.5 : 4.6) * ws; x.setLineDash(cam ? [6 * ws, 4 * ws] : free ? [1.5 * ws, 4.5 * ws] : []); x.stroke(); x.setLineDash([]); }
     }
-    for (const ru of DOM.runs) { if (ru.conn || ru.d === 'connection' || !show(ru.d)) continue;
+    for (const ru of DOM.runs) { if (mapOff(ru) || !show(ru.d)) continue;
       for (let i = 27; i + 3 <= ru.N; i += 55) { const [a, b] = w2(ru.xs[i], ru.zs[i]), [a2, b2] = w2(ru.xs[i + 3], ru.zs[i + 3]), ang = Math.atan2(b2 - b, a2 - a);
         x.save(); x.translate(a, b); x.rotate(ang); x.beginPath(); x.moveTo(6 * ws, 0); x.lineTo(-4 * ws, -4.6 * ws); x.lineTo(-4 * ws, 4.6 * ws); x.closePath(); x.fillStyle = '#fff'; x.fill(); x.strokeStyle = ru.d === 'advanced' ? '#000' : PC(ru.d); x.lineWidth = 1.6 * ws; x.stroke(); x.restore(); } }
   }
@@ -9376,7 +9391,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const p = DOM.p; if (!p) return; const nr = domNearRun(p.x, p.z), now = performance.now();
     if (now - (NAV.fT || 0) > 300) { NAV.fT = now; let fr = null, bd = 28; for (const ru of DOM.freeRuns || []) for (let i = 0; i <= ru.N; i += 2) { const d = Math.hypot(ru.xs[i] - p.x, ru.zs[i] - p.z); if (d < bd) { bd = d; fr = ru; } } NAV.fr = fr; }
     if (now - (NAV.hT || 0) < 140) return; NAV.hT = now;
-    const brg = ((p.h * 180 / Math.PI) % 360 + 360) % 360, card = CARD[Math.round(brg / 45) % 8], run = navRunHyst(nr, now);
+    const brg = ((p.h * 180 / Math.PI) % 360 + 360) % 360, card = CARD[Math.round(brg / 45) % 8], run0 = navRunHyst(nr, now), run = run0 && !mapOff(run0) ? run0 : null;   // (señalización) secundarias sin pisar y caminos: 'Fuera de pista'
     const gX = (dH(p.x + 1, p.z) - dH(p.x - 1, p.z)) / 2, gZ = (dH(p.x, p.z + 1) - dH(p.x, p.z - 1)) / 2, sl = Math.round(Math.hypot(gX, gZ) * 100);
     const where = run ? `<i style="background:${PC(run.d)}"></i>${run.n || (run.conn || run.d === 'connection' ? 'Camino' : 'Sin nombre')} · ${PIST[run.d] ? PIST[run.d].n : ''}` : NAV.fr ? `<i style="background:${PC('freeride')}"></i>${NAV.fr.n} · freeride` : DOM.park && Math.hypot(p.x - DOM.park.x, p.z - DOM.park.z) < DOM.park.r ? `<i style="background:${PC('park')}"></i>Snowpark La Candonga · saltos` : '<i style="background:#fff"></i>Fuera de pista';
     const sf = p.surf === 'powder' ? 'nieve polvo' : p.surf === 'crust' ? 'nieve dura' : 'nieve pisada';
@@ -9432,14 +9447,14 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     mx.save(); mx.translate(100, 100); mx.beginPath(); mx.moveTo(0, -11); mx.lineTo(8, 9); mx.lineTo(0, 5); mx.lineTo(-8, 9); mx.closePath(); mx.fillStyle = '#ff6a2b'; mx.fill(); mx.strokeStyle = '#fff'; mx.lineWidth = 2; mx.stroke(); mx.restore();
     mx.fillStyle = '#fff'; mx.font = '800 13px Barlow Condensed, Arial'; mx.textAlign = 'center'; mx.textBaseline = 'middle'; mx.strokeStyle = '#0b1b33'; mx.lineWidth = 3; mx.strokeText('N', 100 - 86 * Math.sin(p.h), 100 - 86 * Math.cos(p.h)); mx.fillText('N', 100 - 86 * Math.sin(p.h), 100 - 86 * Math.cos(p.h));
   }
-  const BF = { novice: true, easy: true, intermediate: true, advanced: true, freeride: true, connection: true, park: true }; let BQ = '', BL = null;
+  const BF = { novice: true, easy: true, intermediate: true, advanced: true, freeride: true, off: true, park: true }; let BQ = '', BL = null;
   function bigDraw() {
     if (!MAPL) return; const c = $('bigc'), x = c.getContext('2d'), g = DG, sc = Math.min(c.width / MAPL.width, c.height / MAPL.height); DOM.bigSc = sc;
     x.fillStyle = '#0b1b33'; x.fillRect(0, 0, c.width, c.height); x.drawImage(MAPL, 0, 0, MAPL.width * sc, MAPL.height * sc);
     const w2 = (xx, zz) => [(xx - g.x0) * MAPS * sc, (zz - g.z0) * MAPS * sc], show = d => BF[d] !== false, q = normN(BQ);
     // búsqueda: se resaltan en amarillo las pistas y andariveles que coinciden
     if (q) { x.save(); x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = 'rgba(255,212,0,.55)'; x.lineWidth = 15;
-      for (const ru of DOM.runs) { if (!ru.n || !normN(ru.n).includes(q) || !show(ru.d)) continue; x.beginPath(); for (let i = 0; i <= ru.N; i += 2) { const [a, b] = w2(ru.xs[i], ru.zs[i]); i ? x.lineTo(a, b) : x.moveTo(a, b); } x.stroke(); }
+      for (const ru of DOM.runs) { if (!ru.n || mapOff(ru) || !normN(ru.n).includes(q) || !show(ru.d)) continue; x.beginPath(); for (let i = 0; i <= ru.N; i += 2) { const [a, b] = w2(ru.xs[i], ru.zs[i]); i ? x.lineTo(a, b) : x.moveTo(a, b); } x.stroke(); }
       for (const L of DOM.lifts) { if (!normN(L.l.n).includes(q)) continue; const [a, b] = w2(L.A0.x, L.A0.z), [a2, b2] = w2(L.B0.x, L.B0.z); x.beginPath(); x.moveTo(a, b); x.lineTo(a2, b2); x.stroke(); } x.restore(); }
     mapRuns(x, w2, 1, show); mapLifts(x, w2, 1);
     if (NAV.route) { x.fillStyle = 'rgba(11,27,51,.58)'; x.fillRect(0, 0, c.width, c.height); }   // atenúa todo salvo la ruta (antes de los nombres)
@@ -9452,7 +9467,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       place('🚡 ' + L.l.n, a, b - 13, `800 ${hl ? 16 : 14}px Barlow Condensed, Arial`, '#0f172a'); place(fmN(L.altB) + ' m', a + 1, b + 12, '700 11px Barlow Condensed, Arial', '#334155', 3); place(fmN(L.altA) + ' m', a2 + 1, b2 + 12, '700 11px Barlow Condensed, Arial', '#334155', 3); }
     if (DOM.park) { const [a, b] = w2(DOM.park.x, DOM.park.z); x.beginPath(); x.arc(a, b, DOM.park.r * MAPS * sc, 0, 6.29); x.strokeStyle = 'rgba(168,85,247,.85)'; x.lineWidth = 2; x.setLineDash([6, 5]); x.stroke(); x.setLineDash([]); place('★ Snowpark La Candonga', a, b - DOM.park.r * MAPS * sc - 8, '800 14px Barlow Condensed, Arial', '#7e22ce'); }
     const done = new Set(), TX = { advanced: '#0f172a', freeride: '#8a6200', connection: '#b45309' };
-    for (const ru of [...DOM.runs].sort((a, b) => b.N - a.N)) { if (!ru.n || done.has(ru.n) || !show(ru.d)) continue; done.add(ru.n); const i = Math.round(ru.N * 0.5), [a, b] = w2(ru.xs[i], ru.zs[i]), hl = q && normN(ru.n).includes(q);
+    for (const ru of [...DOM.runs].sort((a, b) => b.N - a.N)) { if (!ru.n || mapOff(ru) || done.has(ru.n) || !show(ru.d)) continue; done.add(ru.n); const i = Math.round(ru.N * 0.5), [a, b] = w2(ru.xs[i], ru.zs[i]), hl = q && normN(ru.n).includes(q);
       place(ru.n, a, b - 8, `${hl ? 800 : 700} ${hl ? 16 : 13}px Barlow Condensed, Arial`, TX[ru.d] || PC(ru.d)); }
     if (NAV.route) {   // el atenuado ya se dibujó antes de los nombres
       navTrace(x, w2); x.lineJoin = x.lineCap = 'round'; x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 9; x.stroke();
@@ -9464,7 +9479,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   function bigItems() {
     const list = [], seen = new Set();
     DOM.lifts.forEach((L, i) => list.push({ n: DOM.graph.R + i, k: normN(L.l.n), t: '🚡 ' + L.l.n, s: `${L.l.k} · ${fmN(L.altA)} → ${fmN(L.altB)} m · ${fmN(L.len)} m`, lift: true }));
-    [...DOM.runs.keys()].sort((a, b) => DOM.runs[b].N - DOM.runs[a].N).forEach(i => { const r = DOM.runs[i]; if (!r.n || seen.has(r.n)) return; seen.add(r.n); const st = DOM.stat[r.n], P = PIST[r.d] || {};
+    [...DOM.runs.keys()].sort((a, b) => DOM.runs[b].N - DOM.runs[a].N).forEach(i => { const r = DOM.runs[i]; if (!r.n || mapOff(r) || seen.has(r.n)) return; seen.add(r.n); const st = DOM.stat[r.n], P = PIST[r.d] || {};
       list.push({ n: i, k: normN(r.n), d: r.d, t: '⛷ ' + r.n, s: `${P.n} · ${fmN(st.len)} m · ${fmN(st.drop)} m de desnivel · pend. ${Math.round(st.avg * 100)} % (máx. ${Math.round(st.max * 100)} %)`, c: PC(r.d) }); });
     list.sort((a, b) => a.t.slice(2).localeCompare(b.t.slice(2))); return list;
   }
@@ -9485,7 +9500,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   $('bigQ').oninput = e => { BQ = e.target.value; bigRender(); bigDraw(); };
   $('bigc').addEventListener('click', e => {
     const r = e.target.getBoundingClientRect(), sx = (e.clientX - r.left) / r.width * e.target.width, sy = (e.clientY - r.top) / r.height * e.target.height, g = DG, wx = sx / DOM.bigSc / MAPS + g.x0, wz = sy / DOM.bigSc / MAPS + g.z0;
-    let best = -1, bd = 70; DOM.runs.forEach((ru, i) => { if (!ru.n || BF[ru.d] === false) return; for (let k = 0; k <= ru.N; k += 3) { const d = Math.hypot(ru.xs[k] - wx, ru.zs[k] - wz); if (d < bd) { bd = d; best = i; } } });
+    let best = -1, bd = 70; DOM.runs.forEach((ru, i) => { if (!ru.n || mapOff(ru) || BF[ru.d] === false) return; for (let k = 0; k <= ru.N; k += 3) { const d = Math.hypot(ru.xs[k] - wx, ru.zs[k] - wz); if (d < bd) { bd = d; best = i; } } });
     DOM.lifts.forEach((L, i) => { for (const P of [L.A0, L.B0, { x: (L.A0.x + L.B0.x) / 2, z: (L.A0.z + L.B0.z) / 2 }]) { const d = Math.hypot(P.x - wx, P.z - wz); if (d < bd) { bd = d; best = DOM.graph.R + i; } } });
     if (best >= 0) { navSetDest(best); bigDraw(); }
   });
