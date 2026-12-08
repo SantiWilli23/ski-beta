@@ -1,5 +1,11 @@
 # Cambios
 
+## Calidad: solo Baja y Ultra
+- El menú tiene solo dos calidades. **Baja** son los gráficos de siempre (bloom, sombras, contorno, las cuatro luces) a resolución normal y con sombras más chicas. **Ultra** suma supermuestreo moderado (1,25-1,5 en vez de 2), sombras 4096, oclusión ambiental, rayos de sol y relieve de la nieve. Lo guardado antes (Auto, Media, Alta, Baja vieja) pasa a Baja.
+- Medido en un notebook con Intel UHD: bajar resolución o efectos casi no cambiaba los fps; el freno es la CPU (llamadas de dibujo). Por eso Baja ya no sacrifica gráficos.
+- Menos llamadas de dibujo: los grupos de instancias vacíos ya no se dibujan (unos 66 por fotograma en el dominio) y los vehículos a 70-150 m no se redibujan en el pase de sombras. Dominio: 743 → ~584 llamadas.
+- La pantalla ya no usa MSAA (el FXAA del pase final hace los bordes).
+
 ## Rendimiento · luces y shaders más baratos
 - Sin MSAA (4 muestras en HDR) en el render del pase final: los bordes los suaviza el FXAA, ahora activo en todas las calidades. En gráficas integradas el MSAA en HDR es de lo más caro por píxel.
 - Relieve de la nieve (parallax) solo en Ultra; Alta y Media usan la versión simple.

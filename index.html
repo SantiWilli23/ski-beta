@@ -729,7 +729,7 @@
         <button data-style="stylized" role="radio">Estilizado premium</button><button data-style="real" role="radio">Hiperrealista</button>
       </div>
     </div>
-    <div class="cfgRow" style="margin-top:12px"><span class="cfgLbl">Calidad</span><div class="seg" id="pQual" role="radiogroup" aria-label="Calidad"><button data-q="auto" role="radio" title="Ajusta sola la calidad para ir fluido (busca unos 60 fps)">Auto</button><button data-q="3" role="radio" title="Máximos gráficos: supermuestreo, sombras 4096, oclusión y rayos de sol. Pide un PC potente">Ultra</button><button data-q="2" role="radio" title="Gráficos completos: bloom, sombras y desenfoque en el menú">Alta</button><button data-q="1" role="radio" title="Equilibrio: sombras chicas, sin bloom">Media</button><button data-q="0" role="radio" title="Máximo rendimiento: sin sombras ni efectos, resolución al 75 %">Baja</button></div></div>
+    <div class="cfgRow" style="margin-top:12px"><span class="cfgLbl">Calidad</span><div class="seg" id="pQual" role="radiogroup" aria-label="Calidad"><button data-q="3" role="radio" title="Máximos gráficos: más resolución, sombras 4096, oclusión ambiental, rayos de sol y relieve de la nieve">Ultra</button><button data-q="2" role="radio" title="Los mismos gráficos de siempre (bloom, sombras, contorno) a resolución normal y sombras más chicas: más fluido">Baja</button></div></div>
     <div class="cfgRow" style="margin-top:12px"><span class="cfgLbl">Hora del día</span><div class="seg" id="pTod" role="radiogroup" aria-label="Hora del día"><button data-tod="mediodia" role="radio">Mediodía</button><button data-tod="manana" role="radio">Mañana</button><button data-tod="dorada" role="radio">Dorada</button><button data-tod="ocaso" role="radio">Ocaso</button></div></div>
     <div class="cfgRow"><span class="cfgLbl">Estaciones</span><div class="seg" id="pSt" role="radiogroup" aria-label="Estaciones"><button data-st="new" role="radio">Nuevas</button><button data-st="old" role="radio">Clásicas</button></div></div>
     <button class="linkBtn" id="pStyle">Ver y comparar los dos estilos</button>
@@ -1160,7 +1160,9 @@
     ed('fog_pars_fragment', 'varying float fogDepth;', 'varying float fogDepth;\n\tvarying float vFogY;');
     ed('fog_fragment', 'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );',
       '{ float fdy = clamp( vFogY - cameraPosition.y, -150.0, 150.0 ) * 0.006 + 0.001; fogFactor = 1.0 - pow( max( 1.0 - fogFactor, 0.0001 ), ( 1.0 - exp( - fdy ) ) / fdy );\n\t\tgl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor * mix( vec3( 1.0 ), vec3( 0.84, 0.92, 1.08 ), fogFactor ), fogFactor ); }'); }
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: false });   // Baja y Ultra dibujan con composer (FXAA en el pase final): el MSAA de la pantalla solo gastaba
+  { const rbd = renderer.renderBufferDirect.bind(renderer);   // rendimiento: un grupo de instancias vacío (count 0) no hace nada visible pero igual costaba una llamada de dibujo completa (unas 66 por fotograma en el dominio)
+    renderer.renderBufferDirect = function (cam, sc, g, m, obj, grp) { if (obj.isInstancedMesh && obj.count === 0) return; rbd(cam, sc, g, m, obj, grp); }; }
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25));
   renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = true;
@@ -5499,7 +5501,7 @@
   // tres niveles por pieza: alta (< 70 m), baja (< 150 m) y mínima (más lejos, sin sombra: a esa distancia su sombra cae fuera del mapa de sombras)
   function lodMesh(p, mat, N, parent) {
     const im = new THREE.InstancedMesh(p.geo, mat, N); im.userData.pm = p.pm; im.frustumCulled = false; im.castShadow = true; parent.add(im);
-    if (p.geoLo) { const lo = new THREE.InstancedMesh(p.geoLo, mat, N); lo.frustumCulled = false; lo.castShadow = true; parent.add(lo); im.userData.lo = lo; }
+    if (p.geoLo) { const lo = new THREE.InstancedMesh(p.geoLo, mat, N); lo.frustumCulled = false; lo.castShadow = false; parent.add(lo); im.userData.lo = lo; }   // a 70-150 m su sombra casi no cae en el mapa de sombras: no se redibuja en ese pase
     const mg = clusterSimplify(p.geoLo || p.geo, 0.3);
     if (mg.index.count) { const mn = new THREE.InstancedMesh(mg, mat, N); mn.frustumCulled = false; mn.castShadow = false; parent.add(mn); im.userData.mn = mn; }
     return im;
@@ -7065,11 +7067,11 @@
   // aplica un nivel de calidad: 3 ultra (supermuestreo, sombras 4096, AO y rayos), 2 alta (bloom, resolución y sombras completas), 1 media (composer sin bloom), 0 baja (sin sombras ni composer)
   function applyQuality(q) {
     quality = q; SNOWC.setQuality(q); SNK.q.value = q >= 2 ? 1 : 0;
-    const pr = q === 3 ? Math.min(2, Math.max(devicePixelRatio, 1.5)) : q === 2 ? Math.min(devicePixelRatio, 1.25) : q === 1 ? 1 : 0.75;   // Ultra: supermuestreo; Baja: dibuja al 75 % de la resolución y el navegador la escala (más fps, imagen algo más blanda)
+    const pr = q === 3 ? Math.min(1.5, Math.max(devicePixelRatio, 1.25)) : q === 2 ? 1 : q === 1 ? 1 : 0.75;   // Ultra: supermuestreo moderado (2x pesaba mucho en gráficas integradas); Baja: resolución normal   // Ultra: supermuestreo; Baja: dibuja al 75 % de la resolución y el navegador la escala (más fps, imagen algo más blanda)
     if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); compSize(); }
     if (q >= 3 && !composerU && composer) makeUltra();
     else if (q < 3 && composerU) { composerU.renderTarget1.dispose(); composerU.renderTarget2.dispose(); }   // libera la memoria de Ultra
-    const ms = DOM.on ? [1024, 2048, 3072, 4096][q] : q === 3 ? 4096 : q === 2 ? SH0 : 1024;
+    const ms = DOM.on ? [1024, 2048, 2048, 4096][q] : q === 3 ? 4096 : 1024;   // Baja: sombras de 1024 (carrera) / 2048 (dominio)
     if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
     const sh = q > 0;
     if (renderer.shadowMap.enabled !== sh) { renderer.shadowMap.enabled = sh; scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); }); }
@@ -7083,9 +7085,10 @@
   // Baja: sin contorno negro (estilizado). El contorno redibuja todo el esquiador y el entorno con contorno (~240 mil triángulos más por fotograma)
   function syncOutlines() { const on = quality >= 1; scene.traverse(o => { if (o.material && !Array.isArray(o.material) && o.material.name === 'Outline') o.material.visible = on; }); }
   function setQualityMode(m, save) {
+    m = m === '3' ? '3' : '2';   // solo hay Baja ('2') y Ultra ('3'): Auto, Media y la Baja vieja pasan a Baja
     qMode = m; slowAcc = slowN = 0;
     if (save !== false) { try { localStorage.setItem('skiQ', m); } catch (e) {} }
-    if (m !== 'auto') applyQuality(+m); else if (save !== false && quality !== 2) applyQuality(2);
+    applyQuality(+m);
     document.querySelectorAll('#pQual button').forEach(b => b.classList.toggle('on', b.dataset.q === m));
   }
   let okRun = 0, upNeed = 4, upAt = -1e9;
@@ -7370,7 +7373,7 @@
     if (PERF.on && ms > 0 && ms <= 250) { PERF.n++; PERF.acc += ms; PERF.worst = Math.max(PERF.worst, ms);
       const now = performance.now();
       if (now - PERF.t0 >= 500) {
-        const avg = PERF.acc / PERF.n, ql = ['Baja', 'Media', 'Alta', 'Ultra'][quality] + (qMode === 'auto' ? ' (Auto)' : '');
+        const avg = PERF.acc / PERF.n, ql = quality >= 3 ? 'Ultra' : 'Baja';
         PERF.el.textContent = `${(1000 / avg).toFixed(0)} fps  ${avg.toFixed(1)} ms (peor ${PERF.worst.toFixed(0)})\n${inf.calls} draw calls  ${(inf.triangles / 1000).toFixed(0)}k tris\ncalidad ${ql}  px ${renderer.getPixelRatio()}  sombra ${renderer.shadowMap.enabled ? sun.shadow.mapSize.x : 'no'}`;
         PERF.n = PERF.acc = PERF.worst = 0; PERF.t0 = now; } }
     renderer.info.reset();
@@ -9947,7 +9950,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     get falls() { return falls; }, get crashes() { return crashes; }, get score() { return score; } }));
   window.__ski.snowc = SNOWC; window.__ski.snowp = { V: (x, z) => dV(x, z), S: (x, z) => dS(x, z), sdf: (x, z) => dSdf(x, z), P: SNOWP, pts: () => skiPts(), get on() { return SNOWP.on; }, set on(v) { SNOWP.on = v; }, update() { SNOWP.update('dom', DOM.p.x, DOM.p.z, DOM.p.h); } };
   Object.defineProperties(window.__ski, { PH: { get: () => PH }, XP: { get: () => XP }, xpStep: { get: () => xpStep }, xpH: { get: () => xpH }, xpFell: { get: () => xpFell, set: v => { xpFell = v; } } });
-  { let qs = 'auto'; try { qs = localStorage.getItem('skiQ') || 'auto'; } catch (e) {} setQualityMode(['0', '1', '2', '3'].includes(qs) ? qs : 'auto', false); }
+  { let qs = 'auto'; try { qs = localStorage.getItem('skiQ') || 'auto'; } catch (e) {} setQualityMode(qs, false); }
   // ---------- capa táctil: escribe en keys{} las mismas teclas del juego y llama a las mismas funciones ----------
   {
     const el = $('touch'); let on = false;
