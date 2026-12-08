@@ -1,5 +1,10 @@
 # Cambios
 
+## Rendimiento y gráficos · menos llamadas, rayos de sol en Baja
+- Medido en el Chrome del usuario (Intel UHD): el procesador gasta ~20 ms por cuadro mandando ~425 llamadas de dibujo; la gráfica va holgada.
+- Montañas de fondo en 5 sectores por capa (hiperrealista, antes 25) y 8 (estilizado, antes 24); suelo de la carrera en 10 trozos (antes 20). Hiperrealista: ~53 → ~12 llamadas por cuadro solo en montañas. Imagen igual.
+- Baja usa ahora el mismo pase final que Ultra con rayos de sol (solo gasta gráfica, no suma llamadas). La oclusión ambiental queda solo en Ultra: a resolución 1 dejaba bandas en la nieve plana.
+
 ## Calidad: solo Baja y Ultra
 - El menú tiene solo dos calidades. **Baja** son los gráficos de siempre (bloom, sombras, contorno, las cuatro luces) a resolución normal y con sombras más chicas. **Ultra** suma supermuestreo moderado (1,25-1,5 en vez de 2), sombras 4096, oclusión ambiental, rayos de sol y relieve de la nieve. Lo guardado antes (Auto, Media, Alta, Baja vieja) pasa a Baja.
 - Medido en un notebook con Intel UHD: bajar resolución o efectos casi no cambiaba los fps; el freno es la CPU (llamadas de dibujo). Por eso Baja ya no sacrifica gráficos.
