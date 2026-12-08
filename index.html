@@ -5203,6 +5203,7 @@
     const damp = (k, tgt, w, dt, init) => { const s = SP[k] || (SP[k] = { x: init != null ? init : tgt, v: 0 }); const d = s.x - tgt, e = Math.exp(-w * dt), t = (s.v + w * d) * dt; s.x = tgt + (d + t) * e; s.v = (s.v - w * t) * e; return s.x; };
     const clampN = (x, a, b) => Math.max(a, Math.min(b, x));
     const AB = { x: 0, v: 0 }; let prevVy = 0;   // absorción: muelle subamortiguado de la pelvis
+    const LD = { x: 0, v: 0 };                    // aterrizaje: las rodillas absorben el golpe (muelle amortiguado, hasta 0,32 m)
     const LEG_CAP = 0.965;   // fracción máxima del largo de pierna que el IK puede usar
     const dbg = { reach: [0, 0], cap: [0, 0], lean: 0, abs: 0, drop: 0 };
 
@@ -5266,6 +5267,18 @@
         bumpS = ease(bumpS, (st.bump || 0) * amp, 10, 'bump'); compS = ease(compS, (st.comp || 0) * amp, 6, 'comp'); foreS = ease(foreS, (st.fore || 0) * amp, 7, 'fore');
         skP += dt * 5.2 * (skateW > 0.05 ? 1 : 0) * (1 - 0.3 * eff); deepP += dt * (4.5 + 3 * st.speedK);
         airS = ease(airS, st.air || 0, 12, 'air'); grabS = ease(grabS, st.grab || 0, 12, 'grab');
+        // ---- saltos por fases: transición (agacharse), labio (estirarse = pop), aire (compacto), giro (el tronco guía), mortal (rodillas al pecho),
+        //      antes de caer (piernas abajo, brazos adelante, mirar la nieve), aterrizaje (flexión que absorbe) y, si vas a caer torcido, brazos que aspan
+        const tLand = st.tLand != null ? st.tLand : 9, airT = st.airT || 0;
+        const preL = damp('preL', airS * clampN(1 - (tLand - 0.1) / 0.42, 0, 1), 14, dt);
+        const midA = damp('midA', airS * clampN((airT - 0.05) / 0.25, 0, 1) * (1 - clampN(1 - (tLand - 0.1) / 0.42, 0, 1)), 8, dt);
+        const spinS = damp('spinS', clampN(st.spinV || 0, -1.2, 1.2) * (st.air ? 1 : 0), 9, dt);
+        const flipS = damp('flipS', clampN(Math.abs(st.flipV || 0), 0, 1) * (st.air ? 1 : 0), 7, dt), flipD = damp('flipD', Math.sign(st.flipV || 0), 6, dt);
+        const popS = damp('popS', st.pop || 0, 28, dt), rampS = damp('rampS', (st.ramp || 0) * amp * (st.air ? 0 : 1), 6, dt);
+        const flail = damp('flail', (st.air ? 1 : 0) * clampN(((st.airErr || 0) - 0.45) / 0.5, 0, 1) * clampN(1 - (tLand - 0.1) / 0.6, 0, 1), 7, dt);
+        if (st.landHit > 0) LD.v -= 1.7 * st.landHit;
+        { const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n; for (let i = 0; i < n; i++) { LD.v += (-100 * LD.x - 15 * LD.v) * h; LD.x += LD.v * h; LD.x = clampN(LD.x, -0.32, 0.03); } }
+        const landC = Math.max(0, -LD.x) * amp, lc = landC / 0.25;
         // ---- física -> postura. Inclinación: ángulo = atan(a_lat / g) con a_lat = v * omega (factor 0,65, tope 40 grados); en Experta suma el cuerpo (Q/E)
         const vv = st.v || 0, real = !!st.real;
         const leanT = clampN(0.65 * Math.atan(vv * (st.om || 0) / 9.81), -0.70, 0.70) + turn * 0.1 * (1 - Math.min(1, vv / 5)) + (real ? (st.body || 0) * 0.16 : 0);
@@ -5309,12 +5322,13 @@
           foot.x += s * 0.12 * skE * Math.max(0, sk) * skateW; foot.z += 0.14 * skE * Math.max(0, sk) * skateW; foot.y += 0.07 * skE * Math.max(0, -sk) * skateW;
           // nieve honda: rodillas arriba, una y otra
           foot.y += Math.max(0, Math.sin(deepP + (s > 0 ? 0 : Math.PI))) * 0.1 * deepW;
-          foot.y += (0.16 + 0.2 * grabS) * airS; foot.z += 0.05 * airS; footT[S].copy(foot);   // en el aire se recogen las piernas (más si agarras el esquí)
+          foot.y += 0.07 * airS * (1 - preL) + 0.17 * midA + 0.2 * grabS * airS + 0.32 * flipS * (1 - 0.6 * preL); foot.z += 0.04 * airS + 0.05 * flipS; footT[S].copy(foot);   // en el aire se recogen las piernas (más si agarras o haces mortal); antes de caer se estiran
           FT[S] = { foot, a, s };
         }
         const pel = v().copy(restM.Pelvis);
         pel.y -= flex * 0.07 + tuckS * 0.085 + spd * 0.05 + aL_ * 0.08 + wk * 0.03 + eff * 0.045 + corr * 0.025 + sq * 0.36 + W.start * 0.05 * Math.max(0, pushC) - breathe;
         pel.y += absY;
+        pel.y -= rampS * 0.17 + landC - 0.06 * popS; pel.z += landC * 0.18 + rampS * 0.03;   // transición agachado, pop estirado, aterrizaje con la cadera algo atrás
         pel.x += shift * amp + Math.sin(L) * 0.5 + (dLf + dRf) * 0.25 + Math.sin(skP) * 0.06 * skateW;   // cadera hacia el interior de la curva
         pel.z += (tuckS * 0.04 + spd * 0.025) * amp - eff * 0.04;                     // en tuck/velocidad la cadera atrás; subiendo, el cuerpo adelante
         // largo de pierna: la pelvis baja lo justo para que ninguna pierna pase del 96,5 % de su largo (la rodilla nunca se bloquea)
@@ -5334,6 +5348,8 @@
         rotModel(b.Spine, X, -(0.08 + flex * 0.55) * amp - tuckS * 0.28 - sq * 0.55 - W.start * 0.28 * Math.max(0, -pushC) + breathe * 3
                              - foreS * 0.24 - steepS * 0.1 + Math.max(0, bumpS) * 0.35 - spd * 0.12 * amp - aL_ * 0.05 - eff * 0.3 - corr * 0.04);
         rotModel(b.Chest, Y, (turn * 0.32 + st.hrel * 0.35) * amp);
+        rotModel(b.Spine, X, -rampS * 0.28 - lc * 0.5 + popS * 0.18 - 0.16 * midA - 0.1 * preL - 0.5 * flipS * (flipD > 0 ? 1 : 0.55));
+        rotModel(b.Pelvis, Y, -0.16 * spinS); rotModel(b.Chest, Y, -0.5 * spinS);   // en el giro el tronco y la mirada van delante de la cadera
         rotModel(b.Chest, Z, L * 0.55 + dLf * 0.4 + dRf * 0.4);   // el torso se contrarrota hacia fuera: queda casi vertical mientras la cadera cae hacia dentro
         // la ropa y el cuerpo vibran un poco con el viento y la velocidad (sin tapar el gesto)
         const fl = (Math.sin(flutterT * 31) * 0.6 + Math.sin(flutterT * 47 + 1.3) * 0.4) * st.speedK * amp;
@@ -5345,6 +5361,7 @@
         rotModel(b.Head, Y, -(turn * 0.18 + st.hrel * 0.2) * amp + look);
         rotModel(b.Head, Z, L * 0.15);                    // la cabeza se mantiene nivelada con el horizonte
         rotModel(b.Head, X, flex * 0.25 * amp + tuckS * 0.22 + sq * 0.35 - (pr.celebrate === 'pecho' ? 0.45 * W.finish : 0));
+        rotModel(b.Head, Y, -0.45 * spinS); rotModel(b.Head, X, 0.28 * preL + 0.25 * lc + 0.2 * rampS - 0.4 * flipS * Math.max(0, -flipD) + 0.25 * flipS * Math.max(0, flipD));   // busca la nieve donde va a caer
 
         // ---- piernas: cada pie gira su esquí por separado (cuña, paralelo, tijera); esquí interior adelantado
         for (const S of ['L', 'R']) {
@@ -5396,13 +5413,17 @@
             else if (cel === 'giro') { hand.y += f * 0.45; hand.x += s * f * 0.3; }
             else if (cel === 'pecho') { const beat = Math.max(0, Math.sin(pt * 9 + (s > 0 ? 0 : Math.PI))); hand.y += f * (0.18 + 0.05 * beat); hand.x -= s * f * 0.12; hand.z -= f * (0.12 - 0.1 * beat); }
           }
-          hand.y += 0.1 * airS; hand.x += s * 0.1 * airS;     // en el aire los brazos se abren un poco
+          hand.y += 0.06 * airS; hand.x += s * 0.08 * airS;     // en el aire los brazos se abren un poco
+          hand.z -= 0.12 * midA + 0.16 * preL + 0.2 * popS + 0.12 * rampS + 0.14 * lc; hand.x += s * 0.1 * preL; hand.y += 0.05 * preL + 0.14 * popS - 0.05 * rampS - 0.1 * lc;   // adelante: equilibrio
+          if (Math.abs(spinS) > 0.01) t1.copy(hand).sub(restM.Chest).applyAxisAngle(Y, -0.75 * spinS).add(restM.Chest), hand.copy(t1);   // los brazos envuelven el giro
+          if (flipS > 0.01) hand.lerp(t1.copy(footT[S]).add(t2.set(-s * 0.06, 0.4, -0.12)), flipS * 0.85 * (1 - grabS));   // mortal: manos a las canillas
+          if (flail > 0.01) { hand.y += flail * (0.28 + 0.14 * Math.sin(flutterT * 13 + s)); hand.x += s * 0.26 * flail; hand.z += Math.sin(flutterT * 11 + s * 2) * 0.2 * flail; }
           if (grabS > 0.01) { const gk = st.grabK || 'mute', tg = v();   // agarres: mute = mano izquierda a la punta del esquí derecho, nose = mano derecha a su punta, tail = mano izquierda a su cola
             if (gk === 'mute' && s < 0) tg.copy(footT.L).add(v().set(-0.02, 0, -0.12)); else if (gk === 'nose' && s > 0) tg.copy(footT.L).add(v().set(0, 0.02, -0.4)); else if (gk === 'tail' && s < 0) tg.copy(footT.R).add(v().set(0, 0.02, 0.34)); else tg.set(0, 0, 0);
             if (tg.lengthSq() > 0) hand.lerp(tg, grabS); else { hand.x += s * 0.22 * grabS; hand.y += 0.14 * grabS; } }
           ik(b['UpperArm' + S], b['Forearm' + S], b['Hand' + S], toWorld(hand), modelDir(v().set(s, -0.2, 0.6)), ARM[S][0], ARM[S][1]);
           // el bastón se inclina con la mano: punta adelante al clavar, hacia atrás en posición de huevo, abajo al empujar
-          setModelQ(b['Hand' + S], qa.setFromAxisAngle(X, 0.55 * plant - 0.2 * st.speedK - tuckS * 0.45 + W.start * 0.6 * pushC - pushUp * 0.5).multiply(restMQ['Hand' + S]));
+          setModelQ(b['Hand' + S], qa.setFromAxisAngle(X, 0.55 * plant - 0.2 * st.speedK - tuckS * 0.45 + W.start * 0.6 * pushC - pushUp * 0.5 - 0.45 * airS - 0.3 * rampS).multiply(restMQ['Hand' + S]));
         }
         // bufanda y otras piezas sueltas: ondean con la velocidad y se agitan al caer
         const flaps = model.userData.flaps;
@@ -8094,8 +8115,10 @@
       const l = DOM.kmap.get((kz + b) * 100003 + kx + a); if (!l) continue;
       for (const k of l) {
         const dx = x - k.x, dz = z - k.z, s = dx * k.ux + dz * k.uz, t = -dx * k.uz + dz * k.ux;
-        if (s < -k.L || s > 6 || Math.abs(t) > k.w) continue;
-        h += k.h * (1 - smr(k.w * 0.55, k.w, Math.abs(t))) * (s < 0 ? sm01((s + k.L) / k.L) : 1 - smr(0, 5, s));
+        if (s < -k.L || s > k.T + k.D || Math.abs(t) > k.w) continue;
+        // transición curva (la pendiente crece hasta el labio: sale con ángulo de verdad), mesa plana de largo T y bajada de aterrizaje D (más empinada que la ladera)
+        const u = (s + k.L) / k.L;
+        h += k.h * (1 - smr(k.w * 0.55, k.w, Math.abs(t))) * (s < 0 ? u * u : s <= k.T ? 1 : 1 - sm01((s - k.T) / k.D));
       }
     }
     return h;
@@ -8147,6 +8170,48 @@
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
   // sombra de contacto con la forma de la planta: se rasterizan los triángulos bajos del modelo y se difuminan (una textura por tipo de estación)
   const FOOT = {};
+  // sombras de contacto de estaciones y talleres: todas en UNA malla con sus texturas juntas en un atlas (antes ~40-60 llamadas de dibujo, una por edificio)
+  // carteles de texto del dominio: sus lienzos se pegan en atlas de 2048 y cada atlas es UNA malla de instancias que mira a la cámara (como un sprite).
+  // Cada cartel sigue siendo un objeto con .visible/.position (los cruces y la distancia lo encienden o apagan); signTick arma la lista visible.
+  function signAtlas() {
+    const S = DOM.signs || []; if (!S.length) return; const AW = 2048, P = 4, atl = []; let cur = null;
+    for (const sp of S) { const im = sp.userData.img;
+      if (!cur || (cur.x + im.width + P > AW && cur.y + cur.rowH + P + im.height > AW)) { cur = { x: 0, y: 0, rowH: 0, items: [] }; atl.push(cur); }
+      if (cur.x + im.width + P > AW) { cur.x = 0; cur.y += cur.rowH + P; cur.rowH = 0; }
+      cur.items.push([sp, cur.x, cur.y]); cur.x += im.width + P; cur.rowH = Math.max(cur.rowH, im.height); }
+    const geo = new THREE.PlaneGeometry(1, 1); DOM.signIm = [];
+    for (const A of atl) {
+      const AH = THREE.MathUtils.ceilPowerOfTwo(A.y + A.rowH), cv = document.createElement('canvas'); cv.width = AW; cv.height = AH; const cx = cv.getContext('2d');
+      for (const [sp, ox, oy] of A.items) { const im = sp.userData.img; cx.drawImage(im, ox, oy); sp.userData.uvr = [ox / AW, 1 - (oy + im.height) / AH, im.width / AW, im.height / AH]; sp.userData.img = null; }
+      const tex = new THREE.CanvasTexture(cv); tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      const m = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, fog: true });
+      m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute vec4 uvr;\nvoid main() {').replace('#include <uv_vertex>', 'vUv = uv * uvr.zw + uvr.xy;')
+        .replace('#include <project_vertex>', 'vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);\nmvPosition.xy += transformed.xy * vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));\ngl_Position = projectionMatrix * mvPosition;'); };
+      m.customProgramCacheKey = () => 'signAtlas';
+      const n = A.items.length, im = new THREE.InstancedMesh(geo.clone(), m, n), uvr = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); uvr.setUsage(THREE.DynamicDrawUsage);
+      im.geometry.setAttribute('uvr', uvr); im.frustumCulled = false; im.count = 0; DOM.group.add(im); DOM.signIm.push({ im, uvr, list: A.items.map(q => q[0]) });
+    }
+  }
+  const sgM = new THREE.Matrix4();
+  function signTick() {
+    if (!DOM.signIm) return;
+    for (const G of DOM.signIm) { let n = 0; for (const sp of G.list) { if (!sp.visible) continue; sgM.makeScale(sp.scale.x, sp.scale.y, 1).setPosition(sp.position); G.im.setMatrixAt(n, sgM); const u = sp.userData.uvr; G.uvr.setXYZW(n, u[0], u[1], u[2], u[3]); n++; }
+      G.im.count = n; G.im.instanceMatrix.needsUpdate = true; G.uvr.needsUpdate = true; }
+  }
+  function mergeFoots() {
+    const L = DOM.foots || []; DOM.foots = null; if (!L.length) return;
+    const ims = [...new Set(L.map(m => m.material.map.image))], AW = 2048, P = 2, pos = new Map(); let x = 0, y = 0, rowH = 0;
+    for (const im of ims) { if (x + im.width + P > AW) { x = 0; y += rowH + P; rowH = 0; } pos.set(im, [x, y]); x += im.width + P; rowH = Math.max(rowH, im.height); }
+    const AH = THREE.MathUtils.ceilPowerOfTwo(y + rowH), cv = document.createElement('canvas'); cv.width = AW; cv.height = AH; const cx = cv.getContext('2d');
+    for (const [im, [ox, oy]] of pos) cx.drawImage(im, ox, oy);
+    const tex = new THREE.CanvasTexture(cv), gs = [];
+    for (const m of L) { const im = m.material.map.image, [ox, oy] = pos.get(im), g = m.geometry.clone(), uv = g.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, (ox + uv.getX(i) * im.width) / AW, 1 - (oy + (1 - uv.getY(i)) * im.height) / AH);
+      m.updateMatrix(); g.applyMatrix4(m.matrix); gs.push(g); }
+    const mat = L[0].material.clone(); mat.map = tex; mat.needsUpdate = true;
+    const mesh = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(gs), mat); mesh.renderOrder = 1; mesh.frustumCulled = false;
+    DOM.group.add(mesh); DOM.mats.push({ o: mesh, styl: mat });
+  }
   function contactShadow(grp, yaw, grow, key) {
     const r0 = grp.rotation.y; grp.rotation.y = 0; grp.updateMatrixWorld(true);
     let f = key && FOOT[key];
@@ -8772,20 +8837,36 @@
     // ---- saltos: en el parque (junto a La Candonga) y fuera de pista, en laderas de pendiente media con sitio para aterrizar
     {
       let sd = 313; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
-      const addK = (x, z, ux, uz, h, L, w) => { const k = { x, z, ux, uz, h, L, w }; DOM.kick.push(k); const key = Math.floor(z / 32) * 100003 + Math.floor(x / 32); if (!DOM.kmap.has(key)) DOM.kmap.set(key, []); DOM.kmap.get(key).push(k); };
+      // h: alto del labio; ang: ángulo de la rampa sobre la ladera (la transición mide 2h/tan(ang)); T: mesa; D: bajada de aterrizaje (1,5·h/D = pendiente extra máxima)
+      const addK = (x, z, ux, uz, h, ang, w, T, D) => { const k = { x, z, ux, uz, h, L: 2 * h / Math.tan(ang), w, T, D, ang }; DOM.kick.push(k); const key = Math.floor(z / 32) * 100003 + Math.floor(x / 32); if (!DOM.kmap.has(key)) DOM.kmap.set(key, []); DOM.kmap.get(key).push(k); };
       const slopeG = (x, z) => { const k = dCell(x, z); if (k < 1) return null; const gx = (H[k + 1] - H[k - 1]) / (2 * DCELL), gz = (H[k + nx] - H[k - nx]) / (2 * DCELL); return { s: Math.hypot(gx, gz), ux: -gx, uz: -gz }; };
       const cand = lifts.find(L => /Candonga/.test(L.l.n)) || lifts[0];
       // snowpark junto a La Candonga: seis saltos de tamaño creciente en las laderas más suaves (14–30 % de pendiente) alrededor del andarivel, tirando hacia abajo
       if (cand) { const cx0 = (cand.T[0][0] + cand.T[cand.T.length - 1][0]) / 2, cz0 = (cand.T[0][1] + cand.T[cand.T.length - 1][1]) / 2; let np = 0; DOM.park = { x: cx0, z: cz0, r: 360 };   // la zona del snowpark está pisada (nieve compactada)
+        // Línea Candonga: los saltos van en fila sobre la pista Snow Park (cima de La Candonga → su base), de menor a mayor con alguno más chico entre medio
+        const spR = runs.find(q => q.n === 'Snow Park');
+        if (spR && spR.N > 40) {
+          const cum = [0]; for (let i = 1; i <= spR.N; i++) cum.push(cum[i - 1] + Math.hypot(spR.xs[i] - spR.xs[i - 1], spR.zs[i] - spR.zs[i - 1]));
+          const tot = cum[spR.N], SZ = [1.0, 1.3, 1.6, 1.3, 1.9, 1.5, 2.2, 1.7, 2.5, 2.0, 2.8, 2.2], line = []; let sd_ = 60;
+          while (sd_ < tot - 50 && line.length < SZ.length) {
+            let i = 0; while (i < spR.N - 1 && cum[i + 1] < sd_) i++;
+            const j = Math.min(spR.N, i + 8), sl = (spR.ys[i] - spR.ys[j]) / Math.max(1, cum[j] - cum[i]), j2 = Math.min(spR.N, i + 12), str = spR.tx[i] * spR.tx[j2] + spR.tz[i] * spR.tz[j2];
+            if (sl < 0.07 || sl > 0.4 || str < 0.96) { sd_ += 8; continue; }   // solo en tramos rectos y con pendiente de parque
+            const h = SZ[line.length]; addK(spR.xs[i], spR.zs[i], spR.tx[i], spR.tz[i], h, (20 + h * 3) * Math.PI / 180, Math.max(4.5, Math.min(7.5, spR.hws[i] * 0.8)), 5 + 2.2 * h + 30 * Math.max(0, sl - 0.12), 5 * h + 22 * Math.max(0, sl - 0.12));   // más pendiente = se llega más rápido: mesa y bajada más largas
+            const k = DOM.kick[DOM.kick.length - 1]; k.line = line.length; line.push(k); sd_ += Math.max(52, k.L + k.T + k.D + 26);   // tras aterrizar, ~25 m para recuperar velocidad
+          }
+          let i0 = 0; while (i0 < spR.N - 1 && cum[i0 + 1] < 25) i0++;
+          if (line.length >= 3) DOM.line = { run: spR, kicks: line, x0: spR.xs[i0], z0: spR.zs[i0], ux: spR.tx[i0], uz: spR.tz[i0] }; np = 6;
+        }
         for (let tries = 0; tries < 8000 && np < 6; tries++) { const x = cx0 + (r() - 0.5) * 500, z = cz0 + (r() - 0.5) * 500, g = slopeG(x, z); if (!g || g.s < 0.14 || g.s > 0.3) continue;
-          if (DOM.kick.some(q => Math.hypot(q.x - x, q.z - z) < 42)) continue; const gl = Math.hypot(g.ux, g.uz) || 1; addK(x, z, g.ux / gl, g.uz / gl, 1.4 + np * 0.35, 10 + np * 0.8, 5 + (np % 2) * 2.5); np++; } }
+          if (DOM.kick.some(q => Math.hypot(q.x - x, q.z - z) < 50)) continue; const gl = Math.hypot(g.ux, g.uz) || 1; addK(x, z, g.ux / gl, g.uz / gl, 1.1 + np * 0.32, (21 + np * 1.6) * Math.PI / 180, 5 + (np % 2) * 2.5, 5 + 2.2 * (1.1 + np * 0.32), 5 * (1.1 + np * 0.32)); np++; } }
       const stationPts = lifts.flatMap(L => [L.T[0], L.T[L.T.length - 1]]);
       for (let tries = 0; tries < 20000 && DOM.kick.length < 70; tries++) {
         const x = gx0 + 120 + r() * (nx * DCELL - 240), z = gz0 + 120 + r() * (nz * DCELL - 240), g = slopeG(x, z); if (!g || g.s < 0.21 || g.s > 0.52) continue;
         const k = dCell(x, z); if (DG.bestR[k] >= 0) continue;
         if (stationPts.some(p => Math.hypot(p[0] - x, p[1] - z) < 90)) continue;
         if (DOM.kick.some(q => Math.hypot(q.x - x, q.z - z) < 90)) continue;
-        const gl = Math.hypot(g.ux, g.uz) || 1; addK(x, z, g.ux / gl, g.uz / gl, 1.6 + r() * 1.8, 9 + r() * 4, 4.5 + r() * 3);
+        const gl = Math.hypot(g.ux, g.uz) || 1; const hh = 1.6 + r() * 1.8; addK(x, z, g.ux / gl, g.uz / gl, hh, (16 + r() * 8) * Math.PI / 180, 4.5 + r() * 3, 0.6, 2.2 * hh);   // fuera de pista: cornisa sin mesa, se aterriza en la ladera
       }
     }
     await vnYield('real: saltos');
@@ -8891,7 +8972,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       for (const ru of runs) { if (!(ru.main || ru.conn || ru.d === 'connection')) continue;
         for (let i = 0; i <= ru.N; i++) { const tx = ru.tx[i], tz = ru.tz[i], w = Math.max(ru.hws[i], 6); near(ru.xs[i], ru.zs[i], w + 30, (dx, dz) => { const t = Math.max(-2.2, Math.min(2.2, dx * tx + dz * tz)); return Math.hypot(dx - t * tx, dz - t * tz) - w; }); } }
       for (const P of PLAT) DG.disc(P.x, P.z, P.r);
-      for (const k of DOM.kick) DG.disc(k.x, k.z, k.L + 5);
+      for (const k of DOM.kick) DG.disc(k.x + k.ux * (k.T + k.D - k.L) / 2, k.z + k.uz * (k.T + k.D - k.L) / 2, (k.L + k.T + k.D) / 2 + 5);
       if (DOM.park) DG.disc(DOM.park.x, DOM.park.z, DOM.park.r);
       for (const L of lifts) if (L.type === 'percha') for (let i = 1; i < L.T.length; i++) { const a = L.T[i - 1], b = L.T[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(l / 6)); for (let k = 0; k <= n; k++) DG.disc(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n, 5.5); }
       const rock = rockK.slice(); for (let k = 0; k < N; k++) rock[k] *= smr(4, 18, sdf[k]);   // junto a la pista, nieve: sin franja de tierra en el borde
@@ -8927,7 +9008,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     {
       const pos = [], idx = [], col = [], uvK = [], flags = []; let base = 0;
       for (const k of DOM.kick) {
-        const s0 = -k.L - 2, s1 = 8, nS = Math.round((s1 - s0) / 1), nT = Math.round(2 * (k.w + 2) / 1);
+        const s0 = Math.floor(-k.L - 2), s1 = Math.ceil(k.T + k.D + 3), nS = Math.round((s1 - s0) / 1), nT = Math.round(2 * (k.w + 2) / 1);
         for (let a = 0; a <= nS; a++) for (let b = 0; b <= nT; b++) { const s = s0 + a, t = -k.w - 2 + b, x = k.x + k.ux * s - k.uz * t, z = k.z + k.uz * s + k.ux * t; pos.push(x, dH(x, z) + (SNOWP.ok ? 0.12 : 0.06), z); uvK.push(x / 9 / pisteMaps.map.repeat.x, z / 9 / pisteMaps.map.repeat.y); const sh = 0.96 + 0.02 * Math.min(1, kickAt(x, z) / 1.5), kS = (1 - DOM.shadowG(x, z)) * 0.5, cool = 1 - 0.1 * kS; col.push(sh * (1 - 0.3 * kS), sh * (1 - 0.2 * kS), sh * cool + 0.04 * kS); }
         for (let a = 0; a < nS; a++) for (let b = 0; b < nT; b++) { const i0 = base + a * (nT + 1) + b, i1 = i0 + nT + 1; idx.push(i0, i0 + 1, i1, i1, i0 + 1, i1 + 1); }
         base += (nS + 1) * (nT + 1);
@@ -9280,10 +9361,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
           if (model) solid(pp.x, pp.z, 0, 0, { x: pp.x, z: pp.z, s: 0.22 / 1.1 }); }   // y el mástil de la rueda propia
         st.position.set(pp.x, y - 0.2, pp.z); st.rotation.y = yaw;
         st.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); mergeStatic(st); st.traverse(o => { if (o.isMesh) DOM.mats.push({ o, styl: o.material }); }); DOM.group.add(st); if (st.userData.v2) { st.updateMatrixWorld(true); stAll.push(st); }
-        { const cs = contactShadow(st, yaw, 1.0, type + big); DOM.group.add(cs); DOM.mats.push({ o: cs, styl: cs.material }); }
+        (DOM.foots || (DOM.foots = [])).push(contactShadow(st, yaw, 1.0, type + big));   // se juntan todas en una malla (mergeFoots)
       }
       if (L.shop) { const h = shopHouse(L.shop); h.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); mergeStatic(h); h.traverse(o => { if (o.isMesh) DOM.mats.push({ o, styl: o.material }); }); DOM.group.add(h);
-        { const cs = contactShadow(h, L.shop.yaw, 1.35); DOM.group.add(cs); DOM.mats.push({ o: cs, styl: cs.material }); }
+        (DOM.foots || (DOM.foots = [])).push(contactShadow(h, L.shop.yaw, 1.35));
         DOM.shopDoor = { x: L.shop.x + Math.sin(L.shop.yaw) * 5.5, z: L.shop.z + Math.cos(L.shop.yaw) * 5.5 }; }
       // vehículos: circuito cerrado u ∈ [0, 2·largo + 2π·gap): sube por un cable, media vuelta en la rueda de arriba, baja por el otro y media vuelta abajo
       const TURN = Math.PI * gap, PU = 2 * tot + 2 * TURN;
@@ -9316,6 +9397,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       for (let l = 0; l < LC; l++) { const L = DOM.lifts[l]; for (let l2 = 0; l2 < LC; l2++) { if (l2 === l) continue; const M = DOM.lifts[l2], d = Math.hypot(L.B0.x - M.A0.x, L.B0.z - M.A0.z); if (d < 260 && M.altA <= L.altB + 12) E[R + l].push({ to: R + l2, c: d / 5, x: M.A0.x, z: M.A0.z }); } }
       DOM.graph = { E, R, LC };
     }
+    mergeFoots();
     // ---- carteles: inicio de cada pista (dificultad, largo, desnivel), banderolas cada ~145 m, avisos de pendiente fuerte, cruces con flechas, estaciones
     const fm = n => Math.round(n).toLocaleString('es-CL'), pc = v => Math.round(v * 100) + ' %';
     const sprite = (lines, x, y, z, wM, style) => {
@@ -9324,7 +9406,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         let yy = 14; for (const ln of lines) { const lh = ln.big ? 58 : 42, cy = yy + lh / 2; let tx = 20;
           if (ln.d) { pistChip(c, ln.d, 40, cy, ln.big ? 21 : 15); tx = 78; } else if (ln.c) { c.fillStyle = ln.c; c.fillRect(20, cy - 11, 22, 22); c.strokeStyle = '#fff'; c.lineWidth = 2; c.strokeRect(20, cy - 11, 22, 22); tx = 54; }
           c.fillStyle = warn ? '#151515' : ln.h ? '#ffb03a' : ln.sub ? '#b6c4dc' : '#fff'; c.font = `${ln.h || ln.big ? 800 : 700} ${ln.big ? 40 : ln.sub ? 25 : 29}px ${FONT}`; c.textBaseline = 'middle'; c.fillText(ln.t, tx, cy, 500 - tx); yy += lh; } });
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, fog: true })); sp.scale.set(wM, wM * H0 / 512, 1); sp.position.set(x, y, z); DOM.group.add(sp); (DOM.sprites || (DOM.sprites = [])).push(sp); return sp;
+      const sp = new THREE.Object3D(); sp.scale.set(wM, wM * H0 / 512, 1); sp.position.set(x, y, z); sp.userData.img = tex.image; tex.dispose(); (DOM.signs || (DOM.signs = [])).push(sp); (DOM.sprites || (DOM.sprites = [])).push(sp); return sp;   // marcador: se dibuja junto con los demás carteles en signAtlas (antes un sprite = una llamada de dibujo)
     };
     const byName = {}; for (const ru of runs) if (ru.n && ru.main && (!byName[ru.n] || ru.N > byName[ru.n].N)) byName[ru.n] = ru;   // (señalización) solo pistas principales: los caminos y las fuera de pista no llevan cartel de pista
     // inicio de la pista: cartel grande con el color, la dificultad, el largo, el desnivel y la pendiente media
@@ -9383,6 +9465,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       for (const F of forks.slice(0, 70)) { const B = F.B, jj = Math.max(1, F.j - 14), side = F.items[0].lat >= 0 ? 1 : -1, off = B.hws[jj] + 3.2, x = B.xs[jj] - B.tz[jj] * side * off, z = B.zs[jj] + B.tx[jj] * side * off;
         const lines = [...F.items.map(q => ({ t: (q.lat > 4 ? '→ ' : q.lat < -4 ? '← ' : '↑ ') + q.A.n, d: q.A.d })), { t: '↑ ' + B.n, d: B.d }].sort((a, b) => (a.t[0] === '←' ? 0 : a.t[0] === '↑' ? 1 : 2) - (b.t[0] === '←' ? 0 : b.t[0] === '↑' ? 1 : 2));
         const sp = sprite(lines, x, dH(x, z) + 3.6, z, 7.5); sp.visible = false; DOM.forkSigns.push(sp); } }
+    signAtlas();
     DOM.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 70, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd400, transparent: true, opacity: 0.5, fog: false, side: THREE.DoubleSide, depthWrite: false }));
     DOM.beam.visible = false; DOM.group.add(DOM.beam);
     // ---- nieve blanca y con volumen: el terreno lejano sube lo mismo que la nieve virgen y usa el mismo color que la malla cercana (no se nota dónde acaba)
@@ -9514,7 +9597,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   const SAVE_KEY = 'skiSaveVN1';
   const domImportant = () => DOM._imp || (DOM._imp = DOM.runs.filter(r => r.n && !r.minor && !r.free && !r.conn && r.d !== 'connection' && r.N > 20));
   const domImpNames = () => DOM._impN || (DOM._impN = [...new Set(domImportant().map(r => r.n))]);
-  const domRec = () => DOM.rec || (DOM.rec = { trick: 0, jump: 0, vmax: 0 });
+  const domRec = () => DOM.rec || (DOM.rec = { trick: 0, jump: 0, vmax: 0, line: 0 });
   function domSaveValid(j) {
     if (!j || typeof j !== 'object' || j.v !== 1 || !DG) return false;
     if (!j.rec || typeof j.rec !== 'object') return false;
@@ -9535,7 +9618,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       let j = null; try { j = JSON.parse(raw); } catch (e) {}
       if (!domSaveValid(j)) { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} console.warn('guardado inválido: se descarta'); return; }
       const n = v => (Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
-      DOM.rec = { trick: n(j.rec.trick), jump: n(j.rec.jump), vmax: n(j.rec.vmax) };
+      DOM.rec = { trick: n(j.rec.trick), jump: n(j.rec.jump), vmax: n(j.rec.vmax), line: n(j.rec.line) };
       if (!j.fresh) { const names = new Set(domImpNames()); DOM.done = new Set(j.done.filter(q => names.has(q))); DOM.cp = new Set(j.cp); DOM.cpLast = j.cpLast == null ? null : j.cpLast; DOM.sv = { j, resume: true }; }
     } catch (e) { DOM.sv = null; }
   }
@@ -9670,6 +9753,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     if (DOM.bboards && (DOM.spI || 0) === 0) { const cx = camera.position.x, cz = camera.position.z;   // banderolas: cada 0,5 s se dejan solo las cercanas (mismo criterio que los sprites)
       for (const B of DOM.bboards) { let n = 0; for (const [x, y, z, w, h] of B.pts) { const dx = x - cx, dz = z - cz, lim = Math.min(900, w * 110); if (dx * dx + dz * dz < lim * lim) { bbM.makeScale(w, h, 1).setPosition(x, y, z); B.im.setMatrixAt(n++, bbM); } }
         B.im.count = n; B.im.instanceMatrix.needsUpdate = true; } }
+    signTick();
     const arr = DOM.sprites; if (!arr || !arr.length) return;
     const nb = Math.ceil(arr.length / 4), i0 = ((DOM.spI = ((DOM.spI || 0) + 1) % 4)) * nb, i1 = Math.min(arr.length, i0 + nb), cx = camera.position.x, cz = camera.position.z;
     for (let i = i0; i < i1; i++) { const q = arr[i], dx = q.position.x - cx, dz = q.position.z - cz; const lim = Math.min(900, q.scale.x * 110); q.visible = dx * dx + dz * dz < lim * lim; }   // según su tamaño: una banderola de 3,7 m se apaga a ~400 m (ahí mide ~15 píxeles), un cartel de 9 m a 900 m
@@ -10109,13 +10193,50 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   const trEl = { now: $('trickNow'), res: $('trickRes'), sc: $('trickScore') }; let trT = 0, trLast = '';
   const GRAB_N = { mute: 'Mute', tail: 'Tail', nose: 'Nose' };
   function trickRes(a, b, cls) { trEl.res.innerHTML = `<b>${a}</b>${b ? '<span>' + b + '</span>' : ''}`; trEl.res.className = 'show ' + (cls || ''); clearTimeout(trT); trT = setTimeout(() => { trEl.res.className = ''; }, 2800); }
-  function trickStart(p) { p.spin = 0; p.airT = 0; p.flip = 0; p.spinV = 0; p.flipV = 0; p.grab = 0; p.grabT = 0; p.grabKinds = {}; p.grabK = ''; p.maxSpin = 0; p.maxFlip = 0; if (SND.ctx && p.v > 9) SND.whoosh(); }
+  function trickStart(p) { p.spin = 0; p.airT = 0; p.flip = 0; p.spinV = 0; p.flipV = 0; p.grab = 0; p.grabT = 0; p.grabKinds = {}; p.grabK = ''; p.maxSpin = 0; p.maxFlip = 0; p.popQ = 0; p.popLate = 0; p.tLand = 9; if (SND.ctx && p.v > 9) SND.whoosh(); }
+  // en la transición de un salto, yendo hacia el labio: { k, s } (s < 0 = metros que faltan)
+  function kickRamp(p) {
+    if (p.v < 4 || !DOM.kmap.size) return null;
+    const kx = Math.floor(p.x / 32), kz = Math.floor(p.z / 32), dx = Math.sin(p.h), dz = -Math.cos(p.h);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const l = DOM.kmap.get((kz + b) * 100003 + kx + a); if (!l) continue;
+      for (const k of l) { const s = (p.x - k.x) * k.ux + (p.z - k.z) * k.uz, t = -(p.x - k.x) * k.uz + (p.z - k.z) * k.ux;
+        if (s >= -k.L - 4 && s < 0 && Math.abs(t) < k.w * 0.85 && dx * k.ux + dz * k.uz > 0.5) return { k, s }; } }
+    return null;
+  }
+  // Línea Candonga: pasar por la salida (arriba de la pista Snow Park) empieza la bajada; se suman los puntos de cada salto de la línea
+  function domLine(p) {
+    const Ln = DOM.line; if (!Ln) return;
+    const lr = DOM.lr, fx = Math.sin(p.h), fz = -Math.cos(p.h);
+    if (!lr) {
+      if (p.fallT <= 0 && p.v > 2 && Math.hypot(p.x - Ln.x0, p.z - Ln.z0) < 16 && fx * Ln.ux + fz * Ln.uz > 0.3 && !(DOM.lrCool > performance.now())) {
+        DOM.lr = { pts: 0, hit: new Set(), x: p.x, z: p.z }; const best = domRec().line || 0;
+        domHint(`Línea Candonga · ${Ln.kicks.length} saltos · Espacio en el labio = pop${best ? ' · récord ' + best.toLocaleString('es-CL') : ''}`, 5);
+      }
+      return;
+    }
+    if (p.air && p.kick && p.kick.line != null) lr.hit.add(p.kick.line);
+    const last = Ln.kicks[Ln.kicks.length - 1], sL = (p.x - last.x) * last.ux + (p.z - last.z) * last.uz, jumpT = Math.hypot(p.x - lr.x, p.z - lr.z) > 40;
+    let near = 1e9; for (const k of Ln.kicks) near = Math.min(near, Math.hypot(p.x - k.x, p.z - k.z)); lr.x = p.x; lr.z = p.z;
+    const done = !p.air && sL > last.T + last.D + 25, lost = near > 140 || jumpT;
+    if (done || lost) {
+      const rec = domRec(), nb = done && lr.pts > (rec.line || 0); if (nb) rec.line = lr.pts; DOM.lr = null; DOM.lrCool = performance.now() + 4000;
+      if (!jumpT) trickRes('LÍNEA CANDONGA · ' + lr.hit.size + '/' + Ln.kicks.length + ' saltos', '+' + lr.pts.toLocaleString('es-CL') + ' puntos' + (nb ? ' · ¡RÉCORD!' : done ? '' : ' · te saliste de la línea'), done ? '' : 'bad');
+      domSave();
+    }
+  }
+  // pop: estirarse justo en el labio suma altura (más si venías cargando; q = qué tan a tiempo, 0..1)
+  function domPop(p, jc, q) { const add = (PH.POP_V + PH.POP_CH * Math.min(1, jc / 0.5)) * q; p.vy += add; p.popQ = q; p.popT = 0.3; if (SND.ctx) SND.whoosh(); }
+  // puntos de un salto (también la cuenta en vivo en el aire): giros en medias vueltas, mortales enteros, agarre, tiempo, distancia y altura
+  function trickPts(p, ks, kf, grabS, dist) { return Math.abs(ks) * 90 + Math.abs(kf) * 380 + (grabS >= 0.3 ? 80 + 50 * Math.min(2, grabS) : 0) + Math.round(p.airT * 40 + dist * 2 + (p.maxA || 0) * 20); }
   function trickLive(p) {   // texto en vivo mientras estás en el aire, y los puntos acumulados
     let t = '';
     if (p.air) { const fl = Math.abs(p.flip) / (2 * Math.PI), sd = Math.round(Math.abs(p.spin) * 180 / Math.PI / 10) * 10, gk = p.grab > 0.5 ? GRAB_N[p.grabK] : '', parts = [];
-      if (fl >= 0.35) parts.push((p.flip > 0 ? 'Frontflip' : 'Backflip') + (fl >= 1.4 ? ' x' + Math.round(fl) : '')); if (sd >= 90) parts.push(sd + '°'); if (gk) parts.push(gk); t = parts.join(' · '); }
+      if (fl >= 0.35) parts.push((p.flip > 0 ? 'Frontflip' : 'Backflip') + (fl >= 1.4 ? ' x' + Math.round(fl) : '')); if (sd >= 90) parts.push(sd + '°'); if (gk) parts.push(gk); if (p.popQ > 0 && p.airT < 0.6) parts.unshift('POP');
+      if (p.airT > 0.3) { const gE = Object.values(p.grabKinds || {}).reduce((m, x) => Math.max(m, x), 0), pts = trickPts(p, Math.trunc(p.spin / Math.PI), Math.trunc((p.flip || 0) / (2 * Math.PI)), gE, Math.hypot(p.x - p.jx, p.z - p.jz));
+        parts.push('+' + (Math.round(pts / 10) * 10).toLocaleString('es-CL')); }
+      t = parts.join(' · '); }
     if (t !== trLast) { trLast = t; trEl.now.textContent = t; }
-    const sc = p.trickScore ? 'Trucos ' + p.trickScore.toLocaleString('es-CL') + (p.combo > 1 && p.comboT > 0 ? ' · combo x' + p.combo : '') : ''; if (sc !== trEl.sc.textContent) trEl.sc.textContent = sc;
+    const sc = (p.trickScore ? 'Trucos ' + p.trickScore.toLocaleString('es-CL') + (p.combo > 1 && p.comboT > 0 ? ' · combo x' + p.combo : '') : '') + (DOM.lr ? ' · Línea Candonga ' + DOM.lr.hit.size + '/' + DOM.line.kicks.length + ' · ' + DOM.lr.pts.toLocaleString('es-CL') : ''); if (sc !== trEl.sc.textContent) trEl.sc.textContent = sc;
   }
   function domSurface(p, onP, k) {
     if (onP) return { kind: 'groomed', depth: 0 };
@@ -10182,6 +10303,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     TOUCH_T: 0.12,           // s seguidos tocándose antes de caer
     WARN: 0.19,              // m: aviso (barra) cuando se acercan
     SAFE: 1.5, FALL_V: 0.35, // gracia tras respawn/landing y velocidad que queda al caer
+    // ----- saltos -----
+    PARK_DRAG: 14,           // arrastre en el snowpark y sobre los saltos (en pista ~17-36): se llega a las rampas a 35-50 km/h
+    OLLIE_V0: 2.4, OLLIE_VK: 0.05, OLLIE_MAX: 3.6, OLLIE_CH: 1.7,   // salto en llano: ~0,4 m con un toque, ~1,2 m cargado (antes hasta ~5 m)
+    POP_V: 0.6, POP_CH: 1.6, POP_WIN: 0.3, POP_LATE: 0.15,         // pop en el labio: suelta Espacio en los 0,3 s antes del labio (o hasta 0,15 s después)
     dbg: { along: null, surf: null, depth: 0, d: null, conn: null }   // ganchos de prueba (null = normal)
   };
   const XP = PH;   // compatibilidad con pruebas antiguas (window.__ski.XP)
@@ -10239,7 +10364,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     dt = Math.min(dt, 0.05);
     const time = performance.now() / 1000, K = c => !!keys[c], p = DOM.p;
     if (DOM.hitStop > 0) { DOM.hitStop -= dt; if (!(p && p.jumpReq > 0)) dt *= 0.08; }   /* pausa breve en los impactos (hit-stop) */
-    if (p) { if (p.jumpBuf > 0) p.jumpBuf -= dt; if (p.squash > 0) p.squash = Math.max(0, p.squash - dt * 3.2); }
+    if (p) { if (p.jumpBuf > 0) p.jumpBuf -= dt; if (p.squash > 0) p.squash = Math.max(0, p.squash - dt * 3.2); if (p.popT > 0) p.popT -= dt; }
     DOM.tipT = (DOM.tipT || 0) + dt;
     for (const L of DOM.lifts) L.clock += dt * L.rate;
     domLifts(time, camera.position); domSprites(dt); updateFlakes(dt); updateSpray(dt); WIND.t.value = time;
@@ -10262,7 +10387,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       else if (!T_.m && DOM.tipT > 30 && domHintT <= 0 && !DOM.ride) { T_.m = 1; domHint('Pulsa M para abrir el mapa y elegir un destino', 7); }
       else if (!T_.j && DOM.tipT > 55 && p.v > 10 && domHintT <= 0) { T_.j = 1; domHint('Espacio: saltar (mantén para más altura) · en el aire A/D giran y ↑/↓ dan mortal', 8); } }
     // ---- tipo de nieve bajo los esquís
-    const kc = dCell(p.x, p.z), nr = domNearRun(p.x, p.z), inPark = DOM.park && Math.hypot(p.x - DOM.park.x, p.z - DOM.park.z) < DOM.park.r, DB = PH.dbg, onP = DB.surf ? DB.surf === 'groomed' : (nr && nr.on && (!SNOWP.ok || dSdf(p.x, p.z) < 0.4 || !nr.run.main)) || inPark || kickAt(p.x, p.z) > 0.04, sf = DB.surf ? { kind: DB.surf, depth: DB.depth || 0 } : domSurface(p, onP, kc), pw = sf.kind === 'powder' ? sf.depth : 0; p.surf = sf.kind;
+    const kk0 = kickAt(p.x, p.z), kc = dCell(p.x, p.z), nr = domNearRun(p.x, p.z), inPark = (DOM.park && Math.hypot(p.x - DOM.park.x, p.z - DOM.park.z) < DOM.park.r) || !!(nr && nr.on && nr.run && nr.run.n === 'Snow Park'), DB = PH.dbg, onP = DB.surf ? DB.surf === 'groomed' : (nr && nr.on && (!SNOWP.ok || dSdf(p.x, p.z) < 0.4 || !nr.run.main)) || inPark || kk0 > 0.04, sf = DB.surf ? { kind: DB.surf, depth: DB.depth || 0 } : domSurface(p, onP, kc), pw = sf.kind === 'powder' ? sf.depth : 0; p.surf = sf.kind;
     domTrack(dt, p, nr);
     const steer = ctl ? (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0) : 0, steerSki = ctl ? (K('ArrowRight') ? 1 : 0) - (K('ArrowLeft') ? 1 : 0) : 0;
     p.wedge = app(p.wedge, ctl && DIFF !== 'real' && (K('KeyE') || K('KeyC')) ? 1 : 0, 8); p.skid = app(p.skid, ctl && K('KeyS') ? 1 : 0, 5); p.tuck = app(p.tuck, (ctl || air) && K('KeyW') ? 1 : 0, 3);
@@ -10283,6 +10408,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     if (p.comboT > 0) { p.comboT -= dt; if (p.comboT <= 0) p.combo = 0; }
     p.sw = app(p.sw || 0, 0, 5.5); p.flipR = app(p.flipR || 0, 0, 9);
     if (p.jumpReq > 0) p.jumpReq -= dt;
+    if (p.popArm > 0) p.popArm -= dt;
+    const ramp = !air && p.fallT <= 0 ? kickRamp(p) : null; p.ramp = ramp ? clamp(1 + ramp.s / (ramp.k.L + 4), 0, 1) : 0;   // 0..1 a medida que te acercas al labio (la animación se agacha)
+    if (ramp && p.jumpReq > 0) { p.popArm = PH.POP_WIN; p.popJc = p.jc || 0; p.jumpReq = 0; p.jc = 0; }
     // ---- terreno bajo cada esquí: punta, centro y cola, y los dos cantos (los esquís siguen el relieve y flotan sobre la nieve)
     const dx = Math.sin(p.h), dz = -Math.cos(p.h), cxh = Math.cos(p.h), czh = Math.sin(p.h);
     const hC = dH(p.x, p.z), hT = dH(p.x + dx * 0.95, p.z + dz * 0.95), hB = dH(p.x - dx * 0.95, p.z - dz * 0.95), hR = dH(p.x + cxh * 0.25, p.z + czh * 0.25), hL = dH(p.x - cxh * 0.25, p.z - czh * 0.25);
@@ -10292,7 +10420,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     if (!air) {
       const go = K('KeyW') || K('ArrowUp'), gm = 1 + PH.G_TUCK * p.tuck, conn = DB.conn != null ? DB.conn : !!(nr && nr.conn), off = sf.kind !== 'groomed' && !conn;   // gravedad completa (agachado un poco más); la superficie NO cambia fricción, arrastre ni gravedad
       const poling = ctl && go && along < PH.POLE_ALONG && p.v < PH.POLE_V && p.skid < 0.2;
-      let a = GRAV * gm * along / Math.sqrt(1 + along * along) - GRAV * PH.FR * Math.min(1, p.v / 0.6) - (p.tuck > 0.5 ? PH.DRAG_TUCK : PH.DRAG_UP) * LEN_DRAG() * (DRAGK[DB.d || (nr && nr.run && nr.run.d) || 'freeride'] || 22) * p.v * p.v
+      let a = GRAV * gm * along / Math.sqrt(1 + along * along) - GRAV * PH.FR * Math.min(1, p.v / 0.6) - (p.tuck > 0.5 ? PH.DRAG_TUCK : PH.DRAG_UP) * LEN_DRAG() * ((inPark || kk0 > 0.04) && !DB.d ? PH.PARK_DRAG : DRAGK[DB.d || (nr && nr.run && nr.run.d) || 'freeride'] || 22) * p.v * p.v
         - p.skid * 6 * Math.min(1, p.v / 3) - p.wedge * (PH.WEDGE_B * Math.max(0, p.v - 7.5) + PH.WEDGE_TURN * Math.abs(p.lean + p.pivot * 0.5) * p.v);
       if (poling) a += PH.POLE_A * (1 - p.v / PH.POLE_V);   // bastones: en plano y en subida (más empuje que antes)
       p.effort = app(p.effort || 0, poling ? smr(PH.UP_EFFORT0, PH.UP_EFFORT1, -along) : 0, 3);   // esfuerzo de subida (0..1): la cámara/animación lo usan para que se sienta lento y trabajoso
@@ -10310,7 +10438,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       p.sink = (p.sink || 0) + Math.max(-0.5 * dt, Math.min(0.5 * dt, p.sinkT * (SNOWP.ok ? Math.max(0, 1 - dV(p.x, p.z) / SNOWP.VH) : 1) - (p.sink || 0)));   // con nieve de verdad el hundimiento lo da su altura (p.lift)
     } else { p.v = Math.max(0, p.v - 0.0004 * p.v * p.v * dt); p.sink = Math.max(0, (p.sink || 0) - dt); }
     // ---- saltar con Espacio
-    if (!air && p.jumpReq > 0 && p.fallT <= 0) { p.vy = Math.max(p.vy, -1) + Math.min(7.2, 3.4 + 0.12 * p.v) + (p.jc || 0) * 4.5; p.jc = 0; p.air = true; trickStart(p); p.jx = p.x; p.jz = p.z; p.jy = p.yy; p.maxY = p.yy; p.maxA = 0; p.jumpReq = 0; p.v *= 0.97; }
+    if (!air && p.jumpReq > 0 && p.fallT <= 0) { p.vy = Math.max(p.vy, -1) + Math.min(PH.OLLIE_MAX, PH.OLLIE_V0 + PH.OLLIE_VK * p.v) + (p.jc || 0) * PH.OLLIE_CH; p.jc = 0; p.air = true; trickStart(p); p.popT = 0.25; p.kick = null; p.jx = p.x; p.jz = p.z; p.jy = p.yy; p.maxY = p.yy; p.maxA = 0; p.jumpReq = 0; p.v *= 0.97; }
     const g = DG, mxX = g.x0 + (g.nx - 3) * DCELL, mxZ = g.z0 + (g.nz - 3) * DCELL, ox = p.x, oz = p.z;
     { const nx_ = p.x + Math.sin(p.h) * p.v * dt, nz_ = p.z - Math.cos(p.h) * p.v * dt;
       p.x = Math.max(g.x0 + 2 * DCELL, Math.min(mxX, nx_)); p.z = Math.max(g.z0 + 2 * DCELL, Math.min(mxZ, nz_));
@@ -10327,6 +10455,12 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const ground = dH(p.x, p.z);
     if (p.air) {   // p.air (no la copia "air" del inicio del fotograma): así el salto de Espacio, que activa p.air en este mismo fotograma, no pierde el impulso
       p.vy -= GRAV * dt; p.yy += p.vy * dt; p.airT += dt; p.maxY = Math.max(p.maxY, p.yy); p.maxA = Math.max(p.maxA, p.yy - ground);
+      if (p.popLate > 0) { p.popLate -= dt; if (!K('Space')) { domPop(p, p.popJc || 0, 0.6); p.popLate = 0; } }
+      { let tl = 0.3; for (let it = 0; it < 4; it++) { const gx_ = p.x + dx * p.v * tl, gz_ = p.z + dz * p.v * tl, hh = p.yy - dH(gx_, gz_); tl = Math.max(0, (p.vy + Math.sqrt(Math.max(0, p.vy * p.vy + 2 * GRAV * hh))) / GRAV); }
+        p.tLand = tl; const lx = p.x + dx * p.v * tl, lz = p.z + dz * p.v * tl, aL = -(dH(lx + dx * 0.9, lz + dz * 0.9) - dH(lx - dx * 0.9, lz - dz * 0.9)) / 1.8;
+        // inclinación en el aire: sale con el ángulo del labio, se nivela y, al acercarse al suelo, se pone paralelo a la nieve donde va a caer
+        const w = clamp(1 - (tl - 0.15) / 0.5, 0, 1), tgt = (1 - w) * -Math.atan(p.vy / Math.max(4, p.v)) * 0.35 + w * -Math.atan(aL);
+        p.apit = (p.apit == null ? tgt : p.apit) + (tgt - (p.apit || 0)) * (1 - Math.exp(-dt * (2.5 + 6 * w))); }
       // giro con A/D, mortales con ↑ (adelante) y ↓ (atrás), agarres con W (mute), S (tail) y Q (nose); todo se acelera y frena con suavidad
       const hAbove = p.yy - ground, sdir = (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0), fdir = (K('ArrowUp') ? 1 : 0) - (K('ArrowDown') && !(DIFF === 'real' && p.xDn) ? 1 : 0);
       if (!K('ArrowDown')) p.xDn = false;   /* Experta: si ↓ venía pulsada al despegar (cuerpo), no cuenta como mortal hasta soltarla */
@@ -10342,7 +10476,11 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         const hard = nImp > 11.5 * (p.tuck > 0.5 ? 1.25 : 1) * (sf.kind === 'powder' ? 1.35 : 1), bad = err > 0.8 || (cross > 0.8 && Math.hypot(gx, gz) > 0.14 && p.v > 10 && ks === 0);
         const dist = Math.hypot(p.x - p.jx, p.z - p.jz), hgtJ = p.maxA, vtY = p.vy + nImp * n.y, tricky = ks !== 0 || kf !== 0;
         const spinR = p.spin - PI2 * Math.round(p.spin / PI2), flipRr = (p.flip || 0) - kf * PI2;
-        p.air = false; p.yy = ground; p.vy = Math.max(-30, Math.min(8, vtY)); p.landK = Math.min(1, nImp / 14);
+        p.air = false; p.yy = ground; p.vy = Math.max(-30, Math.min(8, vtY)); p.landK = Math.min(1, nImp / 14); p.landHit = Math.min(1.3, nImp / 10);
+        { const tx_ = Vx + nImp * n.x, ty_ = p.vy, tz_ = Vz + nImp * n.z; p.v = Math.hypot(tx_, ty_, tz_); }   // en la bajada del salto conservas la rapidez; al plano la pierdes
+        let zone = '';
+        if (p.kick) { const k = p.kick, s_ = (p.x - k.x) * k.ux + (p.z - k.z) * k.uz, t_ = -(p.x - k.x) * k.uz + (p.z - k.z) * k.ux;
+          if (Math.abs(t_) < k.w + 1 && k.T > 1) zone = s_ < k.T - 0.5 ? 'mesa' : s_ <= k.T + k.D + 1.5 ? 'dulce' : nImp > 6 ? 'plano' : ''; }
         if (SND.ctx) SND.land(Math.min(1, nImp / 12));
         { const ik = Math.min(1, nImp / 14); DOM.trauma = Math.max(DOM.trauma || 0, 0.12 + 0.55 * ik + (hard || bad ? 0.3 : 0)); DOM.hitStop = hard || bad ? 0.1 : nImp > 7 ? 0.04 : 0; p.squash = Math.max(p.squash || 0, 0.3 + 0.7 * ik);
           if (!(hard || bad) && p.jumpBuf > 0) { p.jumpReq = 0.2; p.jc = 0; p.jumpBuf = 0; } }
@@ -10357,11 +10495,15 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
             const parts = [];
             if (kf) parts.push((Math.abs(kf) > 1 ? 'Doble ' : '') + (kf > 0 ? 'Frontflip' : 'Backflip')); if (ks) parts.push(Math.abs(ks) * 180 + '°'); if (grabOK) parts.push(GRAB_N[gE[0]]);
             const qual = err < 0.22 ? 1.5 : err < 0.45 ? 1.2 : 1, qn = err < 0.22 ? 'PERFECTO' : err < 0.45 ? 'LIMPIO' : 'JUSTO';
-            const base = Math.abs(ks) * 90 + Math.abs(kf) * 380 + (grabOK ? 80 + 50 * Math.min(2, gE[1]) : 0) + Math.round(p.airT * 40 + dist * 2 + hgtJ * 20);
+            const base = trickPts(p, ks, kf, grabOK ? gE[1] : 0, dist);
             if (parts.length) { p.combo = (p.comboT > 0 ? p.combo : 0) + 1; p.comboT = 4.5; if (SND.ctx) SND.ding(p.combo); }
+            // variedad: repetir el mismo truco seguido vale menos; zona de aterrizaje y pop en el labio suman
+            const sig = parts.join(' '), rec_ = p.recent || (p.recent = []), rep_ = sig ? rec_.filter(q => q === sig).length : 0; if (sig) { rec_.push(sig); if (rec_.length > 5) rec_.shift(); }
+            const zK = zone === 'dulce' ? 1.2 : zone === 'mesa' ? 0.9 : zone === 'plano' ? 0.85 : 1, popK = 1 + 0.15 * (p.popQ || 0), varK = Math.pow(0.7, rep_);
             emitSpray(p.x, p.z, 0, 0, parts.length ? 45 : 14, 1.9);
-            const mult = 1 + 0.5 * Math.max(0, (p.combo || 0) - 1), pts = Math.round(base * (parts.length ? qual : 1) * mult); p.trickScore = (p.trickScore || 0) + pts; domSave();
-            const sub = `+${pts.toLocaleString('es-CL')}${p.combo > 1 ? ' · COMBO x' + p.combo : ''}${Math.abs(ks) % 2 === 1 ? ' · switch' : ''}`;
+            const mult = 1 + 0.5 * Math.max(0, (p.combo || 0) - 1), pts = Math.round(base * (parts.length ? qual : 1) * mult * zK * popK * varK); p.trickScore = (p.trickScore || 0) + pts; if (DOM.lr && p.kick && p.kick.line != null) DOM.lr.pts += pts; domSave();
+            const ZN = { dulce: ' · aterrizaje dulce', mesa: ' · en la mesa', plano: ' · al plano' };
+            const sub = `+${pts.toLocaleString('es-CL')}${p.combo > 1 ? ' · COMBO x' + p.combo : ''}${Math.abs(ks) % 2 === 1 ? ' · switch' : ''}${p.popQ > 0.75 ? ' · pop' : ''}${ZN[zone] || ''}${rep_ ? ' · repetido' : ''}`;
             trickRes(parts.length ? parts.join(' ') + ' · ' + qn : `SALTO ${Math.round(dist)} m · ${hgtJ.toFixed(1)} m de alto`, parts.length ? sub + ` · ${Math.round(dist)} m` : sub, '');
             if (dist > p.best) p.best = dist;
           }
@@ -10371,13 +10513,19 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     } else {
       const yBall = p.yy + p.vy * dt - 0.5 * GRAV * dt * dt;
       // despegue en la rampa: al pasar el labio de un salto sales despedido por el ángulo de la rampa (más rápido y más grande = más alto)
-      let pop = 0;
-      if (p.v > 5 && p.fallT <= 0) { const kx = Math.floor(p.x / 32), kz = Math.floor(p.z / 32);
-        for (let a1 = -1; a1 <= 1 && !pop; a1++) for (let b1 = -1; b1 <= 1 && !pop; b1++) { const l = DOM.kmap.get((kz + b1) * 100003 + kx + a1); if (!l) continue;
+      let lip = null;
+      if (p.v > 3 && p.fallT <= 0) { const kx = Math.floor(p.x / 32), kz = Math.floor(p.z / 32);
+        for (let a1 = -1; a1 <= 1 && !lip; a1++) for (let b1 = -1; b1 <= 1 && !lip; b1++) { const l = DOM.kmap.get((kz + b1) * 100003 + kx + a1); if (!l) continue;
           for (const k of l) { const s1 = (p.x - k.x) * k.ux + (p.z - k.z) * k.uz, s0 = (ox - k.x) * k.ux + (oz - k.z) * k.uz, t = -(p.x - k.x) * k.uz + (p.z - k.z) * k.ux;
-            if (s0 <= 0 && s1 > 0 && Math.abs(t) < k.w * 0.85) { pop = Math.min(7, p.v * 3 * k.h / k.L); break; } } } }
-      if (pop) { p.vy = (ground - p.yy) / dt + pop; p.yy = ground; p.air = true; trickStart(p); p.jx = p.x; p.jz = p.z; p.jy = p.yy; p.maxY = p.yy; p.maxA = 0; }
-      else if (p.v > 6.5 && p.fallT <= 0 && yBall > ground + 0.5 * GRAV * dt * dt + 0.07) { p.air = true; trickStart(p); p.jx = p.x; p.jz = p.z; p.jy = p.yy; p.maxY = p.yy; p.maxA = 0; }
+            if (s0 <= 0 && s1 > 0 && Math.abs(t) < k.w * 0.85) { lip = k; break; } } } }
+      if (lip) {   // sales con el ángulo del labio: pendiente de la ladera + la de la rampa (2h/L) en tu dirección; se conserva la rapidez
+        const k = lip, dot = dx * k.ux + dz * k.uz, lx_ = p.x - dx * 0.6, lz_ = p.z - dz * 0.6, rise = (dBase(p.x, p.z) - dBase(lx_, lz_)) / 0.6 + 2 * k.h / k.L * dot, c = 1 / Math.sqrt(1 + rise * rise);
+        p.vy = p.v * rise * c; p.v *= c; p.yy = ground; p.air = true; trickStart(p); p.kick = k; p.jx = p.x; p.jz = p.z; p.jy = p.yy; p.maxY = p.yy; p.maxA = 0; p.apit = -Math.atan(rise);
+        const jc = p.popArm > 0 ? p.popJc : p.chg ? p.charge || 0 : -1;
+        if (jc >= 0 && p.popArm > 0) { domPop(p, jc, 1 - 0.6 * (PH.POP_WIN - p.popArm) / PH.POP_WIN); p.popArm = 0; }
+        else if (p.chg) { p.popLate = PH.POP_LATE; p.popJc = p.charge || 0; }   // todavía cargando: si sueltas en los próximos 0,15 s, también hay pop (algo menos)
+      }
+      else if (p.v > 6.5 && p.fallT <= 0 && yBall > ground + 0.5 * GRAV * dt * dt + 0.07) { p.air = true; trickStart(p); p.kick = null; p.apit = -Math.atan(along); p.jx = p.x; p.jz = p.z; p.jy = p.yy; p.maxY = p.yy; p.maxA = 0; }
       else { p.vy = (ground - p.yy) / dt; p.yy = ground; }
     }
     let downK = 0, squat = 0, fallPhase = '';
@@ -10392,14 +10540,15 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     { const lT = !SNOWP.ok ? (onP ? 0.13 : 0.035) : onKick ? 0.135 : topH - (0.004 + (p.dig - 0.004) * Math.min(1, Vh / SNOWP.VH)); p.lift = p.lift == null || snapCam ? lT : app(p.lift, lT, 1); }
     const y = (p.air ? p.yy : Math.max(p.yy, (dH(p.x + dx * 0.95, p.z + dz * 0.95) + dH(p.x - dx * 0.95, p.z - dz * 0.95)) / 2) - (p.sink || 0)) + p.lift;
     skier.position.set(p.x, y, p.z); skier.rotation.order = 'YXZ';
-    if (p.air) skier.rotation.set(-Math.atan2(p.vy, Math.max(4, p.v)) * 0.8, -p.h - p.spin, 0);
+    if (p.air) skier.rotation.set(p.apit != null ? p.apit : -Math.atan2(p.vy, Math.max(4, p.v)) * 0.8, -p.h - p.spin, 0);
     else skier.rotation.set(-Math.atan(along) - 0.12 * pw * smr(3, 12, p.v), -p.h - (p.sw || 0), Math.atan(lat) * 0.8 + p.lean * 0.1 + p.bl * 0.35 + p.bal * 0.12);
-    { const sq_ = p.squash || 0; skier.scale.set(1 + 0.07 * sq_, 1 - 0.16 * sq_, 1 + 0.07 * sq_); }   /* se comprime al aterrizar */
+    { const sq_ = MODE === 'real' ? 0 : p.squash || 0; skier.scale.set(1 + 0.07 * sq_, 1 - 0.16 * sq_, 1 + 0.07 * sq_); }   /* estilizado: se comprime al aterrizar; hiperrealista: lo absorben las rodillas (domAnim, land) */
     flipG.rotation.set(-0.3 * downK - (p.air ? (p.flip || 0) : (p.flipR || 0)), 0, 1.45 * downK); flipG.position.y = 0.85 - 0.5 * downK;
     const speedK = Math.min(1, p.v / VREF), chat = sf.kind === 'crust' ? Math.min(1, p.v / 14) : 0;
     domAnim(dt, { turn, speedK, v: p.v, brake: p.skid > 0.3 || p.wedge > 0.3, fall: downK, hrel: p.skid * 0.9, squat, fallPhase, phase: p.fallT > 0 ? (fallPhase === 'getup' ? 'getup' : 'fall') : 'ski',
-      pt: 2.8 - p.fallT, fallStyle: p.fallT > 0 ? 'side' : '', bal: p.bal, skiL: DIFF === 'real' ? p.aL : PH.WEDGE_ANG * p.wedge, skiR: DIFF === 'real' ? p.aR : -PH.WEDGE_ANG * p.wedge, lean: p.lean, om, body: DIFF === 'real' ? p.body : 0, dL: DIFF === 'real' ? p.dL : 0, dR: DIFF === 'real' ? p.dR : 0, wedgeK: p.wedge, vy: p.vy, real: DIFF === 'real', tuck: p.air ? Math.max(0.6, p.tuck) : p.tuck, slope: along, skate: p.poling ? 1 + 0.5 * p.effort : 0, effort: p.effort, deep: pw, bump: chat * Math.sin(time * 38) * 0.35, air: p.air ? 1 : 0, grab: p.air ? (p.grab || 0) : 0, grabK: p.grabK || '' });
-    trickLive(p);
+      pt: 2.8 - p.fallT, fallStyle: p.fallT > 0 ? 'side' : '', bal: p.bal, skiL: DIFF === 'real' ? p.aL : PH.WEDGE_ANG * p.wedge, skiR: DIFF === 'real' ? p.aR : -PH.WEDGE_ANG * p.wedge, lean: p.lean, om, body: DIFF === 'real' ? p.body : 0, dL: DIFF === 'real' ? p.dL : 0, dR: DIFF === 'real' ? p.dR : 0, wedgeK: p.wedge, vy: p.vy, real: DIFF === 'real', tuck: p.air ? 0.4 * p.tuck : p.tuck, slope: along, ramp: p.ramp || 0, pop: p.popT > 0 ? p.popT / 0.3 : 0, landHit: p.landHit || 0, tLand: p.air ? p.tLand : 9, airT: p.air ? p.airT : 0,
+      spinV: p.air ? (p.spinV || 0) / 8.4 : 0, flipV: p.air ? (p.flipV || 0) / 7.4 : 0, airErr: p.air ? Math.min(Math.abs(p.spin - Math.round(p.spin / Math.PI) * Math.PI), 2) : 0, skate: p.poling ? 1 + 0.5 * p.effort : 0, effort: p.effort, deep: pw, bump: chat * Math.sin(time * 38) * 0.35, air: p.air ? 1 : 0, grab: p.air ? (p.grab || 0) : 0, grabK: p.grabK || '' });
+    p.landHit = 0; domLine(p); trickLive(p);
     // nada del cuerpo bajo la nieve: se mide cada hueso con la pose de este fotograma y, si hace falta, se sube el esquiador
     clDig = p.fallT > 0 ? 0.28 : p.dig + 0.02;
     { const cl = domClear(p.fallT > 0 || p.air ? 0 : (p.sink || 0), Math.min(1, Math.hypot(gx, gz)), clOn); DOM.cl = cl; if (clOn && cl.lift > 0.001) { skier.position.y += cl.lift; skier.updateMatrixWorld(true); } }

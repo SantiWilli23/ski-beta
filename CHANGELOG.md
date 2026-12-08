@@ -1,5 +1,20 @@
 # Cambios
 
+## Rendimiento · carteles de texto en atlas
+- Los carteles de texto del dominio (inicio de pista, LENTO, andariveles, pendiente fuerte, cruces) se pegan en atlas de 2048 y cada atlas es una malla de instancias que mira a la cámara (`signAtlas`/`signTick`). Cada cartel sigue siendo un objeto con visible/posición, así que los cruces y la distancia los encienden igual. Base del dominio: 475 → 441 llamadas.
+
+## Rendimiento · sombras de contacto en una sola malla
+- Las sombras de contacto difuminadas bajo estaciones y talleres (una textura y una llamada de dibujo por edificio) se juntan en una malla con sus texturas en un atlas (`mergeFoots`). Base del dominio (Baja, nube): 519 → 475 llamadas. Misma imagen.
+
+## Saltos nuevos y Línea Candonga
+- Rampas con labio de verdad: la transición es curva y sale con 20-30° sobre la ladera; después hay una mesa y una bajada de aterrizaje más empinada que la ladera (antes la rampa se aplanaba justo en el borde y el despegue era un empujón artificial).
+- Se despega con la rapidez y el ángulo del labio. En la bajada se conserva la rapidez; en la mesa o al plano, se pierde. El parque y la pista Snow Park frenan menos (`PH.PARK_DRAG`): se llega a las rampas a 35-50 km/h.
+- Pop: soltar Espacio en los 0,3 s antes del labio (o hasta 0,15 s después) suma hasta ~2 m/s hacia arriba, más si venías cargando. Si sueltas antes en la rampa, ya no saltas antes de tiempo.
+- Salto en llano con Espacio: ~0,4 m con un toque y ~1,2 m cargado (antes hasta ~5 m, más que cualquier rampa).
+- Puntos: cuenta en vivo en el aire; ×1,2 por aterrizar en la bajada, ×0,9 en la mesa, ×0,85 al plano; ×1,15 por pop a tiempo; repetir el mismo truco seguido vale ×0,7 cada vez.
+- Línea Candonga: los saltos del parque van en fila sobre la pista Snow Park (de la cima de La Candonga a su base), de menor a mayor. Al pasar por la salida empieza la bajada, se suman los puntos de la línea y se guarda el récord (`DOM.rec.line`).
+- Animación del esquiador en los saltos (hiperrealista): se agacha en la transición, se estira en el labio, en el aire va compacto, en los giros el tronco y la mirada guían, en los mortales lleva rodillas al pecho y manos a las canillas, antes de caer estira las piernas y mira la nieve, al aterrizar flexiona las rodillas (antes se aplastaba la escala del cuerpo) y, si va a caer torcido, agita los brazos. En el aire el cuerpo sale con el ángulo del labio y se pone paralelo a la nieve donde va a caer.
+
 ## Rendimiento · rayos de sol a media resolución
 - Los rayos de sol (14 muestras de profundidad por píxel) se calculan en una textura a media resolución y se suman en el pase final: misma imagen (diferencia ≤ 2/255 medida en una captura de frente al sol) con un cuarto del trabajo. Baja y Ultra.
 
