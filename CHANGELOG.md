@@ -1,5 +1,8 @@
 # Cambios
 
+## Rendimiento · sillas y perchas lejanas en una sola pieza
+- En el dominio, los vehículos lejanos (nivel más simple) de cada andarivel se dibujan como una sola pieza con los colores horneados, en vez de una llamada por parte y material. Llamadas de dibujo en la base, Baja: 799 → 660 en la nube. Se ven igual de lejos.
+
 ## Rendimiento · lo quieto no recalcula su posición
 - Cada objeto que pasa dos revisiones seguidas (cada 2 s) sin moverse congela su matriz; en cada cuadro se compara con lo guardado y, si cambió, vuelve a calcularse solo para siempre. `scene.updateMatrixWorld`: 0,7 → 0,1 ms en la nube (~2 400 objetos congelados); en el notebook del usuario costaba ~2,6 ms por cuadro.
 
