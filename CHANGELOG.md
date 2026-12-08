@@ -1,5 +1,11 @@
 # Cambios
 
+## Rendimiento · sin público y fondo que solo se dibuja si se ve
+- Sin público (`PUBLICO = false` para volver a tenerlo): cada persona eran ~7.600 triángulos.
+- Montañas de fondo (estilizado e hiperrealista) partidas en 24/25 sectores y terreno en 20 trozos que comparten vértices y material: la cámara descarta lo que queda detrás. Imagen igual.
+- Medido en carrera a mitad de pista (conteos, sin GPU real): Alta 3,17 M → 2,72 M triángulos; Baja 2,10 M → 1,81 M. Hiperrealista en Alta 2,95 M → 2,55 M. Dominio sin errores.
+- Esquiador (estilizado, por fotograma con contorno): cabeza ~150 mil (piel 41k, casco 25k, antiparras 12k, pelo 4k, más contornos) y cuerpo ~410 mil (botas 49k, bastones 46k, pantalón 40k, chaqueta 38k, guantes 29k, esquís 24k, más contornos). Más la sombra.
+
 ## Rendimiento · contador y calidades más separadas
 - Contador en pantalla: `?fps=1` en la URL o la tecla F9. Muestra fps, ms (promedio y peor), draw calls, triángulos de todo el fotograma, calidad, resolución y tamaño de sombra.
 - Auto busca ~60 fps: deja Alta si el promedio pasa 22 ms (antes solo bajo 25 fps); baja a Baja solo bajo 25 fps.

@@ -1188,6 +1188,19 @@
   // Cordilleras en 3 capas (anillos completos alrededor de la cámara). Cada capa es un relieve continuo
   // hecho con ruido "ridged" (crestas afiladas, valles suaves), nieve según altura y pendiente, roca en
   // las paredes, bosque abajo en la capa cercana, y perspectiva aérea: cuanto más lejos, más azul y suave.
+  // rendimiento: un anillo de montañas (A columnas x R filas) se parte en sectores que comparten vértices y atributos; la cámara descarta los que quedan
+  // detrás o a los lados (antes se dibujaba el anillo entero: ~384 mil triángulos en estilizado y ~624 mil en hiperrealista). La imagen es la misma.
+  function ringSectors(geo, pos, idx, A, R, mat, group, SEC = 48) {
+    const per = A / SEC, bx = new THREE.Box3(), pv = new THREE.Vector3();
+    for (let k = 0; k < SEC; k++) {
+      const g = new THREE.BufferGeometry();
+      for (const n in geo.attributes) g.setAttribute(n, geo.attributes[n]);
+      g.setIndex(new THREE.BufferAttribute(idx.subarray(k * per * R * 6, (k + 1) * per * R * 6), 1));
+      bx.makeEmpty(); for (let i = k * per; i <= (k + 1) * per; i++) for (let j = 0; j <= R; j++) bx.expandByPoint(pv.fromArray(pos, (i * (R + 1) + j) * 3));
+      g.boundingBox = bx.clone(); g.boundingSphere = bx.getBoundingSphere(new THREE.Sphere());
+      const m = new THREE.Mesh(g, mat); m.renderOrder = 900; group.add(m);
+    }
+  }
   const mountains = new THREE.Group();
   {
     const hazeC = new THREE.Color(0xc6d8ef), snowC = new THREE.Color(0xf4f7fc), snowShade = new THREE.Color(0xc9d8ee);
@@ -1254,9 +1267,7 @@
         col[v * 3] = tmp.r; col[v * 3 + 1] = tmp.g; col[v * 3 + 2] = tmp.b;
       }
       geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
-      m.frustumCulled = false; m.renderOrder = 900;
-      mountains.add(m);
+      ringSectors(geo, pos, idx, A, R, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), mountains, 24);
     }
   }
   SKYG.stylized.add(mountains);
@@ -1965,7 +1976,7 @@
   }
   const W2 = HALF_W + 420, L2 = LENGTH + 1100;
   const rockGround = new THREE.Color(0x8a7462), rockGround2 = new THREE.Color(0x6f655f);   // roca volcánica (Formación Farellones): pardos, ocres, grises
-  let groundGeo = null;   // la usa también el modo hiperrealista (mismo relieve, otros materiales)
+  let groundGeo = null, groundReal = null;   // la usa también el modo hiperrealista (mismo relieve, otros materiales)
 
   // Texturas de nieve generadas en canvas: color (albedo) + mapa de normales para el relieve.
   // tile: lado en px; draw(g, S) pinta la altura en gris (blanco = alto) y se usa para color y normales.
@@ -2596,9 +2607,26 @@
       m.onBeforeCompile = (sh, rr) => { if (prev) prev.call(styl.material, sh, rr); sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));'); snowReal(sh, pis); };
       m.customProgramCacheKey = () => (prevKey ? prevKey.call(styl.material) : '') + 'snowSame' + (pis ? 'P' : ''); m.needsUpdate = true; m.color.setRGB(0.66, 0.685, 0.74);   /* compensa el sol cálido: nieve blanca */
       const o = new THREE.Mesh(styl.geometry, m); o.receiveShadow = true; VIS.real.add(o); return o; };
-    if (groundGeo) snowSame(VIS.stylized.children.find(o => o.geometry === groundGeo));
+    if (groundGeo) groundReal = snowSame(VIS.stylized.children.find(o => o.geometry === groundGeo));
     snowSame(VIS.stylized.children.find(o => o.geometry === pisteGeo));
   }
+  // rendimiento: el terreno (260 x 820 cuadros, ~426 mil triángulos) se dibujaba entero aunque la cámara mira pista abajo. Se parte en trozos de 20 filas
+  // que comparten vértices, colores y material; la cámara (y la sombra) descartan los de atrás. groundGeo sigue intacta para quien la lea. La imagen es la misma.
+  function splitRows(mesh, cols, rows, step) {
+    if (!mesh || !mesh.parent) return;
+    const geo = mesh.geometry, idx = geo.index.array, P = geo.attributes.position.array, bx = new THREE.Box3(), pv = new THREE.Vector3();
+    for (let r0 = 0; r0 < rows; r0 += step) {
+      const r1 = Math.min(rows, r0 + step), g = new THREE.BufferGeometry();
+      for (const n in geo.attributes) g.setAttribute(n, geo.attributes[n]);
+      g.setIndex(new THREE.BufferAttribute(idx.subarray(r0 * cols * 6, r1 * cols * 6), 1));
+      bx.makeEmpty(); for (let v = r0 * (cols + 1); v < (r1 + 1) * (cols + 1); v++) bx.expandByPoint(pv.fromArray(P, v * 3));
+      g.boundingBox = bx.clone(); g.boundingSphere = bx.getBoundingSphere(new THREE.Sphere());
+      const m = new THREE.Mesh(g, mesh.material); m.receiveShadow = mesh.receiveShadow; m.castShadow = mesh.castShadow; m.renderOrder = mesh.renderOrder;
+      m.position.copy(mesh.position); m.quaternion.copy(mesh.quaternion); m.scale.copy(mesh.scale); mesh.parent.add(m);
+    }
+    mesh.parent.remove(mesh);
+  }
+  if (groundGeo) { splitRows(VIS.stylized.children.find(o => o.geometry === groundGeo), 260, 820, 41); splitRows(groundReal, 260, 820, 41); }
   await vnYield("realx");
   // ENTORNO HIPERREALISTA CARGADO DE DETALLE (solo en este estilo, todo instanciado):
   // rocas con nieve encima, matorrales y abetos jóvenes asomando, ramitas y hierba seca saliendo de la nieve, tocones y
@@ -2792,8 +2820,7 @@
       }
       for (let k = 0; k < na.length; k++) na[k] = na[k] * 0.45 + sm[k] * 0.55;   // luz menos rayada; la forma no cambia
       geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setAttribute('aMt', new THREE.BufferAttribute(mt, 3));
-      const m = new THREE.Mesh(geo, mtShade(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, envMapIntensity: 0.9 })));
-      m.frustumCulled = false; m.renderOrder = 900; mountainsReal.add(m);
+      ringSectors(geo, pos, idx, A, R, mtShade(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, envMapIntensity: 0.9 })), mountainsReal, 25);
     }
   }
   SKYG.real.add(mountainsReal);
@@ -5703,7 +5730,9 @@
 
   await vnYield("público en la meta ---------");
   // ---------- público en la meta ----------
-  const NSP = 120, spec = [];
+  // PUBLICO = false: sin público (pedido del usuario: cada persona eran ~7.600 triángulos y con 80 a la vista sumaban ~600 mil). Poner true para volver a tenerlo.
+  const PUBLICO = false;
+  const NSP = PUBLICO ? 120 : 0, spec = [];
   const specBody = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 1.2, 0.35).translate(0, 0.6, 0), new THREE.MeshLambertMaterial({ color: 0xffffff }), NSP);
   const specHead = new THREE.InstancedMesh(new THREE.SphereGeometry(0.21, 8, 6).translate(0, 1.45, 0), new THREE.MeshLambertMaterial({ color: 0xf0c39c }), NSP);
   {
@@ -5714,9 +5743,10 @@
       spec.push({ x: side * (hw(-LENGTH) + 1.2 + rnd() * 5), z: -LENGTH + 90 - rnd() * 110, ph: rnd() * 6.28, ry: side > 0 ? -1.4 : 1.4 });
       specBody.setColorAt(i, c.setHex(pal[i % pal.length]));
     }
-    [specBody, specHead].forEach(m => { m.frustumCulled = false; m.castShadow = true; world.add(m); });
+    [specBody, specHead].forEach(m => { m.frustumCulled = false; m.castShadow = true; if (PUBLICO) world.add(m); });
   }
   function updateSpectators(time) {
+    if (!PUBLICO) return;
     for (let i = 0; i < NSP; i++) {
       const s = spec[i];
       d2.position.set(s.x, bank(s.x, s.z) + Math.abs(Math.sin(time * 5 + s.ph)) * 0.25, s.z);
@@ -5728,7 +5758,7 @@
 
   // público con el personaje GLB (copias animadas con camisetas de colores)
   const crowd = [];
-  if (M.spectator) {   // público modelado en Blender: saltan y se mecen, cada uno con su color
+  if (PUBLICO && M.spectator) {   // público modelado en Blender: saltan y se mecen, cada uno con su color
     specBody.visible = specHead.visible = false;
     // instanciado: una malla por material para los 60 (antes eran ~660 piezas sueltas); camiseta y gorro con color por persona
     const pal = [0xe8412c, 0x2b78f0, 0xffc233, 0x17a35f, 0xb146e8, 0xff7aa8, 0x00b8d9, 0xff6d12];
@@ -5768,7 +5798,7 @@
     place(0);
     crowd.push({ update: place });
   }
-  if (M.character_alt && THREE.SkeletonUtils) {
+  if (PUBLICO && M.character_alt && THREE.SkeletonUtils) {
     specBody.visible = specHead.visible = false;
     const pal = [0xe8412c, 0x2b78f0, 0xffc233, 0x17a35f, 0xb146e8, 0xff7aa8, 0x00b8d9];
     const clips = ['Idle', 'Punch', 'Attacking_Idle'].map(n => M.character_alt.animations.find(a => a.name === n)).filter(Boolean);
