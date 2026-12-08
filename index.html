@@ -8101,6 +8101,33 @@
   // sombra de contacto con la forma de la planta: se rasterizan los triángulos bajos del modelo y se difuminan (una textura por tipo de estación)
   const FOOT = {};
   // sombras de contacto de estaciones y talleres: todas en UNA malla con sus texturas juntas en un atlas (antes ~40-60 llamadas de dibujo, una por edificio)
+  // carteles de texto del dominio: sus lienzos se pegan en atlas de 2048 y cada atlas es UNA malla de instancias que mira a la cámara (como un sprite).
+  // Cada cartel sigue siendo un objeto con .visible/.position (los cruces y la distancia lo encienden o apagan); signTick arma la lista visible.
+  function signAtlas() {
+    const S = DOM.signs || []; if (!S.length) return; const AW = 2048, P = 4, atl = []; let cur = null;
+    for (const sp of S) { const im = sp.userData.img;
+      if (!cur || (cur.x + im.width + P > AW && cur.y + cur.rowH + P + im.height > AW)) { cur = { x: 0, y: 0, rowH: 0, items: [] }; atl.push(cur); }
+      if (cur.x + im.width + P > AW) { cur.x = 0; cur.y += cur.rowH + P; cur.rowH = 0; }
+      cur.items.push([sp, cur.x, cur.y]); cur.x += im.width + P; cur.rowH = Math.max(cur.rowH, im.height); }
+    const geo = new THREE.PlaneGeometry(1, 1); DOM.signIm = [];
+    for (const A of atl) {
+      const AH = THREE.MathUtils.ceilPowerOfTwo(A.y + A.rowH), cv = document.createElement('canvas'); cv.width = AW; cv.height = AH; const cx = cv.getContext('2d');
+      for (const [sp, ox, oy] of A.items) { const im = sp.userData.img; cx.drawImage(im, ox, oy); sp.userData.uvr = [ox / AW, 1 - (oy + im.height) / AH, im.width / AW, im.height / AH]; sp.userData.img = null; }
+      const tex = new THREE.CanvasTexture(cv); tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      const m = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, fog: true });
+      m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute vec4 uvr;\nvoid main() {').replace('#include <uv_vertex>', 'vUv = uv * uvr.zw + uvr.xy;')
+        .replace('#include <project_vertex>', 'vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);\nmvPosition.xy += transformed.xy * vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));\ngl_Position = projectionMatrix * mvPosition;'); };
+      m.customProgramCacheKey = () => 'signAtlas';
+      const n = A.items.length, im = new THREE.InstancedMesh(geo.clone(), m, n), uvr = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); uvr.setUsage(THREE.DynamicDrawUsage);
+      im.geometry.setAttribute('uvr', uvr); im.frustumCulled = false; im.count = 0; DOM.group.add(im); DOM.signIm.push({ im, uvr, list: A.items.map(q => q[0]) });
+    }
+  }
+  const sgM = new THREE.Matrix4();
+  function signTick() {
+    if (!DOM.signIm) return;
+    for (const G of DOM.signIm) { let n = 0; for (const sp of G.list) { if (!sp.visible) continue; sgM.makeScale(sp.scale.x, sp.scale.y, 1).setPosition(sp.position); G.im.setMatrixAt(n, sgM); const u = sp.userData.uvr; G.uvr.setXYZW(n, u[0], u[1], u[2], u[3]); n++; }
+      G.im.count = n; G.im.instanceMatrix.needsUpdate = true; G.uvr.needsUpdate = true; }
+  }
   function mergeFoots() {
     const L = DOM.foots || []; DOM.foots = null; if (!L.length) return;
     const ims = [...new Set(L.map(m => m.material.map.image))], AW = 2048, P = 2, pos = new Map(); let x = 0, y = 0, rowH = 0;
@@ -9309,7 +9336,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         let yy = 14; for (const ln of lines) { const lh = ln.big ? 58 : 42, cy = yy + lh / 2; let tx = 20;
           if (ln.d) { pistChip(c, ln.d, 40, cy, ln.big ? 21 : 15); tx = 78; } else if (ln.c) { c.fillStyle = ln.c; c.fillRect(20, cy - 11, 22, 22); c.strokeStyle = '#fff'; c.lineWidth = 2; c.strokeRect(20, cy - 11, 22, 22); tx = 54; }
           c.fillStyle = warn ? '#151515' : ln.h ? '#ffb03a' : ln.sub ? '#b6c4dc' : '#fff'; c.font = `${ln.h || ln.big ? 800 : 700} ${ln.big ? 40 : ln.sub ? 25 : 29}px ${FONT}`; c.textBaseline = 'middle'; c.fillText(ln.t, tx, cy, 500 - tx); yy += lh; } });
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, fog: true })); sp.scale.set(wM, wM * H0 / 512, 1); sp.position.set(x, y, z); DOM.group.add(sp); (DOM.sprites || (DOM.sprites = [])).push(sp); return sp;
+      const sp = new THREE.Object3D(); sp.scale.set(wM, wM * H0 / 512, 1); sp.position.set(x, y, z); sp.userData.img = tex.image; tex.dispose(); (DOM.signs || (DOM.signs = [])).push(sp); (DOM.sprites || (DOM.sprites = [])).push(sp); return sp;   // marcador: se dibuja junto con los demás carteles en signAtlas (antes un sprite = una llamada de dibujo)
     };
     const byName = {}; for (const ru of runs) if (ru.n && ru.main && (!byName[ru.n] || ru.N > byName[ru.n].N)) byName[ru.n] = ru;   // (señalización) solo pistas principales: los caminos y las fuera de pista no llevan cartel de pista
     // inicio de la pista: cartel grande con el color, la dificultad, el largo, el desnivel y la pendiente media
@@ -9368,6 +9395,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       for (const F of forks.slice(0, 70)) { const B = F.B, jj = Math.max(1, F.j - 14), side = F.items[0].lat >= 0 ? 1 : -1, off = B.hws[jj] + 3.2, x = B.xs[jj] - B.tz[jj] * side * off, z = B.zs[jj] + B.tx[jj] * side * off;
         const lines = [...F.items.map(q => ({ t: (q.lat > 4 ? '→ ' : q.lat < -4 ? '← ' : '↑ ') + q.A.n, d: q.A.d })), { t: '↑ ' + B.n, d: B.d }].sort((a, b) => (a.t[0] === '←' ? 0 : a.t[0] === '↑' ? 1 : 2) - (b.t[0] === '←' ? 0 : b.t[0] === '↑' ? 1 : 2));
         const sp = sprite(lines, x, dH(x, z) + 3.6, z, 7.5); sp.visible = false; DOM.forkSigns.push(sp); } }
+    signAtlas();
     DOM.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 70, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd400, transparent: true, opacity: 0.5, fog: false, side: THREE.DoubleSide, depthWrite: false }));
     DOM.beam.visible = false; DOM.group.add(DOM.beam);
     // ---- nieve blanca y con volumen: el terreno lejano sube lo mismo que la nieve virgen y usa el mismo color que la malla cercana (no se nota dónde acaba)
@@ -9655,6 +9683,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     if (DOM.bboards && (DOM.spI || 0) === 0) { const cx = camera.position.x, cz = camera.position.z;   // banderolas: cada 0,5 s se dejan solo las cercanas (mismo criterio que los sprites)
       for (const B of DOM.bboards) { let n = 0; for (const [x, y, z, w, h] of B.pts) { const dx = x - cx, dz = z - cz, lim = Math.min(900, w * 110); if (dx * dx + dz * dz < lim * lim) { bbM.makeScale(w, h, 1).setPosition(x, y, z); B.im.setMatrixAt(n++, bbM); } }
         B.im.count = n; B.im.instanceMatrix.needsUpdate = true; } }
+    signTick();
     const arr = DOM.sprites; if (!arr || !arr.length) return;
     const nb = Math.ceil(arr.length / 4), i0 = ((DOM.spI = ((DOM.spI || 0) + 1) % 4)) * nb, i1 = Math.min(arr.length, i0 + nb), cx = camera.position.x, cz = camera.position.z;
     for (let i = i0; i < i1; i++) { const q = arr[i], dx = q.position.x - cx, dz = q.position.z - cz; const lim = Math.min(900, q.scale.x * 110); q.visible = dx * dx + dz * dz < lim * lim; }   // según su tamaño: una banderola de 3,7 m se apaga a ~400 m (ahí mide ~15 píxeles), un cartel de 9 m a 900 m

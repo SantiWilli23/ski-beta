@@ -1,5 +1,8 @@
 # Cambios
 
+## Rendimiento · carteles de texto en atlas
+- Los carteles de texto del dominio (inicio de pista, LENTO, andariveles, pendiente fuerte, cruces) se pegan en atlas de 2048 y cada atlas es una malla de instancias que mira a la cámara (`signAtlas`/`signTick`). Cada cartel sigue siendo un objeto con visible/posición, así que los cruces y la distancia los encienden igual. Base del dominio: 475 → 441 llamadas.
+
 ## Rendimiento · sombras de contacto en una sola malla
 - Las sombras de contacto difuminadas bajo estaciones y talleres (una textura y una llamada de dibujo por edificio) se juntan en una malla con sus texturas en un atlas (`mergeFoots`). Base del dominio (Baja, nube): 519 → 475 llamadas. Misma imagen.
 
