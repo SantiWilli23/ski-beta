@@ -2279,6 +2279,10 @@
   const trees = [], obstacles = [];   // obstacles: {x, z, r}
   // medidas de cada tipo de árbol (alto, radio de la copa, altura donde empieza la copa, radio de choque): se miden en los modelos
   const TREE_DIM = { pine: { H: 7.5, R: 2.2, h0: 0.9, hitR: 0.45 } };
+  // ROCAS = false: sin rocas decorativas (pedido del usuario: gastan fps y la montaña ya tiene manchas de roca). Quedan solo las rocas-obstáculo dentro de la pista (son parte del juego).
+  const ROCAS = false;
+  // SILLAS_K: separación entre sillas, cabinas y perchas multiplicada (2 = la mitad de vehículos en movimiento: muchos menos triángulos; la espera para subir puede ser algo mayor)
+  const SILLAS_K = 2;
   let BUSHES = [], ROCKS = [];        // posiciones compartidas por los dos estilos
   const LIFT_OFF = -(HALF_W + 9);              // el teleférico corre paralelo a la pista
   const liftX = z => cx(z) + LIFT_OFF;
@@ -2640,13 +2644,13 @@
     for (let z = 10; z > -LENGTH - 200; z -= 6 + rnd() * 10) {
       for (let k = 0; k < 3; k++) {   // roca suelta y afloramientos, más grandes cuanto más lejos de la pista
         const x = cx(z) + (rnd() < 0.5 ? -1 : 1) * (hw(z) + 1 + Math.pow(rnd(), 1.3) * 95), zz = z - rnd() * 6, far = Math.abs(x - cx(zz)) - hw(zz);
-        if (!blocked(x, zz)) rocks.push({ x, z: zz, y: bank(x, zz) - 0.1, s: 0.6 + rnd() * 1.4 + (far > 35 ? rnd() * 2.2 : 0), r: rnd() });
+        if (ROCAS && !blocked(x, zz)) rocks.push({ x, z: zz, y: bank(x, zz) - 0.1, s: 0.6 + rnd() * 1.4 + (far > 35 ? rnd() * 2.2 : 0), r: rnd() });
       }
     }
     // ZONA ROCOSA (entrada de la cara empinada): grandes formaciones a los dos lados, medio enterradas en la nieve
     for (let d = 280; d < 945; d += (d < 740 ? 11 : 6) + rnd() * 8) {   // tramo estrecho entre rocas y entrada de la cara empinada
       const side = rnd() < 0.5 ? -1 : 1, z = -d, x = cx(z) + side * (hw(z) + 2.5 + rnd() * 18), s = 1.8 + rnd() * 2.4;
-      if (blocked(x, z)) continue;
+      if (!ROCAS || blocked(x, z)) continue;
       const y = bank(x, z) - 0.22 * s;
       rocks.push({ x, z, y, s, r: rnd(), big: true });
       obstacles.push({ x, z, y, r: 0.85 * s, rock: s, big: true });   // se puede chocar si sales de la pista
@@ -5617,7 +5621,7 @@
 
   // ---------- teleférico ----------
   const CAR_T = VN_LIFT ? VN_LIFT.type : 'fixed', CAR_SEATS = (VN_LIFT && VN_LIFT.seats) || 4;
-  const LIFT_Y = 11, LSPAN = LENGTH + 140, NCH = HAS_LIFT ? (PERCHA ? Math.round((LENGTH + 140) / 15) : Math.round(72 * LS)) : 0;   // percha: un platillo cada 15 m por línea (720 personas/h a 3 m/s)
+  const LIFT_Y = 11, LSPAN = LENGTH + 140, NCH = HAS_LIFT ? Math.round((PERCHA ? (LENGTH + 140) / 15 : 72 * LS) / SILLAS_K) : 0;   // percha: un platillo cada 15 m por línea (720 personas/h a 3 m/s)
   // altura del cable: sigue la ladera por la que va el telesilla (cada 20 m, interpolada)
   const liftYTab = new Map();
   const liftYAt = zz => { const k = Math.round(zz / 20) * 20; if (!liftYTab.has(k)) liftYTab.set(k, bank(liftX(k), k) + (PERCHA ? 5.2 : 9.5)); return liftYTab.get(k); };
@@ -5841,7 +5845,7 @@
     st.position.set(G0.x - dir.x * 6, gp(0).y - 0.5, G0.z - dir.z * 6); st.rotation.y = Math.atan2(dir.x, dir.z); world.add(st);
     world.add(new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(tg), pm), new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(cg), cm));
     // cabinas de 6 plazas (color sin dato: gris neutro), separadas ~36 m, a 5 m/s
-    const NC = Math.floor(LEN / 36) * 2;
+    const NC = Math.floor(LEN / (36 * SILLAS_K)) * 2;
     const cabParts = carParts('gondola').map(p => lodMesh(p, liftMat(p.color, p.kind, p.map, p.vc), NC, world));
     cabParts.forEach(m => { if (m.userData.lo) m.userData.lo.castShadow = false; });
     const o3 = new THREE.Object3D();
@@ -8480,6 +8484,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         if (stationPts.some(q => Math.hypot(q[0] - x, q[1] - z) < 30)) continue;
         const s = (0.5 + r() * r() * 2.6) * (0.8 + rk * 1.6); list.push({ x, z, s, y: dH(x, z) + dV(x, z) - 0.28 * s, a: r() * 6.28 });
       }
+      if (!ROCAS) list.length = 0;   // sin rocas en el dominio (ni sus choques)
       // las rocas se reparten en celdas de 800 m (con 400 m salían ~200 celdas y subían las llamadas de dibujo); cada celda tiene su esfera y se oculta entera si queda fuera de la vista (domLifts)
       const cells = new Map(), o = new THREE.Object3D(); DOM.rockCells = [];
       list.forEach(q => { const ck = Math.floor(q.x / 800) + ',' + Math.floor(q.z / 800); let c = cells.get(ck); if (!c) cells.set(ck, c = []); c.push(q);
@@ -8679,7 +8684,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         if (up || down) { const s = up ? u : tot - (u - tot - TURN), q = at(s), sg = up ? gap : -gap; return { s, up, x: q.x + q.lx * sg, y: cableY(s), z: q.z + q.lz * sg, yaw: q.yaw + (up ? 0 : Math.PI), q }; }
         const s = top ? tot : 0, q = at(s), a = (top ? u - tot : u - 2 * tot - TURN) / gap, sg = top ? 1 : -1, c = Math.cos(a), n = Math.sin(a);
         return { s, up: false, x: q.x + sg * (q.lx * gap * c + q.ux * gap * n), y: cableY(s), z: q.z + sg * (q.lz * gap * c + q.uz * gap * n), yaw: Math.atan2(sg * (q.ux * c - q.lx * n), sg * (q.uz * c - q.lz * n)), q }; };
-      const sp = { gondola: 36, detach: 30, fixed: 16, percha: 15 }[type], speed = LIFT_SPEED[type], NC = Math.max(4, Math.floor(tot / sp)) * 2;
+      const sp = { gondola: 36, detach: 30, fixed: 16, percha: 15 }[type] * SILLAS_K, speed = LIFT_SPEED[type], NC = Math.max(4, Math.floor(tot / sp)) * 2;
       const parts = carParts(type, L.l.seats).map(p => { const m = liftMat(p.color, p.kind, p.map, p.vc), im = lodMesh(p, m, NC, DOM.group); DOM.mats.push({ o: im, styl: m }); if (im.userData.lo) DOM.mats.push({ o: im.userData.lo, styl: m }); if (im.userData.mn) DOM.mats.push({ o: im.userData.mn, styl: m }); return im; });
       // reloj: tabla de tiempo sobre el circuito; góndola y desembragable frenan en el andén (la góndola no baja de 0,55 m/s para que las cabinas no se monten)
       const vMin = type === 'gondola' ? 0.55 : type === 'detach' ? 0.3 : speed, vel = u => { u %= PU; const d = u < tot ? Math.min(u, tot - u) : u < tot + TURN || u >= 2 * tot + TURN ? 0 : Math.min(u - tot - TURN, 2 * tot + TURN - u); return vMin + (speed - vMin) * smr(5, 28, d); };

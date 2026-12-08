@@ -1,5 +1,10 @@
 # Cambios
 
+## Rendimiento · sin rocas decorativas y la mitad de sillas
+- `ROCAS = false`: fuera las rocas decorativas de la carrera (sueltas y la zona rocosa) y todas las del dominio (con sus choques). Quedan las rocas-obstáculo dentro de la pista. El azar se consume igual: el resto del trazado no cambia.
+- `SILLAS_K = 2`: la mitad de sillas, cabinas y perchas en movimiento (carrera y dominio). Esperar la silla puede tardar algo más.
+- Carrera a mitad de pista: Alta 2,31 M → 1,66 M triángulos; Baja 1,65 M → 1,05 M. Dominio subiendo el Andes Express (Alta): 2,43 M → 2,11 M.
+
 ## Rendimiento · sillas y góndolas lejanas casi sin triángulos
 - Tercer nivel de detalle para los vehículos de andarivel: a más de 150 m se usa una versión simplificada por agrupación de vértices (`clusterSimplify`, celdas de 30 cm), unas 8 veces más liviana que la versión baja, y sin sombra.
 - Carrera: la versión baja (70-150 m) ya no da sombra (cae fuera del mapa de sombras de 68 m alrededor del esquiador).
