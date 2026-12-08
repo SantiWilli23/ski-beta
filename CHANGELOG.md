@@ -1,5 +1,13 @@
 # Cambios
 
+## Rendimiento · contador y calidades más separadas
+- Contador en pantalla: `?fps=1` en la URL o la tecla F9. Muestra fps, ms (promedio y peor), draw calls, triángulos de todo el fotograma, calidad, resolución y tamaño de sombra.
+- Auto busca ~60 fps: deja Alta si el promedio pasa 22 ms (antes solo bajo 25 fps); baja a Baja solo bajo 25 fps.
+- Sombras: carrera en Alta 2048 (antes 3072); dominio en Alta 3072 (antes 4096). Ultra sigue en 4096.
+- Baja de verdad liviana: resolución al 75 %, sin contorno negro (estilizado), sin polvo en el aire y público solo a menos de 90 m. Media: público hasta 160 m; Alta y Ultra hasta 250 m.
+- Cada calidad dice en el botón (al pasar el cursor) qué sacrifica.
+- Medido en la nube (sin GPU real, solo conteos): carrera a mitad de pista, Baja de 2,96 M a 2,10 M triángulos; Alta de 4,42 M a 3,17 M. Lo que más pesa sigue siendo el terreno (~460 mil), el esquiador (~330 mil más ~240 mil de contorno) y el público (~7.600 triángulos por persona).
+
 ## Rendimiento · cálculos que no se veían
 
 - Cielo y montañas lejanas se dibujan después de lo opaco: la gráfica descarta lo tapado antes de calcularlo.

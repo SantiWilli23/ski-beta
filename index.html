@@ -569,7 +569,7 @@
         <button data-style="stylized" role="radio">Estilizado premium</button><button data-style="real" role="radio">Hiperrealista</button>
       </div>
     </div>
-    <div class="cfgRow" style="margin-top:12px"><span class="cfgLbl">Calidad</span><div class="seg" id="pQual" role="radiogroup" aria-label="Calidad"><button data-q="auto" role="radio">Auto</button><button data-q="3" role="radio">Ultra</button><button data-q="2" role="radio">Alta</button><button data-q="1" role="radio">Media</button><button data-q="0" role="radio">Baja</button></div></div>
+    <div class="cfgRow" style="margin-top:12px"><span class="cfgLbl">Calidad</span><div class="seg" id="pQual" role="radiogroup" aria-label="Calidad"><button data-q="auto" role="radio" title="Ajusta sola la calidad para ir fluido (busca unos 60 fps)">Auto</button><button data-q="3" role="radio" title="Máximos gráficos: supermuestreo, sombras 4096, oclusión y rayos de sol. Pide un PC potente">Ultra</button><button data-q="2" role="radio" title="Gráficos completos: bloom, sombras y desenfoque en el menú">Alta</button><button data-q="1" role="radio" title="Equilibrio: sombras chicas, sin bloom">Media</button><button data-q="0" role="radio" title="Máximo rendimiento: sin sombras ni efectos, resolución al 75 %">Baja</button></div></div>
     <div class="cfgRow" style="margin-top:12px"><span class="cfgLbl">Hora del día</span><div class="seg" id="pTod" role="radiogroup" aria-label="Hora del día"><button data-tod="mediodia" role="radio">Mediodía</button><button data-tod="manana" role="radio">Mañana</button><button data-tod="dorada" role="radio">Dorada</button><button data-tod="ocaso" role="radio">Ocaso</button></div></div>
     <div class="cfgRow"><span class="cfgLbl">Estaciones</span><div class="seg" id="pSt" role="radiogroup" aria-label="Estaciones"><button data-st="new" role="radio">Nuevas</button><button data-st="old" role="radio">Clásicas</button></div></div>
     <button class="linkBtn" id="pStyle">Ver y comparar los dos estilos</button>
@@ -1014,7 +1014,7 @@
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xffe4c2, 0.98);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(3072, 3072);
+  sun.shadow.mapSize.set(2048, 2048);   // carrera en Alta: 68 m en 2048 px = 3,3 cm por texel (más fino que el dominio); Ultra usa 4096
   sun.shadow.bias = -0.0004;
   sun.shadow.radius = 3;
   Object.assign(sun.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 160 });
@@ -1030,10 +1030,10 @@
   }
   // ---------- rendimiento: de los lotes (público, sillas, árboles, rocas) a la gráfica solo van las copias que se ven en cámara o que pueden dar sombra ----------
   // La imagen es la misma. Se hace justo antes de dibujar, con la cámara y el sol ya colocados; los datos originales no se tocan (al terminar se devuelven).
-  const CULL = { on: true, drawn: 0, total: 0 };
+  const CULL = { on: true, drawn: 0, total: 0, crowdD: 250 };   // crowdD: más allá de esta distancia (m) no se dibuja el público (mide pocos píxeles); lo fija la calidad
   {
     const memo = new WeakMap(), geoSph = new WeakMap(), used = [], list = [];
-    const frCam = new THREE.Frustum(), pm = new THREE.Matrix4(), mi = new THREE.Matrix4(), sph = new THREE.Sphere(), box = new THREE.Box3();
+    const camP = new THREE.Vector3(), frCam = new THREE.Frustum(), pm = new THREE.Matrix4(), mi = new THREE.Matrix4(), sph = new THREE.Sphere(), box = new THREE.Box3();
     const sphereOf = g => { let b = geoSph.get(g); if (!b) { b = box.setFromBufferAttribute(g.attributes.position).getBoundingSphere(new THREE.Sphere()); geoSph.set(g, b); } return b; };
     const view = (a, n) => { const v = new THREE.InstancedBufferAttribute(new a.array.constructor(n * a.itemSize), a.itemSize, a.normalized); v.setUsage(THREE.DynamicDrawUsage); return v; };
     const cull = (o, frSh) => {
@@ -1053,10 +1053,11 @@
         }
         m.ver = full.version; m.n = n; m.mw.set(w);
       }
-      const sh = o.castShadow ? frSh : null;
+      const sh = o.castShadow ? frSh : null, far2 = o.userData.crowd ? CULL.crowdD * CULL.crowdD : Infinity;
       let len = 0, changed = moved;
       for (let i = 0; i < n; i++) {
         sph.center.set(m.sph[i * 4], m.sph[i * 4 + 1], m.sph[i * 4 + 2]); sph.radius = m.sph[i * 4 + 3];
+        if (sph.center.distanceToSquared(camP) > far2) continue;
         if (frCam.intersectsSphere(sph) || (sh && sh.intersectsSphere(sph))) { if (m.idx[len] !== i) { m.idx[len] = i; changed = true; } len++; }
       }
       CULL.total += n; CULL.drawn += len;
@@ -1077,7 +1078,7 @@
     scene.onBeforeRender = (r, sc, cam) => {
       if (!CULL.on) return;
       CULL.drawn = CULL.total = 0;
-      frCam.setFromProjectionMatrix(pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+      frCam.setFromProjectionMatrix(pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); camP.setFromMatrixPosition(cam.matrixWorld);
       let frSh = null;
       if (r.shadowMap.enabled && sun.castShadow) { sun.shadow.updateMatrices(sun); frSh = sun.shadow.getFrustum(); }
       list.length = 0; sc.traverseVisible(o => { if (o.isInstancedMesh && !o.frustumCulled) list.push(o); });
@@ -5751,7 +5752,7 @@
       const im = new THREE.InstancedMesh(me.geometry, mat, NC);
       if (tinted) for (let i = 0; i < NC; i++) im.setColorAt(i, new THREE.Color(me.material.name === 'Shirt' ? pal[i % pal.length] : hats[(i * 3) % hats.length]));
       // esfera que cubre toda la grada de la llegada: fuera de cámara no se dibujan
-      im.castShadow = true; im.frustumCulled = false; world.add(im);   // repartidos por toda la pista
+      im.castShadow = true; im.frustumCulled = false; im.userData.crowd = true; world.add(im);   // repartidos por toda la pista; lejos no se dibujan (CULL.crowdD)
       return im;
     });
     const dd = new THREE.Object3D();
@@ -6799,17 +6800,22 @@
   // aplica un nivel de calidad: 3 ultra (supermuestreo, sombras 4096, AO y rayos), 2 alta (bloom, resolución y sombras completas), 1 media (composer sin bloom), 0 baja (sin sombras ni composer)
   function applyQuality(q) {
     quality = q; SNOWC.setQuality(q); SNK.q.value = q >= 2 ? 1 : 0;
-    const pr = q === 3 ? Math.min(2, Math.max(devicePixelRatio, 1.5)) : q === 2 ? Math.min(devicePixelRatio, 1.25) : 1;   // Ultra: supermuestreo
+    const pr = q === 3 ? Math.min(2, Math.max(devicePixelRatio, 1.5)) : q === 2 ? Math.min(devicePixelRatio, 1.25) : q === 1 ? 1 : 0.75;   // Ultra: supermuestreo; Baja: dibuja al 75 % de la resolución y el navegador la escala (más fps, imagen algo más blanda)
     if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); compSize(); }
     if (q >= 3 && !composerU && composer) makeUltra();
     else if (q < 3 && composerU) { composerU.renderTarget1.dispose(); composerU.renderTarget2.dispose(); }   // libera la memoria de Ultra
-    const ms = DOM.on ? [1024, 2048, 4096, 4096][q] : q === 3 ? 4096 : q === 2 ? SH0 : 1024;
+    const ms = DOM.on ? [1024, 2048, 3072, 4096][q] : q === 3 ? 4096 : q === 2 ? SH0 : 1024;
     if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
     const sh = q > 0;
     if (renderer.shadowMap.enabled !== sh) { renderer.shadowMap.enabled = sh; scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); }); }
     if (DOM.rockCells) for (const c of DOM.rockCells) c.im.castShadow = q >= 2;
+    if (REALX.dust) REALX.dust.visible = q >= 1;   // Baja: sin polvo de nieve en el aire (hiperrealista)
+    CULL.crowdD = q === 0 ? 90 : q === 1 ? 160 : 250;   // público: Baja solo el cercano
+    syncOutlines();
     syncOut();
   }
+  // Baja: sin contorno negro (estilizado). El contorno redibuja todo el esquiador y el entorno con contorno (~240 mil triángulos más por fotograma)
+  function syncOutlines() { const on = quality >= 1; scene.traverse(o => { if (o.material && !Array.isArray(o.material) && o.material.name === 'Outline') o.material.visible = on; }); }
   function setQualityMode(m, save) {
     qMode = m; slowAcc = slowN = 0;
     if (save !== false) { try { localStorage.setItem('skiQ', m); } catch (e) {} }
@@ -6822,7 +6828,8 @@
     slowAcc += frameMs; slowN++;
     if (slowN < 90) return;
     const avg = slowAcc / slowN; slowAcc = slowN = 0;
-    if (avg > 40 && quality > 0) {   // baja; si acaba de subir y no aguantó, la próxima subida exige más ventanas buenas (sin oscilar)
+    if ((avg > 40 && quality > 0) || (avg > 22 && quality > 1)) {   // bajo ~45 fps deja Alta/Ultra; bajo 25 fps baja hasta Baja (un celular a 30 Hz no cae a Baja sin necesidad).
+      // Si acaba de subir y no aguantó, la próxima subida exige más ventanas buenas (sin oscilar)
       if (performance.now() - upAt < 30000) upNeed = Math.min(64, upNeed * 2);
       applyQuality(Math.min(quality, 2) - 1); okRun = 0;
     } else if (avg < 18 && quality < 2) { if (++okRun >= upNeed) { applyQuality(quality + 1); upAt = performance.now(); okRun = 0; } }   // sube (nunca a Ultra) tras varias ventanas seguidas holgadas
@@ -7080,11 +7087,36 @@
     if (dofK > 0 || window.__dof) { dofV.copy(skier.position); dofV.y += 1; dofV.project(camera);
       if (Math.abs(dofV.x) < 1.2 && Math.abs(dofV.y) < 1.2 && dofV.z < 1) grade.uniforms.focus.value.set(dofV.x * 0.5 + 0.5, dofV.y * 0.5 + 0.5); else grade.uniforms.focus.value.set(0.5, 0.45); }
   }
+  // contador de rendimiento: ?fps=1 en la URL o la tecla F9. fps, ms por fotograma (promedio y peor), draw calls y triángulos de TODO el fotograma (con postproceso incluido) y la calidad activa
+  renderer.info.autoReset = false;
+  const PERF = { on: new URLSearchParams(location.search).has('fps'), el: null, n: 0, acc: 0, worst: 0, t0: 0 };
+  function perfToggle(on) {
+    PERF.on = on;
+    if (on && !PERF.el) { PERF.el = document.createElement('div'); PERF.el.id = 'perfHud';
+      PERF.el.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:9999;padding:6px 8px;border-radius:6px;background:rgba(10,16,28,.78);color:#e8f0ff;font:12px/1.35 ui-monospace,Menlo,Consolas,monospace;white-space:pre;pointer-events:none';
+      document.body.appendChild(PERF.el); }
+    if (PERF.el) PERF.el.style.display = on ? '' : 'none';
+    PERF.n = PERF.acc = PERF.worst = 0; PERF.t0 = performance.now();
+  }
+  addEventListener('keydown', e => { if (e.code === 'F9') { e.preventDefault(); perfToggle(!PERF.on); } });
+  function perfFrame(ms) {
+    const inf = renderer.info.render;
+    if (PERF.on && ms > 0 && ms <= 250) { PERF.n++; PERF.acc += ms; PERF.worst = Math.max(PERF.worst, ms);
+      const now = performance.now();
+      if (now - PERF.t0 >= 500) {
+        const avg = PERF.acc / PERF.n, ql = ['Baja', 'Media', 'Alta', 'Ultra'][quality] + (qMode === 'auto' ? ' (Auto)' : '');
+        PERF.el.textContent = `${(1000 / avg).toFixed(0)} fps  ${avg.toFixed(1)} ms (peor ${PERF.worst.toFixed(0)})\n${inf.calls} draw calls  ${(inf.triangles / 1000).toFixed(0)}k tris\ncalidad ${ql}  px ${renderer.getPixelRatio()}  sombra ${renderer.shadowMap.enabled ? sun.shadow.mapSize.x : 'no'}`;
+        PERF.n = PERF.acc = PERF.worst = 0; PERF.t0 = now; } }
+    renderer.info.reset();
+  }
+  if (PERF.on) perfToggle(true);
+  let outlN = 0;
   function loop(now) {
     requestAnimationFrame(loop);
     if (ctxLost) return;
     try {
-      const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now;
+      const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now; perfFrame(ms);
+      if (quality === 0 && ++outlN >= 120) { outlN = 0; syncOutlines(); }   // contornos creados después (cambio de traje o de estilo) también se apagan en Baja
       if (!paused && !window.__skiFreeze) { if (ms <= 250 && !document.hidden) adapt(ms); if (DOM.on) domainStep(dt); else if (state === 'ride') rideStep(dt); else step(dt); }   // __skiFreeze: congela la imagen para pruebas desde la consola
       { const sp = DOM.on ? DOM.p : P; if (SNOWC.on && sp && Number.isFinite(sp.x) && Number.isFinite(sp.z)) { const rd = DOM.on && DOM.ride, nm = DOM.on ? 'dom' : 'race', x = rd ? skier.position.x : sp.x, z = rd ? skier.position.z : sp.z; SNOWC.update(nm, x, z); SNOWP.update(nm, x, z, rd ? -skier.rotation.y : sp.h || 0); } }   // mapa de compresión: solo se redibuja con trazos nuevos o desplazamiento
       pasoApply(); twTick();
@@ -8582,7 +8614,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     clouds.scale.setScalar(12); sky.scale.setScalar(26); cloudsReal.scale.setScalar(26); if (skyReal) skyReal.scale.setScalar(420 * 26);
     camera.near = 0.5; camera.far = 40000; camera.updateProjectionMatrix(); fogStyl.near = 2500; fogStyl.far = 22000; fogReal.density = 0.00003;
     // sombras de los objetos: de una zona de ±80 m (más cerca = más nítidas), suaves; la luz de relleno sube para que no queden negras
-    Object.assign(sun.shadow.camera, { left: -80, right: 80, top: 80, bottom: -80, near: 1, far: 420 }); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.radius = 6; { const ms_ = [1024, 2048, 4096, 4096][quality]; sun.shadow.mapSize.set(ms_, ms_); }
+    Object.assign(sun.shadow.camera, { left: -80, right: 80, top: 80, bottom: -80, near: 1, far: 420 }); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.radius = 6; { const ms_ = [1024, 2048, 3072, 4096][quality]; sun.shadow.mapSize.set(ms_, ms_); }
     if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
     const L = DOM.lifts.find(q => /Bajo Zero/.test(q.l.n)) || DOM.lifts[0];
     const ang = Math.atan2(L.p0.ux, -L.p0.uz), bx = L.A0.x, bz = L.A0.z;
