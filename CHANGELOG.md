@@ -1,5 +1,8 @@
 # Cambios
 
+## Rendimiento · rayos de sol a media resolución
+- Los rayos de sol (14 muestras de profundidad por píxel) se calculan en una textura a media resolución y se suman en el pase final: misma imagen (diferencia ≤ 2/255 medida en una captura de frente al sol) con un cuarto del trabajo. Baja y Ultra.
+
 ## Rendimiento · edificios y banderolas en menos piezas
 - Estaciones y talleres: las piezas quietas que comparten material se unen en una sola malla por grupo (`mergeStatic`) al construir el dominio.
 - Banderolas de pista: todas las de una misma pista son una sola malla de instancias que mira a la cámara, en vez de un sprite por banderola. Se ven a la misma distancia.
