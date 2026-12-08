@@ -1,5 +1,11 @@
 # Cambios
 
+## Rendimiento · edificios y banderolas en menos piezas
+- Estaciones y talleres: las piezas quietas que comparten material se unen en una sola malla por grupo (`mergeStatic`) al construir el dominio.
+- Banderolas de pista: todas las de una misma pista son una sola malla de instancias que mira a la cámara, en vez de un sprite por banderola. Se ven a la misma distancia.
+- Carteles (sprites) se apagan según su tamaño (3,7 m a ~400 m, 9 m a 900 m) en vez de todos a 900 m.
+- Llamadas de dibujo en la base del dominio (Baja, nube): 693 → 520 (−25 %).
+
 ## Baja · resolución dinámica
 - En Baja se mide cuánto tarda la tarjeta gráfica en cada cuadro (temporizador de WebGL). Si pasa de 26 ms (por ejemplo con batería, que frena la GPU Intel 3-7 veces), la resolución interna baja de una vez lo necesario, hasta 55 %; cuando sobra tiempo (<15 ms) sube de a 5 % hasta 100 %. Ultra no cambia.
 

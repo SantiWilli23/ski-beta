@@ -8049,6 +8049,31 @@
     const lod = new THREE.LOD(); lod.addLevel(full, 0); if (mid) lod.addLevel(mid, 110); lod.addLevel(simple, 320); const g = new THREE.Group(); g.add(lod); g.userData.sol = sol; if (v2u) { g.userData.v2 = v2u; g.userData.foot = v2u.comp.foot; } return g;
   }
 
+  // une las piezas quietas de un edificio (estación, taller) que comparten material y sombra en una sola malla por grupo:
+  // una estación tenía ~40 cajas sueltas = ~40 llamadas de dibujo; misma imagen (los vértices quedan donde estaban)
+  function mergeStatic(root) {
+    if (!THREE.BufferGeometryUtils) return 0; let saved = 0;
+    const parents = []; root.traverse(o => { if (o.children && o.children.length > 1) parents.push(o); });
+    for (const par of parents) {
+      const buckets = new Map();
+      for (const c of par.children) {
+        if (!c.isMesh || c.isSkinnedMesh || c.isInstancedMesh || c.children.length || Array.isArray(c.material) || !c.visible) continue;
+        const g = c.geometry; if (!g || !g.attributes.position || Object.keys(g.morphAttributes || {}).length) continue;   // con un solo material los grupos (caras de BoxGeometry) no importan
+        if (c.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender || Object.keys(c.userData).length) continue;
+        const k = c.material.uuid + '|' + c.castShadow + c.receiveShadow + c.renderOrder + c.frustumCulled + '|' + (g.index ? 'i' : 'n') + '|' + Object.keys(g.attributes).sort().join(',');
+        (buckets.get(k) || buckets.set(k, []).get(k)).push(c);
+      }
+      for (const list of buckets.values()) {
+        if (list.length < 2) continue;
+        const gs = list.map(c => { c.updateMatrix(); const g = c.geometry.clone(); g.clearGroups(); g.applyMatrix4(c.matrix); return g; });
+        let mg = null; try { mg = THREE.BufferGeometryUtils.mergeBufferGeometries(gs); } catch (e) { mg = null; }
+        gs.forEach(g => g.dispose()); if (!mg) continue;
+        const a = list[0], m = new THREE.Mesh(mg, a.material); m.castShadow = a.castShadow; m.receiveShadow = a.receiveShadow; m.renderOrder = a.renderOrder; m.frustumCulled = a.frustumCulled;
+        for (const c of list) par.remove(c); par.add(m); saved += list.length - 1;
+      }
+    }
+    return saved;
+  }
   function domStation(type, big, gap, hgt, opt) {
     if (ST_NEW && !(opt && opt.custom)) return stNew(type, big, gap, hgt, opt);
     const nm = opt && opt.custom ? null : stationModel(type, big);
@@ -8826,10 +8851,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
             if (o.geometry.type !== 'BoxGeometry' && o.geometry.type !== 'CylinderGeometry' && o.geometry.type !== 'TorusGeometry') model = true; });
           if (model) solid(pp.x, pp.z, 0, 0, { x: pp.x, z: pp.z, s: 0.22 / 1.1 }); }   // y el mástil de la rueda propia
         st.position.set(pp.x, y - 0.2, pp.z); st.rotation.y = yaw;
-        st.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; DOM.mats.push({ o, styl: o.material }); } }); DOM.group.add(st); if (st.userData.v2) { st.updateMatrixWorld(true); stAll.push(st); }
+        st.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); mergeStatic(st); st.traverse(o => { if (o.isMesh) DOM.mats.push({ o, styl: o.material }); }); DOM.group.add(st); if (st.userData.v2) { st.updateMatrixWorld(true); stAll.push(st); }
         { const cs = contactShadow(st, yaw, 1.0, type + big); DOM.group.add(cs); DOM.mats.push({ o: cs, styl: cs.material }); }
       }
-      if (L.shop) { const h = shopHouse(L.shop); h.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; DOM.mats.push({ o, styl: o.material }); } }); DOM.group.add(h);
+      if (L.shop) { const h = shopHouse(L.shop); h.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); mergeStatic(h); h.traverse(o => { if (o.isMesh) DOM.mats.push({ o, styl: o.material }); }); DOM.group.add(h);
         { const cs = contactShadow(h, L.shop.yaw, 1.35); DOM.group.add(cs); DOM.mats.push({ o: cs, styl: cs.material }); }
         DOM.shopDoor = { x: L.shop.x + Math.sin(L.shop.yaw) * 5.5, z: L.shop.z + Math.cos(L.shop.yaw) * 5.5 }; }
       // vehículos: circuito cerrado u ∈ [0, 2·largo + 2π·gap): sube por un cable, media vuelta en la rueda de arriba, baja por el otro y media vuelta abajo
@@ -8888,8 +8913,17 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
           c.fillStyle = '#fff'; c.beginPath(); c.arc(66, 64, 40, 0, 6.3); c.fill(); pistChip(c, ru.d, 66, 64, 24);
           c.fillStyle = dark ? '#151515' : '#fff'; c.font = `800 56px ${FONT}`; c.textBaseline = 'middle'; c.fillText(ru.n, 124, 68, 370); });
         return bMat[k] = new THREE.SpriteMaterial({ map: tex, depthWrite: false, fog: true }); };
-      for (const G of DOM.gates || []) { const sp = new THREE.Sprite(bannerMat(G.ru)); sp.scale.set(5.2, 1.3, 1); sp.position.set(G.x, G.y + 5.1, G.z); DOM.group.add(sp); (DOM.sprites || (DOM.sprites = [])).push(sp); }   // entrada: nombre grande sobre el pórtico
-      for (const b of DOM.bannerSpots) { if (nb++ > 520) break; const sp = new THREE.Sprite(bannerMat(b.ru)); sp.scale.set(3.7, 0.925, 1); sp.position.set(b.x, b.y + 3.3, b.z); DOM.group.add(sp); (DOM.sprites || (DOM.sprites = [])).push(sp); } }
+      // banderolas: todas las de una misma pista en UNA malla de instancias que mira siempre a la cámara (antes un sprite = una llamada de dibujo cada una)
+      const bb = new Map(), bput = (ru, x, y, z, w, h) => { const mt = bannerMat(ru); (bb.get(mt) || bb.set(mt, []).get(mt)).push([x, y, z, w, h]); };
+      for (const G of DOM.gates || []) bput(G.ru, G.x, G.y + 5.1, G.z, 5.2, 1.3);   // entrada: nombre grande sobre el pórtico
+      for (const b of DOM.bannerSpots) { if (nb++ > 520) break; bput(b.ru, b.x, b.y + 3.3, b.z, 3.7, 0.925); }
+      const bGeo = new THREE.PlaneGeometry(1, 1);
+      for (const [sm, pts] of bb) {
+        const m = new THREE.MeshBasicMaterial({ map: sm.map, transparent: true, depthWrite: false, fog: true });
+        m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', 'vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);\nmvPosition.xy += transformed.xy * vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));\ngl_Position = projectionMatrix * mvPosition;'); };
+        m.customProgramCacheKey = () => 'bboard';
+        const im = new THREE.InstancedMesh(bGeo, m, pts.length); im.frustumCulled = false; im.count = 0; DOM.group.add(im); (DOM.bboards || (DOM.bboards = [])).push({ im, pts });
+      } }
     // aviso de pendiente fuerte antes del tramo más empinado
     { let nd = 0; for (const nm in byName) { const ru = byName[nm]; if (ru.free || ru.conn || ru.d === 'connection' || ru.max < 0.46 || nd >= 40) continue; const i = Math.max(1, ru.maxI - 10), hw = ru.hws[i] + 3.4; nd++;
         sprite([{ t: '⚠ Pendiente fuerte', big: true }, { t: `${nm} · hasta ${pc(ru.max)}` }], ru.xs[i] - ru.tz[i] * hw, dH(ru.xs[i], ru.zs[i]) + 3.2, ru.zs[i] + ru.tx[i] * hw, 6, 'warn'); } }
@@ -9216,11 +9250,15 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   const dFr = new THREE.Frustum(), dFm = new THREE.Matrix4();
   function polyDist2(T, x, z) { let m = 1e18; for (let i = 0; i < T.length - 1; i++) { const ax = T[i][0], az = T[i][1], dx = T[i + 1][0] - ax, dz = T[i + 1][1] - az, l2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)), ex = ax + dx * t - x, ez = az + dz * t - z, d = ex * ex + ez * ez; if (d < m) m = d; } return m; }
   // sprites (carteles y banderolas) lejanos: se revisa un cuarto de la lista cada 0,125 s (cada uno cada 0,5 s)
+  const bbM = new THREE.Matrix4();
   function domSprites(dt) {
-    const arr = DOM.sprites; if (!arr || !arr.length) return;
     DOM.spT = (DOM.spT || 0) - dt; if (DOM.spT > 0) return; DOM.spT = 0.125;
+    if (DOM.bboards && (DOM.spI || 0) === 0) { const cx = camera.position.x, cz = camera.position.z;   // banderolas: cada 0,5 s se dejan solo las cercanas (mismo criterio que los sprites)
+      for (const B of DOM.bboards) { let n = 0; for (const [x, y, z, w, h] of B.pts) { const dx = x - cx, dz = z - cz, lim = Math.min(900, w * 110); if (dx * dx + dz * dz < lim * lim) { bbM.makeScale(w, h, 1).setPosition(x, y, z); B.im.setMatrixAt(n++, bbM); } }
+        B.im.count = n; B.im.instanceMatrix.needsUpdate = true; } }
+    const arr = DOM.sprites; if (!arr || !arr.length) return;
     const nb = Math.ceil(arr.length / 4), i0 = ((DOM.spI = ((DOM.spI || 0) + 1) % 4)) * nb, i1 = Math.min(arr.length, i0 + nb), cx = camera.position.x, cz = camera.position.z;
-    for (let i = i0; i < i1; i++) { const q = arr[i], dx = q.position.x - cx, dz = q.position.z - cz; q.visible = dx * dx + dz * dz < 810000; }
+    for (let i = i0; i < i1; i++) { const q = arr[i], dx = q.position.x - cx, dz = q.position.z - cz; const lim = Math.min(900, q.scale.x * 110); q.visible = dx * dx + dz * dz < lim * lim; }   // según su tamaño: una banderola de 3,7 m se apaga a ~400 m (ahí mide ~15 píxeles), un cartel de 9 m a 900 m
   }
   function domLifts(time, cam) {
     terrainLodUpdate();
