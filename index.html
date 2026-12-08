@@ -7135,7 +7135,7 @@
   // aplica un nivel de calidad: 3 ultra (supermuestreo, sombras 4096, AO y rayos), 2 alta (bloom, resolución y sombras completas), 1 media (composer sin bloom), 0 baja (sin sombras ni composer)
   function applyQuality(q) {
     quality = q; SNOWC.setQuality(q); SNK.q.value = q >= 3 ? 1 : 0; SNK.r.value = q >= 2 ? 1 : 0;   // destellos y sombras de nubes en la nieve: solo Ultra (en Baja costaban ~8 % de la GPU); el relieve de la nieve sigue igual en Baja
-    const pr = q === 3 ? Math.min(1.5, Math.max(devicePixelRatio, 1.25)) : q === 2 ? 1 : q === 1 ? 1 : 0.75;   // Ultra: supermuestreo moderado (2x pesaba mucho en gráficas integradas); Baja: resolución normal   // Ultra: supermuestreo; Baja: dibuja al 75 % de la resolución y el navegador la escala (más fps, imagen algo más blanda)
+    const pr = q === 3 ? Math.min(1.5, Math.max(devicePixelRatio, 1.25)) : q === 2 ? (typeof DYN !== 'undefined' ? DYN.s : 1) : q === 1 ? 1 : 0.75;   // Ultra: supermuestreo moderado (2x pesaba mucho en gráficas integradas); Baja: resolución normal   // Ultra: supermuestreo; Baja: dibuja al 75 % de la resolución y el navegador la escala (más fps, imagen algo más blanda)
     if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); compSize(); }
     if (q >= 2 && !composerU && composer) makeUltra();   // Baja también: los rayos de sol solo gastan GPU (no suman llamadas de dibujo)
     else if (q < 2 && composerU) { composerU.renderTarget1.dispose(); composerU.renderTarget2.dispose(); }   // libera la memoria de Ultra
@@ -7466,6 +7466,27 @@
     });
     FRZ.cand = next;
   }
+  // resolución dinámica (solo Baja): mide cuánto tarda la tarjeta gráfica en cada cuadro (temporizador de WebGL) y, si no da abasto
+  // (p. ej. notebook con batería, que frena la GPU 3-7 veces), baja la resolución interna hasta 55 %; cuando sobra, la sube de nuevo a 100 %.
+  // Ultra no se toca. Sin temporizador usa el tiempo entre cuadros.
+  var DYN = { s: 1, ext: null, gl: null, q: [], cur: null, gpu: 0, fr: 0, t: 0, n: 0 };
+  try { DYN.gl = renderer.getContext(); DYN.ext = DYN.gl.getExtension('EXT_disjoint_timer_query_webgl2'); } catch (e) {}
+  function dynBegin() { if (quality !== 2 || !DYN.ext || DYN.cur || DYN.q.length > 6) return; const g = DYN.gl, q = g.createQuery(); g.beginQuery(DYN.ext.TIME_ELAPSED_EXT, q); DYN.cur = q; }
+  function dynEnd(now, ms) {
+    if (quality !== 2) { DYN.q.length = 0; DYN.cur = null; if (DYN.s !== 1) { DYN.s = 1; } return; }
+    const g = DYN.gl;
+    if (DYN.cur) { g.endQuery(DYN.ext.TIME_ELAPSED_EXT); DYN.q.push(DYN.cur); DYN.cur = null; }
+    while (DYN.q.length && g.getQueryParameter(DYN.q[0], g.QUERY_RESULT_AVAILABLE)) { const q = DYN.q.shift(); const v = g.getQueryParameter(q, g.QUERY_RESULT) / 1e6; g.deleteQuery(q);
+      if (!g.getParameter(DYN.ext.GPU_DISJOINT_EXT)) { DYN.gpu += v; DYN.n++; } }
+    if (!DYN.ext && ms > 0 && ms < 250) { DYN.gpu += ms * 0.85; DYN.n++; }   // sin temporizador: tiempo entre cuadros (incluye el procesador)
+    if (now - DYN.t < 1200 || DYN.n < 5) return;
+    const avg = DYN.gpu / DYN.n; DYN.gpu = 0; DYN.n = 0; DYN.t = now;
+    let s = DYN.s;
+    if (avg > 26) s = Math.max(0.55, s * Math.sqrt(22 / avg));          // el costo va con los píxeles: se baja de una vez lo necesario
+    else if (avg < 15 && s < 1) s = Math.min(1, s + 0.05);              // sobra tiempo: sube de a poco
+    s = Math.round(s * 20) / 20;
+    if (s !== DYN.s) { DYN.s = s; renderer.setPixelRatio(s); renderer.setSize(innerWidth, innerHeight); compSize(); }
+  }
   function loop(now) {
     requestAnimationFrame(loop);
     if (ctxLost) return;
@@ -7475,7 +7496,7 @@
       if (!paused && !window.__skiFreeze) { if (ms <= 250 && !document.hidden) adapt(ms); if (DOM.on) domainStep(dt); else if (state === 'ride') rideStep(dt); else step(dt); }   // __skiFreeze: congela la imagen para pruebas desde la consola
       { const sp = DOM.on ? DOM.p : P; if (SNOWC.on && sp && Number.isFinite(sp.x) && Number.isFinite(sp.z)) { const rd = DOM.on && DOM.ride, nm = DOM.on ? 'dom' : 'race', x = rd ? skier.position.x : sp.x, z = rd ? skier.position.z : sp.z; SNOWC.update(nm, x, z); SNOWP.update(nm, x, z, rd ? -skier.rotation.y : sp.h || 0); } }   // mapa de compresión: solo se redibuja con trazos nuevos o desplazamiento
       pasoApply(); twTick(); freezeTick(now);
-      if (!window.__skiHold) { const ac = activeComp(); if (ac) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; dofStep(dt); ac.render(); } else renderer.render(scene, camera); }   // __skiHold: deja en pantalla una imagen hecha a mano (pruebas)
+      if (!window.__skiHold) { dynBegin(); const ac = activeComp(); if (ac) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; dofStep(dt); ac.render(); } else renderer.render(scene, camera); dynEnd(now, ms); }   // __skiHold: deja en pantalla una imagen hecha a mano (pruebas)
       errN = 0; if (++okN > 90) { okN = 90; hideCrash(); }
     } catch (e) {
       errN++; okN = 0; if (errN <= 3 || errN % 600 === 0) console.error('Error en el bucle del juego', e);
@@ -10083,7 +10104,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   else if (DOMAIN) showMenu();                             // el dominio entero: menú y "Empezar"
   else vnOpen();                                           // carrera sin pista elegida: el mapa
 
-  window.__ski = { CULL, SLIM, FRZ, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderer, scene, world, sun, camera,
+  window.__ski = { CULL, SLIM, FRZ, DYN, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderer, scene, world, sun, camera,
                    applyMode, get mode() { return MODE; }, setPause };
   // dificultad (jugabilidad): se recuerda la última elegida
   let savedDiff = null;

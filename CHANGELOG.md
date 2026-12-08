@@ -1,5 +1,8 @@
 # Cambios
 
+## Baja · resolución dinámica
+- En Baja se mide cuánto tarda la tarjeta gráfica en cada cuadro (temporizador de WebGL). Si pasa de 26 ms (por ejemplo con batería, que frena la GPU Intel 3-7 veces), la resolución interna baja de una vez lo necesario, hasta 55 %; cuando sobra tiempo (<15 ms) sube de a 5 % hasta 100 %. Ultra no cambia.
+
 ## Cuerpo aún más grande y Baja más liviana
 - Esquiador hiperrealista: cuerpo un 40 % más grande que el original (`REAL_BODY` 1,2 → 1,4), cabeza del mismo tamaño.
 - Baja: sin destellos ni sombras de nubes en la nieve (~8 % de la GPU; el relieve fino de la nieve, que compartía el interruptor, se separó y sigue igual en Baja) y sombra del dominio 2048 en vez de 3072. Ultra no cambia.
