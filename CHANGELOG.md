@@ -2,7 +2,7 @@
 
 ## Cuerpo aún más grande y Baja más liviana
 - Esquiador hiperrealista: cuerpo un 40 % más grande que el original (`REAL_BODY` 1,2 → 1,4), cabeza del mismo tamaño.
-- Baja: sin destellos ni sombras de nubes en la nieve (~8 % de la GPU) y sombra del dominio 2048 en vez de 3072. Ultra no cambia.
+- Baja: sin destellos ni sombras de nubes en la nieve (~8 % de la GPU; el relieve fino de la nieve, que compartía el interruptor, se separó y sigue igual en Baja) y sombra del dominio 2048 en vez de 3072. Ultra no cambia.
 
 ## Rendimiento · sombra del esquiador más liviana
 - Las costuras de la chaqueta (~26 mil triángulos) y la suela de las botas ya no dibujan sombra: van pegadas a la ropa y la sombra se ve igual.

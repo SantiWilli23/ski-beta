@@ -1993,7 +1993,7 @@
   const snowTint = m => snowShader(m, false);
   // nieve: destellos finos que titilan con la cámara (cerca del jugador) y sombras de nubes muy leves que pasan despacio. Una llamada por material de nieve.
   // SNK.q: 1 = destellos y nubes (Alta+); SNK.k = escala de la luz de la nieve (el hiperrealista trabaja en HDR lineal)
-  const SNK = { q: { value: 1 }, k: { value: 1 } };
+  const SNK = { q: { value: 1 }, k: { value: 1 }, r: { value: 1 } };   // r: relieve fino de la nieve (lomas, pana, rizos): Baja y Ultra
   function snowSparkle(m) {
     chainCompile(m, 'spk', sh => {
       sh.uniforms.spQ = SNK.q; sh.uniforms.spK = SNK.k; sh.uniforms.windT = WIND.t; sh.uniforms.spSun = { value: SUN_DIR };
@@ -2051,7 +2051,7 @@
     const patch = sh.fragmentShader.includes('varying float vPS'), far = !patch && !piste && dom && DG && DG.sn;
     const mask = patch ? '(1.0 - smoothstep(-0.7, 0.2, vPS))' : piste ? '1.0' : far ? '(1.0 - smoothstep(-0.7, 1.2, texture2D(srT, (vCmpW.xz - srG.xy) * srG.zw).r * 32.0 - 8.0))' : '0.0';
     if (far) { const T = srSdfTex(); sh.uniforms.srT = T.t; sh.uniforms.srG = T.at; sh.fragmentShader = 'uniform sampler2D srT; uniform vec4 srG;\n' + sh.fragmentShader; }
-    sh.uniforms.srQ = SNK.q;
+    sh.uniforms.srQ = SNK.r;
     sh.fragmentShader = sh.fragmentShader.replace('void main() {', SNOWR_GLSL + '\nvoid main() {').replace('#include <emissivemap_fragment>', `
           if (srQ > 0.5) {
             vec2 sp = vCmpW.xz; float srD = length(vViewPosition);
@@ -7134,7 +7134,7 @@
   const SH0 = sun.shadow.mapSize.x;
   // aplica un nivel de calidad: 3 ultra (supermuestreo, sombras 4096, AO y rayos), 2 alta (bloom, resolución y sombras completas), 1 media (composer sin bloom), 0 baja (sin sombras ni composer)
   function applyQuality(q) {
-    quality = q; SNOWC.setQuality(q); SNK.q.value = q >= 3 ? 1 : 0;   // destellos y sombras de nubes en la nieve: solo Ultra (en Baja costaban ~8 % de la GPU)
+    quality = q; SNOWC.setQuality(q); SNK.q.value = q >= 3 ? 1 : 0; SNK.r.value = q >= 2 ? 1 : 0;   // destellos y sombras de nubes en la nieve: solo Ultra (en Baja costaban ~8 % de la GPU); el relieve de la nieve sigue igual en Baja
     const pr = q === 3 ? Math.min(1.5, Math.max(devicePixelRatio, 1.25)) : q === 2 ? 1 : q === 1 ? 1 : 0.75;   // Ultra: supermuestreo moderado (2x pesaba mucho en gráficas integradas); Baja: resolución normal   // Ultra: supermuestreo; Baja: dibuja al 75 % de la resolución y el navegador la escala (más fps, imagen algo más blanda)
     if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); compSize(); }
     if (q >= 2 && !composerU && composer) makeUltra();   // Baja también: los rayos de sol solo gastan GPU (no suman llamadas de dibujo)
