@@ -1,5 +1,8 @@
 # Cambios
 
+## Rendimiento · terreno lejano del dominio con niveles de detalle
+- Cada trozo de 1 km del terreno del dominio tiene 4 niveles: completo (< 900 m de la cámara), un vértice de cada 2 (< 2 km), de cada 4 (< 4 km) y de cada 8 (más lejos). Los niveles simples llevan un faldón en el borde para que no se vean rendijas. Desde la cima del Andes Express: 6 trozos completos, 8 a la mitad, 15 a un cuarto y 1 a un octavo.
+
 ## Rendimiento · sin rocas decorativas y la mitad de sillas
 - `ROCAS = false`: fuera las rocas decorativas de la carrera (sueltas y la zona rocosa) y todas las del dominio (con sus choques). Quedan las rocas-obstáculo dentro de la pista. El azar se consume igual: el resto del trazado no cambia.
 - `SILLAS_K = 2`: la mitad de sillas, cabinas y perchas en movimiento (carrera y dominio). Esperar la silla puede tardar algo más.

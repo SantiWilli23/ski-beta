@@ -8761,7 +8761,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       P.needsUpdate = C.needsUpdate = true;
       // ---- terreno en trozos de 128x128 celdas (1024 m): la cámara descarta los que no ve. Cada trozo copia sus vértices de la malla maestra (con altura, color y normales ya definitivos): los bordes coinciden exactamente
       {
-        const CK = Math.min(192, Math.max(16, +new URLSearchParams(location.search).get("ck") || 128)), PA = P.array, CA = C.array, NA = g.attributes.normal.array, UA = g.attributes.uv.array, mm = DOM.terrainMat, ms = []; DOM.terrainChunks = [];
+        const CK = Math.min(192, Math.max(16, +new URLSearchParams(location.search).get("ck") || 128)), PA = P.array, CA = C.array, NA = g.attributes.normal.array, UA = g.attributes.uv.array, mm = DOM.terrainMat, ms = []; DOM.terrainChunks = []; DOM.terrainLod = [];
         for (let j0 = 0; j0 < nz - 1; j0 += CK) for (let i0 = 0; i0 < nx - 1; i0 += CK) {
           const i1 = Math.min(nx - 1, i0 + CK), j1 = Math.min(nz - 1, j0 + CK), w = i1 - i0 + 1, h = j1 - j0 + 1, cp = new Float32Array(w * h * 3), cc = new Float32Array(w * h * 3), cn = new Float32Array(w * h * 3), cu = new Float32Array(w * h * 2), ci = new Uint16Array((w - 1) * (h - 1) * 6);
           for (let jj = 0; jj < h; jj++) for (let ii = 0; ii < w; ii++) { const k = (j0 + jj) * nx + i0 + ii, t = jj * w + ii;
@@ -8770,6 +8770,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
           const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.BufferAttribute(cp, 3)); cg.setAttribute('color', new THREE.BufferAttribute(cc, 3)); cg.setAttribute('normal', new THREE.BufferAttribute(cn, 3)); cg.setAttribute('uv', new THREE.BufferAttribute(cu, 2)); cg.setIndex(new THREE.BufferAttribute(ci, 1));
           cg.computeBoundingSphere(); cg.boundingSphere.radius += 4;
           const cm = new THREE.Mesh(cg, mm); cm.receiveShadow = true; DOM.group.add(cm); ms.push(cm); DOM.terrainChunks.push(cm);
+          // niveles de detalle del trozo: cada 2, 4 y 8 vértices (16, 32 y 64 m) para lo lejano; con faldón que cuelga del borde y tapa las rendijas entre niveles
+          const bb = new THREE.Box3().setFromBufferAttribute(cg.attributes.position), lv = [cm];
+          for (const st of [2, 4, 8]) { const lg = coarseChunk(cg, w, h, st), lm = new THREE.Mesh(lg, mm); lm.receiveShadow = true; lm.visible = false; DOM.group.add(lm); ms.push(lm); lv.push(lm); }
+          DOM.terrainLod.push({ bb, lv, cur: 0 });
         }
         DOM.mats.push({ o: { set material(v) { for (const c of ms) c.material = v; }, get material() { return ms[0].material; } }, styl: mm, snow: 1.05 });
       }
@@ -8778,6 +8782,31 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     }
   }
 
+  // trozo de terreno con un vértice de cada 'st' (el último de cada fila y columna siempre queda: los bordes coinciden con los vecinos) y un faldón
+  // de 6 m x st que baja desde el borde: entre un trozo detallado y uno simple no se ven rendijas. Copia todos los atributos (color, normal, uv) de la malla original.
+  function coarseChunk(cg, w, h, st) {
+    const xs = [], ys = []; for (let i = 0; i < w - 1; i += st) xs.push(i); xs.push(w - 1); for (let j = 0; j < h - 1; j += st) ys.push(j); ys.push(h - 1);
+    const W = xs.length, H = ys.length, border = []; for (let i = 0; i < W; i++) border.push([i, 0]); for (let j = 1; j < H; j++) border.push([W - 1, j]); for (let i = W - 2; i >= 0; i--) border.push([i, H - 1]); for (let j = H - 2; j > 0; j--) border.push([0, j]);
+    const nv = W * H + border.length, g = new THREE.BufferGeometry(), src = [];
+    for (const n in cg.attributes) { const a = cg.attributes[n], arr = new a.array.constructor(nv * a.itemSize); src.push([a, arr]); g.setAttribute(n, new THREE.BufferAttribute(arr, a.itemSize)); }
+    const cp = (dst, from) => { for (const [a, arr] of src) for (let e = 0; e < a.itemSize; e++) arr[dst * a.itemSize + e] = a.array[from * a.itemSize + e]; };
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) cp(j * W + i, ys[j] * w + xs[i]);
+    const P = g.attributes.position.array, drop = 6 * st;
+    border.forEach(([i, j], k) => { const v = W * H + k; cp(v, ys[j] * w + xs[i]); P[v * 3 + 1] -= drop; });
+    const idx = [];
+    for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) { const a = j * W + i, b = a + W; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+    for (let k = 0; k < border.length; k++) { const k2 = (k + 1) % border.length, t0 = border[k][1] * W + border[k][0], t1 = border[k2][1] * W + border[k2][0], s0 = W * H + k, s1 = W * H + k2;
+      idx.push(t0, t1, s0, t1, s1, s0, t0, s0, t1, t1, s0, s1); }   // las dos caras: el faldón se ve desde cualquier lado
+    g.setIndex(idx); g.computeBoundingSphere(); g.boundingSphere.radius += 4; return g;
+  }
+  // elige el nivel de cada trozo según su distancia a la cámara (desde el punto más cercano de su caja): < 900 m completo, < 2 km cada 2, < 4 km cada 4, más lejos cada 8
+  const _tlP = new THREE.Vector3();
+  function terrainLodUpdate() {
+    const T = DOM.terrainLod; if (!T || !T.length) return;
+    _tlP.setFromMatrixPosition(camera.matrixWorld); DOM.group.worldToLocal(_tlP);
+    for (const c of T) { const d = c.bb.distanceToPoint(_tlP), k = d < 900 ? 0 : d < 2000 ? 1 : d < 4000 ? 2 : 3;
+      if (k !== c.cur) { c.lv[c.cur].visible = false; c.lv[k].visible = true; c.cur = k; } }
+  }
   // ---------- jugar el dominio ----------
   const dv = { a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3() };
   function shopClose() { DOM.shop = false; const e = $('shopBox'); if (e) e.style.display = 'none'; if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); sndSync(); }
@@ -9021,6 +9050,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     for (let i = i0; i < i1; i++) { const q = arr[i], dx = q.position.x - cx, dz = q.position.z - cz; q.visible = dx * dx + dz * dz < 810000; }
   }
   function domLifts(time, cam) {
+    terrainLodUpdate();
     camera.updateMatrixWorld(); dFm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); dFr.setFromProjectionMatrix(dFm);
     if (DOM.envUpdate) DOM.envUpdate(cam);
     if (DOM.rockCells) for (const c of DOM.rockCells) { const dx = c.bs.center.x - cam.x, dz = c.bs.center.z - cam.z, lim = 4500 + c.bs.radius; c.im.visible = dx * dx + dz * dz < lim * lim && dFr.intersectsSphere(c.bs); }   // a más de 4,5 km una roca no llega a un píxel
