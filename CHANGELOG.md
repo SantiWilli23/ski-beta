@@ -1,5 +1,8 @@
 # Cambios
 
+## Rendimiento · sombras de contacto en una sola malla
+- Las sombras de contacto difuminadas bajo estaciones y talleres (una textura y una llamada de dibujo por edificio) se juntan en una malla con sus texturas en un atlas (`mergeFoots`). Base del dominio (Baja, nube): 519 → 475 llamadas. Misma imagen.
+
 ## Saltos nuevos y Línea Candonga
 - Rampas con labio de verdad: la transición es curva y sale con 20-30° sobre la ladera; después hay una mesa y una bajada de aterrizaje más empinada que la ladera (antes la rampa se aplanaba justo en el borde y el despegue era un empujón artificial).
 - Se despega con la rapidez y el ángulo del labio. En la bajada se conserva la rapidez; en la mesa o al plano, se pierde. El parque y la pista Snow Park frenan menos (`PH.PARK_DRAG`): se llega a las rampas a 35-50 km/h.

@@ -8100,6 +8100,21 @@
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
   // sombra de contacto con la forma de la planta: se rasterizan los triángulos bajos del modelo y se difuminan (una textura por tipo de estación)
   const FOOT = {};
+  // sombras de contacto de estaciones y talleres: todas en UNA malla con sus texturas juntas en un atlas (antes ~40-60 llamadas de dibujo, una por edificio)
+  function mergeFoots() {
+    const L = DOM.foots || []; DOM.foots = null; if (!L.length) return;
+    const ims = [...new Set(L.map(m => m.material.map.image))], AW = 2048, P = 2, pos = new Map(); let x = 0, y = 0, rowH = 0;
+    for (const im of ims) { if (x + im.width + P > AW) { x = 0; y += rowH + P; rowH = 0; } pos.set(im, [x, y]); x += im.width + P; rowH = Math.max(rowH, im.height); }
+    const AH = THREE.MathUtils.ceilPowerOfTwo(y + rowH), cv = document.createElement('canvas'); cv.width = AW; cv.height = AH; const cx = cv.getContext('2d');
+    for (const [im, [ox, oy]] of pos) cx.drawImage(im, ox, oy);
+    const tex = new THREE.CanvasTexture(cv), gs = [];
+    for (const m of L) { const im = m.material.map.image, [ox, oy] = pos.get(im), g = m.geometry.clone(), uv = g.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, (ox + uv.getX(i) * im.width) / AW, 1 - (oy + (1 - uv.getY(i)) * im.height) / AH);
+      m.updateMatrix(); g.applyMatrix4(m.matrix); gs.push(g); }
+    const mat = L[0].material.clone(); mat.map = tex; mat.needsUpdate = true;
+    const mesh = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(gs), mat); mesh.renderOrder = 1; mesh.frustumCulled = false;
+    DOM.group.add(mesh); DOM.mats.push({ o: mesh, styl: mat });
+  }
   function contactShadow(grp, yaw, grow, key) {
     const r0 = grp.rotation.y; grp.rotation.y = 0; grp.updateMatrixWorld(true);
     let f = key && FOOT[key];
@@ -9249,10 +9264,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
           if (model) solid(pp.x, pp.z, 0, 0, { x: pp.x, z: pp.z, s: 0.22 / 1.1 }); }   // y el mástil de la rueda propia
         st.position.set(pp.x, y - 0.2, pp.z); st.rotation.y = yaw;
         st.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); mergeStatic(st); st.traverse(o => { if (o.isMesh) DOM.mats.push({ o, styl: o.material }); }); DOM.group.add(st); if (st.userData.v2) { st.updateMatrixWorld(true); stAll.push(st); }
-        { const cs = contactShadow(st, yaw, 1.0, type + big); DOM.group.add(cs); DOM.mats.push({ o: cs, styl: cs.material }); }
+        (DOM.foots || (DOM.foots = [])).push(contactShadow(st, yaw, 1.0, type + big));   // se juntan todas en una malla (mergeFoots)
       }
       if (L.shop) { const h = shopHouse(L.shop); h.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); mergeStatic(h); h.traverse(o => { if (o.isMesh) DOM.mats.push({ o, styl: o.material }); }); DOM.group.add(h);
-        { const cs = contactShadow(h, L.shop.yaw, 1.35); DOM.group.add(cs); DOM.mats.push({ o: cs, styl: cs.material }); }
+        (DOM.foots || (DOM.foots = [])).push(contactShadow(h, L.shop.yaw, 1.35));
         DOM.shopDoor = { x: L.shop.x + Math.sin(L.shop.yaw) * 5.5, z: L.shop.z + Math.cos(L.shop.yaw) * 5.5 }; }
       // vehículos: circuito cerrado u ∈ [0, 2·largo + 2π·gap): sube por un cable, media vuelta en la rueda de arriba, baja por el otro y media vuelta abajo
       const TURN = Math.PI * gap, PU = 2 * tot + 2 * TURN;
@@ -9285,6 +9300,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       for (let l = 0; l < LC; l++) { const L = DOM.lifts[l]; for (let l2 = 0; l2 < LC; l2++) { if (l2 === l) continue; const M = DOM.lifts[l2], d = Math.hypot(L.B0.x - M.A0.x, L.B0.z - M.A0.z); if (d < 260 && M.altA <= L.altB + 12) E[R + l].push({ to: R + l2, c: d / 5, x: M.A0.x, z: M.A0.z }); } }
       DOM.graph = { E, R, LC };
     }
+    mergeFoots();
     // ---- carteles: inicio de cada pista (dificultad, largo, desnivel), banderolas cada ~145 m, avisos de pendiente fuerte, cruces con flechas, estaciones
     const fm = n => Math.round(n).toLocaleString('es-CL'), pc = v => Math.round(v * 100) + ' %';
     const sprite = (lines, x, y, z, wM, style) => {
