@@ -1770,7 +1770,7 @@
     };
     S.update = (name, px, pz) => {
       if (!S.on || !rt) return;
-      U.uCmpQ.value = typeof quality === 'number' ? quality : 2;      // 0: solo normales; 1: + sombra del sol; 2: + parallax
+      U.uCmpQ.value = typeof quality === 'number' ? (quality >= 3 ? 2 : Math.min(quality, 1)) : 1;      // 0: solo normales; 1: + sombra del sol; 2: + parallax (solo Ultra: es lo más caro de la nieve)
       if (name !== curName) { curName = name; curLayer = S.layer(name); need = true; pend.length = 0; havePrev = false; }
       if (havePrev) { const dx = px - ppx, dz = pz - ppz, l = Math.hypot(dx, dz); if (l > 0.03 && l < 30) { fdx += (dx / l - fdx) * 0.06; fdz += (dz / l - fdz) * 0.06; const m = Math.hypot(fdx, fdz) || 1; fdx /= m; fdz /= m; } }
       ppx = px; ppz = pz; havePrev = true;
@@ -7074,6 +7074,7 @@
     const sh = q > 0;
     if (renderer.shadowMap.enabled !== sh) { renderer.shadowMap.enabled = sh; scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); }); }
     if (DOM.rockCells) for (const c of DOM.rockCells) c.im.castShadow = q >= 2;
+    fill.visible = rim.visible = q >= 2;   // Baja y Media: solo sol y cielo (dos luces menos que calcular en cada píxel)
     if (REALX.dust) REALX.dust.visible = q >= 1;   // Baja: sin polvo de nieve en el aire (hiperrealista)
     CULL.crowdD = q === 0 ? 90 : q === 1 ? 160 : 250;   // público: Baja solo el cercano
     syncOutlines();
@@ -7108,7 +7109,7 @@
   if (THREE.EffectComposer && THREE.ShaderPass) {
     const gl2 = renderer.capabilities.isWebGL2, sz = new THREE.Vector2(); renderer.getDrawingBufferSize(sz);
     const rtO = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
-    const rt = gl2 ? new THREE.WebGLMultisampleRenderTarget(sz.x, sz.y, rtO) : new THREE.WebGLRenderTarget(sz.x, sz.y, rtO);
+    const rt = new THREE.WebGLRenderTarget(sz.x, sz.y, rtO);   // rendimiento: sin MSAA (4 muestras HDR pesaban mucho en gráficas integradas); los bordes los suaviza el FXAA del pase final
     composer = new THREE.EffectComposer(renderer, rt); composer.addPass(new THREE.RenderPass(scene, camera));
     if (THREE.UnrealBloomPass) {
       bloom = new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.22, 0.4, 2.5); composer.addPass(bloom);
@@ -7123,7 +7124,7 @@
         const mat3 AOut = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
         void main(){
           vec3 c = T(vUv);
-          if (aa > 0.5) {   // bordes suaves (FXAA) en Ultra, que no tiene MSAA
+          if (aa > 0.5) {   // bordes suaves (FXAA) en todas las calidades: el render target ya no usa MSAA
             float nw = Y(T(vUv - px)), se = Y(T(vUv + px)), ne = Y(T(vUv + vec2(px.x, -px.y))), sw = Y(T(vUv + vec2(-px.x, px.y))), m = Y(c);
             float lo = min(m, min(min(nw, ne), min(sw, se))), hi = max(m, max(max(nw, ne), max(sw, se)));
             vec2 dr = vec2((sw + se) - (nw + ne), (nw + sw) - (ne + se)); dr = clamp(dr / (min(abs(dr.x), abs(dr.y)) + max((nw + ne + sw + se) * 0.03125, 0.0078)), -8.0, 8.0) * px;
@@ -7228,7 +7229,7 @@
     const real = MODE === 'real', c = useComp(), tm = real && !c ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
     if (renderer.toneMapping !== tm) { renderer.toneMapping = tm; scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); }); }
     const L = lookOf();
-    if (grade) { const U = grade.uniforms; U.aa.value = 0; U.tone.value = U.srgb.value = real ? 1 : 0; U.contrast.value = L[0]; U.sat.value = L[1]; U.bright.value = L[2]; if (bloom) { bloom.enabled = quality >= 2; bloom.threshold = real ? 4.5 : 1.4; bloom.strength = real ? 0.3 : 0.15; } }
+    if (grade) { const U = grade.uniforms; U.aa.value = 1; U.tone.value = U.srgb.value = real ? 1 : 0; U.contrast.value = L[0]; U.sat.value = L[1]; U.bright.value = L[2]; if (bloom) { bloom.enabled = quality >= 2; bloom.threshold = real ? 4.5 : 1.4; bloom.strength = real ? 0.3 : 0.15; } }
     renderer.domElement.style.filter = c ? '' : domOn() ? 'contrast(' + L[0] + ') saturate(' + L[1] + ') brightness(' + L[2] + ')' : '';
   }
   // ---------- SUBIDA EN ANDARIVEL (animación en 3D) ----------

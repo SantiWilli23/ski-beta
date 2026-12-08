@@ -1,5 +1,11 @@
 # Cambios
 
+## Rendimiento · luces y shaders más baratos
+- Sin MSAA (4 muestras en HDR) en el render del pase final: los bordes los suaviza el FXAA, ahora activo en todas las calidades. En gráficas integradas el MSAA en HDR es de lo más caro por píxel.
+- Relieve de la nieve (parallax) solo en Ultra; Alta y Media usan la versión simple.
+- Luces de relleno y de contorno (fill y rim) apagadas en Baja y Media: queda sol + ambiente.
+- Carrera y dominio sin errores. La ganancia es de GPU y no se puede medir en la nube: hay que verla en el contador.
+
 ## Rendimiento · esquiador más liviano y cara solo cuando se ve
 - Al cargar, cada pieza visible del esquiador se simplifica en el navegador con meshoptimizer (por CDN): ~25 % de los triángulos, error máximo ~0,6 % del tamaño de la pieza, bordes fijos; UV, normales y huesos son los mismos. Botas 49k → 12k, bastones 46k → 11k, etc. El contorno y la sombra usan la misma malla simplificada.
 - Cara (piel, pelo, antiparras): completa cuando la cámara la ve de frente a menos de 14 m; si mira desde atrás o de lejos, versión al 15 %.
