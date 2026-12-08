@@ -4743,6 +4743,46 @@
   }
   function saveGear() { try { localStorage.setItem('skiGear', JSON.stringify(SKI)); } catch (e) {} }
 
+  // ---------- ESQUIADOR MÁS LIVIANO (meshoptimizer, MIT, por CDN) ----------
+  // El cuerpo tenía ~330 mil triángulos (botas 49k, bastones 46k...) y se dibuja hasta 3 veces (color, contorno y sombra). Al cargar, cada pieza visible
+  // se simplifica en el navegador conservando la forma (error máx. ~0,6 % de su tamaño, bordes fijos). Solo cambia el índice: UV, normales y huesos quedan iguales.
+  // La cara (piel, pelo, antiparras) guarda las dos versiones: completa cuando la cámara la ve de frente y cerca, simplificada cuando mira desde atrás o lejos.
+  // Si el simplificador no carga, el esquiador queda como estaba.
+  const SLIM = { lib: null, done: new WeakMap(), faces: [], n: 0 };
+  const FACE_RE = /^(Skin|Hair|GoggleLens|GoggleFrame|Face|Head|Eyes?|Brows?|Lashes|Teeth|Mouth)$/i;
+  import('https://cdn.jsdelivr.net/npm/meshoptimizer@1.3.0/meshopt_simplifier.js')
+    .then(m => m.MeshoptSimplifier.ready.then(() => { SLIM.lib = m.MeshoptSimplifier; slimSkier(); }))
+    .catch(e => console.warn('esquiador liviano: simplificador no disponible', e && e.message));
+  function slimIndex(g, ratio, err) {
+    const I = g.index.array, idx = I instanceof Uint32Array ? I : new Uint32Array(I), P = g.attributes.position, n = P.count, pos = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { pos[i * 3] = P.getX(i); pos[i * 3 + 1] = P.getY(i); pos[i * 3 + 2] = P.getZ(i); }
+    const [out] = SLIM.lib.simplify(idx, pos, 3, Math.floor(idx.length * ratio / 3) * 3, err, ['LockBorder']);
+    return new THREE.BufferAttribute(n < 65536 ? new Uint16Array(out) : out, 1);
+  }
+  const shown = o => { for (let q = o; q; q = q.parent) if (!q.visible) return false; return true; };
+  function slimSkier() {
+    if (!SLIM.lib) return;
+    skier.traverse(o => {
+      if (!o.isMesh || o.userData.outlineOf || !shown(o)) return;   // los contornos usan la misma geometría
+      const g = o.geometry; if (!g || !g.index || SLIM.done.has(g)) return;
+      SLIM.done.set(g, 1); if (g.index.count < 6000) return;   // piezas chicas (menos de 2 mil triángulos): no vale la pena
+      try {
+        const face = FACE_RE.test([].concat(o.material)[0].name || '') || FACE_RE.test(o.name.replace(/^(NewBody|V3)_/, ''));
+        const lo = slimIndex(g, face ? 0.15 : 0.25, face ? 0.02 : 0.006);
+        if (face) SLIM.faces.push({ g, o, full: g.index, lo, cur: 0 }); else g.setIndex(lo);
+      } catch (e) { console.warn('esquiador liviano', o.name, e && e.message); }
+    });
+  }
+  const _fv = new THREE.Vector3(), _fd = new THREE.Vector3(), _fc = new THREE.Vector3();
+  function slimTick() {
+    if (!SLIM.lib) return;
+    const t = performance.now(); if (t - SLIM.n > 1500) { SLIM.n = t; slimSkier(); }   // trajes o estilos que se muestran después (revisa cada 1,5 s)
+    if (!SLIM.faces.length) return;
+    skier.getWorldPosition(_fv); _fv.y += 1.3; _fc.setFromMatrixPosition(camera.matrixWorld);
+    skier.getWorldDirection(_fd).negate();   // el esquiador mira hacia -z de su grupo
+    const dist = _fc.distanceTo(_fv), see = dist < 14 && _fc.sub(_fv).normalize().dot(_fd) > -0.15;
+    for (const f of SLIM.faces) { const k = see ? 0 : 1; if (f.cur !== k) { f.cur = k; f.g.setIndex(k ? f.lo : f.full); } }
+  }
   function applySkin(id, save) {
     SKIN = SKINS.find(s => s.id === id) || SKINS[0];
     for (const [model, real] of [[skierStyl, false], [skierReal, true]]) {
@@ -4781,7 +4821,7 @@
     document.querySelectorAll('.skinBtn').forEach(b => b.classList.toggle('on', b.dataset.skin === SKIN.id));
     document.querySelectorAll('.skinDesc').forEach(e => { e.innerHTML = '<b>' + SKIN.name + '</b> · ' + SKIN.desc; });
     if (save) { try { localStorage.setItem('skiSkin', SKIN.id); } catch (e) {} }
-    applySkis();
+    applySkis(); slimSkier();
   }
 
   await vnYield("animación procedural del esq");
@@ -7340,7 +7380,7 @@
     requestAnimationFrame(loop);
     if (ctxLost) return;
     try {
-      const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now; perfFrame(ms);
+      const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now; perfFrame(ms); slimTick();
       if (quality === 0 && ++outlN >= 120) { outlN = 0; syncOutlines(); }   // contornos creados después (cambio de traje o de estilo) también se apagan en Baja
       if (!paused && !window.__skiFreeze) { if (ms <= 250 && !document.hidden) adapt(ms); if (DOM.on) domainStep(dt); else if (state === 'ride') rideStep(dt); else step(dt); }   // __skiFreeze: congela la imagen para pruebas desde la consola
       { const sp = DOM.on ? DOM.p : P; if (SNOWC.on && sp && Number.isFinite(sp.x) && Number.isFinite(sp.z)) { const rd = DOM.on && DOM.ride, nm = DOM.on ? 'dom' : 'race', x = rd ? skier.position.x : sp.x, z = rd ? skier.position.z : sp.z; SNOWC.update(nm, x, z); SNOWP.update(nm, x, z, rd ? -skier.rotation.y : sp.h || 0); } }   // mapa de compresión: solo se redibuja con trazos nuevos o desplazamiento
@@ -9891,7 +9931,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   else if (DOMAIN) showMenu();                             // el dominio entero: menú y "Empezar"
   else vnOpen();                                           // carrera sin pista elegida: el mapa
 
-  window.__ski = { CULL, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderer, scene, world, sun, camera,
+  window.__ski = { CULL, SLIM, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderer, scene, world, sun, camera,
                    applyMode, get mode() { return MODE; }, setPause };
   // dificultad (jugabilidad): se recuerda la última elegida
   let savedDiff = null;

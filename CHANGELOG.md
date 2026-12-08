@@ -1,5 +1,11 @@
 # Cambios
 
+## Rendimiento · esquiador más liviano y cara solo cuando se ve
+- Al cargar, cada pieza visible del esquiador se simplifica en el navegador con meshoptimizer (por CDN): ~25 % de los triángulos, error máximo ~0,6 % del tamaño de la pieza, bordes fijos; UV, normales y huesos son los mismos. Botas 49k → 12k, bastones 46k → 11k, etc. El contorno y la sombra usan la misma malla simplificada.
+- Cara (piel, pelo, antiparras): completa cuando la cámara la ve de frente a menos de 14 m; si mira desde atrás o de lejos, versión al 15 %.
+- Si el simplificador no carga, el esquiador queda como antes.
+- Carrera a mitad de pista en Alta: 1,66 M → 0,98 M triángulos (estilizado); hiperrealista 1,64 M → 1,24 M. De frente se ve igual (comparado con capturas).
+
 ## Rendimiento · terreno lejano del dominio con niveles de detalle
 - Cada trozo de 1 km del terreno del dominio tiene 4 niveles: completo (< 900 m de la cámara), un vértice de cada 2 (< 2 km), de cada 4 (< 4 km) y de cada 8 (más lejos). Los niveles simples llevan un faldón en el borde para que no se vean rendijas. Desde la cima del Andes Express: 6 trozos completos, 8 a la mitad, 15 a un cuarto y 1 a un octavo.
 

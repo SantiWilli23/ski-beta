@@ -8,6 +8,7 @@ Este repositorio es **público por decisión del titular**. Varios puntos de aba
 |---|---|---|---|
 | Código propio (`index.html`, `scripts/`, `tools/`, `blender/`) | SantiWilli23 | MIT (ver `LICENSE`) | Confirmado |
 | Three.js r128 y sus ejemplos (cargadores, efectos) | Three.js authors | MIT | Se carga por CDN (cdnjs y jsdelivr); **no se redistribuye** aquí |
+| meshoptimizer 1.3.0 (simplificador, para aligerar el esquiador al cargar) | Arseny Kapoulkine | MIT | Se carga por CDN (jsdelivr); **no se redistribuye** aquí |
 | Tipografías Barlow y Barlow Condensed | The Barlow Project Authors (Google Fonts) | SIL OFL 1.1 | Se cargan desde Google Fonts por CDN; no se redistribuyen |
 | Trazado de pistas y andariveles | © OpenStreetMap contributors | ODbL 1.0 | Estos datos **siguen bajo ODbL, no MIT**. Atribución visible en el menú del juego. Pendiente: confirmar con el titular si se agrega aviso de base de datos derivada |
 | Relieve del terreno (`window.VN_REAL.dem`) | El README y el código dicen SRTM de 32 m (31,9 m por píxel); otra fuente interna indica AWS Terrain Tiles (terrarium, z12) | Según la fuente | **Pendiente de verificar:** fuente exacta y texto de atribución |
