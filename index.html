@@ -4666,7 +4666,7 @@
         V3_DURO = /^(Helmet|HelmetRidge|Boots|SkiOrange|GoggleFrame)$/, V3_SOMBRA = /^(Shirt|Pants|JacketSeam|Collar|Gloves|Skin|Helmet|Boots|BootSole)$/,
         V3_KEEP = /^(SkiNavy|SkiBase|SkiEdge|SkiOrange|Skis|Binding|Grip|Poles)$/,
         V3_TONO = { Shirt: 0.9, JacketSeam: 0.9, Boots: 0.86, GoggleFrame: 0.8, GoggleLens: 0.27 },
-        V3_TEJIDO = /^(Shirt|Pants|PantPanel)$/, V3_HEAD = 1.17;   // el tejido repite su relieve fino; cabeza, cuello, casco y antiparras un 12 % mayores que antes   // con el sol real se quemaban: se bajan (también sobre el color de cada traje)
+        V3_TEJIDO = /^(Shirt|Pants|PantPanel)$/, V3_HEAD = 1.4;   // el tejido repite su relieve fino; cabeza, cuello, casco y antiparras un 12 % mayores que antes   // con el sol real se quemaban: se bajan (también sobre el color de cada traje)
   // suaviza las normales promediando con los vecinos (soldando vértices repetidos por las costuras de UV): menos arrugas visibles, misma silueta
   function smoothNormals(g, it) {
     const P = g.attributes.position, N = g.attributes.normal, I = g.index; if (!N || !I) return;
@@ -4681,13 +4681,34 @@
     for (let i = 0; i < n; i++) N.setXYZ(i, cur[w[i] * 3], cur[w[i] * 3 + 1], cur[w[i] * 3 + 2]);
     N.needsUpdate = true;
   }
-  // glúteos: en la franja de la cadera, lo que sobresale hacia atrás (+z en reposo) se acerca al centro (hasta un 35 %), con transición suave arriba y abajo
-  function flatSeat(g, bb) {
-    const P = g.attributes.position, H = bb.max.y - bb.min.y, zc = (bb.min.z + bb.max.z) / 2, yC = bb.max.y - H * 0.2, yR = H * 0.14;
-    for (let i = 0; i < P.count; i++) { const y = P.getY(i), z = P.getZ(i); if (z <= zc) continue;
-      const w = Math.max(0, 1 - Math.pow((y - yC) / yR, 2)); if (w <= 0) continue;
-      P.setZ(i, zc + (z - zc) * (1 - 0.35 * w)); }
+  // cadera y glúteos (hombre): en la franja de la cadera el pantalón se estrecha hacia el centro (cadera = cintura, forma en V), lo de atrás se mete apenas un 12 %
+  // y en el pantalón se alisa la superficie trasera (suavizado de posiciones): casi no se nota la separación entre glúteos. Paneles y costuras siguen la misma forma de base.
+  function flatSeat(g, bb, smooth) {
+    const P = g.attributes.position, H = bb.max.y - bb.min.y, xc = (bb.min.x + bb.max.x) / 2, zc = (bb.min.z + bb.max.z) / 2, yC = bb.max.y - H * 0.2, yR = H * 0.16;
+    const wOf = y => Math.max(0, 1 - Math.pow((y - yC) / yR, 2));
+    for (let i = 0; i < P.count; i++) { const y = P.getY(i), w = wOf(y); if (w <= 0) continue; const x = P.getX(i), z = P.getZ(i);
+      P.setX(i, xc + (x - xc) * (1 - 0.12 * w)); if (z > zc) P.setZ(i, zc + (z - zc) * (1 - 0.12 * w)); }
+    if (smooth && g.index) {   // Laplaciano solo atrás y en la franja: rellena la raja sin mover el resto
+      const n = P.count, key = new Map(), wid = new Int32Array(n);
+      for (let i = 0; i < n; i++) { const k = Math.round(P.getX(i) * 2e3) + ',' + Math.round(P.getY(i) * 2e3) + ',' + Math.round(P.getZ(i) * 2e3); let id = key.get(k); if (id === undefined) key.set(k, id = key.size); wid[i] = id; }
+      const m = key.size, nb = Array.from({ length: m }, () => new Set()), a = g.index.array, pos = new Float32Array(m * 3);
+      for (let i = 0; i < n; i++) { pos[wid[i] * 3] = P.getX(i); pos[wid[i] * 3 + 1] = P.getY(i); pos[wid[i] * 3 + 2] = P.getZ(i); }
+      for (let t = 0; t < a.length; t += 3) { const x = wid[a[t]], y = wid[a[t + 1]], z = wid[a[t + 2]]; nb[x].add(y).add(z); nb[y].add(x).add(z); nb[z].add(x).add(y); }
+      const wt = new Float32Array(m); for (let v = 0; v < m; v++) { const z = pos[v * 3 + 2]; wt[v] = z > zc ? wOf(pos[v * 3 + 1]) * Math.min(1, (z - zc) / ((bb.max.z - zc) * 0.4)) : 0; }
+      for (let k = 0; k < 10; k++) { const nx = pos.slice();
+        for (let v = 0; v < m; v++) { if (!wt[v] || !nb[v].size) continue; let sx = 0, sy = 0, sz = 0; for (const u of nb[v]) { sx += pos[u * 3]; sy += pos[u * 3 + 1]; sz += pos[u * 3 + 2]; } const c = nb[v].size, f = 0.6 * wt[v];
+          nx[v * 3] += (sx / c - pos[v * 3]) * f; nx[v * 3 + 1] += (sy / c - pos[v * 3 + 1]) * f * 0.3; nx[v * 3 + 2] += (sz / c - pos[v * 3 + 2]) * f; }
+        pos.set(nx); }
+      for (let i = 0; i < n; i++) P.setXYZ(i, pos[wid[i] * 3], pos[wid[i] * 3 + 1], pos[wid[i] * 3 + 2]);
+    }
     P.needsUpdate = true; g.computeVertexNormals();
+  }
+  // bajo de la chaqueta: entre el borde y ~25 cm más arriba se angosta hasta un 12 % hacia el centro del cuerpo (solo el torso: los brazos quedan fuera del ancho del pantalón)
+  function taperHem(g, bb) {
+    const P = g.attributes.position, H = bb.max.y - bb.min.y, xc = (bb.min.x + bb.max.x) / 2, hw = (bb.max.x - bb.min.x) / 2 * 1.15, y0 = bb.max.y - H * 0.22, y1 = bb.max.y + H * 0.12;
+    for (let i = 0; i < P.count; i++) { const y = P.getY(i), x = P.getX(i); if (y > y1 || Math.abs(x - xc) > hw) continue;
+      const w = y <= y0 ? 1 : 1 - (y - y0) / (y1 - y0); P.setX(i, xc + (x - xc) * (1 - 0.12 * w)); }
+    P.needsUpdate = true;
   }
   function attachV3(model) {
     const src = ESQ && NEW[ESQ], body = model && model.getObjectByName('SkierBody'); if (!src || !body) return;
@@ -4701,7 +4722,8 @@
       for (let i = 0; i < SI.array.length; i++) { const j = BIref[jn[SI.array[i]]]; SI.array[i] = j == null ? 0 : j; }
       SI.needsUpdate = true;
       if (nm === 'Shirt') smoothNormals(geo, 8);
-      if (/^Pant/.test(nm) && pbb) flatSeat(geo, pbb);   // pantalón: glúteos menos marcados (se meten hacia el centro; costuras y paneles siguen la misma forma)
+      if (/^Pant/.test(nm) && pbb) flatSeat(geo, pbb, nm === 'Pants');
+      if (!/^(Pant|Boot|Ski|Gloves?$|GloveSeam)/.test(nm) && pbb) taperHem(geo, pbb);   // bajo de la chaqueta: se angosta como el pantalón (no hace falda en la cadera)   // pantalón: glúteos menos marcados (se meten hacia el centro; costuras y paneles siguen la misma forma)
       if (nm === 'Pants' || nm === 'PantPanel') smoothNormals(geo, 12);   // chaqueta: las arrugas horizontales de la espalda se veían como bultos; la forma no cambia, solo la luz
       let tmap = m0.map, tnor = m0.normalMap;
       if (V3_TEJIDO.test(nm)) {   // el mapa se repite 4.5 veces (r128 usa una sola transformación UV para todos los mapas): trama fina, no de jersey

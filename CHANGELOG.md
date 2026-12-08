@@ -1,5 +1,10 @@
 # Cambios
 
+## Esquiador hiperrealista · proporciones de hombre
+- Cadera: el pantalón se angosta hasta un 12 % en la franja de la cadera y el bajo de la chaqueta (y lo que cuelga de él) también, sin tocar brazos ni guantes: cadera igual a la cintura, forma en V.
+- Glúteos: se deshace el hundido de la versión anterior (atrás solo un 12 %) y se alisa la superficie trasera del pantalón (10 pasadas de suavizado): casi no se nota la separación entre glúteos.
+- Cabeza, cuello, casco y antiparras otro 20 % más grandes (V3_HEAD 1,17 → 1,4).
+
 ## Esquiador hiperrealista · glúteos menos marcados
 - En la franja de la cadera, lo que el pantalón sobresale hacia atrás se acerca al centro hasta un 35 % (transición suave); paneles y costuras del pantalón siguen la misma forma. Normales del pantalón suavizadas (12 pasadas).
 
