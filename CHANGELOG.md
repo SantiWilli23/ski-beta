@@ -1,5 +1,13 @@
 # Cambios
 
+## Trucos: más agarres, poses, laterales y nombres
+- En el aire: A/D giran (180 a 1080, switch en medias vueltas impares), ↑/↓ mortal adelante/atrás, ←/→ mortal lateral.
+- Agarres (9): W mute · S tail · Q nose · Mayús+W safety · Mayús+S stalefish · Mayús+Q iron cross · W+Q indy · S+Q japan · W+S doble.
+- Poses (9): Z X-skis · X daffy · C águila · Mayús+Z tijera · Mayús+X tuck · Mayús+C kosak · Z+X superman · X+C tips up · Z+C spread.
+- Nombres con puntaje: Misty (frontflip + giro impar), Rodeo (backflip + giro impar), Cork (mortal + giro par), Flair (mortal + lateral), Corkscrew (lateral + giro), dobles/triples. Cada agarre y pose tiene su valor (`GRAB_P`, `POSE_P`).
+- Control de Play: Share + botón/stick = Mayús; stick der. ←/→ = lateral; stick izq. ↑ + R2 = agarre doble. Táctil: botones MAYÚS, AGARRE 2/3 y LATERAL en TRUCOS.
+- Código: `trickKeys`, `trickParts`, tablas `PF` (poses) y `GRB` (agarres) en `makeSkierAnim`. Sentidos revisados con capturas.
+
 ## Rendimiento · carteles de texto en atlas
 - Los carteles de texto del dominio (inicio de pista, LENTO, andariveles, pendiente fuerte, cruces) se pegan en atlas de 2048 y cada atlas es una malla de instancias que mira a la cámara (`signAtlas`/`signTick`). Cada cartel sigue siendo un objeto con visible/posición, así que los cruces y la distancia los encienden igual. Base del dominio: 475 → 441 llamadas.
 
