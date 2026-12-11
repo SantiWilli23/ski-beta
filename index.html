@@ -6345,8 +6345,11 @@
   })();
   function cableMat(m) {
     m.normalMap = cableNormal; m.normalScale = new THREE.Vector2(0.9, 0.9);
-    m.onBeforeCompile = sh => { sh.uniforms.uPx = CABPX; sh.vertexShader = 'uniform float uPx;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n{ float dd = length((modelViewMatrix * vec4(transformed, 1.0)).xyz); transformed += normalize(normal) * max(0.0, uPx * dd * 0.62 - 0.04); }'); };
-    m.customProgramCacheKey = () => 'cabpx'; return m;
+    m.transparent = true; m.depthWrite = false;   // de lejos el cable se aclara hacia la bruma y se vuelve translúcido (antes: línea negra gruesa)
+    m.onBeforeCompile = sh => { sh.uniforms.uPx = CABPX;
+      sh.vertexShader = 'uniform float uPx;\nvarying float vCabD;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n{ float dd = length((modelViewMatrix * vec4(transformed, 1.0)).xyz); vCabD = dd; transformed += normalize(normal) * max(0.0, uPx * dd * 0.34 - 0.04); }');
+      sh.fragmentShader = 'varying float vCabD;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n{ float fr = smoothstep(90.0, 650.0, vCabD); float hz = clamp(dot(gl_FragColor.rgb, vec3(0.33)) * 0.0 + 0.62, 0.0, 1.0);\n#ifdef USE_FOG\n gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(gl_FragColor.rgb, fogColor, 0.7), fr);\n#else\n gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(hz), fr * 0.6);\n#endif\n gl_FragColor.a *= mix(1.0, 0.3, fr) * (1.0 - smoothstep(900.0, 2200.0, vCabD) * 0.8); }'); };
+    m.customProgramCacheKey = () => 'cabpx2'; return m;
   }
   // tubo continuo de 8 lados por una poligonal (marco por transporte paralelo); v avanza con la longitud, un paso de torón cada 0,5 m
   function cableTube(pts, r, sides = 8) {
@@ -10574,11 +10577,11 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const fm = n => Math.round(n).toLocaleString('es-CL'), pc = v => Math.round(v * 100) + ' %';
     const sprite = (lines, x, y, z, wM, style) => {
       const warn = style === 'warn', H0 = 28 + lines.reduce((a, ln) => a + (ln.big ? 58 : 42), 0), tex = bannerTex(512, H0, (c, w, h) => {
-        c.fillStyle = warn ? '#f2b705' : 'rgba(12,24,48,.92)'; c.fillRect(0, 0, w, h); c.strokeStyle = warn ? '#151515' : 'rgba(255,255,255,.55)'; c.lineWidth = warn ? 6 : 3; c.strokeRect(3, 3, w - 6, h - 6);
-        let yy = 14; for (const ln of lines) { const lh = ln.big ? 58 : 42, cy = yy + lh / 2; let tx = 20;
-          if (ln.d) { pistChip(c, ln.d, 40, cy, ln.big ? 21 : 15); tx = 78; } else if (ln.c) { c.fillStyle = ln.c; c.fillRect(20, cy - 11, 22, 22); c.strokeStyle = '#fff'; c.lineWidth = 2; c.strokeRect(20, cy - 11, 22, 22); tx = 54; }
-          c.fillStyle = warn ? '#151515' : ln.h ? '#ffb03a' : ln.sub ? '#b6c4dc' : '#fff'; c.font = `${ln.h || ln.big ? 800 : 700} ${ln.big ? 40 : ln.sub ? 25 : 29}px ${FONT}`; c.textBaseline = 'middle'; c.fillText(ln.t, tx, cy, 500 - tx); yy += lh; } });
-      const sp = new THREE.Object3D(); sp.scale.set(wM, wM * H0 / 512, 1); sp.position.set(x, y, z); sp.userData.img = tex.image; tex.dispose(); (DOM.signs || (DOM.signs = [])).push(sp); (DOM.sprites || (DOM.sprites = [])).push(sp); return sp;   // marcador: se dibuja junto con los demás carteles en signAtlas (antes un sprite = una llamada de dibujo)
+        c.fillStyle = warn ? '#f2b705' : '#f3f5f9'; c.fillRect(0, 0, w, h); const d0 = lines[0] && lines[0].d, bc = d0 ? (PIST[d0] || PIST.novice).c : '#27456e'; if (!warn) { c.fillStyle = bc; c.fillRect(0, 0, 14, h); c.fillRect(0, h - 8, w, 8); } c.strokeStyle = warn ? '#151515' : '#1b2a41'; c.lineWidth = warn ? 6 : 4; c.strokeRect(2, 2, w - 4, h - 4);
+        let yy = 14; for (const ln of lines) { const lh = ln.big ? 58 : 42, cy = yy + lh / 2; let tx = 28;
+          if (ln.d) { pistChip(c, ln.d, 46, cy, ln.big ? 21 : 15); tx = 84; } else if (ln.c) { c.fillStyle = ln.c; c.fillRect(28, cy - 11, 22, 22); c.strokeStyle = '#fff'; c.lineWidth = 2; c.strokeRect(20, cy - 11, 22, 22); tx = 54; }
+          c.fillStyle = warn ? '#151515' : ln.h ? '#b45309' : ln.sub ? '#46556e' : '#101c30'; c.font = `${ln.h || ln.big ? 800 : 700} ${ln.big ? 40 : ln.sub ? 25 : 29}px ${FONT}`; c.textBaseline = 'middle'; c.fillText(ln.t, tx, cy, 500 - tx); yy += lh; } });
+      const sp = new THREE.Object3D(); sp.scale.set(wM, wM * H0 / 512, 1); sp.position.set(x, y, z); sp.userData.img = tex.image; tex.dispose(); (DOM.signPoles || (DOM.signPoles = [])).push(sp); (DOM.signs || (DOM.signs = [])).push(sp); (DOM.sprites || (DOM.sprites = [])).push(sp); return sp;   // marcador: se dibuja junto con los demás carteles en signAtlas (antes un sprite = una llamada de dibujo)
     };
     const byName = {}; for (const ru of runs) if (ru.n && ru.main && (!byName[ru.n] || ru.N > byName[ru.n].N)) byName[ru.n] = ru;   // (señalización) solo pistas principales: los caminos y las fuera de pista no llevan cartel de pista
     // inicio de la pista: cartel grande con el color, la dificultad, el largo, el desnivel y la pendiente media
@@ -10637,6 +10640,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       for (const F of forks.slice(0, 70)) { const B = F.B, jj = Math.max(1, F.j - 14), side = F.items[0].lat >= 0 ? 1 : -1, off = B.hws[jj] + 3.2, x = B.xs[jj] - B.tz[jj] * side * off, z = B.zs[jj] + B.tx[jj] * side * off;
         const lines = [...F.items.map(q => ({ t: (q.lat > 4 ? '→ ' : q.lat < -4 ? '← ' : '↑ ') + q.A.n, d: q.A.d })), { t: '↑ ' + B.n, d: B.d }].sort((a, b) => (a.t[0] === '←' ? 0 : a.t[0] === '↑' ? 1 : 2) - (b.t[0] === '←' ? 0 : b.t[0] === '↑' ? 1 : 2));
         const sp = sprite(lines, x, dH(x, z) + 3.6, z, 7.5); sp.visible = false; DOM.forkSigns.push(sp); } }
+    // postes: los carteles ya no flotan; cada uno lleva un mástil fino (todos en una sola malla, una llamada de dibujo)
+    if (DOM.signPoles && DOM.signPoles.length) { const pg = []; for (const sp of DOM.signPoles) { const g0 = dH(sp.position.x, sp.position.z), hh = sp.position.y - g0 - sp.scale.y * 0.5 + 0.1; if (hh < 0.3 || hh > 7) continue;
+        pg.push(new THREE.CylinderGeometry(0.045, 0.06, hh + sp.scale.y * 0.5, 6).translate(sp.position.x, g0 + (hh + sp.scale.y * 0.5) / 2 - 0.1, sp.position.z)); }
+      if (pg.length) { const pmM = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(pg), new THREE.MeshLambertMaterial({ color: 0x3b4452 })); pmM.frustumCulled = false; DOM.group.add(pmM); } DOM.signPoles = null; }
     signAtlas();
     DOM.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 70, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd400, transparent: true, opacity: 0.5, fog: false, side: THREE.DoubleSide, depthWrite: false }));
     DOM.beam.visible = false; DOM.group.add(DOM.beam);
