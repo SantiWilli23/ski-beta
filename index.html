@@ -8280,6 +8280,8 @@
         h = dailyHtml() + rc('Pistas completadas', (DOM.done ? DOM.done.size : 0) + '<small>/ ' + domImpNames().length + '</small>') + rc('Andariveles', (DOM.cp ? DOM.cp.size : 0) + '<small>/ ' + DOM.lifts.length + '</small>')
           + rc('Puntos en trucos', fm(tr)) + rc('Salto más largo', r.jump + '<small>m</small>') + rc('Velocidad máxima', r.vmax + '<small>km/h</small>', 1);
         const rt = Object.values(runTimes()).filter(o => o && typeof o.t === 'number').sort((a, b) => a.n.localeCompare(b.n, 'es'));
+        const sa = SCORES.all(), sk = Object.keys(sa).filter(k => sa[k] && sa[k].length).sort((a, b) => sa[b][0].total - sa[a][0].total);
+        if (sk.length) h += '<div class="sNote" style="margin:10px 0 4px">Ranking de puntajes (velocidad + trucos, máx. ' + SC_CAP + ' de cada uno; para el máximo hay que hacer ambos)</div>' + sk.slice(0, 12).map(k => { const e = sa[k][0]; return rc(e.run, e.total + '<small>vel ' + e.sp + ' · trucos ' + e.tr + ' · ' + fmtTime(e.t) + '</small>'); }).join('');
         h += '<div class="sNote" style="margin:10px 0 4px">Mejores tiempos por pista (se cronometra de principio a fin sin salirte de la pista)</div>' + (rt.length ? rt.map(o => rc(o.n, fmtTime(o.t) + '<small>' + o.c + (o.c === 1 ? ' vez' : ' veces') + '</small>')).join('') : '<p class="sNote">Todavía no hay tiempos: baja una pista entera desde su inicio.</p>');
       } else h = rc('Mejor tiempo · ' + (DIFF === 'real' ? 'Experta' : 'Normal'), best ? fmtTime(best.time) : '—', 1);
     } catch (e) { h = ''; }
@@ -10040,6 +10042,38 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   }
   // una pista cuenta cuando pasas por su primer 15 % y luego por su último 15 % yendo por ella (sin teletransporte ni "volver a la base" entre medias)
   // tiempos por pista (skiRunT: clave → {n nombre, t mejor tiempo, c veces completada}); el fantasma de cada una va aparte (skiGh1_clave)
+  // ---------- puntaje por pista: velocidad + trucos, cada tipo con tope (hay que hacer ambos para el máximo) ----------
+  // velocidad = 1000 * velocidad media (largo/tiempo) / SC_VREF (tope 1000); trucos = 1000 * puntos de trucos de la bajada / SC_TREF (tope 1000); total = suma (máx 2000)
+  const SC_CAP = 1000, SC_VREF = 28, SC_TREF = 3000;
+  const scoreCalc = (len, el, trickPts) => { const sp = Math.round(SC_CAP * Math.min(1, Math.max(0, len / Math.max(el, 1) / SC_VREF))), tr = Math.round(SC_CAP * Math.min(1, Math.max(0, trickPts) / SC_TREF)); return { sp, tr, total: sp + tr }; };
+  // capa de servicio: SCORES.backend es el único punto que cambia para ir online. Interfaz: submit(entry) → Promise<{rank?}>, top(trackKey, n) → Promise<entry[]>.
+  // `local` guarda en localStorage (skiScores1). `remote` queda sin conectar: pon SCORES.cfg.url (y, si hace falta, token) cuando exista un servidor; ver docs/ranking-online.md
+  const SCORES = (() => {
+    const K = 'skiScores1', cfg = { url: '', token: '', timeout: 6000 };
+    const load = () => { try { const o = JSON.parse(localStorage.getItem(K) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } };
+    const local = {
+      submit(en) { const all = load(), a = all[en.key] = all[en.key] || []; a.push(en); a.sort((x, y) => y.total - x.total || x.t - y.t); a.length = Math.min(a.length, 10); try { localStorage.setItem(K, JSON.stringify(all)); } catch (e) {} return Promise.resolve({ rank: a.indexOf(en) + 1 }); },
+      top(key, n) { return Promise.resolve((load()[key] || []).slice(0, n || 10)); }
+    };
+    const remote = {
+      submit(en) { if (!cfg.url) return Promise.reject(new Error('sin servidor')); const c = new AbortController(), id = setTimeout(() => c.abort(), cfg.timeout); return fetch(cfg.url + '/scores', { method: 'POST', signal: c.signal, headers: { 'Content-Type': 'application/json', ...(cfg.token ? { Authorization: 'Bearer ' + cfg.token } : {}) }, body: JSON.stringify(en) }).then(r => { clearTimeout(id); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }); },
+      top(key, n) { if (!cfg.url) return Promise.reject(new Error('sin servidor')); return fetch(cfg.url + '/scores?key=' + encodeURIComponent(key) + '&n=' + (n || 10)).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }); }
+    };
+    const api = {
+      cfg, local, remote, calc: scoreCalc,
+      name() { try { return (localStorage.getItem('skiName') || 'Esquiador').slice(0, 16); } catch (e) { return 'Esquiador'; } },
+      setName(n) { try { localStorage.setItem('skiName', String(n || '').trim().slice(0, 16) || 'Esquiador'); } catch (e) {} },
+      // guarda siempre en local; si hay servidor, además lo envía sin bloquear el juego (falla en silencio)
+      submit(key, runName, el, sc) {
+        const en = { key, run: runName, t: +el.toFixed(2), sp: sc.sp, tr: sc.tr, total: sc.total, name: api.name(), d: Date.now(), v: 1 };
+        const p = local.submit(en); if (cfg.url) remote.submit(en).catch(() => {}); return p;
+      },
+      all() { return load(); },
+      // ranking: online si hay servidor y responde, si no el local
+      top(key, n) { return (cfg.url ? remote.top(key, n).catch(() => local.top(key, n)) : local.top(key, n)); }
+    };
+    return api;
+  })();
   const runTimes = () => { try { const o = JSON.parse(localStorage.getItem('skiRunT') || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } };
   const runKey = ru => { if (!ru.cum) { const c = new Float32Array(ru.N + 1); for (let i = 1; i <= ru.N; i++) c[i] = c[i - 1] + Math.hypot(ru.xs[i] - ru.xs[i - 1], ru.zs[i] - ru.zs[i - 1]); ru.cum = c; } return ru.n + '|' + Math.round(ru.cum[ru.N] / 10) * 10 + (LVI === 1 ? '' : '|L' + LVI); };
   function runHud(txt, cls) {
@@ -10081,8 +10115,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     all[key] = { n: ru.n, t: rec ? +el.toFixed(2) : prev.t, c: ((prev && prev.c) || 0) + 1 };
     try { localStorage.setItem('skiRunT', JSON.stringify(all)); } catch (e) {}
     if (rec) GH.save(key);
-    const dly = dailyDone(ru, key, el, prev);
-    DOM.runRes = { until: DOM.rc + 8, html: `<span style="font-size:15px;letter-spacing:.12em;opacity:.85">META · ${ru.n.toUpperCase()}</span><br><b style="font-size:34px">${fmtTime(el)}</b><br><span style="font-size:16px;color:${rec ? '#7dffa0' : '#ffd27d'}">${rec ? (prev ? '¡NUEVO RÉCORD! ' + fmtDelta(el - prev.t) : '¡PRIMER TIEMPO!') : 'Tu récord: ' + fmtTime(prev.t) + ' (' + fmtDelta(el - prev.t) + ')'}</span>${dly}` };
+    const dly = dailyDone(ru, key, el, prev), sc = scoreCalc(ru.cum[ru.N], el, ((DOM.p && DOM.p.trickScore) || 0) - (T.tr0 || 0)), pbS = Math.max(0, ...(SCORES.all()[key] || []).map(e => e.total)); SCORES.submit(key, ru.n, el, sc);
+    DOM.runRes = { until: DOM.rc + 8, html: `<span style="font-size:15px;letter-spacing:.12em;opacity:.85">META · ${ru.n.toUpperCase()}</span><br><b style="font-size:34px">${fmtTime(el)}</b><br><span style="font-size:16px;color:${rec ? '#7dffa0' : '#ffd27d'}">${rec ? (prev ? '¡NUEVO RÉCORD! ' + fmtDelta(el - prev.t) : '¡PRIMER TIEMPO!') : 'Tu récord: ' + fmtTime(prev.t) + ' (' + fmtDelta(el - prev.t) + ')'}</span><br><span style="font-size:16px">PUNTAJE <b>${sc.total}</b> · velocidad ${sc.sp}/${SC_CAP} · trucos ${sc.tr}/${SC_CAP}${sc.total > pbS ? (pbS ? ' <span style="color:#7dffa0">¡MEJOR PUNTAJE!</span>' : '') : ''}</span>${dly}` };
     SND.ui('cp'); domSave();
   }
   function domTrack(dt, p, nr) {
@@ -10097,7 +10131,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     if (f <= 0.15) T.a = true;
     // cronómetro: arranca al salir del primer 8 % (desde el último instante dentro de esa zona), termina al llegar al 97 %; irse de la pista, volver atrás o teletransportarse lo cancela
     if (f < 0.08) { if (T.tm) { T.tm = false; } T.arm = true; T.fin = false; T.t0 = DOM.rc; T.lf = f; if (DOM.runRes) DOM.runRes = null; }
-    else if (T.arm && !T.tm && !T.fin) { T.tm = true; T.lf = f; GH.startRec(); RP.runStart(); GH.push(DOM.rc - T.t0, p.x, p.z, p.h, f); }
+    else if (T.arm && !T.tm && !T.fin) { T.tm = true; T.tr0 = p.trickScore || 0; T.lf = f; GH.startRec(); RP.runStart(); GH.push(DOM.rc - T.t0, p.x, p.z, p.h, f); }
     else if (T.tm) {
       if (f < T.lf - 0.12 || f > T.lf + 0.3) { T.tm = false; T.arm = false; }
       else {
