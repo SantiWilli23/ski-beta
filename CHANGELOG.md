@@ -435,3 +435,7 @@ Total: 25 pistas principales (23 nombres), 77 secundarias, 26 caminos. Las demá
 - Rival **Zorro** (chaqueta morada, orejas de zorro): cameo en c1, pasa rozando en c2, reta en la nueva escena `rv` (récord 1.500 pts en la Línea), corta el paso a Tomás en el flashback c3, reconoce tu bajada en c4 y está en el epílogo.
 - Tomás: boca (`mo`), gestos nuevos `laugh`, `slip` (se cae sentado en la intro), `thumbs`, `taunt`, `shrug`, `dance`, `cut`. Cámara con inclinación (`roll`) y eventos `shake`/`flash`.
 - Objetivo en pantalla: paso n/15, barra de progreso (`p`), flecha y distancia al destino (`w`); al cumplir un paso salen estrellas.
+
+## 2026-12-11 · Cámara y animación más dinámicas
+- Cámara de bajada: se abre hacia fuera en curva, mirada adelantada, inclinación suave hacia dentro (máx. ~3,5°), en el aire sube con el esquiador y llega suelta, al aterrizar se hunde y rebota con un pequeño golpe de FOV. Todo escalado por RMK (reducir movimiento) y sin llamadas de dibujo nuevas.
+- Esquiador: estiramiento al cambiar de canto y tronco que se adelanta al giro.

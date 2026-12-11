@@ -5622,7 +5622,7 @@
     const SP = {};
     const damp = (k, tgt, w, dt, init) => { const s = SP[k] || (SP[k] = { x: init != null ? init : tgt, v: 0 }); const d = s.x - tgt, e = Math.exp(-w * dt), t = (s.v + w * d) * dt; s.x = tgt + (d + t) * e; s.v = (s.v - w * t) * e; return s.x; };
     const clampN = (x, a, b) => Math.max(a, Math.min(b, x));
-    const AB = { x: 0, v: 0 }; let prevVy = 0;   // absorción: muelle subamortiguado de la pelvis
+    const AB = { x: 0, v: 0 }; let prevVy = 0, prevL = 0;   // absorción: muelle subamortiguado de la pelvis
     const LD = { x: 0, v: 0 };                    // aterrizaje: las rodillas absorben el golpe (muelle amortiguado, hasta 0,32 m)
     const LEG_CAP = 0.965;   // fracción máxima del largo de pierna que el IK puede usar
     const dbg = { reach: [0, 0], cap: [0, 0], lean: 0, abs: 0, drop: 0 };
@@ -5704,6 +5704,9 @@
         const vv = st.v || 0, real = !!st.real;
         const leanT = clampN(0.65 * Math.atan(vv * (st.om || 0) / 9.81), -0.70, 0.70) + turn * 0.1 * (1 - Math.min(1, vv / 5)) + (real ? (st.body || 0) * 0.16 : 0);
         const L = damp('lean', clampN(leanT, -0.70, 0.70) * amp * (1 - 0.7 * airS), 7, dt), aL_ = Math.abs(L);   // L > 0: curva a la derecha del jugador (lado +x del modelo)
+        // cambio de canto: al pasar de una curva a la otra el cuerpo se estira (descarga) y el tronco se adelanta un poco al giro (anticipación)
+        const Lr = dt > 1e-4 ? clampN((L - prevL) / dt, -4, 4) : 0; prevL = L;
+        const edgeS = damp('edge', clampN(Math.abs(Lr) / 2.2, 0, 1) * amp * (1 - airS) * clampN(vv / 8, 0, 1), 8, dt), antS = damp('ant', clampN(Lr * 0.045, -0.12, 0.12) * amp * (1 - airS), 7, dt);
         const wk = damp('wedge', clampN(st.wedgeK != null ? st.wedgeK : (st.brake ? 1 : 0), 0, 1) * amp, 9, dt);       // cuña (0..1)
         const dLf = damp('dL', (st.dL || 0) * amp, 12, dt), dRf = damp('dR', (st.dR || 0) * amp, 12, dt);                // desvío suavizado de cada esquí
         const corr = damp('corr', clampN((Math.abs(dLf) + Math.abs(dRf)) / 0.16, 0, 1), 6, dt);                           // esfuerzo de corregir
@@ -5756,7 +5759,7 @@
         }
         const pel = v().copy(restM.Pelvis);
         pel.y -= flex * 0.07 + tuckS * 0.085 + spd * 0.05 + aL_ * 0.08 + wk * 0.03 + eff * 0.045 + corr * 0.025 + sq * 0.36 + W.start * 0.05 * Math.max(0, pushC) - breathe;
-        pel.y += absY; pel.y -= 0.035 * perchS; pel.z -= 0.02 * perchS;   // arrastre: rodillas algo dobladas, agarrado de la barra
+        pel.y += absY + edgeS * 0.03 * (1 - aL_ * 0.8); pel.y -= 0.035 * perchS; pel.z -= 0.02 * perchS;   // arrastre: rodillas algo dobladas, agarrado de la barra
         pel.y -= rampS * 0.17 + landC - 0.06 * popS; pel.z += landC * 0.18 + rampS * 0.03;   // transición agachado, pop estirado, aterrizaje con la cadera algo atrás
         pel.x += shift * amp + Math.sin(L) * 0.5 + (dLf + dRf) * 0.25 + Math.sin(skP) * 0.06 * skateW;   // cadera hacia el interior de la curva
         pel.z += (tuckS * 0.04 + spd * 0.025) * amp - eff * 0.04;                     // en tuck/velocidad la cadera atrás; subiendo, el cuerpo adelante
@@ -5777,7 +5780,7 @@
         rotModel(b.Spine, X, -(0.08 + flex * 0.55) * amp - tuckS * 0.28 - sq * 0.55 - W.start * 0.28 * Math.max(0, -pushC) + breathe * 3
                              - foreS * 0.24 - steepS * 0.1 + Math.max(0, bumpS) * 0.35 - spd * 0.12 * amp - aL_ * 0.05 - eff * 0.3 - corr * 0.04);
         rotModel(b.Spine, X, 0.1 * perchS + 0.07 * wk * (1 - sitS)); rotModel(b.Spine, X, (0.2 - 0.42 * sitQ) * sitS); rotModel(b.Chest, X, 0.03 * sitS + Math.sin(sitP * 0.8) * 0.015 * sitS);   // sentado: la espalda se apoya hacia atrás
-        rotModel(b.Chest, Y, (turn * 0.32 + st.hrel * 0.35) * amp);
+        rotModel(b.Chest, Y, (turn * 0.32 + st.hrel * 0.35) * amp + antS);
         rotModel(b.Spine, X, -rampS * 0.28 - lc * 0.5 + popS * 0.18 - 0.16 * midA - 0.1 * preL - 0.5 * flipS * (flipD > 0 ? 1 : 0.55));
         rotModel(b.Pelvis, Y, -0.16 * spinS); rotModel(b.Chest, Y, -0.5 * spinS);   // en el giro el tronco y la mirada van delante de la cadera
         rotModel(b.Chest, Z, L * 0.55 + dLf * 0.4 + dRf * 0.4);   // el torso se contrarrota hacia fuera: queda casi vertical mientras la cadera cae hacia dentro
@@ -12726,21 +12729,31 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     { const ac_ = (p.v - (p.vPrev == null ? p.v : p.vPrev)) / Math.max(dt, 1e-3); p.vPrev = p.v; p.accS = (p.accS || 0) + (clamp(ac_, -8, 8) - (p.accS || 0)) * (1 - Math.exp(-dt * 3)); }
     // cámara detrás (en el aire sigue la altura del salto)
     let fresh = false; if (!p.cam || snapCam) { p.cam = { yaw: p.h, pos: new THREE.Vector3() }; fresh = true; }
-    p.cam.yaw += wrapA(p.h - p.cam.yaw) * Math.min(1, dt * 2.6);
+    const cm = p.cam, tR = Math.max(0.25, p.tsc == null ? 1 : p.tsc), dtR = dt / tR, rmk = RMK();   // dtR: tiempo real (la cámara lenta del salto no frena los muelles de la cámara)
+    const lag0 = wrapA(p.h - cm.yaw);   // > 0: la trayectoria gira a la derecha de la cámara
+    cm.yaw += lag0 * Math.min(1, dt * (2.6 + 1.2 * Math.min(1, Math.abs(lag0) / 0.35)));   // se adelanta algo más cuando el giro es cerrado
+    cm.lagS = (cm.lagS || 0) + (clamp(lag0, -0.6, 0.6) - (cm.lagS || 0)) * (1 - Math.exp(-dtR * 5));
+    cm.airK = (cm.airK || 0) + ((p.air && p.fallT <= 0 ? 1 : 0) - (cm.airK || 0)) * (1 - Math.exp(-dtR * (p.air ? 3.5 : 6)));
+    if (!cm.dp) cm.dp = { x: 0, v: 0, lk: 0 };
+    { const d_ = cm.dp; if ((p.landK || 0) > d_.lk + 0.05) d_.v -= 3.2 * Math.min(1, p.landK) * rmk;   // aterrizaje: la cámara se hunde y rebota (muelle subamortiguado)
+      d_.lk = p.landK || 0; const n_ = Math.max(1, Math.ceil(dtR / 0.01)), h_ = dtR / n_; for (let i_ = 0; i_ < n_; i_++) { d_.v += (-110 * d_.x - 11 * d_.v) * h_; d_.x += d_.v * h_; d_.x = clamp(d_.x, -0.55, 0.2); } }
     const fx = Math.sin(p.cam.yaw), fz = -Math.cos(p.cam.yaw), dist = 3.1 - 0.3 * p.spS + clamp((p.accS || 0) * 0.07, -0.25, 0.45) * RMK() + (p.air ? 0.8 + Math.min(1.4, (p.maxA || 0) * 0.25) : 0) - 0.45 * steepK * RMK(), hgt = 1.4 - 0.3 * p.spS * RMK() + (p.air ? Math.min(0.7, (p.maxA || 0) * 0.13) : 0);
     dv.b.set(p.x - fx * dist, 0, p.z - fz * dist); dv.b.y = Math.max(y + hgt, dS(dv.b.x, dv.b.z) + 1.2); let camHit = false;
     { const hx = p.x, hy = y + 1.4, hz = p.z; let tmax = 1;   // si el terreno (una pared, un lomo) queda entre el esquiador y la cámara, la cámara se acerca hasta tener línea de vista
       for (let s = 1; s <= 12; s++) { const t = s / 12; if (hy + (dv.b.y - hy) * t < dS(hx + (dv.b.x - hx) * t, hz + (dv.b.z - hz) * t) + 0.5) { tmax = Math.max(0.2, (s - 1) / 12); break; } }
       if (tmax < 1) { camHit = true; dv.b.x = hx + (dv.b.x - hx) * tmax; dv.b.z = hz + (dv.b.z - hz) * tmax; dv.b.y = Math.max(hy + (dv.b.y - hy) * tmax, dS(dv.b.x, dv.b.z) + 1.0); } }
-    if (fresh || camHit) p.cam.pos.copy(dv.b); else p.cam.pos.lerp(dv.b, 1 - Math.exp(-dt * 7));
+    { const lat_ = -clamp(cm.lagS * 1.1, -0.55, 0.55) * Math.min(1, p.v / 8) * rmk * (1 - cm.airK); dv.b.x += -fz * lat_; dv.b.z += fx * lat_; }   // en curva la cámara se abre hacia fuera: se ve cómo el esquiador se inclina hacia dentro
+    if (fresh || camHit) p.cam.pos.copy(dv.b); else p.cam.pos.lerp(dv.b, 1 - Math.exp(-dt * (7 - 2.5 * cm.airK)));   // en el aire sigue algo más suelta (arrastre)
     p.cam.pos.y = Math.max(p.cam.pos.y, dS(p.cam.pos.x, p.cam.pos.z) + 0.9);
     snapCam = false; camera.position.copy(p.cam.pos); camera.up.set(0, 1, 0);
     { const tr_ = DOM.trauma || 0; if (tr_ > 0.01) { const s_ = tr_ * tr_ * 0.6 * RMK(), t_ = performance.now() / 1000; camera.position.x += Math.sin(t_ * 83) * s_; camera.position.y += Math.sin(t_ * 71 + 2) * s_; camera.position.z += Math.cos(t_ * 77) * s_; DOM.trauma = Math.max(0, tr_ - dt * 1.5); } }   /* temblor por trauma: crece con el cuadrado del golpe */
-    const lx = p.x + fx * 8, lz = p.z + fz * 8; camera.lookAt(lx, Math.max(dH(lx, lz), y - 2 - 2.5 * steepK * RMK()) + 1, lz);
+    camera.position.y += cm.dp.x;
+    { const ah_ = clamp(cm.lagS * 4.5, -2.6, 2.6) * Math.min(1, p.v / 8) * rmk, lx = p.x + fx * 8 - fz * ah_, lz = p.z + fz * 8 + fx * ah_;   // la mirada se adelanta hacia donde giras
+      let ly = Math.max(dH(lx, lz), y - 2 - 2.5 * steepK * rmk) + 1; ly += (y + 0.7 - ly) * 0.5 * cm.airK * rmk; camera.lookAt(lx, ly, lz); }   // en el aire la cámara sube con el esquiador en vez de mirar al horizonte
 { const sp = p.spS, tt = performance.now() / 1000;
-      DOM.punch = Math.max(0, (DOM.punch || 0) - dt * 2.2); camera.fov = 60 + 20 * sp * RMK() + 7 * smr(0.78, 1, sp) * RMK() + (p.air ? 4 : 0) + 9 * Math.min(1, DOM.punch || 0) * RMK() - 7 * (p.effort || 0) * RMK();   // subiendo con esfuerzo el campo se cierra
+      DOM.punch = Math.max(0, (DOM.punch || 0) - dt * 2.2); camera.fov = 60 + 20 * sp * RMK() + 7 * smr(0.78, 1, sp) * RMK() + cm.airK * (3 + Math.min(4, (p.maxA || 0) * 0.8)) * rmk + 9 * Math.min(1, DOM.punch || 0) * RMK() - 7 * (p.effort || 0) * RMK() - 14 * cm.dp.x * rmk;   // subiendo con esfuerzo el campo se cierra
       if (sp > 0.03 && !p.air) { const sh = (0.006 * sp + 0.035 * sp * sp + 0.02 * (p.unst || 0)) * (1 + 0.8 * steepK) * RMK();   /* vibración: ya se nota a 30-40 km/h */ camera.position.x += Math.sin(tt * 61) * sh; camera.position.y += Math.sin(tt * 47 + 1) * sh; camera.position.z += Math.cos(tt * 53) * sh; }
-      camera.rotateZ(-(p.lean || 0) * 0.05 * sp * RMK());
+      camera.rotateZ(-((p.lean || 0) * 0.05 * sp + clamp(cm.lagS * 0.22, -0.06, 0.06) * Math.min(1, p.v / 10)) * rmk * (1 - 0.7 * cm.airK));   // inclinación hacia dentro de la curva (máx. ~3,5°)
       camera.updateProjectionMatrix();
       { const hot = sp > 0.6; if (hot !== DOM.hotS) { DOM.hotS = hot; $('sSpeed').classList.toggle('hot', hot); } }
       if (SND.ctx) SND.wind(p.v > 1 ? Math.min(1, 0.2 + 0.8 * sp) : 0);
