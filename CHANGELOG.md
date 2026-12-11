@@ -409,3 +409,8 @@ Total: 25 pistas principales (23 nombres), 77 secundarias, 26 caminos. Las demá
 - Rocas con 8 variantes, pinos y cornisas modelados en Blender (`blender/montana/`, `models/env_v2.wasm`, 2,6 MB) con versión de lejos y respaldo a las formas de antes.
 - Texturas de nieve periódicas de 1024 px (polvo, pana, sastrugi, hielo y variación) en `models/snow_v2.wasm`.
 - Estos cambios afectan a los dos estilos. Pendiente: roca a contraluz algo oscura, corte recto entre roca y nieve, pana tenue, sastrugi y hielo casi no se notan; sin medir fps.
+
+## Saltos: poses de piernas y cámara más pegada
+- En el aire: Z = X-Skis (esquís cruzados), X = Daffy (una pierna adelante, otra atrás), C = Águila (piernas y brazos abiertos). Cada pierna y cada esquí se mueven por separado; suman puntos y entran al combo; con mortal + giro sale "Cork"; x3, x4… en múltiples mortales.
+- Cámara: 3,1 m detrás y 1,4 m de alto (antes 4 y 1,7); en el aire se aleja menos.
+- Sin probar en pantalla (SwiftShader en la nube); ajustar signos de las poses mirando el juego.
