@@ -12639,8 +12639,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const hock = p.skid * smr(0.35, 0.9, Math.abs(turn)) * smr(4, 9, p.v), slideB = PH.SLIDE_B * smr(0.55, 1, Math.abs(turn)) * smr(5, 11, p.v) * (1 - 0.7 * ice) * (DIFF === 'real' ? 0.4 + 0.6 * clamp(p.body * (turn < 0 ? -1 : 1), 0, 1) : 1) * (1 - p.wedge) * Math.max(DIFF === 'real' ? 1 - clamp(p.body * (turn < 0 ? -1 : 1), 0, 1) : clamp(Math.abs(p.pivot) * 0.5 / Math.max(0.05, Math.abs(p.lean) + Math.abs(p.pivot) * 0.5), 0, 1), PH.SLIDE_MIN, p.unst || 0);   // derrape de lado (S + giro) y frenada girando a fondo; el carving limpio (cuerpo / A-D sin pivotar) NO frena: solo el derrape (←/→ en Normal, sin cuerpo en Experta) o resbalar por pasarte de velocidad
       p.slide = app(p.slide || 0, Math.max(hock, slideB / PH.SLIDE_B), 6);
       const poling = ctl && go && along < PH.POLE_ALONG && p.v < PH.POLE_V && p.skid < 0.2;
-      const alongG = kk0 > 0.04 && along < 0 ? along * 0.3 : along;   /* en la rampa de un salto la subida casi no frena: se llega al labio con la velocidad con que se entró */
-      let a = GRAV * LVG * gm * alongG / Math.sqrt(1 + alongG * alongG) - GRAV * PH.FR * (1 - 0.7 * ice) * Math.min(1, p.v / 0.6) - (p.tuck > 0.5 ? PH.DRAG_TUCK : PH.DRAG_UP) * LEN_DRAG() * ((inPark || kk0 > 0.04) && !DB.d ? PH.PARK_DRAG : DRAGK[DB.d || (nr && nr.run && nr.run.d) || 'freeride'] || 22) * p.v * p.v
+      const alongG = along;   /* la rampa de un salto frena como una subida real: g·senθ (antes se rebajaba a 30 %) */
+      let a = GRAV * LVG * gm * alongG / Math.sqrt(1 + alongG * alongG) - GRAV * PH.FR * (1 - 0.7 * ice) * Math.min(1, p.v / 0.6) - (p.tuck > 0.5 ? PH.DRAG_TUCK : PH.DRAG_UP) * LEN_DRAG() * (inPark && !DB.d ? PH.PARK_DRAG : DRAGK[DB.d || (nr && nr.run && nr.run.d) || 'freeride'] || 22) * p.v * p.v
         - p.skid * PH.SKID_B * (1 + PH.HOCK_B * hock) * (1 - 0.6 * ice) * Math.min(1, p.v / 0.6) * (1 - PH.SKID_FAST * smr(12, 25, p.v) * (1 - 0.8 * hock))   // S: frena fuerte despacio; rápido cuesta mucho más frenar
         - (p.wB || 0) * (1 - 0.5 * ice) * (PH.WEDGE_B + PH.WEDGE_BV * p.v) - p.wedge * PH.WEDGE_TURN * Math.abs(p.lean + p.pivot * 0.5) * p.v;   // cuña: frena siempre (también despacio), pero en lo empinado la gravedad gana
       if (poling) a += PH.POLE_A * (1 - p.v / PH.POLE_V);   // bastones: en plano y en subida (más empuje que antes)
@@ -12703,11 +12703,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const hAbove = p.yy - ground, sdir = (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0), fdir = (K('ArrowUp') ? 1 : 0) - (K('ArrowDown') && !(DIFF === 'real' && p.xDn) ? 1 : 0);
       if (!K('ArrowDown')) p.xDn = false;   /* Experta: si ↓ venía pulsada al despegar (cuerpo), no cuenta como mortal hasta soltarla */
       const dtR = dt / Math.max(0.3, p.tsc || 1), appR = (cur, tg, rate) => cur + Math.max(-rate * dtR, Math.min(rate * dtR, tg - cur));   // giros y mortales en tiempo real: la cámara lenta no los frena
-      const mag = (ang, unit) => { const d = Math.round(ang / unit) * unit - ang; return Math.abs(d) < unit * 0.45 ? clamp(d * 5, -4, 4) : 0; };   // al soltar la tecla, el giro/mortal termina solo en la vuelta (o media vuelta) más cercana: así los mortales salen
-      p.spinV = appR(p.spinV || 0, sdir ? sdir * 8.4 : p.airT > 0.15 ? mag(p.spin, Math.PI) : 0, 34); p.spin += p.spinV * dtR;
-      p.flipV = appR(p.flipV || 0, (hAbove > 0.8 || Math.abs(p.flip || 0) > 0.3) ? (fdir ? fdir * 7.4 : mag(p.flip || 0, 2 * Math.PI)) : 0, 28); p.flip = (p.flip || 0) + p.flipV * dtR;
+      p.spinV = appR(p.spinV || 0, sdir ? sdir * 8.4 : 0, 34)   /* giro y mortal 100 % manuales: al soltar la tecla se detienen donde estén; si aterrizas a medio giro (>~40°) es mal aterrizaje y caes */; p.spin += p.spinV * dtR;
+      p.flipV = appR(p.flipV || 0, (hAbove > 0.8 || Math.abs(p.flip || 0) > 0.3) ? (fdir ? fdir * 7.4 : 0) : 0, 28); p.flip = (p.flip || 0) + p.flipV * dtR;
       const rdir = (K('ArrowRight') ? 1 : 0) - (K('ArrowLeft') ? 1 : 0);   // lateral: ← / → dan un mortal de lado
-      p.rollV = appR(p.rollV || 0, (hAbove > 0.8 || Math.abs(p.roll || 0) > 0.3) ? (rdir ? rdir * 7.4 : mag(p.roll || 0, 2 * Math.PI)) : 0, 28); p.roll = (p.roll || 0) + p.rollV * dtR;
+      p.rollV = appR(p.rollV || 0, (hAbove > 0.8 || Math.abs(p.roll || 0) > 0.3) ? (rdir ? rdir * 7.4 : 0) : 0, 28); p.roll = (p.roll || 0) + p.rollV * dtR;
       const tk = trickKeys(K), gk = p.airT > 0.12 ? tk.grab : '';
       p.grab = app(p.grab || 0, gk ? 1 : 0, 7); if (gk) { p.grabK = gk; p.grabT += dt; p.grabKinds[gk] = (p.grabKinds[gk] || 0) + dt; }
       const pk = p.airT > 0.12 && !gk ? tk.pose : '';   // poses de piernas (ver trickKeys)

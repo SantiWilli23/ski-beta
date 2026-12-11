@@ -43,3 +43,9 @@ No se puede probar sin sentirlo: la sensación de velocidad en pantalla, el tact
 - Borde enganchado (`PH.EDGE_*`, `LVS[].fl` = 0,6 / 1 / 1,25 / 1,6 por nivel): giro brusco a >50 km/h sin canteo, cambio de lado de golpe, hielo y derrape a fondo a alta velocidad suman riesgo `p.edgeR`; sostenido ~0,35 s tira (`fallWhy 'edge'`, voltereta/cartwheel según velocidad).
 - Simulación (pendiente .3, 8 s): Normal A a fondo 100 km/h cae a 0,8 s (Normal), 0,7 (Rápido), 0,5 (Extremo), no cae en Tranquilo; 70 km/h solo Rápido/Extremo; A+S a 90 y zigzag a 90 caen en Rápido/Extremo; ← flechas, recto y pulsos sueltos a 70 no caen.
 - Vuelta: se guarda un punto cada 0,5 s (`DOM.sring`); al caer se fija `DOM.safePt` (último punto en pista ≥2 s antes); T vuelve ahí (4 m/s, cronómetro sigue) durante 30 s; si no, T hace lo de antes (pista más cercana). Levantarse con W/A/D/↑ dura 2,1 s en vez de 2,8.
+
+## 2026-12-11: giros y mortales 100 % manuales, rampa que frena de verdad
+- Quitado el imán (`mag`) que completaba el giro hasta 162°: al soltar la tecla el giro/mortal/lateral solo se frena (28-34 rad/s²) y se queda donde esté. Aterrizar con más de ~46° de error en giro, o ~40° en mortal/lateral (`err` > 0,8), es MAL ATERRIZAJE y caída; PERFECTO exige error <0,22 rad (antes casi siempre).
+- Rampa: ya no se rebaja la gravedad de la subida (`alongG` = `along`, antes ×0,3) ni se aplica el arrastre bajo de snowpark sobre los labios (`PARK_DRAG` solo dentro del parque). La subida frena g·senθ.
+- Banco `tools/fisica/t7.js` (copiar a .cjs; ver memoria): Línea Candonga, salto 2 (9 m), entrando a 65 km/h a 14 m del labio: despega a 33-39 km/h (antes 38-43); a 90 km/h despega a 58 (antes 61). Aire 1,7-2 s.
+- Mortal con ↑ en el salto 2: soltar a 0,3 s (226° de giro) cae; 0,5 s (~1 vuelta) limpio; 0,6-1,0 s (media vuelta de más) cae; 1,1-1,6 s (~2 vueltas) limpio. Giro lateral/D: 0,2 s (180°) y 0,4 s (360°) bien; 0,8 s (~640°, a 40° de la vuelta entera) cae.
