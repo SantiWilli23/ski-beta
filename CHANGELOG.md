@@ -425,3 +425,8 @@ Total: 25 pistas principales (23 nombres), 77 secundarias, 26 caminos. Las demá
 
 ## Historia con escenas animadas
 - «La medalla del Cóndor»: 6 escenas cortas con cámara (intro, medalla rota, Snow Park con 360 de Tomás, giro con flashback en Shake, final y epílogo de los 8 brillos). Poco texto (frases de ≤4 palabras con ícono), barras de cine, Saltar (Enter/Espacio/Esc o botón). Se repiten desde Retos. Código: `CUT` y `SCENES` junto a `LGR` en index.html.
+
+## Historia: rival Zorro, más animación y objetivo claro
+- Rival **Zorro** (chaqueta morada, orejas de zorro): cameo en c1, pasa rozando en c2, reta en la nueva escena `rv` (récord 1.500 pts en la Línea), corta el paso a Tomás en el flashback c3, reconoce tu bajada en c4 y está en el epílogo.
+- Tomás: boca (`mo`), gestos nuevos `laugh`, `slip` (se cae sentado en la intro), `thumbs`, `taunt`, `shrug`, `dance`, `cut`. Cámara con inclinación (`roll`) y eventos `shake`/`flash`.
+- Objetivo en pantalla: paso n/15, barra de progreso (`p`), flecha y distancia al destino (`w`); al cumplir un paso salen estrellas.
