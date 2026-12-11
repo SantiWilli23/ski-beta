@@ -32,3 +32,7 @@ No se puede probar sin sentirlo: la sensación de velocidad en pantalla, el tact
 - Subir la rampa de un salto frena un 70 % menos (`alongG`). A 18 m/s en el salto de 9 m: ~4 m de altura, ~3 s de aire en pantalla.
 - `AIR_SLOW` 0,55. Giros, mortales y laterales usan tiempo real (antes la cámara lenta los frenaba a 40 %). Al soltar la tecla terminan solos en la vuelta entera (media vuelta en giro) más cercana si faltan <45 %. Probado: 1 y 2 mortales aterrizan limpios.
 - El cuerpo se inclina hacia dentro de la curva (`p.bnk`, `om·v/g`, máx ~24°).
+
+## 2026-12-11 (3): el carving limpio no frena
+- `SLIDE_B` (frenada al girar a fondo) ahora se multiplica por cuánto derrapas: Normal = parte del giro hecha con ←/→, Experta = 1 − cuerpo (Q/E), o `p.unst` (resbalar por pasarte de velocidad); mínimo `SLIDE_MIN` 0,08. Cuña (A+D) y S no cambian.
+- Tras 3 s de giro (km/h final): Normal A 54→44 (antes 32), 79→51 (38), 108→56 (43); A+← (derrape) 54→36, 90→45; solo ← 54→39. Experta paralelo con cuerpo 54→44 (32), 101→51 (40); sin cuerpo (derrape) 54→35, igual que antes. Cuña 79→36 y S 79→17 sin cambios.
