@@ -6986,7 +6986,10 @@
       if (finish.userData.clock && state !== 'ready') finish.userData.clock(t + RUN.pen);
       finishFlags.forEach((f, i) => { const p = f.geometry.attributes.position; for (let k = 0; k < p.count; k++) { const x = p.getX(k); p.setZ(k, Math.sin(x * 2.2 - time * 6 + i) * 0.12 * x / 2.6); } p.needsUpdate = true; });
     }
-    slMat.opacity = Math.max(0, speedK - 0.15) * 0.8;
+    updStreaks(speedK, v);
+  }
+  function updStreaks(speedK, v) {
+    slMat.opacity = Math.max(0, speedK - 0.15) * (MODE === 'real' ? 0.3 : 0.8);
     const len = v * 0.05, bx = [14, 6, 30];
     for (let i = 0; i < SL; i++) {
       const o = i * 3, w = [camW.x, camW.y, camW.z];
@@ -6997,6 +7000,65 @@
       slPos[i * 6 + 3] = slPos[i * 6] - downhill.x * len; slPos[i * 6 + 4] = slPos[i * 6 + 1] - downhill.y * len; slPos[i * 6 + 5] = slPos[i * 6 + 2] - downhill.z * len;
     }
     slGeo.attributes.position.needsUpdate = true;
+  }
+
+
+  await vnYield("postes y bultos de velocidad");
+  // ---------- SENSACIÓN DE VELOCIDAD: postes con banderín y bultos de nieve pegados a la cámara ----------
+  // Dos InstancedMesh (2 llamadas de dibujo en total) con posiciones fijas del mundo salidas de una rejilla con hash: al avanzar pasan
+  // cerca y dan referencia de movimiento. Crecen con la velocidad (desde 5 m/s) y nacen/mueren por escala en el borde del radio.
+  const SPD = { on: true, px: NaN, pz: NaN, fx: 0, fz: -1, v: 0, k: 0 };
+  {
+    const hsh = (a, b, c) => { let h = (a * 374761393 + b * 668265263 + c * 2147483647) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+    SPD.hsh = hsh;
+    const pieces = [], col = (r, g, b) => [r, g, b];
+    const cyl = new THREE.CylinderGeometry(0.03, 0.04, 1.7, 5, 1, true).translate(0, 0.85, 0).toNonIndexed();
+    const flag = new THREE.BufferGeometry(); flag.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 1.65, 0, 0.5, 1.5, 0.05, 0, 1.3, 0]), 3)); flag.computeVertexNormals();
+    for (const [g, c] of [[cyl, col(0.22, 0.15, 0.1)], [flag, col(0.95, 0.38, 0.1)]]) pieces.push([g, c]);
+    const n = pieces.reduce((a, [g]) => a + g.attributes.position.count, 0), P3 = new Float32Array(n * 3), N3 = new Float32Array(n * 3), C3 = new Float32Array(n * 3);
+    let o = 0; for (const [g, c] of pieces) { const p = g.attributes.position, nn = g.attributes.normal; for (let i = 0; i < p.count; i++, o++) { P3.set([p.getX(i), p.getY(i), p.getZ(i)], o * 3); N3.set([nn.getX(i), nn.getY(i), nn.getZ(i)], o * 3); C3.set(c, o * 3); } }
+    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(P3, 3)); pg.setAttribute('normal', new THREE.BufferAttribute(N3, 3)); pg.setAttribute('color', new THREE.BufferAttribute(C3, 3));
+    const pm = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    SPD.NP = 90; SPD.poles = new THREE.InstancedMesh(pg, pm, SPD.NP);
+    const bg = new THREE.IcosahedronGeometry(0.5, 1), bm = new THREE.MeshLambertMaterial({ color: 0xb4c6dc });
+    SPD.NB = 160; SPD.bumps = new THREE.InstancedMesh(bg, bm, SPD.NB);
+    for (const m of [SPD.poles, SPD.bumps]) { m.frustumCulled = false; m.castShadow = false; m.receiveShadow = false; m.count = 0; m.matrixAutoUpdate = false; scene.add(m); }
+    SPD.q = new THREE.Quaternion(); SPD.e = new THREE.Euler(); SPD.m = new THREE.Matrix4(); SPD.s = new THREE.Vector3(); SPD.t = new THREE.Vector3(); SPD.up = new THREE.Vector3(0, 1, 0);
+  }
+  function speedProps(dt) {
+    const dom = DOM.on, p = dom ? DOM.p : P, vis = !!p && Number.isFinite(p.x) && (dom ? !DOM.ride && !DOM.big && !DOM.shop : state === 'playing' || state === 'count' || state === 'finished');
+    if (!vis || window.__split && window.__split.on) { SPD.poles.count = SPD.bumps.count = 0; SPD.px = NaN; return; }
+    // velocidad y dirección salidas del movimiento real (sirve igual en carrera y dominio, y en el aire)
+    if (Number.isFinite(SPD.px) && dt > 0) {
+      const dx = p.x - SPD.px, dz = p.z - SPD.pz, d = Math.hypot(dx, dz), vv = d / dt;
+      if (d > 1e-4 && d < 20) { SPD.v += (vv - SPD.v) * Math.min(1, dt * 6); if (vv > 2) { SPD.fx += (dx / d - SPD.fx) * Math.min(1, dt * 5); SPD.fz += (dz / d - SPD.fz) * Math.min(1, dt * 5); const l = Math.hypot(SPD.fx, SPD.fz) || 1; SPD.fx /= l; SPD.fz /= l; } }
+      else if (d >= 20) SPD.v = 0;
+    }
+    SPD.px = p.x; SPD.pz = p.z;
+    const k = Math.max(0, Math.min(1, (SPD.v - 5) / 7)); SPD.k = k;
+    if (k <= 0.01) { SPD.poles.count = SPD.bumps.count = 0; return; }
+    const t = performance.now() / 1000, hsh = SPD.hsh, q = SPD.q, e = SPD.e, M = SPD.m, S = SPD.s, T = SPD.t, G = dom ? dS : bank, fx = SPD.fx, fz = SPD.fz;
+    const sm = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+    const fill = (mesh, cs, R, prob, seed, pole) => {
+      const ix0 = Math.floor(p.x / cs), iz0 = Math.floor(p.z / cs), maxN = mesh.instanceMatrix.count, rr = R * cs; let n = 0;
+      for (let iz = iz0 - R; iz <= iz0 + R && n < maxN; iz++) for (let ix = ix0 - R; ix <= ix0 + R && n < maxN; ix++) {
+        const h = hsh(ix, iz, seed); if (h > prob) continue;
+        const x = (ix + 0.1 + 0.8 * hsh(ix, iz, seed + 1)) * cs, z = (iz + 0.1 + 0.8 * hsh(ix, iz, seed + 2)) * cs, rx = x - p.x, rz = z - p.z, dd = Math.hypot(rx, rz);
+        if (dd > rr) continue;
+        const along = rx * fx + rz * fz, lat = Math.abs(rx * fz - rz * fx);
+        if (pole && along > -4 && along < 50 && lat < 2.4) continue;          // los postes nunca en tu trazada
+        if (!pole && along > -1 && along < 50 && lat < 0.9) continue;
+        const fade = sm(rr, rr * 0.7, dd) * sm(0.8, 2.2, dd) * k, sz = (pole ? 1.0 + 0.6 * hsh(ix, iz, seed + 3) : 0.25 + 0.7 * hsh(ix, iz, seed + 3) * hsh(ix, iz, seed + 6)) * fade;
+        if (sz < 0.02) continue;
+        const sw = pole ? Math.sin(t * 2.3 + h * 40) * 0.06 + WIND.k.value * 0.0 : 0;
+        e.set(sw, hsh(ix, iz, seed + 4) * 6.283, pole ? 0.04 * Math.sin(h * 90) : 0); q.setFromEuler(e);
+        if (pole) S.set(sz, sz, sz); else S.set(sz, sz * 0.32, sz * (0.8 + 0.4 * hsh(ix, iz, seed + 5)));
+        T.set(x, G(x, z) - (pole ? 0.05 : 0.04), z); M.compose(T, q, S); mesh.setMatrixAt(n++, M);
+      }
+      mesh.count = n; mesh.instanceMatrix.needsUpdate = true;
+    };
+    fill(SPD.poles, 4, 8, 0.28, 11, true); fill(SPD.bumps, 2, 14, 0.18, 31, false);
+    if (dom) { downhill.set(SPD.fx, -0.1, SPD.fz).normalize(); updStreaks(Math.min(1, SPD.v / 28), SPD.v); }   // el dominio no pasa por updateExtras: las líneas de velocidad van aquí
   }
 
   await vnYield("efecto al cruzar la meta (di");
@@ -7158,7 +7220,7 @@
     flakes.material.size = pp.flakes[0]; flakes.material.opacity = pp.flakes[1];
     dustMat.size = pp.dust;
     for (const pm of [spray.material, flakes.material, dustMat, wdMat, drift.material]) pm.color.setScalar(real ? 1.7 : 1);
-    streaks.visible = !real;   // líneas de velocidad: recurso gráfico del modo estilizado
+    streaks.visible = true;   // líneas de velocidad: fuertes en estilizado, tenues (30 %) en hiperrealista
     scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => { m.needsUpdate = true; }); });
     document.body.dataset.style = MODE;
     try { domHide(); } catch (e) {}
@@ -8965,6 +9027,7 @@
       if (quality === 0 && ++outlN >= 120) { outlN = 0; syncOutlines(); }   // contornos creados después (cambio de traje o de estilo) también se apagan en Baja
       if (!paused && !window.__skiFreeze) { if (ms <= 250 && !document.hidden) adapt(ms); if (RP.on) RP.tick(dt); else { if (DOM.on) { if (CUT.on) CUT.tick(dt); else domainStep(dt); } else if (state === 'ride') rideStep(dt); else step(dt); RP.rec(dt); } }   // __skiFreeze: congela la imagen para pruebas desde la consola
       { const sp = DOM.on ? DOM.p : P; if (SNOWC.on && sp && Number.isFinite(sp.x) && Number.isFinite(sp.z)) { const rd = DOM.on && DOM.ride, nm = DOM.on ? 'dom' : 'race', x = rd ? skier.position.x : sp.x, z = rd ? skier.position.z : sp.z; SNOWC.update(nm, x, z); SNOWP.update(nm, x, z, rd ? -skier.rotation.y : sp.h || 0); } }   // mapa de compresión: solo se redibuja con trazos nuevos o desplazamiento
+      if (!paused) speedProps(dt);
       pasoApply(); twTick(); freezeTick(now);
       if (!window.__skiHold) { dynBegin(); const ac = activeComp(); if (ac) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; dofStep(dt); ac.render(); } else renderer.render(scene, camera); dynEnd(now, ms); }   // __skiHold: deja en pantalla una imagen hecha a mano (pruebas)
       errN = 0; if (++okN > 90) { okN = 90; hideCrash(); }
@@ -12922,7 +12985,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   else if (DOMAIN) showMenu();                             // el dominio entero: menú y "Empezar"
   else vnOpen();                                           // carrera sin pista elegida: el mapa
 
-  window.__ski = { emitSpray, demH, SKI, CULL, SLIM, FRZ, DYN, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderFull: () => { const ac = activeComp(); if (ac) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; ac.render(); } else renderer.render(scene, camera); }, renderer, scene, world, sun, camera,
+  window.__ski = { speedProps, SPD, emitSpray, demH, SKI, CULL, SLIM, FRZ, DYN, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderFull: () => { const ac = activeComp(); if (ac) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; ac.render(); } else renderer.render(scene, camera); }, renderer, scene, world, sun, camera,
                    applyMode, get mode() { return MODE; }, setPause };
   // dificultad (jugabilidad): se recuerda la última elegida
   let savedDiff = null;
