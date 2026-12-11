@@ -968,11 +968,15 @@
   <div id="blk-gfx">
     <div class="cfgRow"><span class="cfgLbl">Calidad</span><div class="seg" id="pQual" role="radiogroup" aria-label="Calidad"><button data-q="3" role="radio" title="Máximos gráficos: más resolución, sombras 4096, oclusión ambiental, rayos de sol y relieve de la nieve">Ultra</button><button data-q="2" role="radio" title="Gráficos completos (bloom, sombras, contorno, y rayos de sol) a resolución normal y con sombras más chicas: más fluido">Baja</button></div></div>
     <div class="cfgRow"><span class="cfgLbl">Hora del día</span><div class="seg" id="pTod" role="radiogroup" aria-label="Hora del día"><button data-tod="mediodia" role="radio">Mediodía</button><button data-tod="manana" role="radio">Mañana</button><button data-tod="dorada" role="radio">Dorada</button><button data-tod="ocaso" role="radio">Ocaso</button></div></div>
+    <div class="cfgRow"><span class="cfgLbl">Clima</span><div class="seg" id="pWx" role="radiogroup" aria-label="Clima"><button data-wx="normal" role="radio">Normal</button><button data-wx="despejado" role="radio">Despejado</button><button data-wx="niebla" role="radio">Niebla</button><button data-wx="nevada" role="radio" title="Más copos: Ultra los usa todos, Baja la mitad">Nevada</button><button data-wx="ventisca" role="radio" title="Nevada con viento fuerte y niebla">Ventisca</button></div></div>
     <div class="cfgRow"><span class="cfgLbl">Estaciones</span><div class="seg" id="pSt" role="radiogroup" aria-label="Estaciones"><button data-st="new" role="radio">Nuevas</button><button data-st="old" role="radio">Clásicas</button></div></div>
   </div>
   <div id="blk-snd">
     <div class="cfgRow"><span class="cfgLbl">Efectos de nieve y avisos</span><div class="seg"><button id="pSnd" class="on">Sonido: sí</button></div></div>
-    <p class="sNote">Música y volumen por separado: pronto.</p>
+    <div class="cfgRow"><span class="cfgLbl">Música</span><div class="seg"><button id="pMus" class="on">Música: sí</button></div></div>
+    <div class="cfgRow"><span class="cfgLbl">Volumen de música</span><input type="range" id="pVolM" min="0" max="100" aria-label="Volumen de música"></div>
+    <div class="cfgRow"><span class="cfgLbl">Volumen de efectos</span><input type="range" id="pVolS" min="0" max="100" aria-label="Volumen de efectos"></div>
+    <p class="sNote">Todo el sonido se genera en el juego (sin archivos de audio). Efectos: nieve, hielo, viento, andarivel y caídas.</p>
   </div>
   <div id="blk-gear">
     <nav class="tabs gTabs" data-tabs="gear" role="tablist" aria-label="Equipo">
@@ -5632,7 +5636,12 @@
   })();
   // ---- nieve en el aire: UN SOLO Points (una llamada de dibujo) con pool fijo; cada categoría es un tramo del mismo buffer
   // categorías: 0 nieve levantada, 1 copos, 2 nieve arrastrada (hiperrealista), 3 ráfagas al ras, 4 polvo en el aire
-  const N = 640, F = 450, DR = 360, WD = 520, D = 260;
+  // clima: niebla (gratis), nevada y ventisca (más copos: solo Ultra llega al máximo; Baja usa la mitad). fk = fracción del pool de copos, fog = niebla 0-1, wind = empuje lateral de los copos, snd = viento de ambiente
+  const WXS = { normal: { fk: 0.5, fog: 0, wind: 0, fall: 1, snd: 0.2 }, despejado: { fk: 0.12, fog: 0, wind: 0, fall: 1, snd: 0.08 }, niebla: { fk: 0.3, fog: 1, wind: 0, fall: 0.8, snd: 0.1 }, nevada: { fk: 1, fog: 0.35, wind: 0.8, fall: 1.6, snd: 0.3 }, ventisca: { fk: 1, fog: 0.6, wind: 7, fall: 2.2, snd: 1 } };
+  let wxName = 'normal'; try { wxName = localStorage.getItem('skiWX') || 'normal'; } catch (e) {}
+  if (!WXS[wxName]) wxName = 'normal';
+  const WX = Object.assign({}, WXS[wxName]);
+  const N = 640, F = 900, DR = 360, WD = 520, D = 260;
   const FXN = [N, F, DR, WD, D], FXO = [0]; for (const n of FXN) FXO.push(FXO[FXO.length - 1] + n);
   const FXPOS = new Float32Array(FXO[5] * 3), FXCAT = new Float32Array(FXO[5]);
   for (let c = 0; c < 5; c++) FXCAT.fill(c, FXO[c], FXO[c + 1]);
@@ -5652,10 +5661,10 @@
   const spray = { material: fxCat(0) }, flakes = { material: fxCat(1) }, drift = { material: fxCat(2) }, wdMat = fxCat(3), dustMat = fxCat(4);
   Object.defineProperty(drift, 'visible', { get() { return drift.material.visible; }, set(v) { drift.material.visible = v; } });
   // presupuesto por calidad: Ultra todo; Baja la mitad de partículas activas y la mitad de la nieve levantada (menos CPU: cada partícula consulta el terreno)
-  const FXA = { F, DR, WD, D, s: 1 };
+  const FXA = { F: Math.round(F * WX.fk * 0.5), DR, WD, D, s: 1, q: 0 };
   function fxQuality(q) {
-    const k = q >= 3 ? 1 : 0.5; FXA.s = k;
-    [['F', 1, F], ['DR', 2, DR], ['WD', 3, WD], ['D', 4, D]].forEach(([nm, c, tot]) => {
+    const k = q >= 3 ? 1 : 0.5; FXA.s = k; FXA.q = q;
+    [['F', 1, Math.round(F * WX.fk)], ['DR', 2, DR], ['WD', 3, WD], ['D', 4, D]].forEach(([nm, c, tot]) => {
       const nw = Math.round(tot * k), old = FXA[nm]; FXA[nm] = nw;
       for (let i = nw; i < old; i++) FXPOS[(FXO[c] + i) * 3 + 1] = -9999;
       for (let i = old; i < nw; i++) { const o = (FXO[c] + i) * 3; FXPOS[o] = camW.x + (Math.random() - .5) * 16; FXPOS[o + 2] = camW.z + (Math.random() - .5) * 30; FXPOS[o + 1] = camW.y + (Math.random() - .5) * 8; }
@@ -5723,8 +5732,8 @@
     const bx = 25, by = 14, bz = 35;
     for (let i = 0; i < FXA.F; i++) {
       const o = i * 3;
-      flakePos[o + 1] -= (1.6 + (i % 5) * 0.3) * dt;
-      flakePos[o] += Math.sin(i + performance.now() * 0.0007) * 0.4 * dt;
+      flakePos[o + 1] -= (1.6 + (i % 5) * 0.3) * WX.fall * dt;
+      flakePos[o] += (Math.sin(i + performance.now() * 0.0007) * 0.4 + WX.wind * (0.7 + (i % 3) * 0.2)) * dt;
       for (let a = 0; a < 3; a++) {
         const c = [camW.x, camW.y, camW.z][a], b = [bx, by, bz][a];
         if (flakePos[o + a] < c - b) flakePos[o + a] += b * 2;
@@ -6655,9 +6664,21 @@
   const todBase = { styl: fogStyl.color.clone(), bg: bgStyl.clone(), real: fogReal.color.clone() }, domBase = new THREE.Color(0xa9c7ee), SUN0 = SUN_DIR.clone();
   let todName = 'mediodia', envTod = 'mediodia'; try { todName = localStorage.getItem('skiTOD') || 'mediodia'; } catch (e) {}
   if (TOD[todName] === undefined) todName = 'mediodia';
-  function applyTOD() {
-    const dom = domOn(), t = TOD[todName], b = dom ? domBase : todBase.styl;
+  // niebla del clima (idempotente: se puede llamar sola al cambiar de clima, sin recompilar nada)
+  function applyFog() {
+    const dom = domOn(), t = TOD[todName], b = dom ? domBase : todBase.styl, k = WX.fog;
     fogStyl.color.copy(b); bgStyl.copy(todBase.bg); fogReal.color.copy(dom ? domBase : todBase.real);
+    fogReal.density = (dom ? 0.00003 : 0.00065) * (t && t.fogK || 1);
+    if (t) { const fc = new THREE.Color(t.fog); fogReal.color.lerp(fc, t.mix); fogStyl.color.lerp(fc, t.mix); bgStyl.lerp(fc, t.mix); }
+    fogStyl.near = dom ? 2500 : 110; fogStyl.far = dom ? 22000 : 560;
+    if (k > 0) { const g = new THREE.Color(0xe3e9f0); fogStyl.color.lerp(g, k * 0.6); fogReal.color.lerp(g, k * 0.6); bgStyl.lerp(g, k * 0.45);
+      fogStyl.near = dom ? 2500 - 2440 * k : 110 - 95 * k; fogStyl.far = dom ? 22000 - 19800 * k : 560 - 330 * k; fogReal.density += k * (dom ? 0.0012 : 0.0028); }
+  }
+  function setWeather(n) { if (!WXS[n]) n = 'normal'; wxName = n; Object.assign(WX, WXS[n]); try { localStorage.setItem('skiWX', n); } catch (e) {}
+    applyFog(); fxQuality(quality); if (SND.ag && SND.ctx) SND.ag.gain.setTargetAtTime(SND.ambK(), SND.ctx.currentTime, 0.8); }
+  window.__setWX = setWeather;
+  function applyTOD() {
+    const dom = domOn(), t = TOD[todName];
     const hz = Math.hypot(SUN0.x, SUN0.z), e = t && t.el ? t.el * Math.PI / 180 : Math.asin(SUN0.y);   // el sol conserva su rumbo y cambia de altura
     SUN_DIR.set(SUN0.x / hz * Math.cos(e), Math.sin(e), SUN0.z / hz * Math.cos(e));
     const hk = t ? t.horK : 0, ht = t ? t.horT : [1, 0.6, 0.4]; sky.material.uniforms.horK.value = hk; sky.material.uniforms.horT.value.set(ht[0], ht[1], ht[2]);
@@ -6669,11 +6690,9 @@
     if (real) renderer.toneMappingExposure = 0.6 * (t ? t.exp : 1);
     try { if (grade) { const g = t || GRADE0; grade.uniforms.hiT.value.fromArray(g.hi); grade.uniforms.loT.value.fromArray(g.lo); } } catch (e) {}   // grade se crea más abajo
     sun.shadow.radius = (real ? 2 : 3) * (t ? t.soft : 1);   // paso 6: con el sol bajo, sombras largas y de borde más suave
-    fogReal.density = (dom ? 0.00003 : 0.00065) * (t && t.fogK || 1);   // ocaso: más bruma cálida a lo lejos (las montañas del fondo no quedan negras)
+    applyFog();   // incluye el ocaso: más bruma cálida a lo lejos (las montañas del fondo no quedan negras)
     if (!t) return;
     sun.color.lerp(new THREE.Color(t.sun), real ? 0.85 : 0.7); sun.intensity *= t.sunK; hemi.color.lerp(new THREE.Color(t.hemi), 0.6); if (t.hemiK) hemi.intensity *= t.hemiK;   // ocaso: con el sol a 5° las laderas a contraluz quedaban casi negras
-    const fc = new THREE.Color(t.fog);
-    fogReal.color.lerp(fc, t.mix); fogStyl.color.lerp(fc, t.mix); bgStyl.lerp(fc, t.mix);
   }
   window.__setTOD = n => { todName = TOD[n] !== undefined ? n : 'mediodia'; try { localStorage.setItem('skiTOD', todName); } catch (e) {} applyMode(MODE, false); };
   function applyMode(mode, save) {
@@ -7003,6 +7022,10 @@
   // sonido: ruido filtrado (raspado de la nieve al derrapar y whoosh al cruzar la meta) y dos pitidos cortos para las puertas
   const SND = {
     ctx: null, g: null, master: null, q: false,
+    volS: (() => { try { const v = parseFloat(localStorage.getItem('skiVolS')); return isNaN(v) ? 1 : Math.max(0, Math.min(1, v)); } catch (e) { return 1; } })(),
+    volM: (() => { try { const v = parseFloat(localStorage.getItem('skiVolM')); return isNaN(v) ? 0.5 : Math.max(0, Math.min(1, v)); } catch (e) { return 0.5; } })(),
+    musicOn: (() => { try { return localStorage.getItem('skiMus') !== '0'; } catch (e) { return true; } })(),
+    ambK() { return 0.012 + 0.07 * (WX.snd); },
     muted: (() => { try { return localStorage.getItem('skiMute') === '1'; } catch (e) { return false; } })(),
     init() {
       try {
@@ -7012,7 +7035,13 @@
         this.buf = buf;
         const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
         const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1800; f.Q.value = 0.7; this.f = f;
-        this.master = ctx.createGain(); this.master.gain.value = this.muted ? 0 : 1; this.master.connect(ctx.destination);
+        this.out = ctx.createGain(); this.out.gain.value = this.muted ? 0 : 1; this.out.connect(ctx.destination);   // salida general (silencio total)
+        this.master = ctx.createGain(); this.master.gain.value = this.volS; this.master.connect(this.out);   // efectos
+        this.musG = ctx.createGain(); this.musG.gain.value = 0; this.musG.connect(this.out);   // música (bus aparte)
+        { const as = ctx.createBufferSource(); as.buffer = buf; as.loop = true; as.playbackRate.value = 0.8; const af = ctx.createBiquadFilter(); af.type = 'lowpass'; af.frequency.value = 520; this.ag = ctx.createGain(); this.ag.gain.value = 0; as.connect(af).connect(this.ag).connect(this.master); as.start();   // ambiente: viento lejano que sopla con rachas (según el clima)
+          const ls = ctx.createBufferSource(); ls.buffer = buf; ls.loop = true; ls.playbackRate.value = 0.5; const lf = ctx.createBiquadFilter(); lf.type = 'lowpass'; lf.frequency.value = 160; this.lg = ctx.createGain(); this.lg.gain.value = 0; ls.connect(lf).connect(this.lg).connect(this.master); ls.start();   // rumor del cable del andarivel
+          this.ambT = setInterval(() => { if (this.ctx && this.ag) this.ag.gain.setTargetAtTime(this.ambK() * (0.55 + 0.9 * Math.random()), this.ctx.currentTime, 1.4); }, 1800); }
+        this.musicSet(this.musicOn);
         this.g = ctx.createGain(); this.g.gain.value = 0; src.connect(f).connect(this.g).connect(this.master); src.start();
         const ws = ctx.createBufferSource(); ws.buffer = buf; ws.loop = true; const wf = ctx.createBiquadFilter(); wf.type = 'lowpass'; wf.frequency.value = 250; this.wf = wf;   // viento: ruido grave que sube con la velocidad percibida
         this.wg = ctx.createGain(); this.wg.gain.value = 0; ws.connect(wf).connect(this.wg).connect(this.master); ws.start();
@@ -7022,9 +7051,30 @@
     // silencia el bucle de nieve (pausa, mapa, taller, andarivel, pestaña oculta); los avisos cortos no se tocan
     quiet(on) { this.q = !!on; if (on && this.g && this.ctx) this.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03); if (on && this.wg && this.ctx) this.wg.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03); },
     wind(k) { if (!this.wg || !this.wf || this.q) return; const t = this.ctx.currentTime; this.wf.frequency.setTargetAtTime(250 + 900 * k, t, 0.1); this.wg.gain.setTargetAtTime(0.20 * k * k, t, 0.1); },
-    setMute(on) { this.muted = !!on; try { localStorage.setItem('skiMute', on ? '1' : '0'); } catch (e) {} if (this.master) this.master.gain.value = on ? 0 : 1; },
+    setMute(on) { this.muted = !!on; try { localStorage.setItem('skiMute', on ? '1' : '0'); } catch (e) {} if (this.out) this.out.gain.value = on ? 0 : 1; },
+    setVol(kind, v) { v = Math.max(0, Math.min(1, v)); try { localStorage.setItem(kind === 'm' ? 'skiVolM' : 'skiVolS', String(v)); } catch (e) {}
+      if (kind === 'm') { this.volM = v; if (this.musG && this.musicOn) this.musG.gain.setTargetAtTime(0.5 * v, this.ctx.currentTime, 0.1); } else { this.volS = v; if (this.master) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05); } },
+    // música generativa (sin archivos, sin licencias): pad suave que cambia de acorde cada ~14 s y campanitas de una escala pentatónica con eco
+    musicSet(on) { this.musicOn = !!on; try { localStorage.setItem('skiMus', on ? '1' : '0'); } catch (e) {}
+      if (!this.ctx || !this.musG) return; const c = this.ctx, t = c.currentTime;
+      if (on) { this.musG.gain.setTargetAtTime(0.5 * this.volM, t, 1.5); if (!this.musT) { this.musI = this.musI || 0; this.musChord(); } }
+      else { this.musG.gain.setTargetAtTime(0, t, 0.4); clearTimeout(this.musT); this.musT = 0; clearTimeout(this.musB); } },
+    musChord() { if (!this.ctx || !this.musicOn) { this.musT = 0; return; }
+      const c = this.ctx, t = c.currentTime, P = [[45, 57, 60, 64], [41, 57, 60, 65], [48, 55, 60, 64], [43, 55, 59, 62]][this.musI++ % 4], mf = m => 440 * Math.pow(2, (m - 69) / 12);
+      if (!this.mf) { const f = this.mf = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1000; const d = this.md = c.createDelay(1); d.delayTime.value = 0.46; const fb = c.createGain(); fb.gain.value = 0.35; d.connect(fb).connect(d); const wg = c.createGain(); wg.gain.value = 0.5; d.connect(wg).connect(this.musG); f.connect(this.musG); this.bell = c.createGain(); this.bell.gain.value = 1; this.bell.connect(d); this.bell.connect(this.musG); }
+      P.forEach((m, i) => { const o = c.createOscillator(), g = c.createGain(); o.type = i ? 'triangle' : 'sine'; o.frequency.value = mf(m); o.detune.value = (i - 1.5) * 4;
+        g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(i ? 0.05 : 0.09, t + 4); g.gain.linearRampToValueAtTime(i ? 0.05 : 0.09, t + 10); g.gain.linearRampToValueAtTime(0.0001, t + 15.5);
+        o.connect(g).connect(this.mf); o.start(t); o.stop(t + 16); });
+      this.musT = setTimeout(() => this.musChord(), 14000); clearTimeout(this.musB); const bell = () => { if (!this.ctx || !this.musicOn) return; this.note(); this.musB = setTimeout(bell, 2500 + Math.random() * 5000); }; this.musB = setTimeout(bell, 3000); },
+    note() { const c = this.ctx, t = c.currentTime, m = [72, 74, 76, 79, 81, 84][Math.floor(Math.random() * 6)], o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.value = 440 * Math.pow(2, (m - 69) / 12);
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.07, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 3); o.connect(g).connect(this.bell); o.start(t); o.stop(t + 3.1); },
+    lift(on) { if (this.lg && this.ctx) this.lg.gain.setTargetAtTime(on ? 0.16 : 0, this.ctx.currentTime, on ? 0.6 : 0.3); },
+    clack() { if (!this.ctx) return; const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.buf; f.type = 'bandpass'; f.frequency.value = 700; f.Q.value = 1.5;
+      g.gain.setValueAtTime(0.0001, c.currentTime); g.gain.linearRampToValueAtTime(0.2, c.currentTime + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.22); s.connect(f).connect(g).connect(this.master); s.start(); s.stop(c.currentTime + 0.25); },
+    thud() { if (!this.ctx) return; this.land(1); const c = this.ctx, o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(110, c.currentTime); o.frequency.exponentialRampToValueAtTime(40, c.currentTime + 0.3);
+      g.gain.setValueAtTime(0.35, c.currentTime); g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.35); o.connect(g).connect(this.master); o.start(); o.stop(c.currentTime + 0.4); },
     // sonido de la nieve: pisada = raspado nítido; polvo = susurro grave y suave; costra = chirrido fuerte (más volumen cuanto más rápido y más cerrado el giro)
-    surf(kind, k) { if (!this.g || !this.f || this.q) return; const t = this.ctx.currentTime, F = { groomed: [2700, 1.6, 0.22], powder: [650, 0.5, 0.13], crust: [3700, 2.6, 0.27] }[kind] || [1800, 0.7, 0.16];
+    surf(kind, k) { if (!this.g || !this.f || this.q) return; const t = this.ctx.currentTime, F = { groomed: [2700, 1.6, 0.22], powder: [650, 0.5, 0.13], crust: [3700, 2.6, 0.27], ice: [5200, 3.4, 0.25] }[kind] || [1800, 0.7, 0.16];
       this.f.frequency.setTargetAtTime(F[0] * (0.78 + 0.5 * Math.min(1, k)), t, 0.08); this.f.Q.setTargetAtTime(F[1], t, 0.1); this.g.gain.setTargetAtTime(F[2] * k, t, 0.05); },
     beep(freq, dur, vol, type = 'sine') {
       if (!this.ctx) return; const c = this.ctx, o = c.createOscillator(), g = c.createGain();
@@ -7048,7 +7098,8 @@
   };
   // el audio arranca con la primera interacción (clic, toque o tecla)
   addEventListener('pointerdown', () => { if (!SND.ctx) SND.init(); if (SND.ctx && SND.ctx.state === 'suspended') SND.ctx.resume(); }, { passive: true });
-  function sndSync() { try { SND.quiet(paused || document.hidden || (DOM.on && (DOM.big || DOM.shop || !!DOM.ride))); } catch (e) { SND.quiet(document.hidden); } }
+  function sndSync() { try { if (SND.musG && SND.musicOn) SND.musG.gain.setTargetAtTime(document.hidden ? 0 : 0.5 * SND.volM, SND.ctx.currentTime, 0.3); } catch (e) {}
+    try { SND.quiet(paused || document.hidden || (DOM.on && (DOM.big || DOM.shop || !!DOM.ride))); } catch (e) { SND.quiet(document.hidden); } }
   // ¿la esfera de la cámara (0,5 m) toca el suelo, una copa o una roca?
   function camBlocked(p) {
     if (p.y < bank(p.x, p.z) + 0.6) return true;
@@ -8213,6 +8264,9 @@
     document.querySelectorAll('[data-diff]').forEach(el => el.classList.toggle('on', el.dataset.diff === DIFF));
     document.querySelectorAll('#pQual button').forEach(b => b.classList.toggle('on', b.dataset.q === qMode));
     document.querySelectorAll('#pTod button').forEach(b => b.classList.toggle('on', b.dataset.tod === todName));
+    document.querySelectorAll('#pWx button').forEach(b => b.classList.toggle('on', b.dataset.wx === wxName));
+    const mb = $('pMus'); if (mb) { mb.textContent = SND.musicOn ? 'Música: sí' : 'Música: no'; mb.classList.toggle('on', SND.musicOn); }
+    { const a = $('pVolM'), b2 = $('pVolS'); if (a && document.activeElement !== a) a.value = Math.round(SND.volM * 100); if (b2 && document.activeElement !== b2) b2.value = Math.round(SND.volS * 100); }
     const sb = $('pSnd'); if (sb) { sb.textContent = SND.muted ? 'Sonido: no' : 'Sonido: sí'; sb.classList.toggle('on', !SND.muted); }
   }
   function openSelector(from) {
@@ -8247,6 +8301,10 @@
   document.querySelectorAll('#pQual button').forEach(b => b.onclick = () => { setQualityMode(b.dataset.q); syncPauseUI(); });
   document.querySelectorAll('#pTod button').forEach(b => b.onclick = () => { window.__setTOD(b.dataset.tod); syncPauseUI(); });
   document.querySelectorAll('#pSt button').forEach(b => { b.classList.toggle('on', (b.dataset.st === 'new') === ST_NEW); b.onclick = () => { if ((b.dataset.st === 'new') === ST_NEW) return; try { localStorage.setItem('skiSt', b.dataset.st); } catch (e) {} location.reload(); }; });
+  document.querySelectorAll('#pWx button').forEach(b => b.onclick = () => { setWeather(b.dataset.wx); syncPauseUI(); });
+  $('pMus').onclick = () => { if (!SND.ctx) SND.init(); SND.musicSet(!SND.musicOn); syncPauseUI(); };
+  $('pVolM').oninput = e => { if (!SND.ctx) SND.init(); SND.setVol('m', e.target.value / 100); };
+  $('pVolS').oninput = e => { if (!SND.ctx) SND.init(); SND.setVol('s', e.target.value / 100); };
   $('pSnd').onclick = () => { if (!SND.ctx) SND.init(); SND.setMute(!SND.muted); syncPauseUI(); };
   $('rAgain').onclick = () => { VN.node = CFG.from; reset(true); };
   // ---------- menús v3: pestañas (inicio, pausa, taller) ----------
@@ -10928,7 +10986,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     if (ctl && Math.abs(p.bal) > 0.55 && !p.xpAmb) xpHint('drift', 'Se desvían tus esquís: corrígelos con A / D y ← / →', 4); p.xpAmb = Math.abs(p.bal) > 0.55;
     if (p.xTipT > touchT && ctl) {                                                                  // caída: puntas juntas o esquís cruzados
       const tips = p.tipGap < p.tailGap;
-      xpFell = true; p.fallT = 2.8; p.v *= X.FALL_V; p.combo = 0; p.comboT = 0; DOM.trauma = 0.6; SND.buzz();
+      xpFell = true; p.fallT = 2.8; p.v *= X.FALL_V; p.combo = 0; p.comboT = 0; DOM.trauma = 0.6; SND.buzz(); SND.thud();
       xpHint('fall', tips ? 'Te caíste: se juntaron las puntas de los esquís' : 'Te caíste: se cruzaron los esquís', 5);
       p.fellBy = tips ? 'tips' : 'tails'; p.xFalls = (p.xFalls || 0) + 1;
       p.cL = p.cR = 0; p.xTipT = 0; p.xpSafe = X.SAFE; p.xpAmb = false; p.bal = 0;
@@ -10948,6 +11006,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     DOM.tipT = (DOM.tipT || 0) + dt;
     for (const L of DOM.lifts) L.clock += dt * L.rate;
     domLifts(time, camera.position); domSprites(dt); updateFlakes(dt); updateSpray(dt); WIND.t.value = time;
+    if (SND.ctx) { SND.lift(true); DOM.clkT = (DOM.clkT || 0) - dt; if (DOM.clkT <= 0) { DOM.clkT = 2.2 + Math.random() * 0.8; SND.clack(); } }   // andarivel: rumor del cable y golpe al pasar cada torre
     if (domHintT > 0) domHintT -= dt;
     // mantener R 1 s = volver a la base (sirve también si te quedas atascado)
     if (K('KeyR') && p) { DOM.rT = (DOM.rT || 0) + dt; if (DOM.rT >= 1) { if (!DOM.rDone) { DOM.rDone = true; domRespawn(); } } else if (DOM.rT > 0.15) domHint('Mantén R para volver a la base… ' + Math.round(DOM.rT * 100) + ' %', 0.3); }
@@ -11183,7 +11242,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const surfK = air || p.fallT > 0 ? 0 : Math.min(1, p.v / 16) * (0.5 + Math.abs(om) * 0.55 + p.skid * 0.8 + p.wedge * 0.3 + pw * 0.4 + 0.6 * p.slip);
     if (!air && p.v > 3 && p.fallT <= 0) { p.sprayAcc = (p.sprayAcc || 0) + dt * surfK * (sf.kind === 'powder' ? 90 : sf.kind === 'crust' ? 25 : 30); const nn = Math.floor(p.sprayAcc);
       if (nn > 0) { p.sprayAcc -= nn; const side = (turn || p.skid) ? -(Math.sign(turn) || 1) * 3 : 0; emitSpray(p.x - dx * 0.4, p.z - dz * 0.4, cxh * side - dx * p.v * 0.15, czh * side - dz * p.v * 0.15, nn, sf.kind === 'powder' ? 1.7 : 0.9); } }
-    if (SND.ctx) { if (air) SND.surf('powder', Math.min(1, p.v / 25) * 0.55); else SND.surf(sf.kind, surfK); }
+    if (SND.ctx) { if (air) SND.surf('powder', Math.min(1, p.v / 25) * 0.55); else SND.surf(!DOM.on && sf.kind === 'groomed' && LVS[LVI].ice > 0 && iceAt(p.x, p.z) > 0.5 ? 'ice' : sf.kind, surfK); SND.lift(false); }
     // velocidad percibida (solo efectos; la velocidad real y el velocímetro no cambian): la pendiente hace que la misma velocidad se sienta más rápida
     if (!p.air) { const sl_ = 0.8 * Math.max(0, along) + 0.2 * Math.hypot(gx, gz); p.slF = (p.slF || 0) + (sl_ - (p.slF || 0)) * (1 - Math.exp(-dt * 1.5)); }
     const steepK = smr(0.10, 0.50, p.slF || 0), vP = p.v * 3.6 * (1 + 0.35 * steepK);

@@ -43,3 +43,6 @@ Las estaciones se generaron con Tripo a partir de una descripción basada en el 
 - [ ] Origen y licencia exactos de la cara del esquiador (Ready Player Me y/o Lee Perry-Smith) y, si hace falta, reemplazarla.
 - [ ] Fuente y texto de atribución del relieve (SRTM o AWS Terrain Tiles).
 - [ ] Aviso de ODbL para los datos derivados de OpenStreetMap.
+
+## Sonido y música (2026-12-11)
+Todo el audio se genera en el juego con WebAudio (ruido filtrado y osciladores): nieve, hielo, viento, andarivel, caídas y la música ambiental. No hay archivos de audio ni licencias de terceros.
