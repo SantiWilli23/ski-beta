@@ -1,0 +1,12 @@
+const {open}=require('./boot.js'); const fs=require('fs');
+(async()=>{ const {b,pg}=await open();
+ await pg.evaluate(async()=>{ const S=window.__ski; S.applyMode('real'); S.startDomain(true); await new Promise(r=>setTimeout(r,3000)); window.__skiFreeze=true; });
+ await pg.evaluate(fs.readFileSync('sim.js','utf8')+';window.SIMSETUP()');
+ const run=async(label,cfg,keys)=>{ const r=await pg.evaluate(([cfg,keys])=>{const c=Object.assign({},cfg,{keys:()=>keys,rec:true,T:3}); const x=SIM(c); const a=x.out.filter(e=>e.t>=0.5); const om=a.reduce((s,e)=>s+Math.abs(e.om),0)/a.length; return {vEnd:x.vEnd,om:+om.toFixed(2),fell:x.fell};},[cfg,keys]); console.log(label.padEnd(34),JSON.stringify(r)); };
+ // saltos: aterrizaje en ladera, con distintos giros/roll
+ const land=async(label,diff,opts)=>{ const r=await pg.evaluate(([diff,o])=>{ const S=__ski,D=S.DOM,p=D.p,dH=S.dH,K=S.keys; for(const k in K) delete K[k]; S.setDiff(diff); S.XP.dbg.along=null;S.XP.dbg.surf=null;S.XP.dbg.d=null;
+   const P0=window.SIMPOS; const gx_=(dH(P0.x+1,P0.z)-dH(P0.x-1,P0.z))/2, gz_=(dH(P0.x,P0.z+1)-dH(P0.x,P0.z-1))/2, hd=Math.atan2(-gx_,gz_); const sl=Math.hypot(gx_,gz_); window.SLOPE=sl; Object.assign(p,{x:P0.x,z:P0.z,h:hd,v:o.v,air:true,vy:o.vy-o.v*sl/Math.sqrt(1+sl*sl),yy:dH(P0.x,P0.z)+0.3,fallT:0,spin:0,flip:0,roll:0,spinV:0,flipV:0,rollV:0,lean:0,pivot:0,wedge:0,skid:0,tuck:0,cL:0,cR:0,body:0,xpSafe:0,sink:0,kick:null,airT:0,jx:P0.x,jz:P0.z,jy:p.yy,maxY:p.yy,maxA:0,best:0,combo:0,grabKinds:{},poseKinds:{},grabT:0}); D.ride=null;
+   let landed=false, fell=false, t=0; for(let i=0;i<150;i++){ t=i/30; const ks=eval(o.keys)(t); for(const k in K) delete K[k]; ks.forEach(k=>K[k]=true); if(p.air){window.LAST={spin:p.spin,flip:p.flip,roll:p.roll,vy:p.vy,v:p.v,tuck:p.tuck};} S.domainStep(1/30); if(!p.air&&i>2){landed=true; } if(p.fallT>0){fell=p.fallWhy||true;break;} if(landed&&i>(o.after||40)) break; }
+   for(const k in K) delete K[k]; return {fell,why:p.fallWhy,v:+(p.v*3.6).toFixed(0),airT:+p.airT.toFixed(2),landed,slope:+window.SLOPE.toFixed(2),last:window.LAST&&Object.fromEntries(Object.entries(window.LAST).map(([k,v])=>[k,+v.toFixed(2)]))}; },[diff,opts]); console.log(label.padEnd(34),JSON.stringify(r)); };
+ for (const diff of ['normal','real']) for (const [T,vy] of [[0.9,7.5],[0.95,7.5],[1.0,7.5],[1.05,8.5],[1.1,8.5]]) { await land(diff+' lateral→ '+T+'s vy'+vy,diff,{v:12,vy,keys:`t=>t<${T}&&t>0.05?['ArrowRight']:[]`}); await land(diff+' lateral← '+T+'s',diff,{v:12,vy,keys:`t=>t<${T}&&t>0.05?['ArrowLeft']:[]`}); }
+ await b.close(); })();

@@ -1,0 +1,22 @@
+# Física: valores clave y resultados (2026-12-11, simulación numérica)
+
+Banco de pruebas en `tools/fisica/` (Playwright sin cabeza + `domainStep` con teclas, pendiente forzada con `PH.dbg.along`).
+Necesita `three@0.128.0` y `meshoptimizer@1.3.0` (`npm pack`) descomprimidos en `three/package` y `mo/package` dentro de la carpeta indicada por `SKI_DEPS`, y el repo en `/home/user/ski-beta`.
+Ejecutar: `NODE_PATH=$(npm root -g) node tools/fisica/t3.js` (giros, cuña, S), `t4.js` (caídas), `t5.js` (saltos), `t6.js` (esquís).
+
+Pendiente real por clase de pista (tan): novicia 0,10 · fácil 0,19 · intermedia 0,25 · avanzada 0,30.
+
+| Requisito | Valor clave | Resultado medido |
+|---|---|---|
+| Aceleración y tope >47 km/h | `DRAGK`, `DRAG_TUCK` | Intermedia sin agachar 50 km/h, agachado 71; avanzada agachado 93; experta 106. Experta recta con W 30 km/h a los 1,9 s, 45 a los 3,6 s |
+| Giro Normal (A) | `ALAT_N` 6,5, `OM_MAX` 1,8 | 11 km/h: 1,2 rad/s (radio 5 m) · 36: 0,6 (17 m) · 80: 0,39 (43 m) · 108: 0,32 y pierde 50 km/h en 3 s |
+| Doblar frena | `TD_*` | A a 54 km/h: termina a 46; a 79: 52; solo ←: 39 y 49 |
+| Frenar S | `SKID_B` 6, `SKID_FAST` 0,5 | 50 km/h: para en 3 s · 79: queda a 17 · 101: 27 (cuesta frenar rápido) |
+| Cuña | `WEDGE_B` 1,3 + `WEDGE_BV` 0,13·v | 79 → 36 km/h en 3 s; a 11 km/h en 0,25 casi no frena (la gravedad gana) |
+| Experta paralelo sin cuerpo | `ALAT_NB` 3,8 | 11 km/h radio 7 m · 36: 27 m · 79: 45 m (S grandes). Con cuerpo (Q/E): 36 km/h radio 12 m, y menos freno y menos inestabilidad (`unb` 0,33 vs 1) |
+| Caídas | `FALL_V0/1`, `TOUCH` | 0 caídas en 160 simulaciones con teclas al azar (Experta 2-50 km/h) y 0 en Normal. Recto sin teclas a 56-75 km/h: sin caída ni aviso |
+| Fuera de pista | `OFF_TURN` 0,45, `OFF_BODY_MIN` 0,4 → 0,6 | Polvo: Normal A 0,28 rad/s; Experta paralelo sin cuerpo 0,07 (antes) → ~0,10; con cuerpo 0,39; cuña y un solo esquí ~0,05 |
+| Esquís (largo 140-190, 4 tipos) | `STY()`, `LEN_*` | Tope agachado 75-87 km/h, giro a 36 km/h 0,50-0,82 rad/s, sin valores fuera de rango |
+| Saltos y aterrizajes | `hard` nImp>11,5, `bad` err>0,8 | Salto limpio, 180, 360 y mortal aterrizan bien; lateral (←/→) aterriza si queda a menos de ~40° de la vuelta entera, igual que el mortal |
+
+No se puede probar sin sentirlo: la sensación de velocidad en pantalla, el tacto de los tobillos y la respuesta en control físico.
