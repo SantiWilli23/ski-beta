@@ -9865,7 +9865,7 @@
       if (demH(pts[0][0], pts[0][1]) > demH(pts[pts.length - 1][0], pts[pts.length - 1][1])) pts.reverse();
       const type = /Andes Express/.test(l.n) ? 'detach' : (LT[l.t] || 'fixed'), seats = type === 'fixed' ? (/Mirador/.test(l.n) ? 4 : /Prado/.test(l.n) ? 3 : 2) : 4;
       let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-      if (len < 140) continue;
+      if (len < 150) continue;   /* Telecuerda (148 m, soga de principiantes) cruzaba la línea de Vaivén: su estación alta levantaba un montículo de 20 m en medio de la subida */
       // torres: en los nodos del trazado (las sillas) o cada ~45 m (arrastres)
       let T = pts;
       const space = type === 'percha' ? 0 : (pts.length >= 4 ? 0 : 95);
@@ -9881,16 +9881,25 @@
     // ---- pistas: remuestreadas cada 4 m, suavizadas, con altura del relieve y bajada siempre hacia abajo
     const HWD = Object.fromEntries(Object.entries(PIST).map(([k, v]) => [k, v.hw]));
     const runs = [], raw = [];
+    // (pedido del usuario) Polka: en los datos de OSM se desprende de Cuando 55 m después de la estación alta de El Prado con un giro de 120°, y salía 10 m más abajo que Cuando.
+    // Ahora sale de la misma explanada, hacia el sur, y se une con suavidad al trazado original (curva de Bézier)
+    const polkaStart = P => { const L = lifts.find(l => l.l.n === 'Prado'); if (!L || P.length < 4) return P;
+      const T = L.T, e = T.length - 1, d = Math.hypot(T[e][0] - T[e - 1][0], T[e][1] - T[e - 1][1]) || 1, ux = (T[e][0] - T[e - 1][0]) / d, uz = (T[e][1] - T[e - 1][1]) / d;
+      const a = [T[e][0] + ux * 6 - uz * 10, T[e][1] + uz * 6 + ux * 10], b = P[1], tl = Math.hypot(P[2][0] - b[0], P[2][1] - b[1]) || 1, tb = [(P[2][0] - b[0]) / tl, (P[2][1] - b[1]) / tl], len = Math.hypot(b[0] - a[0], b[1] - a[1]), k = len * 0.33;
+      const c1 = [a[0] + 0.05 * k, a[1] + k], c2 = [b[0] - tb[0] * k, b[1] - tb[1] * k], out = [], n = Math.max(4, Math.round(len / 6));
+      for (let i = 0; i < n; i++) { const t = i / n, u = 1 - t; out.push([u * u * u * a[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * b[0], u * u * u * a[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * b[1]]); }
+      return out.concat(P.slice(1)); };
     const QUITAR = /^(El Beso|Milonga)$/;   /* (señalización, pedido del usuario) arriba de Ballicas salían 4 rojas del mismo punto: El Beso repetía a Milonga, y Milonga iba pegada a Tango 1 y cruzaba Vals en plano; quedan Retorno Alto y Tango 1 */
     for (const pr of RV.pistes) {
-      const P = pr.p; if (P.length < 2 || QUITAR.test(pr.n)) continue;
+      let P = pr.p; if (P.length < 2 || QUITAR.test(pr.n)) continue;
+      if (pr.n === 'Polka') P = polkaStart(P);
       let xs = [], zs = [], carry = 0; xs.push(P[0][0]); zs.push(P[0][1]);
       for (let i = 1; i < P.length; i++) { const dx = P[i][0] - P[i - 1][0], dz = P[i][1] - P[i - 1][1], d = Math.hypot(dx, dz); let s = 4 - carry; while (s <= d) { xs.push(P[i - 1][0] + dx * s / d); zs.push(P[i - 1][1] + dz * s / d); s += 4; } carry = d - (s - 4); }
       const n = xs.length - 1; if (n < 12) continue;
       for (let pass = 0, np = pr.d === 'advanced' || pr.d === 'freeride' ? 10 : 26; pass < np; pass++) { const ax = xs.slice(), az = zs.slice(); /* más pasadas: el trazado de OpenStreetMap tiene zigzags pequeños que no son esquiables */ for (let i = 2; i < n - 1; i++) { xs[i] = (ax[i - 2] + ax[i - 1] + ax[i] + ax[i + 1] + ax[i + 2]) / 5; zs[i] = (az[i - 2] + az[i - 1] + az[i] + az[i + 1] + az[i + 2]) / 5; } }
       const d0 = PIST_OVR[normN(pr.n)] || pr.d, SW = d0 === 'advanced' ? 6 : d0 === 'intermediate' ? 9 : 12;
       let ys = xs.map((x, i) => demH(x, zs[i]));
-      for (let pass = 0; pass < 3; pass++) { const ay = ys.slice(); for (let i = 0; i <= n; i++) { let s = 0, c = 0; for (let d = -SW; d <= SW; d++) { const q = i + d; if (q >= 0 && q <= n) { s += ay[q]; c++; } } ys[i] = s / c; } }
+      for (let pass = 0; pass < 3; pass++) { const ay = ys.slice(), at = q => q < 0 ? 2 * ay[0] - ay[-q] : q > n ? 2 * ay[n] - ay[2 * n - q] : ay[q]; /* extremos reflejados (impar): el suavizado ya no empuja la salida hacia abajo ni la meta hacia arriba (antes quedaban hasta 10 m fuera del relieve y de las estaciones) */ for (let i = 0; i <= n; i++) { let s = 0; for (let d = -SW; d <= SW; d++) s += at(i + d); ys[i] = s / (2 * SW + 1); } }
       if (ys[0] < ys[n]) { xs.reverse(); zs.reverse(); ys.reverse(); }
       for (let i = 1; i <= n; i++) ys[i] = Math.min(ys[i], ys[i - 1] - 0.024);   // siempre en bajada (los caminos, muy suave)
       raw.push({ n: /^\d+$/.test(pr.n) ? '' : pr.n, d: d0, hw: HWD[d0] || 16, xs, zs, ys });
@@ -9931,6 +9940,9 @@
     const topSpec = L => { const T = L.T, e = T.length - 1, u = dir01(T[e - 1], T[e]), x = T[e][0] + u[0] * 12, z = T[e][1] + u[1] * 12, n = nearPt(x, z, 320, true);
       return { L, base: false, x, z, y: Math.max(demH(x, z), n ? n.y + 0.012 * n.d : -1e9), r: L.type === 'gondola' ? 34 : L.type === 'percha' ? 28 : 30, b: 30, n }; };
     const specs = lifts.flatMap(L => [baseSpec(L), topSpec(L)]);
+    // (pedido del usuario) la llegada de un andarivel y la base de otro que quedan cerca (Prado → Candonga) se nivelan a una misma altura y se unen con un camino plano: se puede ir y volver sin subir
+    const LINKS = [];
+    for (const A of specs) if (!A.base) for (const B of specs) if (B.base && B.L !== A.L) { const d = Math.hypot(A.x - B.x, A.z - B.z); if (d > 62 && d <= 130 && Math.abs(A.y - B.y) <= 12) { A.y = B.y = (A.y + B.y) / 2; LINKS.push([A, B]); } }
     const foot = S => { const T = S.L.T, e = T.length - 1, a = S.base ? T[0] : T[e], u = dir01(a, S.base ? T[1] : T[e - 1]); return [-4, 2, 8, 14].flatMap(s => [-4, 0, 4].map(l => [a[0] + u[0] * s - u[1] * l, a[1] + u[1] * s + u[0] * l])); };
     const warp = (S, Q) => Math.max(...foot(S).map(p => Math.abs(Q.y - S.y) * (1 - smr(Q.r, Q.r + Q.b, Math.hypot(p[0] - Q.x, p[1] - Q.z)))));   // cuánto deforma la plataforma Q el suelo de la estación S
     for (let i = 0; i < specs.length; i++) for (let j = i + 1; j < specs.length; j++) {
@@ -9955,19 +9967,20 @@
         L.shop = { x: hx, z: hz, y: yb, yaw: Math.atan2(-rx, -rz) };
       }
     }
+    for (const [A, B] of LINKS) raw.push(mkConn(A.x, A.z, A.y, B.x, B.z, B.y));
     // pistas que acababan en la nada (Portezuelo, Agua Viva, Piuquenes, Manantiales…): un camino de enlace hasta la base de andarivel más cercana que quede más abajo
     for (const r of raw.slice()) { if (r.conn || r.d === 'freeride' || r.xs.length < 20) continue; const e = r.xs.length - 1, ex = r.xs[e], ez = r.zs[e], ey = r.ys[e]; let near = false;
       for (const q of raw) { if (q === r) continue; for (let i = 0; i < q.xs.length - 14; i += 2) if (Math.hypot(q.xs[i] - ex, q.zs[i] - ez) < 45) { near = true; break; } if (near) break; }
-      if (near) continue; let best = null, bd = 1e9; for (const L of lifts) { const d = Math.hypot(L.platB.x - ex, L.platB.z - ez); if (d < bd && L.platB.y <= ey + 2) { bd = d; best = L; } }
+      if (near) continue; let best = null, bd = 1e9; for (const L of lifts) { const d = Math.hypot(L.platB.x - ex, L.platB.z - ez); if (d < bd && L.platB.y <= ey + 8) { bd = d; best = L; }   /* (+8, antes +2: con las alturas de los extremos ya sin sesgo la pista termina unos metros más abajo y dejaba de ver la base de al lado, enlazando con una a 700 m) */ }
       if (best && bd < 1000 && bd > 20) raw.push(mkConn(ex, ez, ey, best.platB.x, best.platB.z, Math.min(best.platB.y, ey - 0.5))); }
     const MAIN_RE = /^(polka|cuando|tap|eclipse|momia|la momia|retorno (alto|medio|bajo)|sol|sol [12]|can can|tango 1|lazo|adrenalina|cascada|pirca|vals|shake|twist|la oficina|snow park)$/;
     for (const r of raw) {
       { const kx = [r.xs[0]], kz = [r.zs[0]], ky = [r.ys[0]], L = r.xs.length;   // quita puntos casi repetidos (uniones de tramos que doblaban hacia atrás y dejaban un escalón)
         for (let i = 1; i < L; i++) if (i === L - 1 || Math.hypot(r.xs[i] - kx[kx.length - 1], r.zs[i] - kz[kz.length - 1]) >= 2.5) { kx.push(r.xs[i]); kz.push(r.zs[i]); ky.push(r.ys[i]); } r.xs = kx; r.zs = kz; r.ys = ky; }
-      const n = r.xs.length - 1; for (let pass = 0; pass < (r.conn ? 0 : 2); pass++) { const ay = r.ys.slice(); for (let i = 0; i <= n; i++) { let q = 0, c = 0; for (let d = -8; d <= 8; d++) { const k = i + d; if (k >= 0 && k <= n) { q += ay[k]; c++; } } r.ys[i] = q / c; } }
+      const n = r.xs.length - 1; for (let pass = 0; pass < (r.conn ? 0 : 2); pass++) { const ay = r.ys.slice(), at = k => k < 0 ? 2 * ay[0] - ay[Math.min(n, -k)] : k > n ? 2 * ay[n] - ay[Math.max(0, 2 * n - k)] : ay[k]; for (let i = 0; i <= n; i++) { let q = 0; for (let d = -8; d <= 8; d++) q += at(i + d); r.ys[i] = q / 17; } }
       // las pendientes reales (negras hasta ~45 %, rojas ~25-35 %, azules ≤25 %, verdes ≤15 %) quedan suavizadas por el relieve de 30 m: se realza el contraste entre tramos manteniendo el desnivel de la pista
       if (!r.conn && r.d !== 'connection' && r.d !== 'freeride' && n > 20) { const gm = r.d === 'advanced' ? 1.3 : r.d === 'intermediate' ? 1.2 : 1.05, tot = r.ys[0] - r.ys[n];
-        if (tot > 5) { const dd = []; let sum = 0; for (let i = 1; i <= n; i++) { const d = Math.pow(Math.max(0.02, r.ys[i - 1] - r.ys[i]), gm); dd.push(d); sum += d; } const dr = dd.map(d => tot * d / sum), cs = ({ novice: 0.2, easy: 0.33, intermediate: 0.43, advanced: 0.5 })[r.d];   // pendiente máxima según el color, por la distancia real entre puntos
+        if (tot > 5) { const dd = []; let sum = 0; for (let i = 1; i <= n; i++) { const u_ = i / n, shp = r.n === 'Polka' ? (0.6 + 0.4 * smr(0, 0.1, u_)) * (1 - 0.55 * smr(0.78, 0.97, u_)) : 1, d = Math.pow(Math.max(0.02, r.ys[i - 1] - r.ys[i]), gm) * shp; dd.push(d); sum += d; }   /* Polka (pedido del usuario): arranca suave y se allana antes de la base de El Prado (antes llegaba a 17°) */ const dr = dd.map(d => tot * d / sum), cs = ({ novice: 0.2, easy: 0.33, intermediate: 0.43, advanced: 0.5 })[r.d];   // pendiente máxima según el color, por la distancia real entre puntos
         if (cs) { const cp = dr.map((_, i) => cs * Math.max(1, Math.hypot(r.xs[i + 1] - r.xs[i], r.zs[i + 1] - r.zs[i])));
           for (let it = 0; it < 10; it++) { let ex = 0, room = 0; for (let i = 0; i < dr.length; i++) { if (dr[i] > cp[i]) ex += dr[i] - cp[i]; else room += cp[i] - dr[i]; } if (ex < 0.01 || room < ex) break; for (let i = 0; i < dr.length; i++) dr[i] = dr[i] > cp[i] ? cp[i] : dr[i] + ex * (cp[i] - dr[i]) / room; } }
         let y = r.ys[0]; for (let i = 1; i <= n; i++) { y -= dr[i - 1]; r.ys[i] = y; } } }
@@ -10034,6 +10047,25 @@
       const rr = P.r + P.b, ci = Math.round((P.x - gx0) / DCELL), cj = Math.round((P.z - gz0) / DCELL), rc = Math.ceil(rr / DCELL);
       for (let j = Math.max(0, cj - rc); j <= Math.min(nz - 1, cj + rc); j++) for (let q = Math.max(0, ci - rc); q <= Math.min(nx - 1, ci + rc); q++) {
         const d = Math.hypot((q - ci) * DCELL, (j - cj) * DCELL); if (d > rr) continue; const k = j * nx + q; H[k] += (P.y - H[k]) * (1 - smr(P.r, rr, d));
+      }
+    }
+    // ---- (pedido del usuario) arranque de los andariveles: el suelo bajo la línea, en sus primeros ~110 m, no puede tener un muro (la explanada plana y luego 25-30°):
+    //      se suaviza el perfil de la ladera bajo la línea y se reparte a los lados con caída gradual. Las estaciones y de 40 m en adelante quedan como estaban.
+    {
+      const hAt = (x, z) => { const fx = Math.max(0, Math.min(nx - 1.001, (x - gx0) / DCELL)), fz = Math.max(0, Math.min(nz - 1.001, (z - gz0) / DCELL)), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * nx + i;
+        return (H[k] * (1 - u) + H[k + 1] * u) * (1 - v) + (H[k + nx] * (1 - u) + H[k + nx + 1] * u) * v; };
+      for (const L of lifts) {
+        const T = L.T, cum = [0]; for (let i = 1; i < T.length; i++) cum.push(cum[i - 1] + Math.hypot(T[i][0] - T[i - 1][0], T[i][1] - T[i - 1][1]));
+        const Ls = Math.min(130, cum[cum.length - 1] * 0.3), ST = 3, n = Math.floor(Ls / ST), pt = [], g = [];
+        for (let k = 0, i = 0; k <= n; k++) { const sd = k * ST; while (i < T.length - 2 && cum[i + 1] < sd) i++; const f = (sd - cum[i]) / Math.max(1e-6, cum[i + 1] - cum[i]); const x = T[i][0] + (T[i + 1][0] - T[i][0]) * f, z = T[i][1] + (T[i + 1][1] - T[i][1]) * f; pt.push([x, z]); g.push(hAt(x, z)); }
+        let t = g.slice(); const W = 10;   // ±30 m
+        for (let pass = 0; pass < 3; pass++) { const a = t.slice(), at = q => q < 0 ? 2 * a[0] - a[Math.min(n, -q)] : q > n ? 2 * a[n] - a[Math.max(0, 2 * n - q)] : a[q]; for (let k = 0; k <= n; k++) { let sm = 0; for (let d = -W; d <= W; d++) sm += at(k + d); t[k] = sm / (2 * W + 1); } }
+        const dl = g.map((v, k) => (t[k] - v) * smr(8, 38, k * ST) * (1 - smr(Ls - 40, Ls, k * ST)));
+        if (Math.max(...dl.map(Math.abs)) < 0.3) continue;
+        const best = new Map();
+        for (let k = 0; k <= n; k++) { const [x, z] = pt[k], ci = Math.round((x - gx0) / DCELL), cj = Math.round((z - gz0) / DCELL), rc = Math.ceil(30 / DCELL);
+          for (let j = Math.max(0, cj - rc); j <= Math.min(nz - 1, cj + rc); j++) for (let q = Math.max(0, ci - rc); q <= Math.min(nx - 1, ci + rc); q++) { const d = Math.hypot(gx0 + q * DCELL - x, gz0 + j * DCELL - z); if (d > 30) continue; const kk = j * nx + q, b = best.get(kk); if (!b || d < b.d) best.set(kk, { d, v: dl[k] }); } }
+        for (const [kk, b] of best) H[kk] += b.v * (1 - smr(9, 30, b.d));
       }
     }
     await vnYield('real: pistas en el terreno');
@@ -10295,6 +10327,11 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       for (const k in groups) mkIM(pole, groups[k], PC(k));
       for (const k in tall) mkIM(tallP, tall[k], PC(k));
     }
+    // (pedido del usuario) las vallas de los arrastres y las redes de las bases no deben cortar una pista: onRun(x, z) dice si ese punto cae dentro del ancho de alguna pista
+    const onRun = (() => { const G = new Map(), GS = 32, key = (a, b) => a * 100003 + b;
+      for (const q of runs) { if (q.free) continue; for (let j = 0; j <= q.N; j++) { const k = key(Math.floor(q.xs[j] / GS), Math.floor(q.zs[j] / GS)); let l = G.get(k); if (!l) G.set(k, l = []); l.push(q.xs[j], q.zs[j], q.hws[j]); } }
+      return (x, z, m) => { const cx = Math.floor(x / GS), cz = Math.floor(z / GS); for (let a = cx - 2; a <= cx + 2; a++) for (let b = cz - 2; b <= cz + 2; b++) { const l = G.get(key(a, b)); if (!l) continue; for (let i = 0; i < l.length; i += 3) { const dx = l[i] - x, dz = l[i + 1] - z, r = l[i + 2] + m; if (dx * dx + dz * dz < r * r) return true; } } return false; }; })();
+    DOM.onRun = onRun;
     // ---- vallas a los lados de los caminos de enlace y pórticos de entrada en cada pista (los postes se pueden chocar)
     {
       const posts = [], rails = [], archP = [], archB = [], hitP = [];
@@ -10318,7 +10355,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const netRails = [];
       for (const L of lifts) { const b = L.platB, T = L.T, ux = T[1][0] - T[0][0], uz = T[1][1] - T[0][1], ul = Math.hypot(ux, uz) || 1, a0 = Math.atan2(uz / ul, ux / ul), pts = [];
         for (let k = 0; k <= 12; k++) { const a = a0 + Math.PI * 0.5 + k / 12 * Math.PI; pts.push([b.x + Math.cos(a) * 14, b.z + Math.sin(a) * 14]); }
-        for (let i = 0; i < pts.length; i++) { posts.push(pts[i]); hitP.push(pts[i]); if (i) netRails.push([pts[i - 1], pts[i]]); } }
+        for (let i = 0; i < pts.length; i++) { if (onRun(pts[i][0], pts[i][1], 2)) continue; posts.push(pts[i]); hitP.push(pts[i]); if (i && !onRun(pts[i - 1][0], pts[i - 1][1], 2)) netRails.push([pts[i - 1], pts[i]]); } }   // sin red donde pasa una pista
       const o = new THREE.Object3D(); o.rotation.order = 'YXZ';
       const mk = (geo, n, col) => { const m = new THREE.MeshLambertMaterial({ color: new THREE.Color(col) }), im = new THREE.InstancedMesh(geo, m, Math.max(1, n)); im.frustumCulled = false; DOM.group.add(im); DOM.mats.push({ o: im, styl: m }); return im; };
       const putRail = (im, idx, a, b, hgt, thick, flat) => { const ga = dH(a[0], a[1]), gb = dH(b[0], b[1]), ya = (flat ? Math.min(ga, gb) : ga) + hgt, yb = (flat ? Math.min(ga, gb) : gb) + hgt, dx = b[0] - a[0], dz = b[1] - a[1], hl = Math.hypot(dx, dz) || 1;
@@ -10337,7 +10374,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const posts = [], segs = [], lines = [];
       const along = (L, sd) => { const T = L.T, cum = L.cum; let k = 0; while (k < T.length - 2 && cum[k + 1] < sd) k++; const f = (sd - cum[k]) / Math.max(1e-6, cum[k + 1] - cum[k]), dx = T[k + 1][0] - T[k][0], dz = T[k + 1][1] - T[k][1], d = Math.hypot(dx, dz) || 1; return { x: T[k][0] + dx * f, z: T[k][1] + dz * f, ux: dx / d, uz: dz / d }; };
       for (const L of lifts) { if (L.type !== 'percha') continue;
-        for (const [s0, s1] of [[6, Math.min(80, L.tot * 0.3)], [L.tot - Math.min(70, L.tot * 0.3), L.tot - 4]]) for (const sd of [-1, 1]) { const ln = []; for (let sp = s0; sp <= s1; sp += 3.5) { const q = along(L, sp); ln.push([q.x - q.uz * sd * 11, q.z + q.ux * sd * 11]); } lines.push(ln); } }
+        for (const [s0, s1] of [[6, Math.min(80, L.tot * 0.3)], [L.tot - Math.min(70, L.tot * 0.3), L.tot - 4]]) for (const sd of [-1, 1]) { let cur = []; for (let sp = s0; sp <= s1; sp += 3.5) { const q = along(L, sp), px = q.x - q.uz * sd * 11, pz = q.z + q.ux * sd * 11; if (onRun(px, pz, 3)) { if (cur.length > 1) lines.push(cur); cur = []; } else cur.push([px, pz]); } if (cur.length > 1) lines.push(cur); } }   // (pedido del usuario) la valla se corta donde pasa una pista
       const topL = lifts.find(l => /Andes Express/.test(l.l.n));
       if (topL) { const q = along(topL, topL.tot), px = -q.uz, pz = q.ux, hx = q.x + q.ux * 18 + px * 17, hz = q.z + q.uz * 18 + pz * 17, hy = dH(hx, hz), grp = new THREE.Group(), bx = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), c); m.position.set(x, y, z); grp.add(m); return m; };
         bx(6, 2.8, 3.8, wd, 0, 1.4, 0); bx(1.1, 1.9, 0.12, wm, -1.6, 0.95, 1.95); bx(1.5, 0.9, 0.1, new THREE.MeshLambertMaterial({ color: 0x2f4258 }), 1.4, 1.5, 1.95);
@@ -10496,8 +10533,14 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const gT = T.map(p => dH(p[0], p[1])), ch = T.map((p, i) => i === 0 ? yB - 0.2 + hE : i === T.length - 1 ? yT - 0.2 + hE : gT[i] + hgt);
       if (hE !== hgt && tot > 50) {   // apoyo de compresión a 11 m de cada estación: el cable sube desde el andén sin tocar el terreno
         const ap = (a, b, f, at) => { const q = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], g = dH(q[0], q[1]); T.splice(at, 0, q); gT.splice(at, 0, g); ch.splice(at, 0, g + need + 0.1); return at; };
-        const f0 = 11 / Math.hypot(T[1][0] - T[0][0], T[1][1] - T[0][1]); ap(T[0], T[1], f0, 1); cum.splice(1, 0, 11);
-        const n = T.length, f1 = 11 / Math.hypot(T[n - 1][0] - T[n - 2][0], T[n - 1][1] - T[n - 2][1]); ap(T[n - 1], T[n - 2], f1, n - 1); cum.splice(n - 1, 0, tot - 11); }
+        const AP = type === 'percha' ? 11 : Math.min(24, tot * 0.1);   // (pedido del usuario) el cable arrancaba a 25-45° en los primeros metros: el primer apoyo va más lejos (24 m) y sube más tendido
+        const apoyo = front => {   // quita los nodos que caen antes del apoyo y deja el apoyo a AP m de la estación (si ya hay un nodo cerca, lo usa)
+          const dist = i => front ? cum[i] : tot - cum[i], dir = front ? 1 : -1;
+          for (let st = front ? 0 : T.length - 1, i = st + dir; i > 0 && i < T.length - 1 && dist(i) < AP - 4; i = front ? st + 1 : T.length - 2) { T.splice(i, 1); gT.splice(i, 1); ch.splice(i, 1); cum.splice(i, 1); }
+          const st = front ? 0 : T.length - 1, j = front ? 1 : T.length - 2;
+          if (dist(j) <= AP + 6) { ch[j] = gT[j] + need + 0.1; return; }
+          const a = T[st], b = T[st + dir], f = AP / Math.hypot(b[0] - a[0], b[1] - a[1]); const at = front ? 1 : T.length - 1; ap(a, b, f, at); cum.splice(at, 0, front ? AP : tot - AP); };
+        apoyo(true); apoyo(false); }
       // holgura bajo el vehículo a los dos lados de la línea: suben las torres intermedias (nunca las de estación) y, si no basta, se añade una torre
       for (let it = 0, moved = true; moved && it < 80; it++) { moved = false;
         for (let i = 0; i < T.length - 1; i++) { if (hE !== hgt && (i === 0 || i === T.length - 2)) continue; const a = T[i], b = T[i + 1], sp = cum[i + 1] - cum[i], nx_ = -(b[1] - a[1]) / (sp || 1), nz_ = (b[0] - a[0]) / (sp || 1), n = Math.max(2, Math.ceil(sp / 2));
@@ -10813,6 +10856,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   const domRec = () => DOM.rec || (DOM.rec = { trick: 0, jump: 0, vmax: 0, line: 0 });
   function domSaveValid(j) {
     if (!j || typeof j !== 'object' || j.v !== 1 || !DG) return false;
+    if (j.lv !== 2 && Array.isArray(j.cp)) { const mv = i => Number.isInteger(i) ? (i === 1 ? null : i > 1 ? i - 1 : i) : i;   // se quitó Telecuerda (índice 1 de los andariveles): los guardados viejos se corren un lugar
+      j.cp = j.cp.map(mv).filter(i => i != null); if (j.cpLast != null) j.cpLast = mv(j.cpLast); j.lv = 2; }
     if (!j.rec || typeof j.rec !== 'object') return false;
     if (j.fresh) return true;                                  // solo récords (después de "Partida nueva")
     const g = DG, fin = Number.isFinite;
@@ -10839,7 +10884,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     try {
       const p = DOM.p; if (!DOM.on || !p || !Number.isFinite(p.x) || !Number.isFinite(p.z)) return;
       const rec = domRec(); rec.trick = Math.max(rec.trick, p.trickScore || 0); rec.jump = Math.max(rec.jump, Math.round(p.best || 0));
-      localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, t: Date.now(), x: +p.x.toFixed(2), z: +p.z.toFixed(2), h: +p.h.toFixed(4), cp: [...(DOM.cp || [])], cpLast: DOM.cpLast == null ? null : DOM.cpLast, done: [...(DOM.done || [])], ts: p.trickScore || 0, rec }));
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, lv: 2, t: Date.now(), x: +p.x.toFixed(2), z: +p.z.toFixed(2), h: +p.h.toFixed(4), cp: [...(DOM.cp || [])], cpLast: DOM.cpLast == null ? null : DOM.cpLast, done: [...(DOM.done || [])], ts: p.trickScore || 0, rec }));
     } catch (e) {}
   }
   addEventListener('pagehide', domSave);
@@ -12812,7 +12857,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   else if (DOMAIN) showMenu();                             // el dominio entero: menú y "Empezar"
   else vnOpen();                                           // carrera sin pista elegida: el mapa
 
-  window.__ski = { SKI, CULL, SLIM, FRZ, DYN, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderer, scene, world, sun, camera,
+  window.__ski = { demH, SKI, CULL, SLIM, FRZ, DYN, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderer, scene, world, sun, camera,
                    applyMode, get mode() { return MODE; }, setPause };
   // dificultad (jugabilidad): se recuerda la última elegida
   let savedDiff = null;
