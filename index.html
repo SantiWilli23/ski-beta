@@ -1721,16 +1721,32 @@
   // las paredes, bosque abajo en la capa cercana, y perspectiva aérea: cuanto más lejos, más azul y suave.
   // rendimiento: un anillo de montañas (A columnas x R filas) se parte en sectores que comparten vértices y atributos; la cámara descarta los que quedan
   // detrás o a los lados (antes se dibujaba el anillo entero: ~384 mil triángulos en estilizado y ~624 mil en hiperrealista). La imagen es la misma.
+  // rendimiento (2.ª versión): una sola malla por capa con todos los índices; antes de cada dibujo se miran los sectores contra la cámara que dibuja
+  // (la de cada vista en pantalla dividida, la de la sombra en su pase) y se dibuja solo el tramo contiguo de índices que se ve. Una llamada en vez de ~8-16.
+  const _rFr = new THREE.Frustum(), _rM = new THREE.Matrix4(), _rS = new THREE.Sphere();
+  function rangeMesh(geo, idxArr, secs, mat, cyclic) {
+    const g = new THREE.BufferGeometry();
+    for (const n in geo.attributes) g.setAttribute(n, geo.attributes[n]);
+    g.setIndex(new THREE.BufferAttribute(idxArr, 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e9);
+    const m = new THREE.Mesh(g, mat); m.frustumCulled = false;
+    const vis = new Uint8Array(secs.length);
+    m.onBeforeRender = function (r, sc, cam, geometry) {
+      _rFr.setFromProjectionMatrix(_rM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+      let first = -1, last = -1;
+      for (let k = 0; k < secs.length; k++) { _rS.copy(secs[k].sph).applyMatrix4(this.matrixWorld); const v = _rFr.intersectsSphere(_rS) ? 1 : 0; vis[k] = v; if (v) { if (first < 0) first = k; last = k; } }
+      if (first < 0) { geometry.setDrawRange(0, 0); return; }
+      const a = secs[first].a, c = secs[last].a + secs[last].n - a; geometry.setDrawRange(a, c);
+    };
+    return m;
+  }
   function ringSectors(geo, pos, idx, A, R, mat, group, SEC = 48) {
-    const per = A / SEC, bx = new THREE.Box3(), pv = new THREE.Vector3();
+    SEC = A % 48 === 0 ? 48 : 50;   // los sectores ya no cuestan llamadas: se usa un corte fino
+    const per = A / SEC, bx = new THREE.Box3(), pv = new THREE.Vector3(), secs = [];
     for (let k = 0; k < SEC; k++) {
-      const g = new THREE.BufferGeometry();
-      for (const n in geo.attributes) g.setAttribute(n, geo.attributes[n]);
-      g.setIndex(new THREE.BufferAttribute(idx.subarray(k * per * R * 6, (k + 1) * per * R * 6), 1));
       bx.makeEmpty(); for (let i = k * per; i <= (k + 1) * per; i++) for (let j = 0; j <= R; j++) bx.expandByPoint(pv.fromArray(pos, (i * (R + 1) + j) * 3));
-      g.boundingBox = bx.clone(); g.boundingSphere = bx.getBoundingSphere(new THREE.Sphere());
-      const m = new THREE.Mesh(g, mat); m.renderOrder = 900; group.add(m);
+      secs.push({ a: k * per * R * 6, n: per * R * 6, sph: bx.getBoundingSphere(new THREE.Sphere()) });
     }
+    const m = rangeMesh(geo, idx, secs, mat, true); m.renderOrder = 900; group.add(m);
   }
   const mountains = new THREE.Group();
   {
@@ -2801,32 +2817,55 @@
     }
   }
   // puertas: dos palos del mismo color, cinta entre los dos y una raya en la nieve marcando el hueco
-  const gateMats = { red: new THREE.MeshLambertMaterial({ color: 0xe8321e }), blue: new THREE.MeshLambertMaterial({ color: 0x1f5fe0 }) };
   const ribbonTex = col => bannerTex(256, 32, (c, w, h) => { c.fillStyle = col; c.fillRect(0, 0, w, h); c.fillStyle = 'rgba(255,255,255,.9)'; for (let x = 0; x < w; x += 32) c.fillRect(x, 0, 16, h); });
   const ribbonMats = { red: new THREE.MeshLambertMaterial({ map: ribbonTex('#e8321e'), side: THREE.DoubleSide }), blue: new THREE.MeshLambertMaterial({ map: ribbonTex('#1f5fe0'), side: THREE.DoubleSide }) };
   const lineMats = { red: decal({ color: 0xe8321e, opacity: 0.55 }), blue: decal({ color: 0x1f5fe0, opacity: 0.55 }) };
-  const poleGeo = new THREE.CylinderGeometry(0.065, 0.065, 3.4, 8).translate(0, 1.7, 0);
-  const capGeo = new THREE.SphereGeometry(0.1, 8, 6).translate(0, 3.4, 0);
+  // rendimiento: los palos de todas las puertas son instancias (antes 3 mallas por palo = ~54 llamadas de dibujo):
+  // palo+bolita en una malla, banderín izquierdo y derecho en otra, por color (rojo, azul y apagada = las ya pasadas)
+  const gateDim = new THREE.MeshLambertMaterial({ color: 0x8f98a6, transparent: true, opacity: 0.45 });
+  const gateMats = { red: new THREE.MeshLambertMaterial({ color: 0xe8321e }), blue: new THREE.MeshLambertMaterial({ color: 0x1f5fe0 }) };
   const flagMats = { red: new THREE.MeshLambertMaterial({ color: 0xe8321e, side: THREE.DoubleSide }), blue: new THREE.MeshLambertMaterial({ color: 0x1f5fe0, side: THREE.DoubleSide }) };
   addFlutter(flagMats.red, 0.14); addFlutter(flagMats.blue, 0.14);
-  // banderín de tela hacia fuera de la puerta, algo ondulado (4 tramos), en la parte alta del palo
-  const flagGeo = (s, ux, uz) => { const pos = [], idx = []; for (let i = 0; i <= 4; i++) { const t = i / 4, w = 0.62 * t, wave = Math.sin(t * 3.2) * 0.05, hh = 0.42 * (1 - t * 0.85);
-      pos.push(ux * s * w - uz * wave, 3.2 - (0.42 - hh) / 2, uz * s * w + ux * wave, ux * s * w - uz * wave, 3.2 - 0.42 + (0.42 - hh) / 2, uz * s * w + ux * wave); }
+  const poleGeo = (() => { const p = new THREE.CylinderGeometry(0.065, 0.065, 3.4, 8).translate(0, 1.7, 0), c = new THREE.SphereGeometry(0.1, 8, 6).translate(0, 3.4, 0);
+    return THREE.BufferGeometryUtils ? (THREE.BufferGeometryUtils.mergeBufferGeometries([p, c]) || p) : p; })();
+  // banderín de tela hacia fuera de la puerta, algo ondulado (4 tramos), en la parte alta del palo; se dibuja de lado (s = ±1) mirando a +x y se gira al rumbo de la pista
+  const flagGeo = s => { const pos = [], idx = []; for (let i = 0; i <= 4; i++) { const t = i / 4, w = 0.62 * t, wave = Math.sin(t * 3.2) * 0.05, hh = 0.42 * (1 - t * 0.85);
+      pos.push(s * w, 3.2 - (0.42 - hh) / 2, wave, s * w, 3.2 - 0.42 + (0.42 - hh) / 2, wave); }
     for (let i = 0; i < 4; i++) { const p = i * 2; idx.push(p, p + 1, p + 2, p + 2, p + 1, p + 3); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g; };
-  for (const g of GATES) {
+  const GATE_N = GATES.length * 2;
+  const gateIM = (() => {
+    const mk = (geo, mat) => { const im = new THREE.InstancedMesh(geo, mat, GATE_N); im.frustumCulled = false; im.castShadow = true; im.count = 0; world.add(im); return im; };
+    const gl = flagGeo(-1), gr = flagGeo(1);
+    return { pole: [mk(poleGeo, gateMats.red), mk(poleGeo, gateMats.blue), mk(poleGeo, gateDim)], flag: [[mk(gl, flagMats.red), mk(gl, flagMats.blue), mk(gl, gateDim)], [mk(gr, flagMats.red), mk(gr, flagMats.blue), mk(gr, gateDim)]] };
+  })();
+    for (const g of GATES) {
     const k = g.red ? 'red' : 'blue', yaw = trackHeading(g.z), ux = Math.cos(yaw), uz = Math.sin(yaw);   // eje transversal de la pista
     g.poles = [-1, 1].map(s => {
-      const px = g.x + ux * s * g.w / 2, pz = g.z + uz * s * g.w / 2, grp = new THREE.Group();
-      const p = new THREE.Mesh(poleGeo, gateMats[k]); p.castShadow = true;
-      const cap = new THREE.Mesh(capGeo, gateMats[k]);
-      const fl = new THREE.Mesh(flagGeo(s, ux, uz), flagMats[k]); fl.castShadow = true;
-      grp.add(p, cap, fl); grp.position.set(px, bank(px, pz), pz); world.add(grp);
-      return { grp, x: px, z: pz, flex: 0, side: s };
+      const px = g.x + ux * s * g.w / 2, pz = g.z + uz * s * g.w / 2;
+      return { x: px, z: pz, y: bank(px, pz), yaw, st: g.red ? 0 : 1, flex: 0, side: s, big: false };
     });
   }
+  // pone las matrices de las instancias según el estado de cada palo (pasada = apagada, siguiente = más alta, rozada = doblada)
+  const gateSync = (() => {
+    const T = new THREE.Matrix4(), R = new THREE.Matrix4(), S = new THREE.Matrix4(), Y = new THREE.Matrix4(), M = new THREE.Matrix4();
+    return () => {
+      const n = { p: [0, 0, 0], f: [[0, 0, 0], [0, 0, 0]] };
+      GATES.forEach((g, i) => {
+        const passed = i < RUN.nextGate;
+        for (const p of g.poles) {
+          const st = passed ? 2 : p.st, sd = p.side > 0 ? 1 : 0;
+          T.makeTranslation(p.x, p.y, p.z); R.makeRotationZ(p.flex > 0 ? -p.side * Math.sin(p.flex * 9) * 0.35 * p.flex : 0);
+          S.makeScale(p.big ? 1.2 : 1, p.big ? 1.3 : 1, p.big ? 1.2 : 1); Y.makeRotationY(-p.yaw);
+          M.copy(T).multiply(R).multiply(S); gateIM.pole[st].setMatrixAt(n.p[st]++, M);
+          M.multiply(Y); gateIM.flag[sd][st].setMatrixAt(n.f[sd][st]++, M);
+        }
+      });
+      for (let q = 0; q < 3; q++) { const ip = gateIM.pole[q]; ip.count = n.p[q]; ip.instanceMatrix.needsUpdate = true;
+        for (let sd = 0; sd < 2; sd++) { const fl = gateIM.flag[sd][q]; fl.count = n.f[sd][q]; fl.instanceMatrix.needsUpdate = true; } }
+    };
+  })();
   // puerta siguiente: más alta y con un brillo arriba de cada palo; las ya pasadas se apagan
-  const gateDim = new THREE.MeshLambertMaterial({ color: 0x8f98a6, transparent: true, opacity: 0.45 });
   const glowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
     r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.35, 'rgba(255,255,255,.55)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
   const gateGlow = [0, 1].map(() => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
@@ -3150,16 +3189,15 @@
   // que comparten vértices, colores y material; la cámara (y la sombra) descartan los de atrás. groundGeo sigue intacta para quien la lea. La imagen es la misma.
   function splitRows(mesh, cols, rows, step) {
     if (!mesh || !mesh.parent) return;
-    const geo = mesh.geometry, idx = geo.index.array, P = geo.attributes.position.array, bx = new THREE.Box3(), pv = new THREE.Vector3();
+    const geo = mesh.geometry, idx = geo.index.array, P = geo.attributes.position.array, bx = new THREE.Box3(), pv = new THREE.Vector3(), secs = [];
+    step = 20;   // una sola malla con rango de dibujo: los trozos finos no cuestan llamadas
     for (let r0 = 0; r0 < rows; r0 += step) {
-      const r1 = Math.min(rows, r0 + step), g = new THREE.BufferGeometry();
-      for (const n in geo.attributes) g.setAttribute(n, geo.attributes[n]);
-      g.setIndex(new THREE.BufferAttribute(idx.subarray(r0 * cols * 6, r1 * cols * 6), 1));
+      const r1 = Math.min(rows, r0 + step);
       bx.makeEmpty(); for (let v = r0 * (cols + 1); v < (r1 + 1) * (cols + 1); v++) bx.expandByPoint(pv.fromArray(P, v * 3));
-      g.boundingBox = bx.clone(); g.boundingSphere = bx.getBoundingSphere(new THREE.Sphere());
-      const m = new THREE.Mesh(g, mesh.material); m.receiveShadow = mesh.receiveShadow; m.castShadow = mesh.castShadow; m.renderOrder = mesh.renderOrder;
-      m.position.copy(mesh.position); m.quaternion.copy(mesh.quaternion); m.scale.copy(mesh.scale); mesh.parent.add(m);
+      secs.push({ a: r0 * cols * 6, n: (r1 - r0) * cols * 6, sph: bx.getBoundingSphere(new THREE.Sphere()) });
     }
+    const m = rangeMesh(geo, idx, secs, mesh.material, false); m.receiveShadow = mesh.receiveShadow; m.castShadow = mesh.castShadow; m.renderOrder = mesh.renderOrder;
+    m.position.copy(mesh.position); m.quaternion.copy(mesh.quaternion); m.scale.copy(mesh.scale); mesh.parent.add(m);
     mesh.parent.remove(mesh);
   }
   if (groundGeo) { splitRows(VIS.stylized.children.find(o => o.geometry === groundGeo), 260, 820, 82); splitRows(groundReal, 260, 820, 82); }   // 10 trozos (antes 20): menos llamadas de dibujo
@@ -7605,16 +7643,10 @@
     // puertas: la que toca, más alta y con brillo; las pasadas, apagadas
     { const now = performance.now() / 1000;
       GATES.forEach((g, i) => {
-        const passed = i < RUN.nextGate, next = i === RUN.nextGate && state !== 'ready';
-        for (const p of g.poles) {
-          const m = p.grp.children[0];
-          for (const o of p.grp.children) {
-            if (passed && o.material !== gateDim) { o.userData.mat = o.material; o.material = gateDim; }
-            else if (!passed && o.material === gateDim && o.userData.mat) o.material = o.userData.mat;
-          }
-          const sy = next ? 1.3 : 1; p.grp.scale.set(next ? 1.2 : 1, sy, next ? 1.2 : 1);
-        }
+        const next = i === RUN.nextGate && state !== 'ready';
+        for (const p of g.poles) p.big = next;
       });
+      gateSync();
       const ng = GATES[RUN.nextGate], showG = !!ng && (playing || state === 'count');
       gateGlow.forEach((sp, j) => { sp.visible = showG; if (!showG) return; const p = ng.poles[j];
         sp.position.set(p.x, bank(p.x, p.z) + 3.4 * 1.3 + 0.1, p.z); sp.material.color.setHex(ng.red ? 0xff5a3a : 0x4a8cff);
@@ -7632,11 +7664,11 @@
       if (missX.t > 0) { missX.t -= dt; missX.sp.material.opacity = Math.min(1, missX.t / 0.3); if (missX.t <= 0) missX.sp.visible = false; }
       else if (missX.sp.visible) missX.sp.material.opacity = 0.75 + 0.25 * Math.sin(now * 14); }
     SND.update(playing && FALL.dur <= 0 ? Math.max(SK.skid, SK.wedge * 0.6) * Math.min(1, P.v / 9) : 0);
-    for (const g of GATES) for (const p of g.poles) {   // el palo rozado se dobla y vuelve
+    let flexN = 0; for (const g of GATES) for (const p of g.poles) {   // el palo rozado se dobla y vuelve (gateSync pone la matriz)
       if (p.flex <= 0) continue;
-      p.flex = Math.max(0, p.flex - dt * 1.6);
-      p.grp.rotation.z = -p.side * Math.sin(p.flex * 9) * 0.35 * p.flex;
+      p.flex = Math.max(0, p.flex - dt * 1.6); flexN++;
     }
+    if (flexN) gateSync();
 
     // ---------- cámara de persecución ----------
     // detrás y un poco por encima, mirando hacia donde va el esquiador; la pendiente se ve en el terreno que cae delante
@@ -8472,7 +8504,8 @@
     S.begin = () => {
       if (S.on || DOMAIN || state === 'ride') return;
       makeRig();
-      S.prev = { quality, snow: SNOWC.on, gh: GH.on }; SNOWC.on = false; GH.on = false; GH.hide();
+      S.prev = { quality, snow: SNOWC.on, gh: GH.on, sp: SNOWP.on }; SNOWC.on = false; GH.on = false; GH.hide();
+      SNOWP.on = false; try { SNOWP.update('race', 0, 0, 0); } catch (e) {}   // el parche de nieve aplastable ya no se actualiza en pantalla dividida: se queda quieto y solo gastaba ~14 llamadas de dibujo por vista
       applyQuality(0);   // Baja de verdad (sin postproceso): se dibuja dos veces por cuadro
       S.on = true; S.res = [null, null]; S.hud = [null, null]; S.shown = false; S.doneAt = S.firstAt = 0;
       document.body.classList.add('split');
@@ -8493,7 +8526,7 @@
       document.body.classList.remove('split'); resEl.classList.add('hide');
       tagOf.forEach(s => { s.visible = false; });
       if (S.rig) S.rig.root.visible = false;
-      SNOWC.on = S.prev.snow; GH.on = S.prev.gh; applyQuality(S.prev.quality);
+      SNOWC.on = S.prev.snow; GH.on = S.prev.gh; SNOWP.on = S.prev.sp; applyQuality(S.prev.quality);
       renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight);
       camera.aspect = innerWidth / innerHeight; touchView(); camera.updateProjectionMatrix();
       reset(false); C[1] = null;
