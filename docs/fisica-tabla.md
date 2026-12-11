@@ -36,3 +36,5 @@ No se puede probar sin sentirlo: la sensación de velocidad en pantalla, el tact
 ## 2026-12-11 (3): el carving limpio no frena
 - `SLIDE_B` (frenada al girar a fondo) ahora se multiplica por cuánto derrapas: Normal = parte del giro hecha con ←/→, Experta = 1 − cuerpo (Q/E), o `p.unst` (resbalar por pasarte de velocidad); mínimo `SLIDE_MIN` 0,08. Cuña (A+D) y S no cambian.
 - Tras 3 s de giro (km/h final): Normal A 54→44 (antes 32), 79→51 (38), 108→56 (43); A+← (derrape) 54→36, 90→45; solo ← 54→39. Experta paralelo con cuerpo 54→44 (32), 101→51 (40); sin cuerpo (derrape) 54→35, igual que antes. Cuña 79→36 y S 79→17 sin cambios.
+## 2026-12-11 (3): saltos menos flotantes
+- `AIR_SLOW` 0,55 solo al subir y en la cima; al caer el tiempo sube hacia `AIR_FALL` 0,92 y la gravedad bajando es `GDOWN` 1,3x. Aire real a 18 m/s, vy 6: 1,8 s → 1,23 s; altura 2,33 → 2,07 m. Giros y mortales siguen aterrizando limpios.

@@ -12367,6 +12367,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     SAFE: 1.5, FALL_V: 0.35, // gracia tras respawn/landing y velocidad que queda al caer
     // ----- saltos -----
     PARK_DRAG: 14,           // arrastre en el snowpark y sobre los saltos (en pista ~17-36): se llega a las rampas a 35-50 km/h
+    AIR_FALL: 0.92, GDOWN: 1.3,   // la cámara lenta solo vale al subir y en la cima; al caer el tiempo vuelve casi a normal y la gravedad es 1,3x (el salto pesa y aterriza con impacto)
     AIR_SLOW: 0.55,          // en el aire el tiempo corre a 55 % (60 km/h se ven como ~33); los giros y mortales van en tiempo real; al aterrizar vuelve la velocidad
     LAND_BOOST: 0.16, LAND_MAX: 38,   // aterrizaje limpio: recuperas la velocidad del despegue y hasta +16 % según el tiempo en el aire (tope 137 km/h)
     SLIDE_B: 3.4,            // frenada de carving cerrado (mantener A o D a fondo cruzando la pista): m/s² a ≥ 40 km/h; no necesita S
@@ -12500,7 +12501,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     dt = Math.min(dt, 0.05); DOM.rc = (DOM.rc || 0) + dt;
     const time = performance.now() / 1000, K = c => !!keys[c], p = DOM.p;
     if (DOM.hitStop > 0) { DOM.hitStop -= dt; if (!(p && p.jumpReq > 0)) dt *= 0.08; }   /* pausa breve en los impactos (hit-stop) */
-    if (p) { const tg_ = p.air && p.fallT <= 0 && !DOM.ride && !DOM.big && !DOM.shop ? PH.AIR_SLOW : 1; p.tsc = (p.tsc == null ? 1 : p.tsc) + (tg_ - (p.tsc == null ? 1 : p.tsc)) * (1 - Math.exp(-dt * (tg_ < 1 ? 16 : 30))); dt *= p.tsc; }   /* cámara lenta en el salto: todo corre más lento mientras vuelas */
+    if (p) { const tg_ = p.air && p.fallT <= 0 && !DOM.ride && !DOM.big && !DOM.shop ? PH.AIR_SLOW + (PH.AIR_FALL - PH.AIR_SLOW) * clamp((-p.vy - 1) / 5, 0, 1) : 1; p.tsc = (p.tsc == null ? 1 : p.tsc) + (tg_ - (p.tsc == null ? 1 : p.tsc)) * (1 - Math.exp(-dt * (tg_ < 1 ? 16 : 30))); dt *= p.tsc; }   /* cámara lenta en el salto: todo corre más lento mientras vuelas */
     if (p) { if (p.jumpBuf > 0) p.jumpBuf -= dt; if (p.squash > 0) p.squash = Math.max(0, p.squash - dt * 3.2); if (p.popT > 0) p.popT -= dt; }
     DOM.tipT = (DOM.tipT || 0) + dt;
     for (const L of DOM.lifts) L.clock += dt * L.rate;
@@ -12611,9 +12612,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     }
     const ground = dH(p.x, p.z);
     if (p.air) {   // p.air (no la copia "air" del inicio del fotograma): así el salto de Espacio, que activa p.air en este mismo fotograma, no pierde el impulso
-      p.vy -= GRAV * dt; p.yy += p.vy * dt; p.airT += dt; p.maxY = Math.max(p.maxY, p.yy); p.maxA = Math.max(p.maxA, p.yy - ground);
+      p.vy -= GRAV * (p.vy < 0 ? PH.GDOWN : 1) * dt; p.yy += p.vy * dt; p.airT += dt; p.maxY = Math.max(p.maxY, p.yy); p.maxA = Math.max(p.maxA, p.yy - ground);
       if (p.popLate > 0) { p.popLate -= dt; if (!K('Space')) { domPop(p, p.popJc || 0, 0.6); p.popLate = 0; } }
-      { let tl = 0.3; for (let it = 0; it < 4; it++) { const gx_ = p.x + dx * p.v * tl, gz_ = p.z + dz * p.v * tl, hh = p.yy - dH(gx_, gz_); tl = Math.max(0, (p.vy + Math.sqrt(Math.max(0, p.vy * p.vy + 2 * GRAV * hh))) / GRAV); }
+      { let tl = 0.3; for (let it = 0; it < 4; it++) { const gx_ = p.x + dx * p.v * tl, gz_ = p.z + dz * p.v * tl, hh = p.yy - dH(gx_, gz_); tl = Math.max(0, (p.vy + Math.sqrt(Math.max(0, p.vy * p.vy + 2 * GRAV * PH.GDOWN * hh))) / (GRAV * PH.GDOWN)); }
         p.tLand = tl; const lx = p.x + dx * p.v * tl, lz = p.z + dz * p.v * tl, aL = -(dH(lx + dx * 0.9, lz + dz * 0.9) - dH(lx - dx * 0.9, lz - dz * 0.9)) / 1.8;
         // inclinación en el aire: sale con el ángulo del labio, se nivela y, al acercarse al suelo, se pone paralelo a la nieve donde va a caer
         const w = clamp(1 - (tl - 0.15) / 0.5, 0, 1), tgt = (1 - w) * -Math.atan(p.vy / Math.max(4, p.v)) * 0.35 + w * -Math.atan(aL);
