@@ -6015,9 +6015,15 @@
   // ---------- nieve levantada (puffs suaves) ----------
   const puffTex = (() => {
     const c = document.createElement('canvas'); c.width = c.height = 64;
-    const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-    r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
+    const g = c.getContext('2d');
+    // nube irregular: un núcleo suave y 7 bultos alrededor (se ve como terrón de polvo de nieve, no como círculo perfecto)
+    let sd = 7; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+    const blob = (x, y, rad, a) => { const r = g.createRadialGradient(x, y, 0, x, y, rad); r.addColorStop(0, 'rgba(255,255,255,' + a + ')'); r.addColorStop(0.55, 'rgba(255,255,255,' + a * 0.45 + ')'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); };
+    blob(32, 32, 24, 0.9);
+    for (let k = 0; k < 7; k++) { const an = k / 7 * 6.283 + rnd(), d = 8 + rnd() * 8; blob(32 + Math.cos(an) * d, 32 + Math.sin(an) * d, 9 + rnd() * 7, 0.55); }
+    const e = g.createRadialGradient(32, 32, 20, 32, 32, 32); e.addColorStop(0, 'rgba(0,0,0,0)'); e.addColorStop(1, 'rgba(0,0,0,1)');
+    g.globalCompositeOperation = 'destination-out'; g.fillStyle = e; g.fillRect(0, 0, 64, 64); g.globalCompositeOperation = 'source-over';
+    return new THREE.CanvasTexture(c);
   })();
   // ---- nieve en el aire: UN SOLO Points (una llamada de dibujo) con pool fijo; cada categoría es un tramo del mismo buffer
   // categorías: 0 nieve levantada, 1 copos, 2 nieve arrastrada (hiperrealista), 3 ráfagas al ras, 4 polvo en el aire
@@ -6026,19 +6032,20 @@
   let wxName = 'normal'; try { wxName = localStorage.getItem('skiWX') || 'normal'; } catch (e) {}
   if (!WXS[wxName]) wxName = 'normal';
   const WX = Object.assign({}, WXS[wxName]);
-  const N = 640, F = 900, DR = 360, WD = 520, D = 260;
+  const N = 1000, F = 900, DR = 360, WD = 520, D = 260;
   const FXN = [N, F, DR, WD, D], FXO = [0]; for (const n of FXN) FXO.push(FXO[FXO.length - 1] + n);
-  const FXPOS = new Float32Array(FXO[5] * 3), FXCAT = new Float32Array(FXO[5]);
+  const FXPOS = new Float32Array(FXO[5] * 3), FXCAT = new Float32Array(FXO[5]), FXAGE = new Float32Array(FXO[5]), FXSEED = new Float32Array(FXO[5]);
+  for (let i = 0; i < FXSEED.length; i++) FXSEED[i] = Math.random();
   for (let c = 0; c < 5; c++) FXCAT.fill(c, FXO[c], FXO[c + 1]);
   const fxGeo = new THREE.BufferGeometry();
-  fxGeo.setAttribute('position', new THREE.BufferAttribute(FXPOS, 3)); fxGeo.setAttribute('aCat', new THREE.BufferAttribute(FXCAT, 1));
-  const fxU = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { map: { value: puffTex }, uSz: { value: [0.42, 0.22, 0.16, 0.16, 0.09] }, uOp: { value: [0.62, 0.9, 0.32, 0.32, 0] }, uCol: { value: 1 }, uScale: { value: 1 } }]);
+  fxGeo.setAttribute('position', new THREE.BufferAttribute(FXPOS, 3)); fxGeo.setAttribute('aCat', new THREE.BufferAttribute(FXCAT, 1)); fxGeo.setAttribute('aAge', new THREE.BufferAttribute(FXAGE, 1)); fxGeo.setAttribute('aSeed', new THREE.BufferAttribute(FXSEED, 1));
+  const fxU = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { map: { value: puffTex }, uSz: { value: [0.42, 0.22, 0.16, 0.16, 0.09] }, uOp: { value: [0.62, 0.9, 0.32, 0.32, 0] }, uCol: { value: 1 }, uScale: { value: 1 }, uQ: { value: 0 }, uT: { value: 0 } }]);
   const fxMat = new THREE.ShaderMaterial({ uniforms: fxU, transparent: true, depthWrite: false, fog: true,
-    vertexShader: 'uniform float uSz[5]; uniform float uOp[5]; uniform float uScale; attribute float aCat; varying float vA;\n#include <fog_pars_vertex>\nvoid main(){ vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mvPosition; int c = int(aCat + 0.5); vA = uOp[c]; gl_PointSize = vA > 0.0 ? uSz[c] * uScale / -mvPosition.z : 0.0;\n#include <fog_vertex>\n}',
-    fragmentShader: 'uniform sampler2D map; uniform float uCol; varying float vA;\n#include <fog_pars_fragment>\nvoid main(){ vec4 t = texture2D(map, gl_PointCoord); gl_FragColor = vec4(vec3(uCol), t.a * vA);\n#include <tonemapping_fragment>\n#include <encodings_fragment>\n#include <fog_fragment>\n}' });
+    vertexShader: 'uniform float uSz[5]; uniform float uOp[5]; uniform float uScale; uniform float uQ; uniform float uT; attribute float aCat; attribute float aAge; attribute float aSeed; varying float vA; varying float vS; varying float vD;\n#include <fog_pars_vertex>\nvoid main(){ vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mvPosition; int c = int(aCat + 0.5); vA = uOp[c]; vS = aSeed; vD = c == 0 ? 1.0 : 0.35; float m = 0.7 + 0.6 * aSeed;\n if (c == 0) { m *= 0.5 + aAge * (1.6 + 1.2 * aSeed); vA *= min(1.0, 0.6 + aAge * 6.0) * pow(max(0.0, 1.0 - aAge), 0.85); }\n else if (c == 1) { m = 0.5 + aSeed * 1.1; if (uQ > 0.5) vA *= 0.72 + 0.28 * sin(uT * 2.6 + aSeed * 40.0); }\n gl_PointSize = vA > 0.0 ? min(uSz[c] * m * uScale / -mvPosition.z, 160.0) : 0.0;\n#include <fog_vertex>\n}',
+    fragmentShader: 'uniform sampler2D map; uniform float uCol; uniform float uQ; varying float vA; varying float vS; varying float vD;\n#include <fog_pars_fragment>\nvoid main(){ vec2 p = gl_PointCoord - 0.5; if (uQ > 0.5) { float a = vS * 6.2832; float cs = cos(a), sn = sin(a); p = vec2(cs * p.x - sn * p.y, sn * p.x + cs * p.y); } vec4 t = texture2D(map, p + 0.5); float lit = 1.0 - gl_PointCoord.y; vec3 sh = mix(vec3(0.42, 0.52, 0.72), vec3(1.0), smoothstep(0.1, 0.85, lit)); gl_FragColor = vec4(vec3(uCol) * mix(vec3(1.0), sh, vD), t.a * vA);\n#include <tonemapping_fragment>\n#include <encodings_fragment>\n#include <fog_fragment>\n}' });
   const fx = new THREE.Points(fxGeo, fxMat); fx.frustumCulled = false; scene.add(fx);
   const _fxV = new THREE.Vector2();
-  fx.onBeforeRender = r => { r.getSize(_fxV); fxU.uScale.value = _fxV.y * 0.5 * r.getPixelRatio(); };   // igual que PointsMaterial
+  fx.onBeforeRender = r => { fxU.uT.value = performance.now() * 0.001; r.getSize(_fxV); fxU.uScale.value = _fxV.y * 0.5 * r.getPixelRatio(); };   // igual que PointsMaterial
   // fachada de "material" por categoría (tamaño, opacidad, visible, color) para no tocar el resto del código
   const fxCat = i => { let op = fxU.uOp.value[i], vis = true; const put = () => { fxU.uOp.value[i] = vis ? op : 0; };
     return { get size() { return fxU.uSz.value[i]; }, set size(v) { fxU.uSz.value[i] = v; }, get opacity() { return op; }, set opacity(v) { op = v; put(); },
@@ -6048,14 +6055,14 @@
   // presupuesto por calidad: Ultra todo; Baja la mitad de partículas activas y la mitad de la nieve levantada (menos CPU: cada partícula consulta el terreno)
   const FXA = { F: Math.round(F * WX.fk * 0.5), DR, WD, D, s: 1, q: 0 };
   function fxQuality(q) {
-    const k = q >= 3 ? 1 : 0.5; FXA.s = k; FXA.q = q;
+    const k = q >= 3 ? 1 : 0.5; FXA.s = q >= 3 ? 1.6 : 0.5; FXA.q = q; fxU.uQ.value = q >= 3 ? 1 : 0;
     [['F', 1, Math.round(F * WX.fk)], ['DR', 2, DR], ['WD', 3, WD], ['D', 4, D]].forEach(([nm, c, tot]) => {
       const nw = Math.round(tot * k), old = FXA[nm]; FXA[nm] = nw;
       for (let i = nw; i < old; i++) FXPOS[(FXO[c] + i) * 3 + 1] = -9999;
       for (let i = old; i < nw; i++) { const o = (FXO[c] + i) * 3; FXPOS[o] = camW.x + (Math.random() - .5) * 16; FXPOS[o + 2] = camW.z + (Math.random() - .5) * 30; FXPOS[o + 1] = camW.y + (Math.random() - .5) * 8; }
     });
   }
-  const sprayPos = FXPOS.subarray(FXO[0] * 3, FXO[1] * 3), sprayVel = new Float32Array(N * 3), sprayLife = new Float32Array(N), sprayFine = new Uint8Array(N);
+  const sprayPos = FXPOS.subarray(FXO[0] * 3, FXO[1] * 3), sprayVel = new Float32Array(N * 3), sprayLife = new Float32Array(N), sprayFine = new Uint8Array(N), sprayMax = new Float32Array(N).fill(1);
   for (let i = 0; i < N; i++) sprayPos[i * 3 + 1] = -999;
   const sprayGeo = fxGeo;
   let sprayI = 0;
@@ -6068,13 +6075,14 @@
       // paso 7: uno de cada tres es polvo fino: sale más lento, el aire lo frena y queda flotando (la nube que deja un giro o una frenada)
       const fine = sprayFine[i] = k % 3 === 2 ? 1 : 0, kv = fine ? 0.55 : 1;
       sprayVel.set([(vx + (Math.random() - .5) * 3) * kv, (1.5 + Math.random() * 2.5) * up * kv, (vz + (Math.random() - .5) * 3) * kv], i * 3);
-      sprayLife[i] = fine ? 1.1 + Math.random() * 0.8 : 0.5 + Math.random() * 0.4;
+      sprayLife[i] = fine ? 1.1 + Math.random() * 0.8 : 0.5 + Math.random() * 0.4; sprayMax[i] = sprayLife[i];
+      if (FXA.s > 1) sprayVel[i * 3 + 1] += Math.random() * 1.2;
     }
   }
   function updateSpray(dt) {
     for (let i = 0; i < N; i++) {
       if (sprayLife[i] <= 0) { sprayPos[i * 3 + 1] = -9999; continue; }
-      sprayLife[i] -= dt;
+      sprayLife[i] -= dt; FXAGE[i] = Math.min(1, 1 - sprayLife[i] / sprayMax[i]);
       const fine = sprayFine[i], drag = Math.max(0, 1 - dt * (fine ? 3.2 : 0.8));
       sprayVel[i * 3 + 1] -= (fine ? 1.6 : 9) * dt;
       for (let a = 0; a < 3; a++) { sprayVel[i * 3 + a] *= drag; sprayPos[i * 3 + a] += sprayVel[i * 3 + a] * dt; }
@@ -6082,7 +6090,7 @@
       const fl = (DOM.on ? dS(sprayPos[i * 3], sprayPos[i * 3 + 2]) : gY(sprayPos[i * 3 + 2])) + 0.05;
       if (sprayPos[i * 3 + 1] < fl) { sprayPos[i * 3 + 1] = fl; sprayVel[i * 3 + 1] = 0; }
     }
-    sprayGeo.attributes.position.needsUpdate = true;
+    sprayGeo.attributes.position.needsUpdate = true; sprayGeo.attributes.aAge.needsUpdate = true;
   }
 
   await vnYield("copos cayendo (espacio mundo");
@@ -7066,8 +7074,8 @@
     r.name = m.name; if (m.userData.sway) addSway(r); if (m.userData.sf) addSurface(r, m.userData.sf); realCache.set(m, r); return r;
   }
   const PARTICLES = {
-    stylized: { spray: [0.42, 0.62], flakes: [0.22, 0.9], dust: 0.09 },
-    real: { spray: [0.4, 0.55], flakes: [0.035, 0.5], dust: 0.035 },
+    stylized: { spray: [0.5, 0.85], flakes: [0.22, 0.9], dust: 0.09 },
+    real: { spray: [0.55, 0.85], flakes: [0.035, 0.5], dust: 0.035 },
   };
   // hora del día: tiñe luz solar, hemisférica, niebla y fondo sobre los valores base de cada estilo (el mediodía no cambia nada)
   // el: altura del sol en grados (más bajo = sombras largas y luz rojiza); horT/horK: teñido del horizonte del cielo estilizado
@@ -12869,7 +12877,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   else if (DOMAIN) showMenu();                             // el dominio entero: menú y "Empezar"
   else vnOpen();                                           // carrera sin pista elegida: el mapa
 
-  window.__ski = { demH, SKI, CULL, SLIM, FRZ, DYN, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderer, scene, world, sun, camera,
+  window.__ski = { emitSpray, demH, SKI, CULL, SLIM, FRZ, DYN, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderer, scene, world, sun, camera,
                    applyMode, get mode() { return MODE; }, setPause };
   // dificultad (jugabilidad): se recuerda la última elegida
   let savedDiff = null;
