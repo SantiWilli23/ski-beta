@@ -20,3 +20,9 @@ Pendiente real por clase de pista (tan): novicia 0,10 · fácil 0,19 · intermed
 | Saltos y aterrizajes | `hard` nImp>11,5, `bad` err>0,8 | Salto limpio, 180, 360 y mortal aterrizan bien; lateral (←/→) aterriza si queda a menos de ~40° de la vuelta entera, igual que el mortal |
 
 No se puede probar sin sentirlo: la sensación de velocidad en pantalla, el tacto de los tobillos y la respuesta en control físico.
+
+## 2026-12-11: frenado sin S, saltos grandes, cámara lenta en el aire
+- Frenar sin S: A+D a la vez = cuña (Normal); mantener A o D a fondo frena (`SLIDE_B` 3,4 m/s²); S + A/D = derrape de lado (`HOCK_B`). A 79 km/h en 3 s: nada 55 · cuña 36 · A a fondo 38 · S 17.
+- Saltos de la Línea Candonga: labios de 2,2 a 6,3 m (antes 1 a 2,8), rampa +4°; fuera de pista 2,6-5,2 m.
+- En el aire el tiempo corre a `AIR_SLOW` 0,4 (el velocímetro marca ~40 %); al aterrizar limpio vuelve la velocidad del despegue + hasta 16 % (`LAND_BOOST`) con golpe de FOV. Probado: 40→44, 47→53 km/h.
+- A ≥ 80 km/h: FOV +7, líneas de velocidad más fuertes y percepción +14 km/h.
