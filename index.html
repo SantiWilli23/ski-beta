@@ -2219,10 +2219,11 @@
         const pos = new Float32Array((NC + 1) * (NC + 1) * 3), hole = l ? HC / 2 - 2 : 0; let t = 0;
         for (let j = 0; j <= NC; j++) for (let i = 0; i <= NC; i++) { pos[t++] = i - HC; pos[t++] = l; pos[t++] = j - HC; }
         const at = new THREE.BufferAttribute(pos, 3), tiles = [];
-        for (let bj = 0; bj < NC; bj += TL) for (let bi = 0; bi < NC; bi += TL) { const idx = [];
-          for (let j = bj; j < bj + TL; j++) for (let i = bi; i < bi + TL; i++) { const a = i - HC, b = j - HC; if (hole && a >= -hole && a + 1 <= hole && b >= -hole && b + 1 <= hole) continue;
+        const tl = l <= 1 ? NC : l <= 3 ? NC / 2 : TL;   // rendimiento: los anillos 0-1 (±6 m, siempre dentro del círculo) van en un solo bloque y el 2 y 3 en cuatro: antes ~58 llamadas de dibujo cerca del esquiador
+        for (let bj = 0; bj < NC; bj += tl) for (let bi = 0; bi < NC; bi += tl) { const idx = [];
+          for (let j = bj; j < bj + tl; j++) for (let i = bi; i < bi + tl; i++) { const a = i - HC, b = j - HC; if (hole && a >= -hole && a + 1 <= hole && b >= -hole && b + 1 <= hole) continue;
             const p = j * (NC + 1) + i, q = p + NC + 1; if ((i + j) & 1) idx.push(p, q, p + 1, q, q + 1, p + 1); else idx.push(p, q, q + 1, p, q + 1, p + 1); }   // diagonales alternas: un surco oblicuo no sale dentado
-          if (idx.length) tiles.push({ idx: new THREE.BufferAttribute(new Uint16Array(idx), 1), x: bi + TL / 2 - HC, z: bj + TL / 2 - HC, l }); }
+          if (idx.length) tiles.push({ idx: new THREE.BufferAttribute(new Uint16Array(idx), 1), x: bi + tl / 2 - HC, z: bj + tl / 2 - HC, l, tl }); }
         rings.push({ at, tiles });
       }
       return rings;
@@ -2301,7 +2302,7 @@
       P.cur = f && f.tiles ? f : null; if (!P.cur) { U.uPatR.value = 0; return; }
       const sx = Math.sin(h), sz = -Math.cos(h), cx = x - sx * 1.2, cz = z - sz * 1.2, R = R_(); f.U.uPCen.value.set(cx, cz); U.uPatC.value.set(x + sx * 4, z + sz * 4); U.uPatR.value = R;
       const px = x + sx * 4, pz = z + sz * 4;
-      for (const q of f.tiles) { const s = S0 * (1 << q.t.l), bx = cx + q.t.x * s, bz = cz + q.t.z * s, hd = TL / 2 * s, dx = Math.max(0, Math.abs(bx - px) - hd - 2 * s), dz = Math.max(0, Math.abs(bz - pz) - hd - 2 * s);
+      for (const q of f.tiles) { const s = S0 * (1 << q.t.l), bx = cx + q.t.x * s, bz = cz + q.t.z * s, hd = q.t.tl / 2 * s, dx = Math.max(0, Math.abs(bx - px) - hd - 2 * s), dz = Math.max(0, Math.abs(bz - pz) - hd - 2 * s);
         q.m.visible = dx * dx + dz * dz < R * R; if (q.m.visible) { const b = q.m.geometry.boundingSphere; b.center.set(bx, f.H(bx, bz) + 0.2, bz); b.radius = hd * 1.65 + 0.8; } }
     };
     return P;
@@ -9133,6 +9134,33 @@
     }
     return saved;
   }
+  // rendimiento: las piezas quietas de TODAS las estaciones y talleres que comparten material se funden en una malla por celda de 1,5 km
+  // (antes cada estación tenía su propia malla por material: ~95 llamadas de dibujo). Misma imagen: los vértices quedan donde estaban.
+  function mergeWorldStatic(roots) {
+    if (!THREE.BufferGeometryUtils || !roots.length) return 0;
+    const CELL = 1500, buckets = new Map(), inv = new THREE.Matrix4();
+    DOM.group.updateMatrixWorld(true); inv.copy(DOM.group.matrixWorld).invert();
+    for (const r of roots) { r.updateMatrixWorld(true);
+      r.traverse(c => {
+        if (!c.isMesh || c.isSkinnedMesh || c.isInstancedMesh || Array.isArray(c.material) || !c.visible || c.children.length || Object.keys(c.userData).length) return;
+        for (let q = c; q; q = q.parent) if (!q.visible) return;
+        const g = c.geometry; if (!g || !g.attributes.position || Object.keys(g.morphAttributes || {}).length) return;
+        if (c.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender || c.material.transparent) return;
+        const cx = Math.floor(c.matrixWorld.elements[12] / CELL), cz = Math.floor(c.matrixWorld.elements[14] / CELL);
+        const k = c.material.uuid + '|' + c.castShadow + c.receiveShadow + c.renderOrder + '|' + (g.index ? 'i' : 'n') + '|' + Object.keys(g.attributes).sort().join(',') + '|' + cx + ',' + cz;
+        (buckets.get(k) || buckets.set(k, []).get(k)).push(c); }); }
+    let saved = 0;
+    for (const list of buckets.values()) {
+      if (list.length < 2) continue;
+      const gs = list.map(c => { const g = c.geometry.clone(); g.clearGroups(); g.applyMatrix4(c.matrixWorld.clone().premultiply(inv)); return g; });
+      let mg = null; try { mg = THREE.BufferGeometryUtils.mergeBufferGeometries(gs); } catch (e) { mg = null; }
+      gs.forEach(g => g.dispose()); if (!mg) continue;
+      const a = list[0], m = new THREE.Mesh(mg, a.material); m.castShadow = a.castShadow; m.receiveShadow = a.receiveShadow; m.renderOrder = a.renderOrder;
+      m.matrixAutoUpdate = false; DOM.group.add(m); DOM.mats.push({ o: m, styl: m.material });
+      for (const c of list) { if (c.parent) c.parent.remove(c); c.geometry.dispose && 0; } saved += list.length - 1;
+    }
+    return saved;
+  }
   function domStation(type, big, gap, hgt, opt) {
     if (ST_NEW && !(opt && opt.custom)) return stNew(type, big, gap, hgt, opt);
     const nm = opt && opt.custom ? null : stationModel(type, big);
@@ -9860,7 +9888,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     await vnYield('real: rocas');
     // ---- andariveles: estaciones, torres, cable y vehículos
     const solid = (x, z, ex, ez, q) => { for (let i = Math.floor((x - ex) / 20); i <= Math.floor((x + ex) / 20); i++) for (let j = Math.floor((z - ez) / 20); j <= Math.floor((z + ez) / 20); j++) { const kk = j * 10000 + i; if (!DOM.rocks.has(kk)) DOM.rocks.set(kk, []); DOM.rocks.get(kk).push(q); } };   // obstáculos en la misma rejilla de 20 m que las rocas
-    const twAll = [], stAll = [];
+    const twAll = [], stAll = [], statRoots = [], cabAll = [], cabM = [];
     for (const L of lifts) {
       const type = L.type, T = L.T.slice(), real0 = L.l.len === 1630 && type === 'percha', gap = type === 'gondola' ? 2.4 : type === 'percha' ? 1.0 : 1.95, hgt = type === 'gondola' ? 13 : type === 'percha' ? 5.2 : 9.5;
       const hE = ST_NEW && !real0 ? ({ fixed: 3.75, detach: 3.75, gondola: 3.15 }[type] || hgt) : (HEND[type] || hgt);   // Nuevas: el asiento sale a ~0,55 m de la nieve del andén
@@ -9923,9 +9951,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       twAll.push(...twl);   // todas las torres del dominio van juntas: así son pocas llamadas de dibujo
       if (tg.length) { const tw = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(tg), pm); tw.castShadow = true; DOM.group.add(tw); DOM.mats.push({ o: tw, styl: pm }); }
       if (tg2.length) { const om = type === 'percha' ? liftMat(0x8d9094, 'steel') : liftMat(0xd9472b, 'paint'), tb = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(tg2), om); DOM.group.add(tb); DOM.mats.push({ o: tb, styl: om }); }
-      const cb = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(cg), cm); DOM.group.add(cb); DOM.mats.push({ o: cb, styl: cm });
-      if (T.length > 2) { const n = T.length - 2, im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), contactMat(), n), o = new THREE.Object3D(); const sz = type === 'percha' ? 4 : 6.5;
-        for (let i = 1; i < T.length - 1; i++) { o.position.set(T[i][0], gT[i] + dV(T[i][0], T[i][1]) + 0.06, T[i][1]); o.scale.set(sz, 1, sz); o.updateMatrix(); im.setMatrixAt(i - 1, o.matrix); } im.frustumCulled = false; im.renderOrder = 1; DOM.group.add(im); DOM.mats.push({ o: im, styl: im.material }); }
+      cabAll.push(...cg); cabAll.mat = cm;   // los cables de todos los andariveles se funden en una sola malla al final (antes una por andarivel)
+      if (T.length > 2) { const o = new THREE.Object3D(); const sz = type === 'percha' ? 4 : 6.5;   // sombras de contacto de las torres: una sola InstancedMesh para todo el dominio
+        for (let i = 1; i < T.length - 1; i++) { o.position.set(T[i][0], gT[i] + dV(T[i][0], T[i][1]) + 0.06, T[i][1]); o.scale.set(sz, 1, sz); o.updateMatrix(); cabM.push(o.matrix.clone()); } }
       // estaciones
       for (const [pp, big, yaw] of [[p0, true, yawB], [p1, false, yawT + Math.PI]]) {
         const st = domStation(type, big, gap, hEnd, { custom: real0, vig: !big && real0, name: L.l.n }), y = big ? yB : yT;
@@ -9938,10 +9966,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
             if (o.geometry.type !== 'BoxGeometry' && o.geometry.type !== 'CylinderGeometry' && o.geometry.type !== 'TorusGeometry') model = true; });
           if (model) solid(pp.x, pp.z, 0, 0, { x: pp.x, z: pp.z, s: 0.22 / 1.1 }); }   // y el mástil de la rueda propia
         st.position.set(pp.x, y - 0.2, pp.z); st.rotation.y = yaw;
-        st.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); mergeStatic(st); st.traverse(o => { if (o.isMesh) DOM.mats.push({ o, styl: o.material }); }); DOM.group.add(st); if (st.userData.v2) { st.updateMatrixWorld(true); stAll.push(st); }
+        st.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); mergeStatic(st); st.traverse(o => { if (o.isMesh) DOM.mats.push({ o, styl: o.material }); }); DOM.group.add(st); if (!st.userData.v2) statRoots.push(st); if (st.userData.v2) { st.updateMatrixWorld(true); stAll.push(st); }
         (DOM.foots || (DOM.foots = [])).push(contactShadow(st, yaw, 1.0, type + big));   // se juntan todas en una malla (mergeFoots)
       }
-      if (L.shop) { const h = shopHouse(L.shop); h.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); mergeStatic(h); h.traverse(o => { if (o.isMesh) DOM.mats.push({ o, styl: o.material }); }); DOM.group.add(h);
+      if (L.shop) { const h = shopHouse(L.shop); h.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); mergeStatic(h); h.traverse(o => { if (o.isMesh) DOM.mats.push({ o, styl: o.material }); }); DOM.group.add(h); statRoots.push(h);
         (DOM.foots || (DOM.foots = [])).push(contactShadow(h, L.shop.yaw, 1.35));
         DOM.shopDoor = { x: L.shop.x + Math.sin(L.shop.yaw) * 5.5, z: L.shop.z + Math.cos(L.shop.yaw) * 5.5 }; }
       // vehículos: circuito cerrado u ∈ [0, 2·largo + 2π·gap): sube por un cable, media vuelta en la rueda de arriba, baja por el otro y media vuelta abajo
@@ -9961,6 +9989,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       DOM.lifts.push(Object.assign(L, { pose, uOf, tauOf, period, clock: 0, rate: 1, at, cableY, gap, hgt, yB, yT, parts, mnAll, NC, sp, speed, p0, p1, A0: { x: p0.x, z: p0.z }, B0: { x: p1.x, z: p1.z }, len: tot, yawB, yawT, altA: real0 ? 3210 : Math.round(gT[0] + DY0), altB: real0 ? 3670 : Math.round(gT[gT.length - 1] + DY0) }));   // Tres Puntas: 3210 → 3670 m (datos de skiresort.info)
       await vnTick();
     }
+    mergeWorldStatic(statRoots);
+    if (cabAll.length) { const cb = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(cabAll), cabAll.mat); cb.frustumCulled = false; DOM.group.add(cb); DOM.mats.push({ o: cb, styl: cabAll.mat }); }
+    if (cabM.length) { const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), contactMat(), cabM.length); cabM.forEach((m, i) => im.setMatrixAt(i, m)); im.frustumCulled = false; im.renderOrder = 1; DOM.group.add(im); DOM.mats.push({ o: im, styl: im.material }); }
     if (twAll.length) towersBuild(twAll, DOM.group, DOM.mats);
     if (stAll.length) stationsBuild(stAll, DOM.group, DOM.mats);
     await vnYield('real: andariveles');
