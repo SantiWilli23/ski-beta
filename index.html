@@ -8277,7 +8277,7 @@
     try {
       if (DOMAIN && DOM.runs && DOM.runs.length) {
         const r = domRec(), fm = n => n.toLocaleString('es-CL'), tr = Math.max(r.trick, (DOM.p && DOM.p.trickScore) || 0);
-        h = rc('Pistas completadas', (DOM.done ? DOM.done.size : 0) + '<small>/ ' + domImpNames().length + '</small>') + rc('Andariveles', (DOM.cp ? DOM.cp.size : 0) + '<small>/ ' + DOM.lifts.length + '</small>')
+        h = dailyHtml() + rc('Pistas completadas', (DOM.done ? DOM.done.size : 0) + '<small>/ ' + domImpNames().length + '</small>') + rc('Andariveles', (DOM.cp ? DOM.cp.size : 0) + '<small>/ ' + DOM.lifts.length + '</small>')
           + rc('Puntos en trucos', fm(tr)) + rc('Salto más largo', r.jump + '<small>m</small>') + rc('Velocidad máxima', r.vmax + '<small>km/h</small>', 1);
         const rt = Object.values(runTimes()).filter(o => o && typeof o.t === 'number').sort((a, b) => a.n.localeCompare(b.n, 'es'));
         h += '<div class="sNote" style="margin:10px 0 4px">Mejores tiempos por pista (se cronometra de principio a fin sin salirte de la pista)</div>' + (rt.length ? rt.map(o => rc(o.n, fmtTime(o.t) + '<small>' + o.c + (o.c === 1 ? ' vez' : ' veces') + '</small>')).join('') : '<p class="sNote">Todavía no hay tiempos: baja una pista entera desde su inicio.</p>');
@@ -8285,6 +8285,7 @@
     } catch (e) { h = ''; }
     h += '<button id="ghTog" class="linkBtn" style="margin-top:10px">Fantasma: ' + (GH.on ? 'activado' : 'desactivado') + ' (H)</button>';
     el.innerHTML = h;
+    const dg = $('dlyGo'); if (dg) dg.onclick = () => { if (dailyGo()) setPause(false) };
     const gb = $('ghTog'); if (gb) gb.onclick = () => { GH.setOn(!GH.on); fillRec(); };
   }
   // equipo → esquís: largo (cambia el giro, la velocidad punta y la flotación en polvo) y diseño
@@ -10046,13 +10047,42 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     if (!e) { e = document.createElement('div'); e.id = 'runT'; e.style.cssText = 'position:fixed;left:50%;top:84px;transform:translateX(-50%);z-index:6;pointer-events:none;text-align:center;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.75);font:700 22px/1.15 Barlow Condensed,Arial,sans-serif;letter-spacing:.04em;font-variant-numeric:tabular-nums;display:none'; document.body.appendChild(e); }
     if (e._h === txt) return; e._h = txt; e.innerHTML = txt || ''; e.style.display = txt ? 'block' : 'none';
   }
+  // reto diario (sin conexión): la pista del día sale de la fecha local (misma para todos); objetivo = bajarla entera y mejorar tu mejor tiempo; racha de días seguidos en localStorage `skiDaily`
+  const dayStr = d => { d = d || new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  function dailyPick() {
+    const ds = dayStr(); if (DOM._dly && DOM._dly.d === ds) return DOM._dly.r;
+    const c = domImportant().filter(r => { runKey(r); return r.cum[r.N] >= 400; }).sort((a, b) => (a.n + a.cum[a.N]).localeCompare(b.n + b.cum[b.N]));
+    let h = 2166136261; for (let i = 0; i < ds.length; i++) h = Math.imul(h ^ ds.charCodeAt(i), 16777619) >>> 0;
+    const r = c.length ? c[(h >>> 4) % c.length] : null; DOM._dly = { d: ds, r }; return r;
+  }
+  const dailyLoad = () => { try { const o = JSON.parse(localStorage.getItem('skiDaily') || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } };
+  function dailyDone(ru, key, el, prev) {
+    const g = dailyPick(); if (!g || g !== ru) return '';
+    const ds = dayStr(), o = dailyLoad(), same = o.d === ds, y = new Date(); y.setDate(y.getDate() - 1);
+    const first = !same || !o.ok, beat = !!prev && el < prev.t, star2 = same && o.beat || beat;
+    const n = { d: ds, ok: 1, t: same && o.t ? Math.min(o.t, +el.toFixed(2)) : +el.toFixed(2), beat: star2 ? 1 : 0, tries: (same ? o.tries || 0 : 0) + 1, last: ds, streak: first ? (o.last === dayStr(y) ? (o.streak || 0) + 1 : 1) : o.streak || 1, best: Math.max(o.best || 0, first ? (o.last === dayStr(y) ? (o.streak || 0) + 1 : 1) : o.streak || 1) };
+    try { localStorage.setItem('skiDaily', JSON.stringify(n)); } catch (e) {}
+    return `<br><span style="font-size:15px;color:#7dffa0">RETO DIARIO ${first ? 'CUMPLIDO' : 'otra vez'} · ${star2 ? '★★' : '★☆'} · racha ${n.streak} ${n.streak === 1 ? 'día' : 'días'}</span>`;
+  }
+  function dailyHtml() {
+    const g = dailyPick(); if (!g) return '';
+    const o = dailyLoad(), ok = o.d === dayStr() && o.ok, k = runKey(g), pb = runTimes()[k], len = Math.round(g.cum[g.N] / 10) * 10;
+    return '<div class="rc w"><span>Reto diario · ' + g.n + ' (' + len + ' m)</span><b>' + (ok ? (o.beat ? '★★' : '★☆') + ' ' + fmtTime(o.t) : 'sin cumplir') + '</b></div><div class="sNote" style="margin:2px 0 8px">Baja la pista de hoy entera (★) y mejora tu mejor tiempo en ella (★★)' + (pb ? ' · tu mejor: ' + fmtTime(pb.t) : '') + ' · racha: ' + (o.last === dayStr() || o.last === (() => { const y = new Date(); y.setDate(y.getDate() - 1); return dayStr(y); })() ? o.streak || 0 : 0) + ' · mejor racha: ' + (o.best || 0) + '. Cambia cada día a medianoche.</div><button id="dlyGo" class="linkBtn" style="margin-bottom:8px">Ir al inicio de la pista de hoy</button>';
+  }
+  function dailyGo() {
+    const g = dailyPick(), p = DOM.p; if (!g || !p || DOM.ride || DOM.big || DOM.shop) return false;
+    const x = g.xs[0], z = g.zs[0];
+    Object.assign(p, { x, z, h: Math.atan2(g.xs[4] - g.xs[0], -(g.zs[4] - g.zs[0])), v: 0, lean: 0, pivot: 0, wedge: 0, skid: 0, tuck: 0, fallT: 0, cam: null, air: false, vy: 0, yy: dH(x, z), spin: 0, jumpReq: 0, airT: 0, cL: 0, cR: 0, effort: 0 });
+    DOM.trk = null; snapCam = true; SND.ui('tp'); domHint('Reto diario: ' + g.n + ' · esquía hasta el final sin salirte de la pista', 6); return true;
+  }
   function domRunFinish(ru, T, el) {
     T.tm = false; T.fin = true; T.res = true; RP.runEnd(ru.n, el);
     const key = T.key, all = runTimes(), prev = all[key], rec = !prev || el < prev.t;
     all[key] = { n: ru.n, t: rec ? +el.toFixed(2) : prev.t, c: ((prev && prev.c) || 0) + 1 };
     try { localStorage.setItem('skiRunT', JSON.stringify(all)); } catch (e) {}
     if (rec) GH.save(key);
-    DOM.runRes = { until: DOM.rc + 8, html: `<span style="font-size:15px;letter-spacing:.12em;opacity:.85">META · ${ru.n.toUpperCase()}</span><br><b style="font-size:34px">${fmtTime(el)}</b><br><span style="font-size:16px;color:${rec ? '#7dffa0' : '#ffd27d'}">${rec ? (prev ? '¡NUEVO RÉCORD! ' + fmtDelta(el - prev.t) : '¡PRIMER TIEMPO!') : 'Tu récord: ' + fmtTime(prev.t) + ' (' + fmtDelta(el - prev.t) + ')'}</span>` };
+    const dly = dailyDone(ru, key, el, prev);
+    DOM.runRes = { until: DOM.rc + 8, html: `<span style="font-size:15px;letter-spacing:.12em;opacity:.85">META · ${ru.n.toUpperCase()}</span><br><b style="font-size:34px">${fmtTime(el)}</b><br><span style="font-size:16px;color:${rec ? '#7dffa0' : '#ffd27d'}">${rec ? (prev ? '¡NUEVO RÉCORD! ' + fmtDelta(el - prev.t) : '¡PRIMER TIEMPO!') : 'Tu récord: ' + fmtTime(prev.t) + ' (' + fmtDelta(el - prev.t) + ')'}</span>${dly}` };
     SND.ui('cp'); domSave();
   }
   function domTrack(dt, p, nr) {
@@ -10087,7 +10117,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     if (DOM.runRes && DOM.runRes.html) { runHud(DOM.runRes.html); return; }
     if (!T || T.fin || !(T.tm || T.arm)) { runHud(''); return; }
     const pbT = runTimes()[T.key], bestTxt = pbT ? 'MEJOR ' + fmtTime(pbT.t) : 'SIN TIEMPO TODAVÍA';
-    if (!T.tm) { runHud(`<span style="font-size:14px;letter-spacing:.1em;opacity:.9">${T.run.n.toUpperCase()} · CRONÓMETRO LISTO<br>${bestTxt}${GH.has && GH.on ? ' · FANTASMA' : ''}</span>`); return; }
+    if (!T.tm) { runHud(`<span style="font-size:14px;letter-spacing:.1em;opacity:.9">${T.run.n.toUpperCase()} · CRONÓMETRO LISTO${dailyPick() === T.run ? ' · RETO DIARIO' : ''}<br>${bestTxt}${GH.has && GH.on ? ' · FANTASMA' : ''}</span>`); return; }
     const el = DOM.rc - T.t0; let d = '';
     if (GH.has && GH.on) { const g = GH.atF(T.f || 0); if (g != null && el > 1) { const dd = el - g; d = `<br><span style="font-size:16px;color:${dd < 0 ? '#7dffa0' : '#ff8f7f'}">${fmtDelta(dd)}</span>`; } }
     runHud(`<b style="font-size:30px">${fmtTime(el)}</b><br><span style="font-size:13px;letter-spacing:.1em;opacity:.85">${bestTxt}</span>${d}`);
@@ -11285,7 +11315,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   setDiff(savedDiff === 'real' ? 'real' : 'normal'); setLvl(LVI, false);
   // defineProperties (no Object.assign): así los getters siguen vivos y devuelven el valor actual
   Object.defineProperties(window.__ski, Object.getOwnPropertyDescriptors({ setDiff, SK, FALL, RUN, GATES, hit, obstacles, cam, gY, cx, lineX, hw, slopeAt, bank,
-    camBlocked, TREE_DIM, COLL, CAMC, DOM, bigToggle, bigDraw, navSetDest, NAV, PIST, domClear, get clOn() { return clOn; }, set clOn(v) { clOn = v; }, skier, flipG, startDomain, domainStep, domBoard, dH, rideStep, startRide, get ride() { return RIDE; }, bg: { mountains, mountainsReal, clouds, cloudsReal, sky, get skyReal() { return skyReal; } },
+    camBlocked, TREE_DIM, COLL, CAMC, DOM, dailyPick, dailyDone, dailyHtml, dailyGo, dayStr, runKey, bigToggle, bigDraw, navSetDest, NAV, PIST, domClear, get clOn() { return clOn; }, set clOn(v) { clOn = v; }, skier, flipG, startDomain, domainStep, domBoard, dH, rideStep, startRide, get ride() { return RIDE; }, bg: { mountains, mountainsReal, clouds, cloudsReal, sky, get skyReal() { return skyReal; } },
     get quality() { return quality; }, get gfx() { return { composer, bloom, grade, syncOut, composerU, ultraPass }; }, get qMode() { return qMode; }, setQuality: setQualityMode, domRespawn, SND, sndSync, get errN() { return errN; }, get slowN() { return slowN; },
     get diff() { return DIFF; }, get balance() { return balance; }, set balance(b) { balance = b; }, get dangerT() { return dangerT; },
     get touched() { return touched; }, set touched(b) { touched = b; }, get t() { return t; },
