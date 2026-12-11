@@ -26,3 +26,9 @@ No se puede probar sin sentirlo: la sensación de velocidad en pantalla, el tact
 - Saltos de la Línea Candonga: labios de 2,2 a 6,3 m (antes 1 a 2,8), rampa +4°; fuera de pista 2,6-5,2 m.
 - En el aire el tiempo corre a `AIR_SLOW` 0,4 (el velocímetro marca ~40 %); al aterrizar limpio vuelve la velocidad del despegue + hasta 16 % (`LAND_BOOST`) con golpe de FOV. Probado: 40→44, 47→53 km/h.
 - A ≥ 80 km/h: FOV +7, líneas de velocidad más fuertes y percepción +14 km/h.
+
+## 2026-12-11 (2): saltos grandes y mortales
+- Línea Candonga: labios 5–12 m (`SZ` [5,7,9,11,12,9,7], caben 3-4), ángulo min(37°, 24+1,5h), aterrizaje cóncavo (`k.cv`, más empinado justo tras la mesa), bajada 6h. Fuera de pista 4–7,6 m.
+- Subir la rampa de un salto frena un 70 % menos (`alongG`). A 18 m/s en el salto de 9 m: ~4 m de altura, ~3 s de aire en pantalla.
+- `AIR_SLOW` 0,55. Giros, mortales y laterales usan tiempo real (antes la cámara lenta los frenaba a 40 %). Al soltar la tecla terminan solos en la vuelta entera (media vuelta en giro) más cercana si faltan <45 %. Probado: 1 y 2 mortales aterrizan limpios.
+- El cuerpo se inclina hacia dentro de la curva (`p.bnk`, `om·v/g`, máx ~24°).
