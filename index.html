@@ -982,7 +982,10 @@
       <div class="skinRow"></div><div class="skinDesc"></div>
     </div>
     <div class="pane hide" data-pane-of="gear" data-pane="esquis">
-      <div class="gLbl">Largo <b id="gLenV">170 cm</b></div>
+      <div class="gLbl">Tipo de esquí</div>
+      <div id="gTyp" class="gDes"></div>
+      <p id="gTypD" class="sNote"></p>
+      <div class="gLbl" style="margin-top:14px">Largo <b id="gLenV">170 cm</b></div>
       <input id="gLen" type="range" min="140" max="190" step="5" value="170" aria-label="Largo de los esquís">
       <div class="gScale"><span>140 · giran fácil</span><span>190 · más estables y rápidos</span></div>
       <div id="gFx" class="gFx"></div>
@@ -5036,13 +5039,21 @@
   const OLD_KEEP = /^Body_(SkiNavy|SkiBase|SkiEdge|SkiOrange|Binding|Metal|Grip|Poles|Skis)$/;
 
   // ---------- EQUIPO: largo y diseño de los esquís (se configuran en el taller bajo el Andes Express) ----------
-  const SKI = { len: 170, design: 'auto' };
-  try { const g = JSON.parse(localStorage.getItem('skiGear') || 'null'); if (g) { SKI.len = Math.max(140, Math.min(190, +g.len || 170)); SKI.design = g.design || 'auto'; } } catch (e) {}
+  const SKI = { len: 170, design: 'auto', type: 'todo' };
+  try { const g = JSON.parse(localStorage.getItem('skiGear') || 'null'); if (g) { SKI.len = Math.max(140, Math.min(190, +g.len || 170)); SKI.design = g.design || 'auto'; SKI.type = g.type || 'todo'; } } catch (e) {}
   const SKI_DESIGNS = [{ id: 'auto', n: 'Del traje', c: null }, { id: 'fuego', n: 'Fuego', c: [0xe8412c, 0xffd23a] }, { id: 'hielo', n: 'Hielo', c: [0x18a6b8, 0xf4f7fb] },
     { id: 'noche', n: 'Noche', c: [0x141a2e, 0xff3fa4] }, { id: 'bosque', n: 'Bosque', c: [0x1f6b3a, 0xf2c14e] }, { id: 'nieve', n: 'Nieve', c: [0xf2f6fb, 0x3a4a66] }, { id: 'oro', n: 'Oro', c: [0xd4a017, 0x151515] }];
   // más largo: gira más lento, aguanta más velocidad y flota mejor en polvo; más corto: gira más fácil pero es más lento y se hunde
-  const LEN_TURN = () => Math.pow(170 / SKI.len, 0.9);
-  const LEN_DRAG = () => 1 + (170 - SKI.len) / 170 * 0.6;
+  // tipo de esquí (ancho y rigidez): cada uno gana en algo y pierde en otra cosa. turn = giro en pista, drag = resistencia (menos = más veloz), off = giro fuera de pista/polvo,
+  // unst = resbalón al girar fuerte rápido (menos = más estable), pop = salto/pop en rampas y ollie, w = ancho respecto al esquí base
+  const SKI_TYPES = [
+    { id: 'todo', n: 'Todo terreno', w: 1, turn: 1, drag: 1, off: 1, unst: 1, pop: 1, d: 'Equilibrado: sin puntos fuertes ni débiles.' },
+    { id: 'carving', n: 'Carving', w: 0.85, turn: 1.1, drag: 0.95, off: 0.85, unst: 0.8, pop: 0.85, d: 'Delgado y rígido: giros precisos, muy estable y veloz en pista; torpe en polvo y flojo para saltar.' },
+    { id: 'freeride', n: 'Freeride', w: 1.5, turn: 0.92, drag: 1.04, off: 1.25, unst: 0.9, pop: 0.95, d: 'Ancho: flota y gira bien fuera de pista; más lento y menos ágil en pista.' },
+    { id: 'park', n: 'Park', w: 1.1, turn: 1.03, drag: 1.06, off: 0.95, unst: 1.2, pop: 1.2, d: 'Blando y de doble punta: salta y hace pop más alto, pero es más lento y menos estable a mucha velocidad.' }];
+  const STY = () => SKI_TYPES.find(t => t.id === SKI.type) || SKI_TYPES[0];
+  const LEN_TURN = () => Math.pow(170 / SKI.len, 0.9) * STY().turn;
+  const LEN_DRAG = () => (1 + (170 - SKI.len) / 170 * 0.6) * STY().drag;
   const LEN_POW = () => Math.pow(170 / SKI.len, 0.7);
   const SKI_PARTS = /^(Body_(SkiNavy|SkiBase|SkiEdge|SkiOrange|Skis)|NewBody_Ski(Navy|Orange))$/;
   function applySkis() {
@@ -5054,7 +5065,7 @@
         if (SKI_PARTS.test(o.name)) {
           const g = o.geometry, P = g.attributes.position; if (!g.userData.pz) g.userData.pz = Float32Array.from(P.array);
           if (!g.userData.px) g.userData.px = Float32Array.from(P.array);
-          const w = SKIN.skiW || 1;
+          const w = Math.min(1.8, (SKIN.skiW || 1) * STY().w);
           for (let i = 0; i < P.count; i++) { P.setZ(i, -0.08 + (g.userData.pz[i * 3 + 2] + 0.08) * k); P.setX(i, Math.sign(g.userData.px[i * 3]) * 0.125 + (g.userData.px[i * 3] - Math.sign(g.userData.px[i * 3]) * 0.125) * w); }
           P.needsUpdate = true;
         }
@@ -5075,7 +5086,7 @@
     { id: 'helmet', n: 'Casco', mats: ['Helmet', 'Vent'] },
     { id: 'lens', n: 'Antiparras', mats: ['GoggleLens'], pal: [0x9fd8ff, 0xff7a1a, 0xf2c14e, 0xc040ff, 0x3fe08a, 0x2a2f38] },
     { id: 'gloves', n: 'Guantes', mats: ['Gloves', 'Strap'] },
-    { id: 'boots', n: 'Botas', mats: ['Boots'], pal: [0xe6e8ec, 0x16181d, 0x13283d, 0xd7262e, 0xff5a1f, 0x18a6b8, 0xf2c14e] },
+    { id: 'boots', n: 'Botas', mats: ['Boots'], pal: [0xe6e8ec, 0x16181d, 0x13283d, 0xd7262e, 0xff5a1f, 0x18a6b8, 0xf2c14e, 0x1f8a4c, 0x5b2dd1, 0xff3fa4, 0x6b7280] },
     { id: 'skin', n: 'Piel', pal: [0xf3d2bd, 0xe0b090, 0xb98263, 0x8a5a42, 0x5a3828] },
   ];
   // piel: el color base del modelo (rubor y barba van en el color de vértice) se multiplica por un tono (lineal: hay que exagerar para que se note); e0b090 es el de siempre
@@ -5086,7 +5097,11 @@
     { id: 'cordillera', n: 'Cordillera', c: { jacket: 0x13283d, accent: 0xff5a1f, pants: 0x6b7280, helmet: 0xf2f5fa, lens: 0x9fd8ff, gloves: 0x13283d, boots: 0xe6e8ec } },
     { id: 'medianoche', n: 'Medianoche', c: { jacket: 0x16181d, accent: 0x5b2dd1, pants: 0x16181d, helmet: 0x16181d, lens: 0xc040ff, gloves: 0x16181d, boots: 0x16181d } },
     { id: 'bosque', n: 'Bosque', c: { jacket: 0x1f8a4c, accent: 0xf2c14e, pants: 0x16181d, helmet: 0x16181d, lens: 0xf2c14e, gloves: 0x16181d, boots: 0x16181d } },
-    { id: 'polar', n: 'Polar', c: { jacket: 0xf2f5fa, accent: 0x6b7280, pants: 0xf2f5fa, helmet: 0xf2f5fa, lens: 0xf2c14e, gloves: 0xf2f5fa, boots: 0xe6e8ec } },
+    { id: 'polar', n: 'Polar', c: { jacket: 0xf2f5fa, accent: 0x6b7280, pants: 0xf2f5fa, helmet: 0xf2f5fa, lens: 0xf2c14e, gloves: 0xf2f5fa, boots: 0xe6e8ec }, ski: 'nieve' },
+    { id: 'rojoneg', n: 'Competición', c: { jacket: 0x16181d, accent: 0xd7262e, pants: 0x16181d, helmet: 0xd7262e, lens: 0x2a2f38, gloves: 0xd7262e, boots: 0xd7262e }, ski: 'fuego' },
+    { id: 'glaciar2', n: 'Hielo', c: { jacket: 0x18a6b8, accent: 0xf2f5fa, pants: 0x13283d, helmet: 0xf2f5fa, lens: 0x9fd8ff, gloves: 0x13283d, boots: 0xf2f5fa }, ski: 'hielo' },
+    { id: 'neon', n: 'Neón', c: { jacket: 0xff3fa4, accent: 0x18a6b8, pants: 0x16181d, helmet: 0x16181d, lens: 0x3fe08a, gloves: 0xff3fa4, boots: 0x16181d }, ski: 'noche' },
+    { id: 'dorado', n: 'Dorado', c: { jacket: 0x16181d, accent: 0xf2c14e, pants: 0x16181d, helmet: 0xf2c14e, lens: 0xf2c14e, gloves: 0xf2c14e, boots: 0x16181d }, ski: 'oro' },
   ];
   const ROPA = {}; ROPA_PARTS.forEach(p => ROPA[p.id] = null);
   try { const r = JSON.parse(localStorage.getItem('skiRopa') || 'null'); if (r) for (const k in ROPA) if (typeof r[k] === 'number') ROPA[k] = r[k]; } catch (e) {}
@@ -8274,18 +8289,22 @@
   }
   // equipo → esquís: largo (cambia el giro, la velocidad punta y la flotación en polvo) y diseño
   function gearFx() {
-    const t = Math.round((LEN_TURN() - 1) * 100), v = Math.round((1 / LEN_DRAG() - 1) * 100), p = Math.round((LEN_POW() - 1) * 100);
+    const t = Math.round((LEN_TURN() - 1) * 100), v = Math.round((1 / LEN_DRAG() - 1) * 100);
     const c = (l, n) => '<div>' + l + '<b class="' + (n > 0 ? 'up' : n < 0 ? 'dn' : '') + '">' + (n > 0 ? '+' : '') + n + '%</b></div>';
-    return c('Giro', t) + c('Velocidad punta', v) + c('Flotación en polvo', p);
+    const f = Math.round((LEN_POW() * STY().off - 1) * 100), e = Math.round((1 / (STY().unst * Math.pow(170 / SKI.len, 0.5)) - 1) * 100), j = Math.round((STY().pop - 1) * 100);
+    return c('Giro', t) + c('Velocidad punta', v) + c('Estabilidad', e) + c('Polvo', f) + c('Salto', j);
   }
   function gearSync() {
-    const r = $('gLen'); if (!r) return; r.value = SKI.len; $('gLenV').textContent = SKI.len + ' cm'; $('gFx').innerHTML = gearFx();
+    const r = $('gLen'); if (!r) return; r.value = SKI.len; $('gLenV').textContent = SKI.len + ' cm'; $('gFx').innerHTML = gearFx(); $('gTypD').textContent = STY().d;
+    $('gTyp').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.ty === SKI.type));
     $('gDes').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.ds === SKI.design));
   }
   {
     const hx = n => '#' + n.toString(16).padStart(6, '0');
     $('gDes').innerHTML = SKI_DESIGNS.map(d => '<button data-ds="' + d.id + '"><i' + (d.c ? ' style="--a:' + hx(d.c[0]) + ';--b:' + hx(d.c[1]) + '"' : '') + '></i>' + d.n + '</button>').join('');
     $('gDes').querySelectorAll('button').forEach(b => b.onclick = () => { SKI.design = b.dataset.ds; saveGear(); applySkin(SKIN.id, false); gearSync(); });
+    $('gTyp').innerHTML = SKI_TYPES.map(t => '<button data-ty="' + t.id + '">' + t.n + '</button>').join('');
+    $('gTyp').querySelectorAll('button').forEach(b => b.onclick = () => { SKI.type = b.dataset.ty; saveGear(); applySkis(); gearSync(); });
     $('gLen').oninput = ev => { SKI.len = +ev.target.value; saveGear(); applySkis(); gearSync(); };
     gearSync();
   }
@@ -8307,6 +8326,7 @@
     $('rSets').querySelectorAll('button').forEach(b => b.onclick = () => {
       const t = ROPA_SETS.find(x => x.id === b.dataset.set);
       for (const k of ['jacket', 'accent', 'pants', 'helmet', 'lens', 'gloves', 'boots']) ROPA[k] = t.c ? t.c[k] : null;   // la piel se conserva
+      if (t.ski) { SKI.design = t.ski; saveGear(); gearSync(); }   // el conjunto trae esquís a juego
       saveRopa(); applySkin(SKIN.id, false);
     });
     $('rParts').innerHTML = ROPA_PARTS.map(p => '<div class="rRow"><span>' + p.n + '</span><div class="rSw">' +
@@ -10637,7 +10657,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     }
   }
   // pop: estirarse justo en el labio suma altura (más si venías cargando; q = qué tan a tiempo, 0..1)
-  function domPop(p, jc, q) { const add = (PH.POP_V + PH.POP_CH * Math.min(1, jc / 0.5)) * q; p.vy += add; p.popQ = q; p.popT = 0.3; if (SND.ctx) SND.whoosh(); }
+  function domPop(p, jc, q) { const add = (PH.POP_V + PH.POP_CH * Math.min(1, jc / 0.5)) * q * STY().pop; p.vy += add; p.popQ = q; p.popT = 0.3; if (SND.ctx) SND.whoosh(); }
   // puntos de un salto (también la cuenta en vivo en el aire): giros en medias vueltas, mortales enteros, agarre, tiempo, distancia y altura
   function trickPts(p, ks, kf, grabS, dist) { return Math.abs(ks) * 90 + Math.abs(kf) * 380 + (grabS >= 0.3 ? 80 + 50 * Math.min(2, grabS) : 0) + Math.round(p.airT * 40 + dist * 2 + (p.maxA || 0) * 20); }
   function trickLive(p) {   // texto en vivo mientras estás en el aire, y los puntos acumulados
@@ -10936,8 +10956,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const carve = real_ ? bodyK : 1 - pivS, wk = off ? 0 : p.wedge;
       let aLat = (real_ ? PH.ALAT_NB + (PH.ALAT_B - PH.ALAT_NB) * bodyK : PH.ALAT_N + (PH.ALAT_PIV - PH.ALAT_N) * pivS) * (1 - wk) + PH.ALAT_W * wk;
       aLat *= 1 - 0.55 * ice; if (ice > 0.3) { p.slip = Math.max(p.slip || 0, 0.5 * ice); if (!ICE.hint) { ICE.hint = 1; domHint('Placa de hielo: casi no hay agarre. No gires fuerte ni frenes de golpe', 6); } }
-      p.unst = app(p.unst || 0, ctl ? smr(PH.V_UNST, PH.V_UNST1, p.v) * clamp((Math.abs(turn) - 0.4) / 0.6, 0, 1) * (1 - 0.7 * carve) : 0, 3);   // girar fuerte muy rápido: resbala y te pasas de largo
-      om = turn * LEN_TURN() * Math.min(PH.OM_MAX * (1 + 0.4 * wk), aLat / Math.max(p.v, 1)) * (1 - 0.35 * p.unst * (0.7 + 0.3 * Math.sin(time * 7.3))) * (p.v < 1.5 ? 0.6 : 1) * (off ? PH.OFF_TURN * (1 - p.wedge) * (real_ ? PH.OFF_BODY_MIN + (1 - PH.OFF_BODY_MIN) * bodyK : 1) : 1);
+      p.unst = app(p.unst || 0, ctl ? STY().unst * Math.pow(170 / SKI.len, 0.5) * smr(PH.V_UNST, PH.V_UNST1, p.v) * clamp((Math.abs(turn) - 0.4) / 0.6, 0, 1) * (1 - 0.7 * carve) : 0, 3);   // girar fuerte muy rápido: resbala y te pasas de largo
+      om = turn * LEN_TURN() * Math.min(PH.OM_MAX * (1 + 0.4 * wk), aLat / Math.max(p.v, 1)) * (1 - 0.35 * p.unst * (0.7 + 0.3 * Math.sin(time * 7.3))) * (p.v < 1.5 ? 0.6 : 1) * (off ? STY().off * PH.OFF_TURN * (1 - p.wedge) * (real_ ? PH.OFF_BODY_MIN + (1 - PH.OFF_BODY_MIN) * bodyK : 1) : 1);
       a -= (PH.TD_CARVE * carve + (real_ ? PH.TD_SKID : PH.TD_PIV) * (1 - carve)) * Math.abs(om) * p.v;   // canteado casi no frena; derrapando sí
       if (p.unst > 0.02) p.slip = Math.max(p.slip || 0, 0.8 * p.unst);
       a -= p.xd;
@@ -10949,7 +10969,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       p.sink = (p.sink || 0) + Math.max(-0.5 * dt, Math.min(0.5 * dt, p.sinkT * (SNOWP.ok ? Math.max(0, 1 - dV(p.x, p.z) / SNOWP.VH) : 1) - (p.sink || 0)));   // con nieve de verdad el hundimiento lo da su altura (p.lift)
     } else { p.v = Math.max(0, p.v - 0.0004 * p.v * p.v * dt); p.sink = Math.max(0, (p.sink || 0) - dt); }
     // ---- saltar con Espacio
-    if (!air && p.jumpReq > 0 && p.fallT <= 0) { p.vy = Math.max(p.vy, -1) + Math.min(PH.OLLIE_MAX, PH.OLLIE_V0 + PH.OLLIE_VK * p.v) + (p.jc || 0) * PH.OLLIE_CH; p.jc = 0; p.air = true; trickStart(p); p.popT = 0.25; p.kick = null; p.jx = p.x; p.jz = p.z; p.jy = p.yy; p.maxY = p.yy; p.maxA = 0; p.jumpReq = 0; p.v *= 0.97; }
+    if (!air && p.jumpReq > 0 && p.fallT <= 0) { p.vy = Math.max(p.vy, -1) + (Math.min(PH.OLLIE_MAX, PH.OLLIE_V0 + PH.OLLIE_VK * p.v) + (p.jc || 0) * PH.OLLIE_CH) * STY().pop; p.jc = 0; p.air = true; trickStart(p); p.popT = 0.25; p.kick = null; p.jx = p.x; p.jz = p.z; p.jy = p.yy; p.maxY = p.yy; p.maxA = 0; p.jumpReq = 0; p.v *= 0.97; }
     const g = DG, mxX = g.x0 + (g.nx - 3) * DCELL, mxZ = g.z0 + (g.nz - 3) * DCELL, ox = p.x, oz = p.z;
     { const nx_ = p.x + Math.sin(p.h) * p.v * dt, nz_ = p.z - Math.cos(p.h) * p.v * dt;
       p.x = Math.max(g.x0 + 2 * DCELL, Math.min(mxX, nx_)); p.z = Math.max(g.z0 + 2 * DCELL, Math.min(mxZ, nz_));
