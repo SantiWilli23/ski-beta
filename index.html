@@ -5615,15 +5615,43 @@
     r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
   })();
-  const N = 640;
-  const sprayPos = new Float32Array(N * 3), sprayVel = new Float32Array(N * 3), sprayLife = new Float32Array(N), sprayFine = new Uint8Array(N);
+  // ---- nieve en el aire: UN SOLO Points (una llamada de dibujo) con pool fijo; cada categoría es un tramo del mismo buffer
+  // categorías: 0 nieve levantada, 1 copos, 2 nieve arrastrada (hiperrealista), 3 ráfagas al ras, 4 polvo en el aire
+  const N = 640, F = 450, DR = 360, WD = 520, D = 260;
+  const FXN = [N, F, DR, WD, D], FXO = [0]; for (const n of FXN) FXO.push(FXO[FXO.length - 1] + n);
+  const FXPOS = new Float32Array(FXO[5] * 3), FXCAT = new Float32Array(FXO[5]);
+  for (let c = 0; c < 5; c++) FXCAT.fill(c, FXO[c], FXO[c + 1]);
+  const fxGeo = new THREE.BufferGeometry();
+  fxGeo.setAttribute('position', new THREE.BufferAttribute(FXPOS, 3)); fxGeo.setAttribute('aCat', new THREE.BufferAttribute(FXCAT, 1));
+  const fxU = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { map: { value: puffTex }, uSz: { value: [0.42, 0.22, 0.16, 0.16, 0.09] }, uOp: { value: [0.62, 0.9, 0.32, 0.32, 0] }, uCol: { value: 1 }, uScale: { value: 1 } }]);
+  const fxMat = new THREE.ShaderMaterial({ uniforms: fxU, transparent: true, depthWrite: false, fog: true,
+    vertexShader: 'uniform float uSz[5]; uniform float uOp[5]; uniform float uScale; attribute float aCat; varying float vA;\n#include <fog_pars_vertex>\nvoid main(){ vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mvPosition; int c = int(aCat + 0.5); vA = uOp[c]; gl_PointSize = vA > 0.0 ? uSz[c] * uScale / -mvPosition.z : 0.0;\n#include <fog_vertex>\n}',
+    fragmentShader: 'uniform sampler2D map; uniform float uCol; varying float vA;\n#include <fog_pars_fragment>\nvoid main(){ vec4 t = texture2D(map, gl_PointCoord); gl_FragColor = vec4(vec3(uCol), t.a * vA);\n#include <tonemapping_fragment>\n#include <encodings_fragment>\n#include <fog_fragment>\n}' });
+  const fx = new THREE.Points(fxGeo, fxMat); fx.frustumCulled = false; scene.add(fx);
+  const _fxV = new THREE.Vector2();
+  fx.onBeforeRender = r => { r.getSize(_fxV); fxU.uScale.value = _fxV.y * 0.5 * r.getPixelRatio(); };   // igual que PointsMaterial
+  // fachada de "material" por categoría (tamaño, opacidad, visible, color) para no tocar el resto del código
+  const fxCat = i => { let op = fxU.uOp.value[i], vis = true; const put = () => { fxU.uOp.value[i] = vis ? op : 0; };
+    return { get size() { return fxU.uSz.value[i]; }, set size(v) { fxU.uSz.value[i] = v; }, get opacity() { return op; }, set opacity(v) { op = v; put(); },
+      get visible() { return vis; }, set visible(v) { vis = v; put(); }, color: { setScalar(v) { fxU.uCol.value = v; } } }; };
+  const spray = { material: fxCat(0) }, flakes = { material: fxCat(1) }, drift = { material: fxCat(2) }, wdMat = fxCat(3), dustMat = fxCat(4);
+  Object.defineProperty(drift, 'visible', { get() { return drift.material.visible; }, set(v) { drift.material.visible = v; } });
+  // presupuesto por calidad: Ultra todo; Baja la mitad de partículas activas y la mitad de la nieve levantada (menos CPU: cada partícula consulta el terreno)
+  const FXA = { F, DR, WD, D, s: 1 };
+  function fxQuality(q) {
+    const k = q >= 3 ? 1 : 0.5; FXA.s = k;
+    [['F', 1, F], ['DR', 2, DR], ['WD', 3, WD], ['D', 4, D]].forEach(([nm, c, tot]) => {
+      const nw = Math.round(tot * k), old = FXA[nm]; FXA[nm] = nw;
+      for (let i = nw; i < old; i++) FXPOS[(FXO[c] + i) * 3 + 1] = -9999;
+      for (let i = old; i < nw; i++) { const o = (FXO[c] + i) * 3; FXPOS[o] = camW.x + (Math.random() - .5) * 16; FXPOS[o + 2] = camW.z + (Math.random() - .5) * 30; FXPOS[o + 1] = camW.y + (Math.random() - .5) * 8; }
+    });
+  }
+  const sprayPos = FXPOS.subarray(FXO[0] * 3, FXO[1] * 3), sprayVel = new Float32Array(N * 3), sprayLife = new Float32Array(N), sprayFine = new Uint8Array(N);
   for (let i = 0; i < N; i++) sprayPos[i * 3 + 1] = -999;
-  const sprayGeo = new THREE.BufferGeometry();
-  sprayGeo.setAttribute('position', new THREE.BufferAttribute(sprayPos, 3));
-  const spray = new THREE.Points(sprayGeo, new THREE.PointsMaterial({ map: puffTex, size: 0.42, transparent: true, opacity: 0.62, depthWrite: false }));
-  spray.frustumCulled = false; world.add(spray);
+  const sprayGeo = fxGeo;
   let sprayI = 0;
   function emitSpray(x, z, vx, vz, n, up = 1) {
+    n = Math.ceil(n * FXA.s);
     const y0 = DOM.on ? dS(x, z) : bank(x, z);
     for (let k = 0; k < n; k++) {
       const i = sprayI = (sprayI + 1) % N;
@@ -5650,19 +5678,13 @@
 
   await vnYield("copos cayendo (espacio mundo");
   // ---------- copos cayendo (espacio mundo, alrededor de la cámara) ----------
-  const F = 450;
-  const flakePos = new Float32Array(F * 3);
+  const flakePos = FXPOS.subarray(FXO[1] * 3, FXO[2] * 3);
   for (let i = 0; i < F; i++) flakePos.set([(Math.random() - .5) * 50, (Math.random() - .5) * 28, (Math.random() - .5) * 70], i * 3);
-  const flakeGeo = new THREE.BufferGeometry();
-  flakeGeo.setAttribute('position', new THREE.BufferAttribute(flakePos, 3));
-  const flakes = new THREE.Points(flakeGeo, new THREE.PointsMaterial({ map: puffTex, size: 0.22, transparent: true, opacity: 0.9, depthWrite: false }));
-  flakes.frustumCulled = false; scene.add(flakes);
+  const flakeGeo = fxGeo;
   // paso 7: nieve arrastrada por el viento a ras del suelo (Alta y Ultra): hilos de polvo que corren con las rachas y se levantan un poco en las lomas
-  const DR = 360, drPos = new Float32Array(DR * 3), drPh = new Float32Array(DR);
+  const drPos = FXPOS.subarray(FXO[2] * 3, FXO[3] * 3), drPh = new Float32Array(DR);
   for (let i = 0; i < DR; i++) { drPos.set([(Math.random() - .5) * 60, -9999, (Math.random() - .5) * 80], i * 3); drPh[i] = Math.random(); }
-  const drGeo = new THREE.BufferGeometry(); drGeo.setAttribute('position', new THREE.BufferAttribute(drPos, 3));
-  const drift = new THREE.Points(drGeo, new THREE.PointsMaterial({ map: puffTex, size: 0.16, transparent: true, opacity: 0.32, depthWrite: false }));
-  drift.frustumCulled = false; scene.add(drift);
+  const drGeo = fxGeo;
   const DRW = new THREE.Vector2(0.78, -0.62);   // el viento sopla en diagonal sobre la pista
   function updateDrift(dt) {
     drift.visible = quality >= 2;
@@ -5670,7 +5692,7 @@
     const t = WIND.t.value, gust = Math.max(0, Math.sin(t * 0.35) * 0.6 + Math.sin(t * 0.13 + 1.7) * 0.4), sp = (3 + gust * 7) * WIND.k.value;
     drift.material.opacity = (MODE === 'real' ? 0.22 : 0.3) * (0.25 + gust);
     const cx0 = camera.position.x, cz0 = camera.position.z;
-    for (let i = 0; i < DR; i++) {
+    for (let i = 0; i < FXA.DR; i++) {
       const o = i * 3, ph = drPh[i];
       let x = drPos[o] + DRW.x * sp * (0.7 + ph * 0.6) * dt, z = drPos[o + 2] + DRW.y * sp * (0.7 + ph * 0.6) * dt;
       if (x - cx0 > 30) x -= 60; else if (x - cx0 < -30) x += 60;
@@ -5684,7 +5706,7 @@
   function updateFlakes(dt) {
     updateDrift(dt);
     const bx = 25, by = 14, bz = 35;
-    for (let i = 0; i < F; i++) {
+    for (let i = 0; i < FXA.F; i++) {
       const o = i * 3;
       flakePos[o + 1] -= (1.6 + (i % 5) * 0.3) * dt;
       flakePos[o] += Math.sin(i + performance.now() * 0.0007) * 0.4 * dt;
@@ -5699,14 +5721,12 @@
 
   await vnYield("nieve que arrastra el viento");
   // ---------- nieve que arrastra el viento al ras del suelo (rachas que cruzan la pista) ----------
-  const WD = 520, wdPos = new Float32Array(WD * 3), wdOff = new Float32Array(WD);
+  const wdPos = FXPOS.subarray(FXO[3] * 3, FXO[4] * 3), wdOff = new Float32Array(WD);
   for (let i = 0; i < WD; i++) { wdOff[i] = 0.02 + Math.pow(Math.random(), 2) * 0.45; wdPos.set([(Math.random() - .5) * 40, 0, (Math.random() - .5) * 60], i * 3); }
-  const wdGeo = new THREE.BufferGeometry(); wdGeo.setAttribute('position', new THREE.BufferAttribute(wdPos, 3));
-  const wdMat = new THREE.PointsMaterial({ map: puffTex, size: 0.16, transparent: true, opacity: 0.32, depthWrite: false });
-  const windDrift = new THREE.Points(wdGeo, wdMat); windDrift.frustumCulled = false; world.add(windDrift);
+  const wdGeo = fxGeo;
   function updateWindDrift(dt, time) {
     const gust = 0.5 + 0.5 * Math.max(0, Math.sin(time * 0.31) + Math.sin(time * 0.83 + 1) * 0.5), wx = 3.2 * gust, wz = 1.1 * gust;
-    for (let i = 0; i < WD; i++) {
+    for (let i = 0; i < FXA.WD; i++) {
       const o = i * 3;
       wdPos[o] += (wx + Math.sin(time * 2 + i) * 0.4) * dt; wdPos[o + 2] += wz * dt;
       if (wdPos[o] < P.x - 20) wdPos[o] += 40; else if (wdPos[o] > P.x + 20) wdPos[o] -= 40;
@@ -5717,18 +5737,13 @@
   }
   await vnYield("polvo de nieve al ras (fijo");
   // ---------- polvo de nieve al ras (fijo en la pista: pasa rápido junto a la cámara) ----------
-  const D = 260;
-  const dustPos = new Float32Array(D * 3);
+  const dustPos = FXPOS.subarray(FXO[4] * 3, FXO[5] * 3);
   const dustOff = new Float32Array(D);
   for (let i = 0; i < D; i++) { dustOff[i] = 0.04 + Math.random() * Math.random() * 0.7; dustPos.set([(Math.random() - .5) * 16, dustOff[i], (Math.random() - .5) * 40], i * 3); }
-  const dustGeo = new THREE.BufferGeometry();
-  dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
-  const dustMat = new THREE.PointsMaterial({ map: puffTex, size: 0.09, transparent: true, opacity: 0, depthWrite: false });
-  const dust = new THREE.Points(dustGeo, dustMat);
-  dust.frustumCulled = false; world.add(dust);
+  const dustGeo = fxGeo;
   function updateDust(speedK) {
     const bx = 8, bz = 20;
-    for (let i = 0; i < D; i++) {
+    for (let i = 0; i < FXA.D; i++) {
       const o = i * 3;
       if (dustPos[o] < P.x - bx) dustPos[o] += bx * 2; else if (dustPos[o] > P.x + bx) dustPos[o] -= bx * 2;
       if (dustPos[o + 2] < P.z - bz) dustPos[o + 2] += bz * 2; else if (dustPos[o + 2] > P.z + bz) dustPos[o + 2] -= bz * 2;
@@ -7545,7 +7560,7 @@
   const SH0 = sun.shadow.mapSize.x;
   // aplica un nivel de calidad: 3 ultra (supermuestreo, sombras 4096, AO y rayos), 2 alta (bloom, resolución y sombras completas), 1 media (composer sin bloom), 0 baja (sin sombras ni composer)
   function applyQuality(q) {
-    quality = q; SNOWC.setQuality(q); SNK.q.value = q >= 3 ? 1 : 0; SNK.r.value = q >= 2 ? 1 : 0;   // destellos y sombras de nubes en la nieve: solo Ultra (en Baja costaban ~8 % de la GPU); el relieve de la nieve sigue igual en Baja
+    quality = q; fxQuality(q); SNOWC.setQuality(q); SNK.q.value = q >= 3 ? 1 : 0; SNK.r.value = q >= 2 ? 1 : 0;   // destellos y sombras de nubes en la nieve: solo Ultra (en Baja costaban ~8 % de la GPU); el relieve de la nieve sigue igual en Baja
     const pr = q === 3 ? Math.min(1.5, Math.max(devicePixelRatio, 1.25)) : q === 2 ? (typeof DYN !== 'undefined' ? DYN.s : 1) : q === 1 ? 1 : 0.75;   // Ultra: supermuestreo moderado (2x pesaba mucho en gráficas integradas); Baja: resolución normal   // Ultra: supermuestreo; Baja: dibuja al 75 % de la resolución y el navegador la escala (más fps, imagen algo más blanda)
     if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); compSize(); }
     if (q >= 2 && !composerU && composer) makeUltra();   // Baja también: los rayos de sol solo gastan GPU (no suman llamadas de dibujo)
@@ -10980,6 +10995,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         if (p.kick) { const k = p.kick, s_ = (p.x - k.x) * k.ux + (p.z - k.z) * k.uz, t_ = -(p.x - k.x) * k.uz + (p.z - k.z) * k.ux;
           if (Math.abs(t_) < k.w + 1 && k.T > 1) zone = s_ < k.T - 0.5 ? 'mesa' : s_ <= k.T + k.D + 1.5 ? 'dulce' : nImp > 6 ? 'plano' : ''; }
         if (SND.ctx) SND.land(Math.min(1, nImp / 12));
+        if (nImp > 2.5) emitSpray(p.x, p.z, Vx * 0.25, Vz * 0.25, Math.min(40, Math.round(6 + nImp * 2.5)), 0.5 + Math.min(1, nImp / 14));   // nieve levantada al caer: más cuanto más fuerte el golpe
         { const ik = Math.min(1, nImp / 14); DOM.trauma = Math.max(DOM.trauma || 0, 0.12 + 0.55 * ik + (hard || bad ? 0.3 : 0)); DOM.hitStop = hard || bad ? 0.1 : nImp > 7 ? 0.04 : 0; p.squash = Math.max(p.squash || 0, 0.3 + 0.7 * ik);
           if (!(hard || bad) && p.jumpBuf > 0) { p.jumpReq = 0.2; p.jc = 0; p.jumpBuf = 0; } }
         if (hard || bad) {
