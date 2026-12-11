@@ -422,3 +422,6 @@ Total: 25 pistas principales (23 nombres), 77 secundarias, 26 caminos. Las demá
 - En el aire: Z = X-Skis (esquís cruzados), X = Daffy (una pierna adelante, otra atrás), C = Águila (piernas y brazos abiertos). Cada pierna y cada esquí se mueven por separado; suman puntos y entran al combo; con mortal + giro sale "Cork"; x3, x4… en múltiples mortales.
 - Cámara: 3,1 m detrás y 1,4 m de alto (antes 4 y 1,7); en el aire se aleja menos.
 - Sin probar en pantalla (SwiftShader en la nube); ajustar signos de las poses mirando el juego.
+
+## Historia con escenas animadas
+- «La medalla del Cóndor»: 6 escenas cortas con cámara (intro, medalla rota, Snow Park con 360 de Tomás, giro con flashback en Shake, final y epílogo de los 8 brillos). Poco texto (frases de ≤4 palabras con ícono), barras de cine, Saltar (Enter/Espacio/Esc o botón). Se repiten desde Retos. Código: `CUT` y `SCENES` junto a `LGR` en index.html.
