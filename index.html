@@ -208,6 +208,13 @@
              background: rgba(9,22,46,.5); border: 2px solid rgba(255,255,255,.18); color: #fff; font: 800 12px/1.15 var(--num); letter-spacing: .05em; text-transform: uppercase; text-align: center; }
   .skinBtn svg { width: 56px; height: 56px; display: block; }
   .skinBtn:hover { border-color: rgba(255,255,255,.4); }
+  .skinBtn.lock { opacity: .5; filter: grayscale(.85); } .skinBtn.lock span::before { content: '🔒 '; }
+  #lgToast { position: fixed; left: 50%; top: 128px; transform: translateX(-50%); z-index: 7; pointer-events: none; display: none; text-align: center; padding: 9px 20px; border-radius: 12px; background: rgba(12,20,40,.82); border: 1px solid rgba(255,190,70,.7); color: #fff; font: 700 14px/1.35 var(--ui); text-shadow: 0 1px 3px rgba(0,0,0,.7); }
+  #lgToast b { display: block; font: 800 17px/1.2 var(--num); letter-spacing: .1em; text-transform: uppercase; color: #ffc24a; }
+  #lgGoal { position: fixed; left: 14px; top: 118px; z-index: 5; pointer-events: none; display: none; max-width: 300px; padding: 6px 11px; border-radius: 9px; background: rgba(12,20,40,.55); color: #fff; font: 600 12.5px/1.35 var(--ui); text-shadow: 0 1px 2px rgba(0,0,0,.7); }
+  #lgGoal small { display: block; font: 700 10.5px/1.2 var(--ui); letter-spacing: .14em; text-transform: uppercase; color: #ffc24a; }
+  body.riding #lgGoal { display: none !important; }
+  .lgRow { display: flex; gap: 8px; align-items: baseline; padding: 4px 0; font: 500 13px/1.35 var(--ui); } .lgRow b { font-weight: 700; } .lgRow small { opacity: .7; } .lgRow.ok { color: #9be39b; } .lgRow.now { color: #ffc24a; }
   .skinBtn.on { border-color: var(--accent2); background: rgba(40,28,20,.55); box-shadow: 0 0 0 3px rgba(255,176,58,.2); }
   .skinDesc { font: 500 13.5px/1.45 var(--ui); color: rgba(230,240,255,.85); text-align: center; max-width: 460px; min-height: 2.9em; }
   .cfg .skinRow { justify-items: stretch; } .cfg .skinDesc { text-align: left; margin-top: 8px; }
@@ -1008,10 +1015,9 @@
     <div id="recList" class="recList"></div>
   </div>
   <div id="blk-soonRetos">
+    <div id="lgBox"></div>
     <div class="cfgSec" style="margin-top:18px">Próximamente</div>
     <div class="soonBox">
-      <div class="sItem"><b>Misiones</b><small>Desafíos cortos: baja sin caerte, salta 20 m, completa todas las azules…</small></div>
-      <div class="sItem"><b>Modo historia</b><small>De principiante a la pista más difícil de la montaña</small></div>
       <div class="sItem"><b>Ranking online</b><small>Compara tus puntos con tus amigos</small></div>
     </div>
   </div>
@@ -3648,6 +3654,54 @@
       anim: { flex: 1, arms: 1.6, bounce: 1.2, celebrate: 'brazos' } },
   ];
   let SKIN = SKINS[0];
+  // ---------- PROGRESO: logros, escondites e historia (clave skiProg, aparte del guardado de partida) ----------
+  // ?todo=1 desbloquea todos los trajes (para probar). Los logros no se pierden al empezar partida nueva.
+  const PROG = (() => {
+    const d = { v: 1, ach: {}, sec: {}, cl: {}, fl: 0, sp: 0, cb: 0, lh: 0, sx: 0 };
+    try { const j = JSON.parse(localStorage.getItem('skiProg') || 'null');
+      if (j && j.v === 1) { for (const k of ['ach', 'sec', 'cl']) if (j[k] && typeof j[k] === 'object') d[k] = j[k]; for (const k of ['fl', 'sp', 'cb', 'lh', 'sx']) if (Number.isFinite(j[k]) && j[k] >= 0) d[k] = j[k]; } } catch (e) {}
+    return { d, all: /[?&]todo=1/.test(location.search), save() { try { localStorage.setItem('skiProg', JSON.stringify(d)); } catch (e) {} } };
+  })();
+  // S = estadísticas (ver LGR): runs pistas, lifts andariveles, vmax km/h, jump m, fl mortales, sp medias vueltas, cb combo, lh saltos de la Línea, clean bajadas limpias, sec escondites
+  const ACH = [
+    { id: 'a1', n: 'Primer día', t: 'Sube a un andarivel', f: S => S.lifts >= 1 },
+    { id: 'a2', n: 'Pasaporte', t: 'Completa 3 pistas', f: S => S.runs >= 3 },
+    { id: 'a3', n: 'Conocedor de la montaña', t: 'Completa 10 pistas', f: S => S.runs >= 10, skin: 'copa' },
+    { id: 'a4', n: 'Sube y baja', t: 'Toma 8 andariveles distintos', f: S => S.lifts >= 8 },
+    { id: 'a5', n: 'Rápido', t: 'Llega a 80 km/h', f: S => S.vmax >= 80 },
+    { id: 'a6', n: 'Bala', t: 'Llega a 110 km/h', f: S => S.vmax >= 110 },
+    { id: 'a7', n: 'Volador', t: 'Salta 20 m', f: S => S.jump >= 20 },
+    { id: 'a8', n: 'Cóndor andino', t: 'Salta 30 m', f: S => S.jump >= 30, skin: 'condor' },
+    { id: 'a9', n: 'Mortal', t: 'Aterriza un frontflip o backflip', f: S => S.fl >= 1 },
+    { id: 'a10', n: 'Tornillo', t: 'Aterriza un giro de 360°', f: S => S.sp >= 2 },
+    { id: 'a11', n: 'Combo', t: 'Encadena un combo x3', f: S => S.cb >= 3 },
+    { id: 'a12', n: 'Línea completa', t: 'Pasa todos los saltos de la Línea Candonga', f: S => S.kicks > 0 && S.lh >= S.kicks },
+    { id: 'a13', n: 'Sin caídas', t: 'Baja una pista entera cronometrada sin caerte', f: S => S.clean >= 1, skin: 'retro' },
+    { id: 'a14', n: 'Curioso', t: 'Encuentra un escondite', f: S => S.sec >= 1 },
+    { id: 'a15', n: 'Explorador', t: 'Encuentra 3 escondites', f: S => S.sec >= 3, skin: 'freerider' },
+    { id: 'a16', n: 'Leyenda del valle', t: 'Encuentra todos los escondites', f: S => S.secN > 0 && S.sec >= S.secN, skin: 'yeti' },
+  ];
+  // Historia mínima con el instructor Tomás: cada paso se cumple con las mismas estadísticas y nunca retrocede (PROG.d.sx)
+  const STORY = [
+    { c: 'Capítulo 1 · Primer día', t: 'Sube a un andarivel: acércate a la base y pulsa G', f: S => S.lifts >= 1, say: '¡Así se sube! Ahora baja una pista entera.' },
+    { c: 'Capítulo 1 · Primer día', t: 'Completa una pista de arriba a abajo sin salirte', f: S => S.runs >= 1, say: 'Bien. Para el último paso de hoy: un salto de 8 m.' },
+    { c: 'Capítulo 1 · Primer día', t: 'Salta 8 m (Espacio en una rampa)', f: S => S.jump >= 8, say: 'Primer día completo. Mañana te enseño la montaña.' },
+    { c: 'Capítulo 2 · Conocer la montaña', t: 'Completa 3 pistas', f: S => S.runs >= 3, say: 'Ya conoces tres. Prueba otros andariveles.' },
+    { c: 'Capítulo 2 · Conocer la montaña', t: 'Toma 3 andariveles distintos', f: S => S.lifts >= 3, say: 'Ahora velocidad: ponte bien agachado (W).' },
+    { c: 'Capítulo 2 · Conocer la montaña', t: 'Llega a 60 km/h', f: S => S.vmax >= 60, say: 'Rápido, pero la velocidad sin control no sirve: baja una pista sin caerte.' },
+    { c: 'Capítulo 2 · Conocer la montaña', t: 'Baja una pista entera cronometrada sin caerte', f: S => S.clean >= 1, say: 'Capítulo 2 listo. Te espero en el Snow Park.' },
+    { c: 'Capítulo 3 · Snow Park', t: 'Sube a Candonga y entra a la Línea (pista Snow Park)', f: S => S.lh >= 1 || S.line > 0, say: 'Esa es la Línea. Prueba un giro de 360° en el aire.' },
+    { c: 'Capítulo 3 · Snow Park', t: 'Aterriza un giro de 360°', f: S => S.sp >= 2, say: 'Limpio. Ahora pasa todos los saltos de la Línea.' },
+    { c: 'Capítulo 3 · Snow Park', t: 'Pasa todos los saltos de la Línea Candonga', f: S => S.kicks > 0 && S.lh >= S.kicks, say: 'Ahora hazlo con puntos: 1.500 en una sola bajada.' },
+    { c: 'Capítulo 3 · Snow Park', t: 'Suma 1.500 puntos en la Línea', f: S => S.line >= 1500, say: 'Capítulo 3 completo. Falta lo más difícil.' },
+    { c: 'Capítulo 4 · La más difícil', t: 'Aterriza un mortal (frontflip o backflip)', f: S => S.fl >= 1, say: 'Ahora, la pista negra Shake: complétala.' },
+    { c: 'Capítulo 4 · La más difícil', t: 'Completa la pista negra Shake', f: S => !!(S.done && S.done.has('Shake')), say: 'Ahora hazla otra vez, pero sin caerte.' },
+    { c: 'Capítulo 4 · La más difícil', t: 'Baja Shake sin caerte', f: S => !!S.d.cl.Shake, say: '¡Historia completada! Ya no tengo nada más que enseñarte.' },
+  ];
+  const skinLockInfo = id => { const a = ACH.find(q => q.skin === id); return PROG.all || !a || PROG.d.ach[a.id] ? null : a; };
+  function skinLocks() {
+    document.querySelectorAll('.skinBtn').forEach(b => { const a = skinLockInfo(b.dataset.skin); b.classList.toggle('lock', !!a); if (a) b.title = 'Se desbloquea con el logro «' + a.n + '»: ' + a.t; });
+  }
   // miniatura de cada esquiador (dibujo propio, sin render: se ve igual en el menú, la configuración y el taller)
   function skinThumb(s) {
     const [a, b] = s.sw, sk = '#f2c9a5', K = '#10182c', C = (x, y, r, f) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${f}"/>`, E = (x, y, rx, ry, f) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${f}"/>`,
@@ -5163,6 +5217,7 @@
   }
   function applySkin(id, save) {
     SKIN = SKINS.find(s => s.id === id) || SKINS[0];
+    if (skinLockInfo(SKIN.id)) SKIN = SKINS[0];   // traje todavía bloqueado
     const CC = Object.assign({}, SKIN.colors, ropaColors());   // colores del traje + prendas del ropero
     for (const [model, real] of [[skierStyl, false], [skierReal, true]]) {
       if (!model) continue;
@@ -8343,6 +8398,7 @@
         h += '<div class="sNote" style="margin:10px 0 4px">Mejores tiempos por pista (se cronometra de principio a fin sin salirte de la pista)</div>' + (rt.length ? rt.map(o => rc(o.n, fmtTime(o.t) + '<small>' + o.c + (o.c === 1 ? ' vez' : ' veces') + '</small>')).join('') : '<p class="sNote">Todavía no hay tiempos: baja una pista entera desde su inicio.</p>');
       } else h = rc('Mejor tiempo · ' + (DIFF === 'real' ? 'Experta' : 'Normal'), best ? fmtTime(best.time) : '—', 1);
     } catch (e) { h = ''; }
+    try { if (window.__lgFill) window.__lgFill(); } catch (e) {}
     h += '<button id="ghTog" class="linkBtn" style="margin-top:10px">Fantasma: ' + (GH.on ? 'activado' : 'desactivado') + ' (H)</button>';
     el.innerHTML = h;
     const dg = $('dlyGo'); if (dg) dg.onclick = () => { if (dailyGo()) setPause(false) };
@@ -8476,13 +8532,13 @@
     for (const s of SKINS) {
       const bt = document.createElement('button'); bt.className = 'skinBtn'; bt.dataset.skin = s.id; bt.title = s.desc;
       bt.innerHTML = skinCard(s);
-      bt.onclick = () => applySkin(s.id, true);
+      bt.onclick = () => { const a = skinLockInfo(s.id); if (a) { row.parentNode.querySelectorAll('.skinDesc').forEach(e => { e.innerHTML = '🔒 <b>' + s.name + '</b> · se desbloquea con el logro «' + a.n + '»: ' + a.t.toLowerCase() + '.'; }); try { SND.ui('tp'); } catch (_) {} return; } applySkin(s.id, true); };
       row.appendChild(bt);
     }
   });
   let savedSkin = null;
   try { savedSkin = localStorage.getItem('skiSkin'); } catch (e) {}
-  applySkin(savedSkin || 'clasico', false);
+  applySkin(savedSkin || 'clasico', false); skinLocks();
   await vnYield("MAPA DE VALLE NEVADO -------");
   // ===================== VALLE NEVADO REAL: relieve, pistas y andariveles con datos reales =====================
   // Relieve: SRTM (32 m) recortado alrededor del resort (window.VN_REAL.dem) con detalle fino añadido; pistas y andariveles:
@@ -10094,6 +10150,105 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const box = $('pProgBox'); if (!box) return; box.classList.toggle('hide', !DOM.on); if (!DOM.on) return;
     const t = domProgText(); $('pProg').innerHTML = '<ul class="pctl"><li>' + t.a.replace('PISTAS', 'Pistas completadas').replace('ANDARIVELES', 'andariveles tomados') + '</li><li>' + t.b.replace('TRUCOS', 'Trucos').replace('SALTO', 'salto más largo').replace('VEL. MÁX.', 'velocidad máxima') + '</li></ul>';
   }
+  // ---------- logros, escondites e historia (datos en PROG / ACH / STORY) ----------
+  // Los escondites son hasta 8 cristales dorados fuera de pista, a 45-100 m de la estación de arriba de los andariveles más altos (posiciones calculadas con el mapa, siempre las mismas).
+  // Solo se dibujan los que están a menos de 500 m (normalmente ninguno). El resto se revisa 2,5 veces por segundo.
+  const LGR = (() => {
+    let secs = null, grp = null, acc = 0, lastFall = false, toastT = 0, goalK = -2;
+    const Q = [], toastEl = (() => { const e = document.createElement('div'); e.id = 'lgToast'; document.body.appendChild(e); return e; })(),
+      goalEl = (() => { const e = document.createElement('div'); e.id = 'lgGoal'; document.body.appendChild(e); return e; })();
+    const stats = () => {
+      const rec = domRec(), p = DOM.p || {}, d = PROG.d;
+      return { runs: DOM.done ? DOM.done.size : 0, done: DOM.done, lifts: DOM.cp ? DOM.cp.size : 0, vmax: rec.vmax, jump: Math.max(rec.jump, Math.round(p.best || 0)), line: rec.line || 0,
+        fl: d.fl, sp: d.sp, cb: d.cb, lh: d.lh, clean: Object.keys(d.cl).length, sec: Object.keys(d.sec).length, secN: secs ? secs.length : 0, kicks: DOM.line ? DOM.line.kicks.length : 0, d };
+    };
+    function toast(a, b) { Q.push([a, b]); }
+    function build() {
+      if (secs || !DOM.lifts.length || !DG) return;
+      secs = [];
+      const geo = new THREE.OctahedronGeometry(0.8), bgeo = new THREE.CylinderGeometry(0.15, 0.15, 44, 6, 1, true);
+      const cm = new THREE.MeshBasicMaterial({ color: 0xffcf5a }), bm = new THREE.MeshBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: 0.32, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+      grp = new THREE.Group(); grp.visible = false; scene.add(grp);
+      const L = DOM.lifts.slice().sort((a, b) => (b.altB || 0) - (a.altB || 0));
+      for (const l of L) {
+        if (secs.length >= 8) break;
+        for (const [off, sd] of [[45, 1], [45, -1], [70, 1], [70, -1], [100, 1], [100, -1]]) {
+          const x = l.B0.x + l.p1.ux * 8 + l.p1.lx * off * sd, z = l.B0.z + l.p1.uz * 8 + l.p1.lz * off * sd;
+          if (dCell(x, z) < 0 || dCell(x + 6, z) < 0 || dCell(x - 6, z) < 0 || dCell(x, z + 6) < 0 || dCell(x, z - 6) < 0) continue;
+          const nr = domNearRun(x, z); if (nr && nr.any) continue;
+          if (Math.abs(dH(x + 6, z) - dH(x - 6, z)) > 7 || Math.abs(dH(x, z + 6) - dH(x, z - 6)) > 7) continue;   // sin precipicios
+          const y = dH(x, z), c = new THREE.Mesh(geo, cm), b = new THREE.Mesh(bgeo, bm);
+          c.scale.y = 1.6; c.position.set(x, y + 1.6, z); b.position.set(x, y + 22, z); c.visible = b.visible = false; c.frustumCulled = b.frustumCulled = false; grp.add(c, b);
+          secs.push({ id: 's' + secs.length, x, z, y, n: l.l.n, c, b, h: false });
+          break;
+        }
+      }
+    }
+    function check() {
+      const S = stats(), d = PROG.d; let ch = false;
+      for (const a of ACH) if (!d.ach[a.id] && a.f(S)) {
+        d.ach[a.id] = Date.now(); ch = true; const sk = a.skin && SKINS.find(q => q.id === a.skin);
+        toast('Logro: ' + a.n, a.t + (sk ? ' · traje desbloqueado: ' + sk.name : '')); try { SND.ui('cp'); } catch (_) {}
+      }
+      let say = '';
+      while (d.sx < STORY.length && STORY[d.sx].f(S)) { say = STORY[d.sx].say; d.sx++; ch = true; }
+      if (say) toast('Instructor Tomás', say);
+      if (ch) { PROG.save(); skinLocks(); fill(); }
+      goal();
+    }
+    function goal() {
+      const st = STORY[PROG.d.sx], k = st ? PROG.d.sx : -1; if (k === goalK) return; goalK = k;
+      if (!st) { goalEl.style.display = 'none'; return; }
+      goalEl.innerHTML = '<small>' + st.c + '</small>' + st.t; goalEl.style.display = DOM.on ? 'block' : 'none';
+    }
+    function fill() {
+      const el = $('lgBox'); if (!el) return;
+      const d = PROG.d, row = (c, a, b) => '<div class="lgRow ' + c + '"><span>' + (c === 'ok' ? '✓' : c === 'now' ? '▶' : '·') + '</span><span><b>' + a + '</b>' + (b ? ' <small>' + b + '</small>' : '') + '</span></div>';
+      let h = '<div class="cfgSec" style="margin-top:18px">Historia</div>';
+      if (!DOMAIN || !DOM.runs.length) h += '<div class="sNote">La historia, los logros y los escondites se juegan en el mapa completo de Valle Nevado.</div>';
+      let lastC = '';
+      STORY.forEach((q, i) => { if (i > d.sx) return; if (q.c !== lastC) { lastC = q.c; h += '<div class="sNote" style="margin:8px 0 2px">' + q.c + '</div>'; } h += row(i < d.sx ? 'ok' : 'now', q.t); });
+      if (d.sx >= STORY.length) h += '<div class="sNote">Historia completada.</div>';
+      const n = Object.keys(d.ach).length;
+      h += '<div class="cfgSec" style="margin-top:14px">Logros · ' + n + '/' + ACH.length + '</div>';
+      for (const a of ACH) { const sk = a.skin && SKINS.find(q => q.id === a.skin); h += row(d.ach[a.id] ? 'ok' : '', a.n, a.t + (sk ? ' · traje ' + sk.name + (d.ach[a.id] ? ' (tuyo)' : ' 🔒') : '')); }
+      const sn = Object.keys(d.sec).length, N = secs ? secs.length : 8;
+      h += '<div class="cfgSec" style="margin-top:14px">Escondites · ' + sn + '/' + N + '</div><div class="sNote">Cristales dorados fuera de pista, lejos de los cables. Se ven de lejos como una columna de luz tenue.</div>';
+      if (secs) for (const s of secs) h += row(d.sec[s.id] ? 'ok' : '', d.sec[s.id] ? 'Encontrado' : 'Escondido', 'cerca de la cima de ' + s.n + ', a 45-100 m de la estación');
+      el.innerHTML = h;
+    }
+    window.__lgFill = fill;
+    setTimeout(() => { window.__lg = { LGR, PROG, ACH, STORY, SKINS }; });   // para pruebas
+    return {
+      stats, check, fill, get secs() { return secs; },
+      tick(dt, p) {
+        if (secs) for (const s of secs) if (s.c.visible) s.c.rotation.y += dt * 1.6;
+        if (toastT > 0) { toastT -= dt; if (toastT <= 0) toastEl.style.display = 'none'; }
+        if (toastT <= 0 && Q.length) { const q = Q.shift(); toastEl.innerHTML = '<b>' + q[0] + '</b>' + q[1]; toastEl.style.display = 'block'; toastT = 5.5; }
+        const f = p.fallT > 0; if (f && !lastFall && DOM.trk) DOM.trk.fell = true; lastFall = f;
+        acc += dt; if (acc < 0.4) return; acc = 0;
+        build(); if (!secs) return;
+        grp.visible = DOM.on;
+        for (const s of secs) {
+          if (PROG.d.sec[s.id]) { s.c.visible = s.b.visible = false; continue; }
+          const dd = Math.hypot(p.x - s.x, p.z - s.z), vis = dd < 500; s.c.visible = s.b.visible = vis;
+          if (dd < 40 && !s.h) { s.h = true; domHint('Algo brilla cerca…', 4); }
+          if (dd < 3.5 && Math.abs((p.yy != null ? p.yy : s.y) - s.y) < 6 && !DOM.ride) {
+            PROG.d.sec[s.id] = Date.now(); PROG.save(); s.c.visible = s.b.visible = false; try { emitSpray(s.x, s.z, 0, 0, 40, 1.9); SND.ui('cp'); } catch (_) {}
+            toast('Escondite encontrado', Object.keys(PROG.d.sec).length + ' de ' + secs.length);
+          }
+        }
+        check();
+      },
+      land(ks, kf, p) {
+        const d = PROG.d; let ch = false;
+        if (Math.abs(kf) > d.fl) { d.fl = Math.abs(kf); ch = true; } if (Math.abs(ks) > d.sp) { d.sp = Math.abs(ks); ch = true; } if ((p.combo || 0) > d.cb) { d.cb = p.combo; ch = true; }
+        if (ch) { PROG.save(); check(); }
+      },
+      line(n) { if (n > PROG.d.lh) { PROG.d.lh = n; PROG.save(); check(); } },
+      clean(name) { if (!PROG.d.cl[name]) { PROG.d.cl[name] = 1; PROG.save(); } check(); },
+    };
+  })();
   function domRunDone(ru) {
     DOM.done = DOM.done || new Set(); DOM.done.add(ru.n); SND.ui('cp');
     domHint(`Pista completada · ${DOM.done.size}/${domImpNames().length} · ${ru.n}`, 6); domSave();
@@ -10168,7 +10323,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     DOM.trk = null; snapCam = true; SND.ui('tp'); domHint('Reto diario: ' + g.n + ' · esquía hasta el final sin salirte de la pista', 6); return true;
   }
   function domRunFinish(ru, T, el) {
-    T.tm = false; T.fin = true; T.res = true; RP.runEnd(ru.n, el);
+    T.tm = false; T.fin = true; T.res = true; if (!T.fell) LGR.clean(ru.n); RP.runEnd(ru.n, el);
     const key = T.key, all = runTimes(), prev = all[key], rec = !prev || el < prev.t;
     all[key] = { n: ru.n, t: rec ? +el.toFixed(2) : prev.t, c: ((prev && prev.c) || 0) + 1 };
     try { localStorage.setItem('skiRunT', JSON.stringify(all)); } catch (e) {}
@@ -10188,7 +10343,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const f = ru.cum[bi] / (ru.cum[ru.N] || 1), el = DOM.rc - (T.t0 || 0);
     if (f <= 0.15) T.a = true;
     // cronómetro: arranca al salir del primer 8 % (desde el último instante dentro de esa zona), termina al llegar al 97 %; irse de la pista, volver atrás o teletransportarse lo cancela
-    if (f < 0.08) { if (T.tm) { T.tm = false; } T.arm = true; T.fin = false; T.t0 = DOM.rc; T.lf = f; if (DOM.runRes) DOM.runRes = null; }
+    if (f < 0.08) { if (T.tm) { T.tm = false; } T.arm = true; T.fin = false; T.fell = false; T.t0 = DOM.rc; T.lf = f; if (DOM.runRes) DOM.runRes = null; }
     else if (T.arm && !T.tm && !T.fin) { T.tm = true; T.tr0 = p.trickScore || 0; T.lf = f; GH.startRec(); RP.runStart(); GH.push(DOM.rc - T.t0, p.x, p.z, p.h, f); }
     else if (T.tm) {
       if (f < T.lf - 0.12 || f > T.lf + 0.3) { T.tm = false; T.arm = false; }
@@ -10768,7 +10923,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       }
       return;
     }
-    if (p.air && p.kick && p.kick.line != null) lr.hit.add(p.kick.line);
+    if (p.air && p.kick && p.kick.line != null) { lr.hit.add(p.kick.line); LGR.line(lr.hit.size); }
     const last = Ln.kicks[Ln.kicks.length - 1], sL = (p.x - last.x) * last.ux + (p.z - last.z) * last.uz, jumpT = Math.hypot(p.x - lr.x, p.z - lr.z) > 40;
     let near = 1e9; for (const k of Ln.kicks) near = Math.min(near, Math.hypot(p.x - k.x, p.z - k.z)); lr.x = p.x; lr.z = p.z;
     const done = !p.air && sL > last.T + last.D + 25, lost = near > 140 || jumpT;
@@ -11032,7 +11187,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       else if (!T_.j && DOM.tipT > 55 && p.v > 10 && domHintT <= 0) { T_.j = 1; domHint('Espacio: saltar (mantén para más altura) · en el aire A/D giran y ↑/↓ dan mortal', 8); } }
     // ---- tipo de nieve bajo los esquís
     const kk0 = kickAt(p.x, p.z), kc = dCell(p.x, p.z), nr = domNearRun(p.x, p.z), inPark = (DOM.park && Math.hypot(p.x - DOM.park.x, p.z - DOM.park.z) < DOM.park.r) || !!(nr && nr.on && nr.run && nr.run.n === 'Snow Park'), DB = PH.dbg, onP = DB.surf ? DB.surf === 'groomed' : (nr && nr.on && (!SNOWP.ok || dSdf(p.x, p.z) < 0.4 || !nr.run.main)) || inPark || kk0 > 0.04, sf = DB.surf ? { kind: DB.surf, depth: DB.depth || 0 } : domSurface(p, onP, kc), pw = sf.kind === 'powder' ? sf.depth : 0; p.surf = sf.kind;
-    domTrack(dt, p, nr); domGhostFrame();
+    domTrack(dt, p, nr); domGhostFrame(); LGR.tick(dt, p);
     const steer = ctl ? (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0) : 0, steerSki = ctl ? (K('ArrowRight') ? 1 : 0) - (K('ArrowLeft') ? 1 : 0) : 0;
     p.wedge = app(p.wedge, ctl && DIFF !== 'real' && (K('KeyE') || K('KeyC')) ? 1 : 0, 8); p.skid = app(p.skid, ctl && K('KeyS') ? 1 : 0, 5); p.tuck = app(p.tuck, (ctl || air) && K('KeyW') ? 1 : 0, 3);
     p.lean = app(p.lean, steer, steer ? (sf.kind === 'groomed' ? 3.6 : sf.kind === 'powder' ? 2.1 : 2.7) : 4.5); p.pivot = app(p.pivot, steerSki, steerSki ? 3 : 7);
@@ -11164,7 +11319,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
             const ZN = { dulce: ' · aterrizaje dulce', mesa: ' · en la mesa', plano: ' · al plano' };
             const sub = `+${pts.toLocaleString('es-CL')}${p.combo > 1 ? ' · COMBO x' + p.combo : ''}${Math.abs(ks) % 2 === 1 ? ' · switch' : ''}${p.popQ > 0.75 ? ' · pop' : ''}${ZN[zone] || ''}${rep_ ? ' · repetido' : ''}`;
             trickRes(parts.length ? parts.join(' ') + ' · ' + qn : `SALTO ${Math.round(dist)} m · ${hgtJ.toFixed(1)} m de alto`, parts.length ? sub + ` · ${Math.round(dist)} m` : sub, '');
-            if (dist > p.best) p.best = dist;
+            if (dist > p.best) p.best = dist; LGR.land(ks, kf, p);
           }
         }
         p.spin = 0; p.flip = 0;
