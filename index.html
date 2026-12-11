@@ -8502,7 +8502,7 @@
       const fixRest = (src, dst) => { const r = ANIM_REST.get(src); if (!r || !dst) return; for (const n in r) { const b = dst.getObjectByName(n); if (b) { b.quaternion.copy(r[n].q); b.position.copy(r[n].p); } } };   // la pose de reposo que usa el animador (el original ya está animado)
       const st = mp(skierStyl), re = mp(skierReal);
       fixRest(skierStyl, st); fixRest(skierReal, re);
-      const R = { root: cl, flipG: mp(flipG), lean: mp(lean), upper: mp(upper), st, re,
+      const R = { orig: skier, root: cl, flipG: mp(flipG), lean: mp(lean), upper: mp(upper), st, re,
         upperB: st ? st.getObjectByName('Upper') : null,
         anim: st && st.getObjectByName('ThighL') ? makeSkierAnim(st) : null, animReal: re && re.getObjectByName('ThighL') ? makeSkierAnim(re) : null };
       cl.visible = true; world.add(cl); cl.add(tagOf[1]); skier.add(tagOf[0]);
@@ -8574,6 +8574,7 @@
       document.body.classList.remove('split'); resEl.classList.add('hide');
       tagOf.forEach(s => { s.visible = false; });
       if (S.rig) S.rig.root.visible = false;
+      LITE.clear();
       SNOWC.on = S.prev.snow; GH.on = S.prev.gh; SNOWP.on = S.prev.sp; applyQuality(S.prev.quality);
       renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight);
       camera.aspect = innerWidth / innerHeight; touchView(); camera.updateProjectionMatrix();
@@ -8605,6 +8606,79 @@
       }
       return undo;
     }
+    // esquiador "ligero" (solo pantalla dividida): las ~35 piezas visibles de cada esquiador (cada una con su material, 4 veces por cuadro: 2 esquiadores x 2 vistas) se funden por esqueleto
+    // en UNA malla con el color (material x color de vértice x color medio de la textura) ya mezclado en los vértices. Se omiten costuras, cremalleras, correas y hebillas (diminutas a esta distancia).
+    // El esquiador original no se toca: justo antes de dibujar se ocultan sus piezas y se muestra la malla fundida, y justo después se deshace.
+    const LITE = (() => {
+      const MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.05, envMapIntensity: 0.7, skinning: true });
+      MAT.name = 'LiteSkier'; MAT.userData.c0 = new THREE.Color(1, 1, 1);
+      const DROP = /^(V3_)?(Eye|Iris|Zipper|Vent|Strap|PantSeam|JacketSeam|GloveSeam|PantCuff|HelmetRidge|Metal|BootStrap)$/, RIG = new Map(), tavg = new WeakMap(), skk = new WeakMap();
+      const s2l = v => Math.pow(v / 255, 2.2);
+      function avgTex(t) {   // color medio (lineal) de la textura: la tela/piel dibujadas con su mapa oscurecen o tiñen el color base
+        if (!t) return null; let r = tavg.get(t); if (r) return r; r = [1, 1, 1];
+        try { const im = t.image; if (im && (im.width || im.videoWidth)) { const c = document.createElement('canvas'); c.width = c.height = 8; const g = c.getContext('2d'); g.drawImage(im, 0, 0, 8, 8); const d = g.getImageData(0, 0, 8, 8).data, f = t.encoding === THREE.sRGBEncoding ? s2l : v => v / 255; let a = 0, b = 0, e = 0; for (let i = 0; i < 256; i += 4) { a += f(d[i]); b += f(d[i + 1]); e += f(d[i + 2]); } r = [a / 64, b / 64, e / 64]; } } catch (e) {}
+        tavg.set(t, r); return r;
+      }
+      function skKey(sk) {
+        let k = skk.get(sk); if (k) return k; let h = 0; const I = sk.boneInverses; for (let j = 0; j < I.length; j++) { const e = I[j].elements; for (let q = 0; q < 16; q++) h += e[q] * ((j * 16 + q) % 97 + 1); }
+        k = sk.bones.map(b => b.id).join(',') + '#' + h.toFixed(3); skk.set(sk, k); return k;
+      }
+      function dispose(R) { R.meshes.forEach(m => { if (m.parent) m.parent.remove(m); m.geometry.dispose(); }); R.meshes = []; R.hide = []; R.act = []; R.sig = null; }
+      function build(R, vis) {
+        dispose(R);
+        const groups = new Map();
+        for (const o of vis) {
+          if (DROP.test(o.name)) { R.hide.push(o); continue; }
+          const k = skKey(o.skeleton) + '|' + o.parent.id + '|' + o.bindMatrix.elements.join(','); let L = groups.get(k); if (!L) groups.set(k, L = []); L.push(o);
+        }
+        for (const L of groups.values()) {
+          if (L.length < 2) continue;
+          let n = 0, ni = 0; for (const o of L) { n += o.geometry.attributes.position.count; ni += o.geometry.index.count; }
+          const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), ix = n > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+          let v0 = 0, i0 = 0;
+          for (const o of L) {
+            const g = o.geometry, a = g.attributes, N = a.position.count, mt = o.material, c = mt.color, tm = mt.map ? avgTex(mt.map) : null, vc = mt.vertexColors && a.color ? a.color : null;
+            const cr = c.r * (tm ? tm[0] : 1), cg = c.g * (tm ? tm[1] : 1), cb = c.b * (tm ? tm[2] : 1);
+            const dn = at => !at || !at.normalized ? 1 : 1 / (at.array instanceof Uint8Array ? 255 : at.array instanceof Uint16Array ? 65535 : at.array instanceof Int8Array ? 127 : at.array instanceof Int16Array ? 32767 : 1);   // r128 no desnormaliza en getX
+            const dP = dn(a.position), dN = dn(a.normal), dC = dn(vc), dW = dn(a.skinWeight);
+            for (let i = 0; i < N; i++) {
+              const j = (v0 + i) * 3, k = (v0 + i) * 4;
+              pos[j] = a.position.getX(i) * dP; pos[j + 1] = a.position.getY(i) * dP; pos[j + 2] = a.position.getZ(i) * dP;
+              if (a.normal) { nor[j] = a.normal.getX(i) * dN; nor[j + 1] = a.normal.getY(i) * dN; nor[j + 2] = a.normal.getZ(i) * dN; }
+              col[j] = cr * (vc ? vc.getX(i) * dC : 1); col[j + 1] = cg * (vc ? vc.getY(i) * dC : 1); col[j + 2] = cb * (vc ? vc.getZ(i) * dC : 1);
+              si[k] = a.skinIndex.getX(i); si[k + 1] = a.skinIndex.getY(i); si[k + 2] = a.skinIndex.getZ(i); si[k + 3] = a.skinIndex.getW(i);
+              sw[k] = a.skinWeight.getX(i) * dW; sw[k + 1] = a.skinWeight.getY(i) * dW; sw[k + 2] = a.skinWeight.getZ(i) * dW; sw[k + 3] = a.skinWeight.getW(i) * dW;
+            }
+            const I = g.index.array; for (let i = 0; i < I.length; i++) ix[i0 + i] = I[i] + v0;
+            v0 += N; i0 += I.length; R.hide.push(o);
+          }
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+          geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); geo.setIndex(new THREE.BufferAttribute(ix, 1));
+          const f = L[0], m = new THREE.SkinnedMesh(geo, MAT); m.name = 'LiteSkier'; m.userData.lite = true; m.frustumCulled = false; m.visible = false; m.matrixAutoUpdate = true;
+          m.position.copy(f.position); m.quaternion.copy(f.quaternion); m.scale.copy(f.scale); f.parent.add(m); m.bind(f.skeleton, f.bindMatrix); R.meshes.push(m);
+        }
+      }
+      function apply(root) {
+        let R = RIG.get(root); if (!R) RIG.set(root, R = { cand: null, age: 0, sig: null, meshes: [], hide: [], act: [] });
+        if (!R.cand || ++R.age > 90) { R.age = 0; R.cand = []; root.traverse(o => { if (o.isSkinnedMesh && !o.userData.lite) R.cand.push(o); }); }
+        const vis = [];
+        for (const o of R.cand) {
+          const mt = o.material; if (!o.visible || !mt || Array.isArray(mt) || o.userData.outlineOf || mt.visible === false || mt.name === 'Outline' || mt.transparent || !o.geometry.index || !o.geometry.attributes.skinIndex) continue;
+          let ok = true; for (let q = o.parent; q && q !== root; q = q.parent) if (!q.visible) { ok = false; break; }
+          if (ok) vis.push(o);
+        }
+        const sg = new Float64Array(vis.length * 4); vis.forEach((o, i) => { const c = o.material.color; sg[i * 4] = o.id; sg[i * 4 + 1] = c.r; sg[i * 4 + 2] = c.g; sg[i * 4 + 3] = c.b; });
+        let same = !!R.sig && R.sig.length === sg.length; if (same) for (let i = 0; i < sg.length; i++) if (sg[i] !== R.sig[i]) { same = false; break; }
+        if (!same) { build(R, vis); R.sig = sg; }
+        R.act = []; for (const o of R.hide) if (o.visible) { o.visible = false; R.act.push(o); }
+        for (const m of R.meshes) m.visible = true;
+      }
+      function restore(root) { const R = RIG.get(root); if (!R) return; for (const o of R.act) o.visible = true; R.act = []; for (const m of R.meshes) m.visible = false; }
+      function clear() { for (const R of RIG.values()) { for (const o of R.act) o.visible = true; dispose(R); } RIG.clear(); }
+      return { apply, restore, clear };
+    })();
+    S.lite = true;
     S.frame = (dt, force) => {
       if ((paused || window.__skiFreeze) && !force) return;
       const W = innerWidth, H = innerHeight, hw = Math.floor(W / 2), R = S.rig;
@@ -8619,8 +8693,10 @@
           step(dt); pasoApply(); twTick(); freezeTick(performance.now());   // igual que el bucle normal (freezeTick despierta los objetos congelados que se mueven)
           tagOf[0].visible = i !== 0; tagOf[1].visible = i !== 1;   // en cada mitad solo se ve la etiqueta del rival
           const x = i === 0 ? 0 : hw; renderer.setViewport(x, 0, hw, H); renderer.setScissor(x, 0, hw, H);
+          const lr = S.lite && R ? [R.orig, R.root] : null;
+          if (lr) try { lr.forEach(LITE.apply); } catch (e) { console.error('esquiador ligero', e); S.lite = false; lr.forEach(LITE.restore); LITE.clear(); }
           const undo = rivalCull(i === 1 ? base.skier : C[1] && C[1].skier);
-          try { renderer.render(scene, camera); } finally { for (const f of undo) f(); }
+          try { renderer.render(scene, camera); } finally { for (const f of undo) f(); if (lr) lr.forEach(LITE.restore); }
           S.hud[i] = { kmh: Math.round(P.v * 3.6), time: t + RUN.pen, passed: RUN.passed, score, prog: Math.min(1, Math.max(0, -P.z / LENGTH)) };
         } finally { if (i === 1) { C[1] = grab(); put(base); } }
       }
