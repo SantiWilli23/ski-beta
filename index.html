@@ -48,6 +48,8 @@
   /* tiempo (arriba al centro, discreto) */
   #sTime { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); text-align: center; }
   #vTime { font: 700 24px/1 var(--num); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+  #vDelta { display: block; margin-top: 3px; font: 700 13px/1 var(--num); letter-spacing: .06em; font-variant-numeric: tabular-nums; }
+  #vDelta.up { color: #7dffa0; } #vDelta.dn { color: #ff8f7f; }
   #vBest { display: block; margin-top: 3px; font: 600 11px/1 var(--num); letter-spacing: .1em; color: rgba(225,240,255,.85); }
 
   /* metros a meta y puntos (arriba a la derecha) */
@@ -731,7 +733,7 @@
     </svg>
   </div>
   <div id="poseTxt"></div>
-  <div id="sTime"><b id="vTime">0:00.00</b><span id="vBest"></span><span id="vPen"></span></div>
+  <div id="sTime"><b id="vTime">0:00.00</b><span id="vBest"></span><span id="vDelta"></span><span id="vPen"></span></div>
   <div id="sGates"><span id="vGatesR">0</span><small>PUERTAS</small></div>
   <div id="sDist"><span id="vDist">0</span><small>m</small></div>
   <div id="sAlt"></div>
@@ -6735,7 +6737,7 @@
   function setAltDim(on) { if (on !== _altDim) { _altDim = on; $('sAlt').style.opacity = on ? 0.35 : 1; } }
   const setPlaying = on => document.body.classList.toggle('playing', on);
   function showMenu() {
-    state = 'ready'; $('count').textContent = ''; setPlaying(false);
+    state = 'ready'; $('count').textContent = ''; setPlaying(false); GH.hide();
     $('mTitle').textContent = 'Ski Beta'; $('mBtn').textContent = 'Empezar';
     $('mText').innerHTML = VN_HASH ? '<kbd>Espacio</kbd> empezar · <kbd>1</kbd> <kbd>2</kbd> dificultad · <kbd>R</kbd> reiniciar · <kbd>M</kbd> menú · <kbd>Esc</kbd> pausa' : '<kbd>Espacio</kbd> empezar · <kbd>1</kbd> <kbd>2</kbd> dificultad · <kbd>M</kbd> mapa · <kbd>Esc</kbd> pausa · <kbd>G</kbd> andarivel';
     $('results').classList.add('hide'); $('msg').classList.remove('hide'); domMenuUI(); try { tabGo('menu', TABS.menu); } catch (e) {}
@@ -6743,7 +6745,7 @@
   // HUD
   const GAUGE = 249.8, KMH_MAX = 110, gFill = $('gFill'), vSpeedEl = $('vSpeed');
   gFill.style.strokeDasharray = GAUGE; gFill.style.strokeDashoffset = GAUGE;
-  let hudV = 0, hudKmh = -1, hudScore = -1, hudGate = -1, hudPose = '', poseT = 0;
+  let hudGhT = 0, hudV = 0, hudKmh = -1, hudScore = -1, hudGate = -1, hudPose = '', poseT = 0;
   const fmtTime = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, '0')}`;
   // marcas de las puertas en la línea de progreso (se apagan las falladas)
   const gateTicks = GATES.map(g => { const k = document.createElement('i'); k.className = 'gt ' + (g.red ? 'r' : 'b'); k.style.left = (g.d / LENGTH * 100) + '%'; $('prog').appendChild(k); return k; });
@@ -6754,6 +6756,58 @@
   const showBest = () => { $('vBest').textContent = best ? 'MEJOR ' + fmtTime(best.time) : '';
     if ($('mBest')) $('mBest').textContent = !VN_HASH ? 'MODO LIBRE · ' + (DIFF === 'real' ? 'EXPERTA' : 'NORMAL') : best ? 'TU MEJOR TIEMPO · ' + fmtTime(best.time) + (DIFF === 'real' ? ' · EXPERTA' : ' · NORMAL') : 'SIN TIEMPO TODAVÍA · ' + (DIFF === 'real' ? 'EXPERTA' : 'NORMAL'); domProgUI(); };
   loadBest(); showBest();
+
+  // ---------- fantasma: tu mejor intento de cada pista, grabado a 10 muestras/s (t·100, x·10, z·10, h·1000, f·1000) ----------
+  const GH = (() => {
+    const grp = new THREE.Group(); grp.visible = false;
+    const mat = new THREE.MeshBasicMaterial({ color: 0x66d4ff, transparent: true, opacity: 0.42, depthWrite: false });
+    const part = (g, x, y, z) => { const m = new THREE.Mesh(g, mat); m.position.set(x, y, z); m.renderOrder = 4; grp.add(m); return m; };
+    part(new THREE.CylinderGeometry(0.2, 0.25, 0.8, 8), 0, 0.95, 0).rotation.x = -0.3;
+    part(new THREE.SphereGeometry(0.17, 10, 8), 0, 1.55, -0.14);
+    part(new THREE.BoxGeometry(0.2, 0.09, 0.14), 0, 1.56, -0.3);
+    part(new THREE.BoxGeometry(0.09, 0.03, 1.7), -0.15, 0.04, 0); part(new THREE.BoxGeometry(0.09, 0.03, 1.7), 0.15, 0.04, 0);
+    scene.add(grp);
+    let rec = [], lastT = -1, pb = null, pbKey = null;
+    const api = {
+      on: (() => { try { return localStorage.getItem('skiGhost') !== '0'; } catch (e) { return true; } })(),
+      get has() { return !!pb; },
+      get len() { return pb ? pb[pb.length - 5] / 100 : 0; },
+      setOn(v) { api.on = !!v; try { localStorage.setItem('skiGhost', v ? '1' : '0'); } catch (e) {} if (!v) grp.visible = false; },
+      startRec() { rec = []; lastT = -1; },
+      push(el, x, z, h, f) { if (lastT >= 0 && el - lastT < 0.095) return; lastT = el; rec.push(Math.round(el * 100), Math.round(x * 10), Math.round(z * 10), Math.round(h * 1000), Math.round(f * 1000)); },
+      load(key) {
+        if (pbKey === key) return pb; pbKey = key; pb = null;
+        try { const a = JSON.parse(localStorage.getItem('skiGh1_' + key) || 'null'); if (Array.isArray(a) && a.length >= 10 && a.length % 5 === 0 && a.every(Number.isFinite)) pb = a; } catch (e) {}
+        return pb;
+      },
+      save(key) { if (rec.length < 10) return; try { localStorage.setItem('skiGh1_' + key, JSON.stringify(rec)); } catch (e) {} pbKey = key; pb = rec.slice(); },
+      hide() { grp.visible = false; },
+      show(el, yFn) {
+        if (!api.on || !pb) { grp.visible = false; return; }
+        const n = pb.length / 5, t = el * 100;
+        if (t > pb[(n - 1) * 5] + 400) { grp.visible = false; return; }
+        let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pb[m * 5] <= t) lo = m; else hi = m; }
+        const a = lo * 5, b = Math.min(n - 1, lo + 1) * 5, dt_ = pb[b] - pb[a], k = dt_ > 0 ? clamp((t - pb[a]) / dt_, 0, 1) : 0;
+        const x = (pb[a + 1] + (pb[b + 1] - pb[a + 1]) * k) / 10, z = (pb[a + 2] + (pb[b + 2] - pb[a + 2]) * k) / 10;
+        const h0 = pb[a + 3] / 1000, h1 = pb[b + 3] / 1000, h = h0 + wrapA(h1 - h0) * k;
+        grp.position.set(x, yFn(x, z) + 0.05, z); grp.rotation.y = -h; grp.visible = true;
+      },
+      atF(f) {   // segundo en que el fantasma llegó a ese avance (0..1); null si no llegó
+        if (!pb) return null; const n = pb.length / 5, q = f * 1000;
+        if (q > pb[(n - 1) * 5 + 4]) return null;
+        let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pb[m * 5 + 4] <= q) lo = m; else hi = m; }
+        const a = lo * 5, b = hi * 5, df = pb[b + 4] - pb[a + 4], k = df > 0 ? clamp((q - pb[a + 4]) / df, 0, 1) : 0;
+        return (pb[a] + (pb[b] - pb[a]) * k) / 100;
+      }
+    };
+    return api;
+  })();
+  document.addEventListener('keydown', e => {
+    if (e.code !== 'KeyH' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '')) return;
+    GH.setOn(!GH.on); const m = 'Fantasma ' + (GH.on ? 'activado' : 'desactivado') + ' (H)';
+    try { if (DOM.on) domHint(m, 3); else showHint(m, 3); } catch (_) {}
+  });
+  const fmtDelta = d => (d < 0 ? '−' : '+') + Math.abs(d).toFixed(2) + ' s';
 
   function flash(text) { const f = $('flash'); f.textContent = text; f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); }
   function whiteout() { const w = $('whiteout'); w.classList.remove('on'); void w.offsetWidth; w.classList.add('on'); }
@@ -6781,7 +6835,7 @@
     turnsDone = 0; turnHeld = 0; firstHint = false; tuckVis = 0; leanHints = 0; missX.sp.visible = false; missX.t = 0; missX.pre = -1; $('vTime').classList.remove('pen');
     GATES.forEach((g, i) => { g.result = null; g.poles.forEach(p => { p.flex = 0; }); gateTicks[i].classList.remove('miss'); });
     flipG.rotation.set(0, 0, 0); flipG.position.y = 0.85;
-    t = 0; hintT = 0; shakeT = 0; trailAcc = 0; sprayAcc = 0; startT = 0; finishT = 0; clearTrail();
+    GH.startRec(); GH.load(bestKey()); $('vDelta').textContent = ''; t = 0; hintT = 0; shakeT = 0; trailAcc = 0; sprayAcc = 0; startT = 0; finishT = 0; clearTrail();
     tags.forEach(g => g.el.remove()); tags.length = 0; $('deltas').innerHTML = '';
     $('flash').classList.remove('on'); $('whiteout').classList.remove('on');
     hudScore = -1; hudGate = -1; cam.push = 0; cam.focus = 0; cam.roll = 0; cam.yaw = 0; snapCam = true;
@@ -6860,7 +6914,8 @@
     const total = t + RUN.pen, prev = best;
     const res = { score, time: total, gates: RUN.passed, vmax: Math.round(RUN.vmax * 3.6) };
     const record = !best || total < best.time;
-    if (record) { best = res; try { localStorage.setItem(bestKey(), JSON.stringify(res)); } catch (e) {} showBest(); }
+    GH.push(t + 0.2, P.x, P.z, P.h, 1);
+    if (record) { GH.save(bestKey()); best = res; try { localStorage.setItem(bestKey(), JSON.stringify(res)); } catch (e) {} showBest(); }
     $('rTitle').textContent = record ? '¡Récord!' : '¡Meta!';
     $('rRec').textContent = (DIFF === 'real' ? 'Dificultad experta' : 'Dificultad normal') + (record && prev ? ' · nuevo mejor tiempo' : '');
     $('rTime').textContent = fmtTime(total);
@@ -7131,7 +7186,7 @@
       }
 
       if (playing) {
-        t += dt;
+        t += dt; GH.push(t, P.x, P.z, P.h, clamp(-P.z / LENGTH, 0, 1));
         RUN.vmax = Math.max(RUN.vmax, P.v);
         // ---------- choques: tronco o roca ----------
         let hitC = null, hd = 0;
@@ -7410,6 +7465,10 @@
     gFill.style.strokeDashoffset = GAUGE * (1 - Math.min(1, hudV / KMH_MAX));
     $('vTick').classList.toggle('on', playing && P.v * 3.6 > 50 && FALL.dur <= 0);
     $('vTime').textContent = fmtTime(t + RUN.pen);
+    if (state === 'count' || state === 'playing' || state === 'finished') {
+      GH.show(state === 'count' ? 0 : t, bank);
+      if (playing && GH.has && GH.on && (hudGhT = (hudGhT || 0) + dt) > 0.15) { hudGhT = 0; const g = GH.atF(clamp(-P.z / LENGTH, 0, 1)), e = $('vDelta'); if (g != null && t > 1) { const d = t - g; e.textContent = 'FANTASMA ' + fmtDelta(d); e.className = d < 0 ? 'up' : 'dn'; } else e.textContent = ''; }
+    } else GH.hide();
     $('vTime').classList.toggle('pen', RUN.pen > 0 && playing);
     $('vDist').textContent = Math.max(0, Math.round(LENGTH + P.z));
     { const a = vnAlt(P.z); if (a !== hudAlt) { hudAlt = a; $('sAlt').textContent = a.toLocaleString('es-CL') + ' m s. n. m.'; } }
@@ -7912,9 +7971,13 @@
         const r = domRec(), fm = n => n.toLocaleString('es-CL'), tr = Math.max(r.trick, (DOM.p && DOM.p.trickScore) || 0);
         h = rc('Pistas completadas', (DOM.done ? DOM.done.size : 0) + '<small>/ ' + domImpNames().length + '</small>') + rc('Andariveles', (DOM.cp ? DOM.cp.size : 0) + '<small>/ ' + DOM.lifts.length + '</small>')
           + rc('Puntos en trucos', fm(tr)) + rc('Salto más largo', r.jump + '<small>m</small>') + rc('Velocidad máxima', r.vmax + '<small>km/h</small>', 1);
+        const rt = Object.values(runTimes()).filter(o => o && typeof o.t === 'number').sort((a, b) => a.n.localeCompare(b.n, 'es'));
+        h += '<div class="sNote" style="margin:10px 0 4px">Mejores tiempos por pista (se cronometra de principio a fin sin salirte de la pista)</div>' + (rt.length ? rt.map(o => rc(o.n, fmtTime(o.t) + '<small>' + o.c + (o.c === 1 ? ' vez' : ' veces') + '</small>')).join('') : '<p class="sNote">Todavía no hay tiempos: baja una pista entera desde su inicio.</p>');
       } else h = rc('Mejor tiempo · ' + (DIFF === 'real' ? 'Experta' : 'Normal'), best ? fmtTime(best.time) : '—', 1);
     } catch (e) { h = ''; }
-    el.innerHTML = h || '<p class="sNote">Todavía no hay récords. Baja una pista y vuelve.</p>';
+    h += '<button id="ghTog" class="linkBtn" style="margin-top:10px">Fantasma: ' + (GH.on ? 'activado' : 'desactivado') + ' (H)</button>';
+    el.innerHTML = h;
+    const gb = $('ghTog'); if (gb) gb.onclick = () => { GH.setOn(!GH.on); fillRec(); };
   }
   // equipo → esquís: largo (cambia el giro, la velocidad punta y la flotación en polvo) y diseño
   function gearFx() {
@@ -9662,18 +9725,59 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     domHint(`Pista completada · ${DOM.done.size}/${domImpNames().length} · ${ru.n}`, 6); domSave();
   }
   // una pista cuenta cuando pasas por su primer 15 % y luego por su último 15 % yendo por ella (sin teletransporte ni "volver a la base" entre medias)
+  // tiempos por pista (skiRunT: clave → {n nombre, t mejor tiempo, c veces completada}); el fantasma de cada una va aparte (skiGh1_clave)
+  const runTimes = () => { try { const o = JSON.parse(localStorage.getItem('skiRunT') || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } };
+  const runKey = ru => { if (!ru.cum) { const c = new Float32Array(ru.N + 1); for (let i = 1; i <= ru.N; i++) c[i] = c[i - 1] + Math.hypot(ru.xs[i] - ru.xs[i - 1], ru.zs[i] - ru.zs[i - 1]); ru.cum = c; } return ru.n + '|' + Math.round(ru.cum[ru.N] / 10) * 10; };
+  function runHud(txt, cls) {
+    let e = $('runT');
+    if (!e) { e = document.createElement('div'); e.id = 'runT'; e.style.cssText = 'position:fixed;left:50%;top:84px;transform:translateX(-50%);z-index:6;pointer-events:none;text-align:center;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.75);font:700 22px/1.15 Barlow Condensed,Arial,sans-serif;letter-spacing:.04em;font-variant-numeric:tabular-nums;display:none'; document.body.appendChild(e); }
+    if (e._h === txt) return; e._h = txt; e.innerHTML = txt || ''; e.style.display = txt ? 'block' : 'none';
+  }
+  function domRunFinish(ru, T, el) {
+    T.tm = false; T.fin = true; T.res = true;
+    const key = T.key, all = runTimes(), prev = all[key], rec = !prev || el < prev.t;
+    all[key] = { n: ru.n, t: rec ? +el.toFixed(2) : prev.t, c: ((prev && prev.c) || 0) + 1 };
+    try { localStorage.setItem('skiRunT', JSON.stringify(all)); } catch (e) {}
+    if (rec) GH.save(key);
+    DOM.runRes = { until: DOM.rc + 8, html: `<span style="font-size:15px;letter-spacing:.12em;opacity:.85">META · ${ru.n.toUpperCase()}</span><br><b style="font-size:34px">${fmtTime(el)}</b><br><span style="font-size:16px;color:${rec ? '#7dffa0' : '#ffd27d'}">${rec ? (prev ? '¡NUEVO RÉCORD! ' + fmtDelta(el - prev.t) : '¡PRIMER TIEMPO!') : 'Tu récord: ' + fmtTime(prev.t) + ' (' + fmtDelta(el - prev.t) + ')'}</span>` };
+    SND.ui('cp'); domSave();
+  }
   function domTrack(dt, p, nr) {
-    DOM.trkT = (DOM.trkT || 0) - dt; if (DOM.trkT > 0) return; DOM.trkT = 0.2;
+    DOM.trkT = (DOM.trkT || 0) - dt; if (DOM.trkT > 0) return; const per = DOM.trkT = (DOM.trk && DOM.trk.tm) ? 0.1 : 0.2;
     const ru = nr && nr.on && nr.run && !nr.run.minor && !nr.run.free && nr.run.n && !nr.run.conn && nr.run.d !== 'connection' && nr.run.N > 20 ? nr.run : null;
     let T = DOM.trk;
-    if (!ru) { if (T && (T.off += 0.2) > 8) DOM.trk = null; return; }
-    if (!T || T.run !== ru) T = DOM.trk = { run: ru, a: false, off: 0 };
+    if (!ru) { if (T && ((T.off += per) > 8 || (T.tm && T.off > 3))) { if (T.off > 8) DOM.trk = null; else { T.tm = false; T.arm = false; } } return; }
+    if (!T || T.run !== ru) { T = DOM.trk = { run: ru, a: false, off: 0, arm: false, tm: false, fin: false, key: runKey(ru) }; GH.load(T.key); }
     T.off = 0;
-    if (!ru.cum) { const c = new Float32Array(ru.N + 1); for (let i = 1; i <= ru.N; i++) c[i] = c[i - 1] + Math.hypot(ru.xs[i] - ru.xs[i - 1], ru.zs[i] - ru.zs[i - 1]); ru.cum = c; }
     let bi = 0, bd = 1e18; for (let i = 0; i <= ru.N; i += 2) { const d = (ru.xs[i] - p.x) * (ru.xs[i] - p.x) + (ru.zs[i] - p.z) * (ru.zs[i] - p.z); if (d < bd) { bd = d; bi = i; } }
-    const f = ru.cum[bi] / (ru.cum[ru.N] || 1);
+    const f = ru.cum[bi] / (ru.cum[ru.N] || 1), el = DOM.rc - (T.t0 || 0);
     if (f <= 0.15) T.a = true;
+    // cronómetro: arranca al salir del primer 8 % (desde el último instante dentro de esa zona), termina al llegar al 97 %; irse de la pista, volver atrás o teletransportarse lo cancela
+    if (f < 0.08) { if (T.tm) { T.tm = false; } T.arm = true; T.fin = false; T.t0 = DOM.rc; T.lf = f; if (DOM.runRes) DOM.runRes = null; }
+    else if (T.arm && !T.tm && !T.fin) { T.tm = true; T.lf = f; GH.startRec(); GH.push(DOM.rc - T.t0, p.x, p.z, p.h, f); }
+    else if (T.tm) {
+      if (f < T.lf - 0.12 || f > T.lf + 0.3) { T.tm = false; T.arm = false; }
+      else {
+        T.lf = Math.max(T.lf, f); T.f = f; GH.push(el, p.x, p.z, p.h, f);
+        if (f >= 0.97) { GH.push(el + 0.1, p.x, p.z, p.h, 1); domRunFinish(ru, T, el); }
+      }
+    }
+    T.f = f;
     if (T.a && f >= 0.85 && !(DOM.done && DOM.done.has(ru.n))) domRunDone(ru);
+  }
+  // cada cuadro: fantasma y cartel del cronómetro
+  function domGhostFrame() {
+    const T = DOM.trk, rr = DOM.runRes;
+    if (rr && DOM.rc > rr.until) DOM.runRes = null;
+    if (!T || !(T.tm || T.arm) || T.fin) GH.hide(); else GH.show(T.tm ? DOM.rc - T.t0 : 0, dH);
+    DOM.ghT = (DOM.ghT || 0) - 1; if (DOM.ghT > 0) return; DOM.ghT = 6;
+    if (DOM.runRes && DOM.runRes.html) { runHud(DOM.runRes.html); return; }
+    if (!T || T.fin || !(T.tm || T.arm)) { runHud(''); return; }
+    const pbT = runTimes()[T.key], bestTxt = pbT ? 'MEJOR ' + fmtTime(pbT.t) : 'SIN TIEMPO TODAVÍA';
+    if (!T.tm) { runHud(`<span style="font-size:14px;letter-spacing:.1em;opacity:.9">${T.run.n.toUpperCase()} · CRONÓMETRO LISTO<br>${bestTxt}${GH.has && GH.on ? ' · FANTASMA' : ''}</span>`); return; }
+    const el = DOM.rc - T.t0; let d = '';
+    if (GH.has && GH.on) { const g = GH.atF(T.f || 0); if (g != null && el > 1) { const dd = el - g; d = `<br><span style="font-size:16px;color:${dd < 0 ? '#7dffa0' : '#ff8f7f'}">${fmtDelta(dd)}</span>`; } }
+    runHud(`<b style="font-size:30px">${fmtTime(el)}</b><br><span style="font-size:13px;letter-spacing:.1em;opacity:.85">${bestTxt}</span>${d}`);
   }
   // "Siguiente reto": la pista importante sin completar cuyo inicio queda más cerca
   function domNextTxt(p) {
@@ -10392,7 +10496,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   }
   const DRAGK = { novice: 13, easy: 11, connection: 10, intermediate: 10, advanced: 7.5, expert: 7, freeride: 8.5 };   // 2026-12-11: antes 36/28/28/29/17/17/22 (punta ~47 km/h); ahora en roja agachado ~85 km/h y se pierde mucho menos al ir plano
   function domainStep(dt) {
-    dt = Math.min(dt, 0.05);
+    dt = Math.min(dt, 0.05); DOM.rc = (DOM.rc || 0) + dt;
     const time = performance.now() / 1000, K = c => !!keys[c], p = DOM.p;
     if (DOM.hitStop > 0) { DOM.hitStop -= dt; if (!(p && p.jumpReq > 0)) dt *= 0.08; }   /* pausa breve en los impactos (hit-stop) */
     if (p) { if (p.jumpBuf > 0) p.jumpBuf -= dt; if (p.squash > 0) p.squash = Math.max(0, p.squash - dt * 3.2); if (p.popT > 0) p.popT -= dt; }
@@ -10405,7 +10509,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     else { DOM.rT = 0; DOM.rDone = false; }
     DOM.saveT = (DOM.saveT || 0) + dt; if (DOM.saveT > 15 && p && !p.air && p.fallT <= 0 && !DOM.ride) { DOM.saveT = 0; domSave(); }
     if (DOM.sfxEl && (DOM.ride || DOM.big)) { DOM.sfxEl.style.opacity = 0; setVig('0'); }
-    if (DOM.ride) { domRide(dt, time); return; }
+    if (DOM.ride) { GH.hide(); runHud(''); domRide(dt, time); return; }
     if (DOM.big || DOM.shop) return;
     if (DOM.shopDoor && !DOM.ride && Math.hypot(p.x - DOM.shopDoor.x, p.z - DOM.shopDoor.z) < 8) domHint('Pulsa F para entrar al taller de esquís (cambiar esquiador, largo y diseño de esquís)', 0.3);
     const app = (cur, tg, rate) => cur + Math.max(-rate * dt, Math.min(rate * dt, tg - cur));
@@ -10419,7 +10523,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       else if (!T_.j && DOM.tipT > 55 && p.v > 10 && domHintT <= 0) { T_.j = 1; domHint('Espacio: saltar (mantén para más altura) · en el aire A/D giran y ↑/↓ dan mortal', 8); } }
     // ---- tipo de nieve bajo los esquís
     const kk0 = kickAt(p.x, p.z), kc = dCell(p.x, p.z), nr = domNearRun(p.x, p.z), inPark = (DOM.park && Math.hypot(p.x - DOM.park.x, p.z - DOM.park.z) < DOM.park.r) || !!(nr && nr.on && nr.run && nr.run.n === 'Snow Park'), DB = PH.dbg, onP = DB.surf ? DB.surf === 'groomed' : (nr && nr.on && (!SNOWP.ok || dSdf(p.x, p.z) < 0.4 || !nr.run.main)) || inPark || kk0 > 0.04, sf = DB.surf ? { kind: DB.surf, depth: DB.depth || 0 } : domSurface(p, onP, kc), pw = sf.kind === 'powder' ? sf.depth : 0; p.surf = sf.kind;
-    domTrack(dt, p, nr);
+    domTrack(dt, p, nr); domGhostFrame();
     const steer = ctl ? (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0) : 0, steerSki = ctl ? (K('ArrowRight') ? 1 : 0) - (K('ArrowLeft') ? 1 : 0) : 0;
     p.wedge = app(p.wedge, ctl && DIFF !== 'real' && (K('KeyE') || K('KeyC')) ? 1 : 0, 8); p.skid = app(p.skid, ctl && K('KeyS') ? 1 : 0, 5); p.tuck = app(p.tuck, (ctl || air) && K('KeyW') ? 1 : 0, 3);
     p.lean = app(p.lean, steer, steer ? (sf.kind === 'groomed' ? 3.6 : sf.kind === 'powder' ? 2.1 : 2.7) : 4.5); p.pivot = app(p.pivot, steerSki, steerSki ? 3 : 7);
