@@ -52,3 +52,22 @@ Qué se hizo:
 - Pantalla dividida: el parche de nieve aplastable (que ya no se actualiza ahí) se oculta; el rival fuera de la imagen no se dibuja y a más de 20 m se omiten sus detalles diminutos (`rivalCull`).
 
 Lo que queda: el esquiador hiperrealista son ~30 llamadas por esquiador (23 piezas PBR con color y acabado propios que el código cambia en vivo: ropero, tono de piel), o sea ~60 por vista en dividida. No se pueden fundir sin perder esas personalizaciones; el siguiente paso sería un material único con color por vértice o textura de atlas para las piezas chicas. También quedan sillas cercanas (~17 por vista), torres cercanas (~8) y rocas del bosque (~15).
+
+## Tanda 3 (2026-12-11): solo pantalla dividida
+
+Mismo banco (Chromium + SwiftShader, pista Sol, salida, las dos vistas por cuadro, `renderer.info.render.calls`). Todo vive dentro del módulo SPLIT y se deshace al salir: el modo de 1 jugador no cambia (249 llamadas antes y después).
+
+| Dividida | Antes (tanda 2) | Después | Cambio | Triángulos |
+|---|---|---|---|---|
+| Hiperrealista | 386 | 162 | -58 % | 2,48 M → 2,03 M |
+| Estilizado | 292 | 146 | -50 % | 1,64 M → 1,63 M |
+
+En una partida simulada de 1500 cuadros (los dos jugadores corriendo) el hiperrealista osciló entre 77 y 175 llamadas.
+
+Qué se hizo (`LITE` e `ICULL` en el módulo SPLIT, antes de `S.frame`):
+- **Esquiador ligero (`LITE`)**: cada esquiador costaba ~33 llamadas por vista (66 por vista con el rival). Justo antes de dibujar, las piezas visibles que comparten esqueleto se funden en UNA malla con el color ya mezclado en los vértices (color del material x color de vértice x color medio de la textura; en el estilizado, un material toon con la misma rampa). Se ocultan las piezas originales, se dibuja, y se restauran: el código del juego nunca ve el cambio. Se omiten costuras, cremalleras, correas, hebillas, ojos y ventilas (a esta distancia no se ven; baja también los triángulos). La lente de las gafas y los logos (transparentes) siguen como piezas aparte. Se vuelve a fundir solo si cambia el traje, el estilo, la visibilidad de una pieza o un color (ropero, tono de piel, diseño de esquís).
+- **Instancias fuera de vista (`ICULL`)**: las mallas instanciadas (bosque, torres, sillas, puertas, rocas) se dibujaban en las dos vistas aunque todas sus instancias quedaran detrás de la cámara. Se guarda el centro y radio de cada instancia (solo se rehace si cambian las matrices) y, si ninguna toca la vista, no se dibuja.
+- **Alcance de dibujo**: en dividida, lo que queda a más de 420 m de la cámara (edificios y torres del fondo, de ~20 píxeles) no se dibuja. Es lo único visible: aparece al acercarse.
+
+Pérdidas visibles solo en dividida: la ropa pierde el relieve de tela y el brillo del casco/botas (un solo material), las gafas siguen con lente y marco pero sin cremalleras ni costuras, y el fondo lejano aparece a 420 m.
+Interruptores para comparar en consola: `__split.lite = false`, `__split.icull = false`.
