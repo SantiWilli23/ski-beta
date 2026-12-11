@@ -38,3 +38,8 @@ No se puede probar sin sentirlo: la sensación de velocidad en pantalla, el tact
 - Tras 3 s de giro (km/h final): Normal A 54→44 (antes 32), 79→51 (38), 108→56 (43); A+← (derrape) 54→36, 90→45; solo ← 54→39. Experta paralelo con cuerpo 54→44 (32), 101→51 (40); sin cuerpo (derrape) 54→35, igual que antes. Cuña 79→36 y S 79→17 sin cambios.
 ## 2026-12-11 (3): saltos menos flotantes
 - `AIR_SLOW` 0,55 solo al subir y en la cima; al caer el tiempo sube hacia `AIR_FALL` 0,92 y la gravedad bajando es `GDOWN` 1,3x. Aire real a 18 m/s, vy 6: 1,8 s → 1,23 s; altura 2,33 → 2,07 m. Giros y mortales siguen aterrizando limpios.
+
+## 2026-12-11: caídas reales y vuelta al último punto seguro
+- Borde enganchado (`PH.EDGE_*`, `LVS[].fl` = 0,6 / 1 / 1,25 / 1,6 por nivel): giro brusco a >50 km/h sin canteo, cambio de lado de golpe, hielo y derrape a fondo a alta velocidad suman riesgo `p.edgeR`; sostenido ~0,35 s tira (`fallWhy 'edge'`, voltereta/cartwheel según velocidad).
+- Simulación (pendiente .3, 8 s): Normal A a fondo 100 km/h cae a 0,8 s (Normal), 0,7 (Rápido), 0,5 (Extremo), no cae en Tranquilo; 70 km/h solo Rápido/Extremo; A+S a 90 y zigzag a 90 caen en Rápido/Extremo; ← flechas, recto y pulsos sueltos a 70 no caen.
+- Vuelta: se guarda un punto cada 0,5 s (`DOM.sring`); al caer se fija `DOM.safePt` (último punto en pista ≥2 s antes); T vuelve ahí (4 m/s, cronómetro sigue) durante 30 s; si no, T hace lo de antes (pista más cercana). Levantarse con W/A/D/↑ dura 2,1 s en vez de 2,8.

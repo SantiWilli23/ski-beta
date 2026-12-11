@@ -12401,6 +12401,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     SKID_B: 6, SKID_FAST: 0.5,   // S: freno (m/s²); a alta velocidad frena hasta un 50 % menos
     WEDGE_B: 1.3, WEDGE_BV: 0.13,   // cuña: freno = WEDGE_B + WEDGE_BV * v (en pendiente empinada acelera más de lo que frena)
     WEDGE_TURN: 0.25,        // frenado extra de la cuña al girar: * |giro| * v (no necesita cuerpo)
+    EDGE_V0: 14, EDGE_V1: 22, EDGE_R0: 0.3, EDGE_T: 0.35,   // borde enganchado: desde 54 km/h, a 86 km/h a tope; r > EDGE_R0 sostenido tira (~1 s)
     ROCK_FALL_V: 8,          // m/s: bajo esto (29 km/h) chocar con una roca no te tira
     WEDGE_ANG: 0.18,         // ángulo visual/geométrico de cada esquí en la cuña de Normal (rad)
     OFF_TURN: 0.45,          // fuera de pista: el giro vale este factor (los caminos "connection" NO son fuera de pista)
@@ -12443,8 +12444,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   // ---------- NIVEL DE PISTA (2026-12-11): la dificultad escala sobre la física afinada, no la cambia ----------
   // k = multiplicador de velocidad punta (la gravedad de bajada se multiplica por k², el arrastre queda igual: v_punta ∝ k); ice = fracción de las placas de hielo activas.
   // Las placas están en las pistas principales (no en el snowpark ni en los saltos): agarre lateral -55 %, frenos -60 % y fricción -70 % dentro de la placa.
-  const LVS = [{ n: 'Tranquilo', s: 'Velocidad punta -15 %, sin hielo', k: 0.85, ice: 0 }, { n: 'Normal', s: 'La física de siempre', k: 1, ice: 0 },
-    { n: 'Rápido', s: 'Velocidad punta +15 % y placas de hielo', k: 1.15, ice: 0.5 }, { n: 'Extremo', s: 'Velocidad punta +30 % y mucho hielo', k: 1.3, ice: 1 }];
+  const LVS = [{ n: 'Tranquilo', s: 'Velocidad punta -15 %, sin hielo', k: 0.85, ice: 0, fl: 0.6 }, { n: 'Normal', s: 'La física de siempre', k: 1, ice: 0, fl: 1 },
+    { n: 'Rápido', s: 'Velocidad punta +15 % y placas de hielo', k: 1.15, ice: 0.5, fl: 1.25 }, { n: 'Extremo', s: 'Velocidad punta +30 % y mucho hielo', k: 1.3, ice: 1, fl: 1.6 }];
   let LVI = 1, LVG = 1;
   try { const v = localStorage.getItem('skiLvl'); if (v != null && +v >= 0 && +v <= 3) { LVI = +v | 0; LVG = LVS[LVI].k * LVS[LVI].k; } } catch (e) {}
   const ICE = { list: [], grid: new Map(), mesh: null, built: false, hint: 0 };
@@ -12498,6 +12499,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   // ---------- RESCATE (2026-12-11): tecla T = la patrulla te deja en la pista principal más cercana (mirando cuesta abajo) ----------
   function domRescue() {
     const p = DOM.p; if (!p || !DOM.runs || DOM.ride || DOM.big || DOM.shop || DOM.rescT > DOM.rc - 1.5) return; DOM.rescT = DOM.rc;
+    const sp = DOM.safePt;
+    if (sp && DOM.rc - sp.at < 30 && Math.hypot(sp.x - p.x, sp.z - p.z) > 1.5) {
+      Object.assign(p, { x: sp.x, z: sp.z, h: sp.h, v: 4, lean: 0, pivot: 0, wedge: 0, skid: 0, tuck: 0, fallT: 0, cam: null, air: false, vy: 0, yy: dH(sp.x, sp.z), spin: 0, jumpReq: 0, airT: 0, cL: 0, cR: 0, effort: 0, edgeT: 0, xpSafe: PH.SAFE });
+      DOM.safePt = null; DOM.sring = []; snapCam = true; SND.ui('tp'); domHint('Vuelves al último punto seguro · sigue cuando quieras', 4); return; }
     let best = null, bd = 1e18, bi = 0;
     for (const ru of DOM.runs) { if (ru.minor || ru.free || ru.conn || ru.d === 'connection' || !ru.n || ru.N < 10) continue;
       for (let i = 0; i <= ru.N; i += 2) { const d = (ru.xs[i] - p.x) * (ru.xs[i] - p.x) + (ru.zs[i] - p.z) * (ru.zs[i] - p.z); if (d < bd) { bd = d; best = ru; bi = i; } } }
@@ -12596,6 +12601,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     // ---- tipo de nieve bajo los esquís
     const kk0 = kickAt(p.x, p.z), kc = dCell(p.x, p.z), nr = domNearRun(p.x, p.z), inPark = (DOM.park && Math.hypot(p.x - DOM.park.x, p.z - DOM.park.z) < DOM.park.r) || !!(nr && nr.on && nr.run && nr.run.n === 'Snow Park'), DB = PH.dbg, onP = DB.surf ? DB.surf === 'groomed' : (nr && nr.on && (!SNOWP.ok || dSdf(p.x, p.z) < 0.4 || !nr.run.main)) || inPark || kk0 > 0.04, sf = DB.surf ? { kind: DB.surf, depth: DB.depth || 0 } : domSurface(p, onP, kc), pw = sf.kind === 'powder' ? sf.depth : 0; p.surf = sf.kind;
     domTrack(dt, p, nr); domGhostFrame(); LGR.tick(dt, p); BUD.tick(dt, p);
+    if (ctl && p.v > 2.5 && (p.edgeT || 0) < 0.05) { const R = DOM.sring || (DOM.sring = []); if (!R.length || DOM.rc - R[R.length - 1].t >= 0.5) { R.push({ x: p.x, z: p.z, h: p.h, t: DOM.rc, on: !!(nr && nr.on) }); if (R.length > 24) R.shift(); } }
+    if (p.fallT > 0.3 && (K('KeyW') || K('Space') || K('KeyA') || K('KeyD') || K('ArrowUp')) && 2.8 - p.fallT > 0.9) p.fallT -= dt * 0.8;   // levantarse más rápido: con cualquier tecla de avance la caída dura ~la mitad
     const steer = ctl ? (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0) : 0, steerSki = ctl ? (K('ArrowRight') ? 1 : 0) - (K('ArrowLeft') ? 1 : 0) : 0;
     p.wedge = app(p.wedge, ctl && DIFF !== 'real' && (K('KeyE') || K('KeyC') || (K('KeyA') && K('KeyD'))) ? 1 : 0, 8); p.skid = app(p.skid, ctl && K('KeyS') ? 1 : 0, 5); p.tuck = app(p.tuck, (ctl || air) && K('KeyW') ? 1 : 0, 3);
     p.lean = app(p.lean, steer, steer ? (sf.kind === 'groomed' ? 3.6 : sf.kind === 'powder' ? 2.1 : 2.7) : 4.5); p.pivot = app(p.pivot, steerSki, steerSki ? 3 : 7);
@@ -12651,6 +12658,16 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (p.unst > 0.02) p.slip = Math.max(p.slip || 0, 0.8 * p.unst);
       a -= slideB * (0.65 + 0.35 * smr(11, 25, p.v));
       a -= p.xd;
+      { // 2026-12-11 BORDE ENGANCHADO: a mucha velocidad un giro brusco sin canteo, un cambio de lado de golpe, el hielo o un derrape a fondo enganchan el canto y te tiran (nivel: fl)
+        const sh = Math.abs(turn), fl = LVS[LVI].fl;
+        p.revK = Math.max(0, (p.revK || 0) - dt * 1.2); if (ctl && sh > 0.6 && p.v > PH.EDGE_V0 && p.tSgn && Math.sign(turn) * p.tSgn < 0) p.revK = Math.max(p.revK, smr(PH.EDGE_V0, PH.EDGE_V1, p.v) * 1.3); if (sh > 0.3) p.tSgn = Math.sign(turn);
+        const sharp = 1.3 * smr(PH.EDGE_V0, PH.EDGE_V1, p.v) * clamp((sh - 0.55) / 0.45, 0, 1) * (1.05 - 0.4 * carve);
+        const r = ctl ? (sharp + p.revK + ice * smr(5, 12, p.v) * clamp((sh - 0.4) / 0.5, 0, 1) * 0.9 + (ice * 0.5 + 0.5) * hock * smr(12, 22, p.v) * 1.1) * fl : 0;
+        p.edgeR = r; p.edgeT = r > PH.EDGE_R0 ? (p.edgeT || 0) + (r - PH.EDGE_R0) * dt : Math.max(0, (p.edgeT || 0) - dt * 0.8);
+        if (r > 0.3) p.slip = Math.max(p.slip || 0, Math.min(1, r));
+        if (r > 0.4 && !xpH.edge) { xpH.edge = 1; domHint('A esta velocidad un giro brusco te puede tirar: suelta o abre la curva', 5); }
+        if (ctl && p.edgeT > PH.EDGE_T) { p.fallT = 2.8; p.fallWhy = 'edge'; p.vPre = p.v; p.v *= 0.7; p.edgeT = 0; p.combo = 0; p.comboT = 0; DOM.trauma = 0.7; SND.buzz(); SND.thud(); domHint('Se te enganchó el canto: te caíste', 4); }
+      }
       let nv = Math.max(0, p.v + a * dt); if (!poling && nv < PH.V_STICK && Math.abs(along) < PH.STATIC_SLOPE) nv = 0; if (p.skid > 0.5 && nv < PH.V_STICK * 2 && GRAV * gm * Math.max(0, along) / Math.sqrt(1 + along * along) < PH.SKID_B * 0.8) nv = 0;   // fricción estática: bajo ~2,5° de pendiente, parado = parado
       p.v = nv; p.poling = poling;
       p.h += om * dt * (1 - 0.6 * p.skid * (1 - hock));
@@ -12762,9 +12779,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     if (p.fallT > 0) {
       if (!p.fs) {   // forma de la caída: según la velocidad que llevabas y la causa (aterrizaje, choque, esquís cruzados)
         const v0 = Math.max(p.vPre || 0, p.v), why = p.fallWhy || '', sdn = Math.sign(p.lean || p.bal || p.turnVis || 0) || (Math.random() < 0.5 ? -1 : 1);
-        const sty = p.fellBy === 'tips' ? (v0 > 15 ? 'tumble' : 'forward') : p.fellBy === 'tails' ? (v0 > 13 ? 'spinback' : 'back')
+        const sty = why === 'edge' ? (v0 > 20 ? 'cartwheel' : v0 > 12 ? 'tumble' : 'side') : p.fellBy === 'tips' ? (v0 > 15 ? 'tumble' : 'forward') : p.fellBy === 'tails' ? (v0 > 13 ? 'spinback' : 'back')
           : why === 'land' ? (v0 > 16 ? 'tumble' : v0 > 8 ? 'forward' : 'back') : why === 'rock' ? (v0 > 16 ? 'tumble' : 'forward')
           : v0 > 22 ? 'cartwheel' : p.wedge > 0.5 && v0 > 6 ? 'split' : v0 > 8 ? 'side' : 'back';
+        { const R = DOM.sring || []; let q = null; for (let i = R.length - 1; i >= 0 && !q; i--) if (R[i].t < DOM.rc - 2 && R[i].on) q = R[i]; for (let i = R.length - 1; i >= 0 && !q; i--) if (R[i].t < DOM.rc - 2) q = R[i]; if (!q && R.length) q = R[0]; DOM.safePt = q ? { x: q.x, z: q.z, h: q.h, at: DOM.rc } : null; if (q) domHint('Caíste · T: volver al último punto seguro', 5); }
         p.fs = { sty, sd: sdn, lose: { spinback: 0.45, tumble: 0.2, cartwheel: 0.25, split: 0.3, forward: 0.2 }[sty] || 0.3 };
         if (sty === 'tumble' || sty === 'cartwheel') p.v = Math.max(p.v, Math.min(v0 * 0.5, 9));   // la voltereta sigue deslizando un trecho
       }
@@ -12985,7 +13003,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   else if (DOMAIN) showMenu();                             // el dominio entero: menú y "Empezar"
   else vnOpen();                                           // carrera sin pista elegida: el mapa
 
-  window.__ski = { speedProps, SPD, emitSpray, demH, SKI, CULL, SLIM, FRZ, DYN, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderFull: () => { const ac = activeComp(); if (ac) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; ac.render(); } else renderer.render(scene, camera); }, renderer, scene, world, sun, camera,
+  window.__ski = { setLvl: i => setLvl(i), speedProps, SPD, emitSpray, demH, SKI, CULL, SLIM, FRZ, DYN, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderFull: () => { const ac = activeComp(); if (ac) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; ac.render(); } else renderer.render(scene, camera); }, renderer, scene, world, sun, camera,
                    applyMode, get mode() { return MODE; }, setPause };
   // dificultad (jugabilidad): se recuerda la última elegida
   let savedDiff = null;
