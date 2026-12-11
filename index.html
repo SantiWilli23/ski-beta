@@ -735,6 +735,12 @@
     .recList .rc b { font-size: 20px; }
   }
 </style>
+<style id="padCss">
+  .padf { outline: 3px solid #66d4ff !important; outline-offset: 2px; box-shadow: 0 0 0 6px rgba(102,212,255,.25) !important; }
+  .padHelp { margin-top: 10px; } .padHelp.hide { display: none; }
+  .padHd { font-size: 13px; font-weight: 700; margin: 4px 0 6px; } .padHd small { font-weight: 400; opacity: .65; }
+  .padCtl kbd.pb { white-space: nowrap; background: rgba(102,212,255,.18); border: 1px solid rgba(102,212,255,.45); }
+</style>
 </head>
 <body>
 <div id="vig"></div>
@@ -897,6 +903,7 @@
             <li><kbd>W</kbd> carga el esquí izquierdo · <kbd>S</kbd> el derecho · <kbd>W</kbd>+<kbd>S</kbd> agacharse</li>
             <li><kbd>↑</kbd><kbd>↓</kbd> cuerpo adelante o atrás · <kbd>Q</kbd><kbd>E</kbd> también corrigen el equilibrio</li>
           </ul>
+          <div class="padHelp hide"></div>
         </details>
         </section>
         <section class="mCard">
@@ -978,6 +985,8 @@
         <div class="lvlDesc" style="font-size:13px;opacity:.7;margin:-4px 0 6px"></div>
         <div class="cfgSec" style="margin-top:18px">Teclas</div>
         <div id="pCtl"></div>
+        <div class="padHelp hide"></div>
+        <div class="cfgRow padRow hide"><span class="cfgLbl">Vibración del control</span><div class="seg" role="radiogroup" aria-label="Vibración del control"><button data-rum="1" role="radio">Sí</button><button data-rum="0" role="radio">No</button></div></div>
       </div>
       <div class="pane hide" data-pane-of="pause" data-pane="graficos">
         <div class="cfgSec">Estilo visual</div>
@@ -7050,7 +7059,7 @@
   const canopyAt = (c, hh) => hh < c.h0 ? 0 : c.R * Math.max(0, 1 - (hh - c.h0) / Math.max(0.1, c.H - c.h0));
 
   let hintCool = 0;
-  function showHint(text, dur) { hintEl.textContent = text; hintT = dur; }
+  function showHint(text, dur) { hintEl.textContent = window.__pad ? window.__pad.tx(text) : text; hintT = dur; }
   function leanHint() {   // Realista: aviso si intenta girar en paralelo sin inclinar el cuerpo
     if (hintCool > 0 || state !== 'playing' || turnsDone >= 2 || leanHints >= 2 || FALL.dur > 0) return;
     hintCool = 9; leanHints++; showHint('Sin inclinar el cuerpo (Q / E) el giro es inestable', 2.6);
@@ -10129,7 +10138,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     if (restored) domHint('Partida recuperada · sigues donde lo dejaste', 7);
   }
   let domHintT = 0;
-  function domHint(t, d) { hintEl.textContent = t; domHintT = d; }
+  function domHint(t, d) { hintEl.textContent = window.__pad ? window.__pad.tx(t) : t; domHintT = d; }
   function domNearLift(p) { for (const L of DOM.lifts) if (Math.hypot(p.x - L.A0.x, p.z - L.A0.z) < 20) return L; return null; }
   function domNearRun(x, z) { const k = dCell(x, z); if (k < 0 || DG.bestR[k] < 0) return null; const rr = DOM.runs[DG.bestR[k]]; return { run: rr, on: !rr.minor && DG.bestD[k] < DG.bestW[k] + 1, any: DG.bestD[k] < DG.bestW[k] + 1.5, conn: !!(rr.conn || rr.d === 'connection') && DG.bestD[k] < DG.bestW[k] + 1 }; }   // conn: sobre un camino de conexión (no cuenta como fuera de pista)
   // ---------- guardado (skiSaveVN1), pasaporte de pistas y récords ----------
@@ -11707,6 +11716,166 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     }
     window.__ski.touchOn = enable;
   }
+  // ---------- control de juego (Gamepad API): PlayStation y Xbox (mapa "standard") ----------
+  // Cada control se traduce a teclas virtuales (eventos keydown/keyup en window), así que toda la lógica del juego,
+  // el tutorial, la repetición y los menús funcionan igual con teclado, táctil y control. En los menús se navega con foco.
+  // Pantalla dividida (después): cada control tiene su propio "driver" (set/tap/releaseAll) con un destino de teclas;
+  // hoy solo el primer control usa el destino global (window). Para jugador 2 bastará otro destino con su propio `keys`/`hit`.
+  const PAD = (() => {
+    const DZ = 0.22, ON = 0.45, OFF = 0.3, A = {};
+    const st = { on: false, kind: 'ps', name: '', used: false, rum: (() => { try { return localStorage.getItem('skiPadRum') !== '0'; } catch (e) { return true; } })() };
+    const GL = { ps: { 0: '✕', 1: '○', 2: '□', 3: '△', 4: 'L1', 5: 'R1', 6: 'L2', 7: 'R2', 8: 'Share', 9: 'Options', 10: 'L3', 11: 'R3', ls: 'Stick izq.', rs: 'Stick der.', dp: 'Cruceta' },
+                 xb: { 0: 'A', 1: 'B', 2: 'X', 3: 'Y', 4: 'LB', 5: 'RB', 6: 'LT', 7: 'RT', 8: 'View', 9: 'Menu', 10: 'LS', 11: 'RS', ls: 'Stick izq.', rs: 'Stick der.', dp: 'Cruceta' } };
+    const send = (type, code) => { try { window.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true })); } catch (e) {} };
+    // un "driver" guarda qué teclas virtuales mantiene un control
+    const makeDriver = sink => { const held = new Set();
+      return { set(code, on) { if (on && !held.has(code)) { held.add(code); sink('keydown', code); } else if (!on && held.has(code)) { held.delete(code); sink('keyup', code); } },
+               tap(code) { sink('keydown', code); sink('keyup', code); }, releaseAll() { held.forEach(c => sink('keyup', c)); held.clear(); }, has: c => held.has(c) }; };
+    const D1 = makeDriver(send);
+    const pv = {}, rep = {};   // pv: estado previo de cada entrada (flancos); rep: repetición al mantener en menús
+    const edge = (id, now) => { const was = !!pv[id]; pv[id] = now; return now && !was; };
+    const rise = (id, now, t, first, every) => {   // true al pulsar y luego repetido (para navegar)
+      if (!now) { pv[id] = false; return false; }
+      if (!pv[id]) { pv[id] = true; rep[id] = t + first; return true; }
+      if (t >= rep[id]) { rep[id] = t + every; return true; } return false; };
+    const hys = (id, v) => (pv[id] = Math.abs(v) > (pv[id] ? OFF : ON));
+    const dz = (x, y) => { const m = Math.hypot(x, y); if (m < DZ) return [0, 0]; const k = (m - DZ) / (1 - DZ) / m; return [x * k, y * k]; };
+    const visible = el => !!el && !el.classList.contains('hide') && el.getClientRects().length > 0;
+    const OVER = ['#styleSel', '#shopBox', '#bigmap', '#vnMap', '#results', '#pause', '#msg'];
+    const overlay = () => { for (const s of OVER) { const e = document.querySelector(s); if (visible(e)) return e; } return null; };
+    const FOC = 'button,[role=button],a[href],input,select,summary,[tabindex]:not([tabindex="-1"])';
+    const cands = ov => [...ov.querySelectorAll(FOC)].filter(e => !e.disabled && !e.closest('.hide') && e.getClientRects().length && e.getBoundingClientRect().width > 4);
+    let cur = null;
+    const setFocus = el => { if (cur) cur.classList.remove('padf'); cur = el; if (el) { el.classList.add('padf'); try { el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) {} } };
+    document.addEventListener('mousemove', () => { if (cur) { cur.classList.remove('padf'); cur = null; } }, { passive: true });
+    function navMove(ov, dx, dy) {
+      const list = cands(ov); if (!list.length) return;
+      let c = document.activeElement; if (!list.includes(c)) c = (cur && list.includes(cur)) ? cur : null;
+      if (!c) { setFocus(list.find(e => e.id === 'selOk' || e.id === 'mBtn' || e.id === 'pResume' || e.id === 'vnClose') || list[0]); return; }
+      if (c.type === 'range' && dx) { const s = +c.step || 1, v = +c.value + dx * s * Math.max(1, Math.round((c.max - c.min) / (s * 20))); c.value = Math.max(+c.min, Math.min(+c.max, v)); c.dispatchEvent(new Event('input', { bubbles: true })); c.dispatchEvent(new Event('change', { bubbles: true })); return; }
+      if (c.tagName === 'SELECT' && dx) { c.selectedIndex = Math.max(0, Math.min(c.options.length - 1, c.selectedIndex + dx)); c.dispatchEvent(new Event('change', { bubbles: true })); return; }
+      const r0 = c.getBoundingClientRect(), cx0 = r0.left + r0.width / 2, cy0 = r0.top + r0.height / 2;
+      let best = null, bs = 1e9;
+      for (const e of list) { if (e === c) continue; const r = e.getBoundingClientRect(), x = r.left + r.width / 2 - cx0, y = r.top + r.height / 2 - cy0;
+        const al = x * dx + y * dy, pe = Math.abs(x * dy - y * dx); if (al < 3) continue;
+        const s = al + pe * 2.5; if (s < bs) { bs = s; best = e; } }
+      if (best) setFocus(best);
+    }
+    function tabStep(ov, d) {
+      const g = [...ov.querySelectorAll('[data-tabs]')].find(e => e.getClientRects().length); if (!g) return;
+      const b = [...g.querySelectorAll('[data-tab]')].filter(e => !e.disabled && e.getClientRects().length); if (b.length < 2) return;
+      let i = b.findIndex(e => e.classList.contains('on')); if (i < 0) i = 0; b[(i + d + b.length) % b.length].click();
+    }
+    // vibración
+    let rumAt = 0;
+    function rumble(pad, strong, weak, ms) { if (!st.rum || !pad) return; const n = performance.now(); if (n < rumAt) return; rumAt = n + ms * 0.6;
+      try { const a = pad.vibrationActuator; if (a && a.playEffect) a.playEffect('dual-rumble', { startDelay: 0, duration: ms, weakMagnitude: weak, strongMagnitude: strong }); else if (pad.hapticActuators && pad.hapticActuators[0]) pad.hapticActuators[0].pulse(strong, ms); } catch (e) {} }
+    let pAir = false, pFall = false;
+    function rumbleWatch(pad) {
+      const p = DOM.on ? DOM.p : null, air = !!(p && p.air), fall = DOM.on ? !!(p && p.fallT > 0) : FALL.dur > 0;
+      if (pAir && !air && !fall) rumble(pad, 0.45, 0.35, 140);   // aterrizaje
+      if (fall && !pFall) rumble(pad, 1, 0.8, 420);               // caída
+      pAir = air; pFall = fall;
+    }
+    let lastMode = '', helpKey = '', lastPad = null;
+    const html = (kind, diff, vn) => {
+      const g = GL[kind], k = c => `<kbd class="pb">${g[c]}</kbd>`, xp = diff === 'real';
+      const li = (a, b) => `<li>${a} ${b}</li>`;
+      return '<ul class="ctl padCtl">' +
+        li(`<kbd class="pb">${g.ls} ←→</kbd>`, xp ? 'punta del esquí izquierdo' : 'girar inclinando el cuerpo (estable)') +
+        li(`<kbd class="pb">${g.rs} ←→</kbd>`, xp ? 'punta del esquí derecho (las dos al mismo lado = giro)' : 'girar solo con los esquís (gira más, pero pierdes velocidad)') +
+        li(`<kbd class="pb">${g.ls} ↑</kbd>`, 'agacharse y empujar con bastones · <kbd class="pb">' + g.ls + ' ↓</kbd> derrape') +
+        li(k(7), 'derrape / freno fuerte') +
+        li(xp ? k(6) : k(6) + k(5), xp ? 'cuña asistida · ' + k(4) + k(5) + ' inclinar el cuerpo a izquierda / derecha (cantear)' : 'cuña: frena y es muy estable' + (vn ? ' · ' + k(4) + ' cuña' : '')) +
+        li(k(0), 'saltar (mantén y suelta para saltar más alto)') +
+        li(`${k(2)} ${k(3)} ${k(1)}`, 'en el aire: poses X-Skis, Daffy y Águila · <kbd class="pb">' + g.ls + ' ↑↓</kbd> agarres · <kbd class="pb">' + g.rs + ' ↑↓</kbd> mortal') +
+        li(k(3), 'subir al andarivel (en su base) · ' + k(2) + ' entrar al taller (junto a la base)') +
+        li(k(8), 'mapa y ruta · ' + k(8) + ' + <kbd class="pb">' + g.dp + ' ↑</kbd> repetición · ' + k(8) + ' + <kbd class="pb">' + g.dp + ' ←</kbd> fantasma') +
+        li(k(9), 'pausa · ' + k(11) + ' rescate (patrulla) · mantén ' + k(10) + ' para volver a la base') +
+        li('Menús:', '<kbd class="pb">' + g.dp + '</kbd> o ' + '<kbd class="pb">' + g.ls + '</kbd> mover · ' + k(0) + ' aceptar · ' + k(1) + ' volver · ' + k(4) + k(5) + ' cambiar de pestaña · ' + k(9) + ' empezar / continuar') +
+        '</ul>';
+    };
+    function renderHelp(force) {
+      const key = st.kind + '|' + DIFF + '|' + (typeof VN_HASH !== 'undefined' && VN_HASH) + '|' + st.on; if (!force && key === helpKey) return; helpKey = key;
+      document.querySelectorAll('.padHelp').forEach(e => { e.classList.toggle('hide', !st.on); e.innerHTML = st.on ? '<div class="padHd">🎮 Control conectado · ' + (st.kind === 'xb' ? 'Xbox' : 'PlayStation') + ' <small>(teclado y control funcionan a la vez)</small></div>' + html(st.kind, DIFF, typeof VN_HASH !== 'undefined' && VN_HASH) : ''; });
+      document.querySelectorAll('.padRow').forEach(e => e.classList.toggle('hide', !st.on));
+      document.querySelectorAll('[data-rum]').forEach(b => b.classList.toggle('on', (b.dataset.rum === '1') === st.rum));
+    }
+    document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-rum]'); if (!b) return; st.rum = b.dataset.rum === '1'; try { localStorage.setItem('skiPadRum', st.rum ? '1' : '0'); } catch (_) {} renderHelp(true); if (st.rum && lastPad) rumble(lastPad, 0.6, 0.6, 200); });
+    const kindOf = id => /xbox|xinput|045e|microsoft/i.test(id) ? 'xb' : 'ps';
+    const pick = () => { const l = (navigator.getGamepads && navigator.getGamepads()) || []; let f = null; for (const g of l) { if (!g || !g.connected) continue; if (g.mapping === 'standard') return g; if (!f) f = g; } return f; };
+    function connect(g) { st.on = true; st.name = g.id; st.kind = kindOf(g.id); renderHelp(true);
+      const m = 'Control conectado · ' + (st.kind === 'xb' ? 'Xbox' : 'PlayStation') + (g.mapping === 'standard' ? '' : ' (distribución no estándar: pueden fallar botones)'); try { if (DOM.on) domHint(m, 4); else showHint(m, 4); } catch (e) {} }
+    addEventListener('gamepadconnected', e => connect(e.gamepad));
+    addEventListener('gamepaddisconnected', () => { D1.releaseAll(); lastMode = ''; if (!pick()) { st.on = false; st.used = false; renderHelp(true); } });
+    addEventListener('keydown', e => { if (e.isTrusted) st.used = false; }, true);
+    addEventListener('pointerdown', () => { st.used = false; }, true);
+    addEventListener('blur', () => D1.releaseAll());
+    function tick(now) {
+      requestAnimationFrame(tick);
+      if (!navigator.getGamepads) return;
+      const g = pick(); if (!g) return;
+      if (!st.on) connect(g);
+      lastPad = g; renderHelp(false);
+      if (window.__loading) { D1.releaseAll(); return; }
+      const b = i => { const x = g.buttons[i]; return !!x && (x.pressed || x.value > 0.4); }, ax = i => g.axes[i] || 0;
+      const [lx, ly] = dz(ax(0), ax(1)), [rx, ry] = dz(ax(2), ax(3));
+      const dU = b(12), dD = b(13), dL = b(14), dR = b(15), t = now / 1000;
+      let any = Math.abs(lx) + Math.abs(ly) + Math.abs(rx) + Math.abs(ry) > 0.5 || dU || dD || dL || dR; for (let i = 0; i < 12 && !any; i++) any = b(i);
+      if (any) { if (!st.used) { st.used = true; try { if (!SND.ctx) SND.init(); if (SND.ctx && SND.ctx.state === 'suspended') SND.ctx.resume(); } catch (e) {} } }
+      const RPo = window.__RP && window.__RP.on, ov = overlay(), mode = RPo ? 'rp' : ov ? 'menu' : 'play';
+      if (mode !== lastMode) { D1.releaseAll(); lastMode = mode; [0, 1, 2, 3, 4, 5, 9].forEach(i => { pv['b' + i] = b(i); }); pv.nx = pv.ny = true; pv.rx = pv.ry = true; pv.share_ = false; }
+      if (mode === 'menu') {
+        const x = hys('mx', lx) ? Math.sign(lx) : 0, y = hys('my', ly) ? Math.sign(ly) : 0;
+        const dx = (dR ? 1 : 0) - (dL ? 1 : 0) || x, dy = (dD ? 1 : 0) - (dU ? 1 : 0) || y;
+        if (rise('nx', !!dx, t, 0.38, 0.13) || rise('ny', !!dy, t, 0.38, 0.13)) { if (dx || dy) { if (Math.abs(dx) >= Math.abs(dy) && dx) navMove(ov, dx, 0); else navMove(ov, 0, dy); } }
+        const c = document.activeElement;
+        if (edge('b0', b(0))) { const list = cands(ov); const f = (cur && list.includes(cur)) ? cur : (list.includes(c) ? c : null); if (f) { try { if (!SND.ctx) SND.init(); } catch (e) {} f.click(); if (f.tagName === 'INPUT' && /search|text/.test(f.type)) f.focus(); } else navMove(ov, 0, 1); }
+        if (edge('b1', b(1))) { if (c && c.tagName === 'INPUT' && /search|text/.test(c.type)) c.blur(); else send('keydown', 'Escape'), send('keyup', 'Escape'); }
+        if (edge('b3', b(3)) && ov.id === 'bigmap') { send('keydown', 'KeyM'); send('keyup', 'KeyM'); }
+        if (edge('b4', b(4))) tabStep(ov, -1); if (edge('b5', b(5))) tabStep(ov, 1);
+        if (edge('b9', b(9))) { const mb = ov.id === 'msg' ? document.getElementById('mBtn') : null; if (mb) mb.click(); else if (ov.id === 'pause') { const r = document.getElementById('pResume'); if (r) r.click(); else D1.tap('Escape'); } else D1.tap('Escape'); }
+        return;
+      }
+      if (mode === 'rp') {
+        const x = hys('mx', lx) ? Math.sign(lx) : 0, y = hys('my', ly) ? Math.sign(ly) : 0, dx = (dR ? 1 : 0) - (dL ? 1 : 0) || x, dy = (dD ? 1 : 0) - (dU ? 1 : 0) || y;
+        if (rise('rx', !!dx, t, 0.3, 0.07)) D1.tap(dx < 0 ? 'ArrowLeft' : 'ArrowRight');
+        if (rise('ry', !!dy, t, 0.4, 0.4)) D1.tap(dy < 0 ? 'ArrowUp' : 'ArrowDown');
+        if (edge('b0', b(0))) D1.tap('Space'); if (edge('b4', b(4))) D1.tap('Comma'); if (edge('b5', b(5))) D1.tap('Period'); if (edge('b2', b(2))) D1.tap('KeyR');
+        if (edge('b1', b(1)) || edge('b9', b(9))) D1.tap('Escape');
+        return;
+      }
+      // ---- juego ----
+      const share = b(8);
+      const comboKeys = share && (dU || dL);
+      if (edge('b8', share)) pv.shareUsed = false;
+      if (comboKeys) { if (edge('cU', dU)) { D1.tap('KeyV'); pv.shareUsed = true; } if (edge('cL', dL)) { D1.tap('KeyH'); pv.shareUsed = true; } } else { pv.cU = dU; pv.cL = dL; }
+      if (!share && pv.share_ && !pv.shareUsed) D1.tap('KeyM'); pv.share_ = share;
+      const dd = comboKeys ? [0, 0, 0, 0] : [dU, dD, dL, dR];
+      const lxk = hys('lx', lx) ? Math.sign(lx) : 0, lyk = hys('ly', ly) ? Math.sign(ly) : 0, rxk = hys('rx_', rx) ? Math.sign(rx) : 0, ryk = hys('ry_', ry) ? Math.sign(ry) : 0;
+      D1.set('KeyA', lxk < 0 || (dd[2] && !share)); D1.set('KeyD', lxk > 0 || (dd[3] && !share));
+      D1.set('KeyW', lyk < 0 || (dd[0] && !share)); D1.set('KeyS', lyk > 0 || (dd[1] && !share) || b(7));
+      D1.set('ArrowLeft', rxk < 0); D1.set('ArrowRight', rxk > 0); D1.set('ArrowUp', ryk < 0); D1.set('ArrowDown', ryk > 0);
+      D1.set('Space', b(0));
+      D1.set('KeyC', b(1) || b(6));
+      D1.set('KeyZ', b(2)); D1.set('KeyX', b(3));
+      D1.set('KeyQ', b(4));
+      D1.set('KeyE', b(5));
+      D1.set('KeyR', b(10)); D1.set('KeyT', b(11));
+      if (edge('b2', b(2))) D1.tap('KeyF'); if (edge('b3', b(3))) D1.tap('KeyG');
+      if (edge('b9', b(9))) D1.tap('Escape');
+      rumbleWatch(g);
+    }
+    requestAnimationFrame(tick);
+    window.__pad = { st, render: renderHelp, html, tx: s => st.used ? hintTx(s) : s };
+    function hintTx(s) {
+      const g = GL[st.kind];
+      return s.replace('Mantén W o ↑ para avanzar', 'Empuja el stick izquierdo hacia arriba para avanzar').replace('Pulsa M para abrir el mapa', 'Pulsa ' + g[8] + ' para abrir el mapa')
+        .replace('Espacio: saltar (mantén para más altura) · en el aire A/D giran y ↑/↓ dan mortal', g[0] + ': saltar (mantén para más altura) · en el aire el stick izquierdo gira y el derecho ↑/↓ da mortal')
+        .replace('Mantén R para', 'Mantén ' + g[10] + ' para').replace('pulsa T para', 'pulsa ' + g[11] + ' para').replace('Pulsa F para', 'Pulsa ' + g[2] + ' para').replace('Pulsa G ', 'Pulsa ' + g[3] + ' ');
+    }
+    return window.__pad;
+  })();
   last = performance.now(); slowAcc = slowN = 0;
   requestAnimationFrame(loop);
   if (window.__ld) window.__ld.done();
