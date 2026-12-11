@@ -1,5 +1,10 @@
 # Cambios
 
+## Historia · Tomás rediseñado y te acompaña
+- Nuevo modelo de Tomás (y Zorro): cabeza más grande con cejas, ojos que parpadean, nariz, orejas, bigote y barba, casco inclinado con antiparras subidas, bufanda, chaqueta con banda blanca y reflectante, mochila, guantes, botas con hebillas y esquís con puntas. Piezas fundidas por hueso con color por vértice: ~17 mallas (antes ~25), un solo material.
+- Acompañante (`BUD`): mientras la historia está en curso, Tomás esquía a tu derecha y un poco adelante (con giro, inclinación, nieve y bastones), se detiene cuando paras, te mira, y si llevas rato quieto te señala el destino del paso. Globos cortos sobre su cabeza: frase de cada paso, caídas, saltos grandes, velocidad. Se oculta en andariveles, tiendas, escenas y pantalla dividida; si te alejas más de 60 m o subes en andarivel reaparece junto a ti. No choca contigo (radio 2,6 m) y se oculta si la cámara lo toca.
+- Costo: ~20 llamadas de dibujo más (de ~320), solo con la historia en curso. Se apaga en Retos > «Tomás te acompaña en la pista».
+
 ## Trucos: más agarres, poses, laterales y nombres
 - En el aire: A/D giran (180 a 1080, switch en medias vueltas impares), ↑/↓ mortal adelante/atrás, ←/→ mortal lateral.
 - Agarres (9): W mute · S tail · Q nose · Mayús+W safety · Mayús+S stalefish · Mayús+Q iron cross · W+Q indy · S+Q japan · W+S doble.
