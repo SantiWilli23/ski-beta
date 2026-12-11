@@ -11643,9 +11643,20 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   }
   // reloj de cada andarivel: corre a ritmo normal y se acelera para toda la línea mientras la recorres; el vehículo i va desfasado i/NC de la vuelta
   const vehTau = (L, i) => (((L.clock + i * L.period / L.NC) % L.period) + L.period) % L.period;
+  const domSideOk = (L, p) => { const dx = p.x - L.A0.x, dz = p.z - L.A0.z; return !(dx * L.p0.lx + dz * L.p0.lz < -(L.gap + 2.5) && Math.hypot(dx, dz) > 6); };
+  // subida automática: si llegas despacio a la entrada de un andarivel, mirando hacia él, te subes solo (0,6 s de margen; no al bajar de uno ni por pasar rápido)
+  function domAutoBoard(dt, p) {
+    if (DOM.ride || DOM.big || DOM.shop || p.air || p.fallT > 0) { DOM.abT = 0; return; }
+    if (DOM.noAuto) { DOM.noAuto.t -= dt; const q = DOM.noAuto.L; if (DOM.noAuto.t <= 0 && Math.hypot(p.x - q.A0.x, p.z - q.A0.z) > 22) DOM.noAuto = null; else { DOM.abT = 0; return; } }
+    const L = domNearLift(p); if (!L) { DOM.abT = 0; return; }
+    const dx = L.A0.x - p.x, dz = L.A0.z - p.z, d = Math.hypot(dx, dz), hx = Math.sin(p.h), hz = -Math.cos(p.h);
+    const ok = d < 9 && p.v < 7 && (d < 2.5 || (dx * hx + dz * hz) / (d || 1) > 0.55) && domSideOk(L, p) && (p.v > 0.4 || keys.KeyW || keys.ArrowUp);
+    DOM.abT = ok ? (DOM.abT || 0) + dt : 0;
+    if (DOM.abT > 0.6) { DOM.abT = 0; domBoard(); }
+  }
   function domBoard() {
     const L = domNearLift(DOM.p); if (!L || DOM.ride || DOM.p.air) return;
-    { const dx = DOM.p.x - L.A0.x, dz = DOM.p.z - L.A0.z; if (dx * L.p0.lx + dz * L.p0.lz < -(L.gap + 2.5) && Math.hypot(dx, dz) > 6) { domHint('Entra al andén por el lado de subida o por detrás de la estación', 4); return; } }   // por el lado de bajada no se sube
+    if (!domSideOk(L, DOM.p)) { domHint('Entra al andén por el lado de subida o por detrás de la estación', 4); return; }   // por el lado de bajada no se sube
     // te toca el próximo vehículo real que llegue al punto de embarque (2 m delante de la rueda de abajo)
     const tauB = L.tauOf(2); let i = 0, w0 = 1e9; for (let k = 0; k < L.NC; k++) { const w = (tauB - vehTau(L, k) + L.period) % L.period; if (w < w0) { w0 = w; i = k; } }
     const dur = Math.max(14, Math.min(75, L.len / L.speed / 11)), total = L.tauOf(L.len - 2) - tauB;
@@ -11690,7 +11701,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     if (w >= 1) domEndRide();
   }
   function domEndRide() {
-    const R = DOM.ride; if (!R) return; skier.visible = true; skiVis(true); balUI(false, 0); DOM.ride = null; R.L.rate = 1; document.body.classList.remove('riding'); $('rideBox').classList.add('hide'); sndSync();
+    const R = DOM.ride; if (!R) return; skier.visible = true; skiVis(true); balUI(false, 0); DOM.ride = null; DOM.noAuto = { L: R.L, t: 8 }; R.L.rate = 1; document.body.classList.remove('riding'); $('rideBox').classList.add('hide'); sndSync();
     // te bajas arriba, pasada la estación, mirando a la pista más cercana que sale de ahí
     const L = R.L; let best = null, bd = 1e9; for (const ru of DOM.runs) { const d = Math.hypot(ru.xs[0] - L.B0.x, ru.zs[0] - L.B0.z); if (d < bd) { bd = d; best = ru; } }
     const hx = L.p1.ux, hz = L.p1.uz, E = domExit(L); Object.assign(DOM.p, { x: E.x, z: E.z, v: 3, effort: 0, cL: 0, cR: 0, fallT: 0, air: false, vy: 0, spin: 0 });
@@ -12735,7 +12746,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     navArrows(); NAV.tNext -= dt; if (NAV.tNext <= 0) { NAV.tNext = 1; navSignsVis(); if (NAV.dest != null) { navPlan(); navArrows(true); if (DOM.beam) { DOM.beam.visible = !!NAV.wp; if (NAV.wp) DOM.beam.position.set(NAV.wp.x, dH(NAV.wp.x, NAV.wp.z) + 22, NAV.wp.z); } } }
     if (document.body.classList.contains('domain') && !document.body.classList.contains('riding')) drawSkiInd(p);
     navHud(); DOM.miniT = (DOM.miniT || 0) - dt; if (DOM.miniT <= 0) { DOM.miniT = 1 / 15; drawMini(); }
-    const L = domNearLift(p);
+    domAutoBoard(dt, p);
+    const L = DOM.ride ? null : domNearLift(p);
     if (L && p.fallT <= 0 && !p.air) { hintEl.textContent = 'G: subir en ' + L.l.n + ' (' + L.altB.toLocaleString('es-CL') + ' m)'; hintEl.classList.add('on'); }
     else hintEl.classList.toggle('on', domHintT > 0);
   }
