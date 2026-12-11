@@ -829,7 +829,7 @@
             <li><kbd>W</kbd><kbd>↑</kbd> agacharse y empujar con bastones: en plano avanzas, en pendiente aceleras más (sin ellas, en plano no avanzas; en pendiente bajas solo)</li>
             <li><kbd>A</kbd><kbd>D</kbd> girar inclinando el cuerpo (estable)</li>
             <li><kbd>←</kbd><kbd>→</kbd> girar solo con los esquís (gira, pero pierdes velocidad)</li>
-            <li><kbd>E</kbd> (o <kbd>C</kbd>) cuña: frena más al girar; fuera de pista no ayuda a girar</li>
+            <li><kbd>E</kbd> (o <kbd>C</kbd>) cuña: frena y es muy estable (en lo empinado igual aceleras); fuera de pista no ayuda a girar</li>
             <li><kbd>S</kbd> derrape: frena fuerte</li>
             <li><kbd>Espacio</kbd> saltar (mantén y suelta para saltar más alto)</li>
             <li>En el aire: <kbd>A</kbd><kbd>D</kbd> giran · <kbd>↑</kbd><kbd>↓</kbd> mortal · <kbd>W</kbd><kbd>S</kbd><kbd>Q</kbd> agarres</li>
@@ -838,9 +838,9 @@
           <ul class="ctl hide" data-for="real">
             <li><kbd>A</kbd><kbd>D</kbd> punta del esquí izquierdo · <kbd>←</kbd><kbd>→</kbd> punta del derecho</li>
             <li>Las dos puntas al mismo lado = giro</li>
-            <li><kbd>Q</kbd><kbd>E</kbd> inclinar el cuerpo a la izquierda / derecha: sin cuerpo, bajo 45 km/h giras más lento; desde 45 km/h giras inestable</li>
+            <li><kbd>Q</kbd><kbd>E</kbd> inclinar el cuerpo (cantear): giras algo más, frenas menos al girar y es más estable; sin cuerpo solo haces curvas grandes y rápido te pasas de largo</li>
             <li>Desde ~45 km/h los esquís se desvían solos: corrígelos con <kbd>A</kbd><kbd>D</kbd> y <kbd>←</kbd><kbd>→</kbd>; si se juntan las puntas o se cruzan, te caes</li>
-            <li><kbd>D</kbd>+<kbd>←</kbd> cuña (las colas se abren; si cierras demasiado, las puntas se juntan y caes) · <kbd>C</kbd> cuña asistida · <kbd>A</kbd>+<kbd>→</kbd> tijera (frena fuerte)</li>
+            <li><kbd>D</kbd>+<kbd>←</kbd> cuña (abre rápido; las puntas solo se juntan si la cierras mucho rato) · <kbd>C</kbd> cuña asistida · <kbd>A</kbd>+<kbd>→</kbd> tijera (frena fuerte)</li>
             <li><kbd>W</kbd><kbd>↑</kbd> agacharse y empujar · <kbd>S</kbd> derrape / freno</li>
             <li><kbd>Espacio</kbd> saltar (mantén y suelta para saltar más alto)</li>
             <li>En el aire: <kbd>A</kbd><kbd>D</kbd> giran · <kbd>↑</kbd><kbd>↓</kbd> mortal · <kbd>W</kbd><kbd>S</kbd><kbd>Q</kbd> agarres</li>
@@ -9853,8 +9853,11 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   function skiMark(topF, soft, skid, slip, land, fall) {
     if (!SNOWC.on || !skMap) return;
     const D_ = SNOWC.DEPTH, pt = skiPts(); if (!pt) return;
+    // 2026-12-11: antes cada esquí marcaba solo si su centro quedaba bajo la nieve; con la ladera de lado o el canteo uno quedaba unos mm arriba y se marcaba un solo pie.
+    // Ahora, si un esquí apoya, el otro también marca mientras esté a menos de ~8 cm de la superficie (en el aire ninguno apoya y no marca).
+    const dd = pt.map(q => (topF(q.c.x, q.c.z) - q.c.y + 0.02) / D_), grounded = Math.max(dd[0], dd[1]) >= 0.05 && !(DOM.on && DOM.p && DOM.p.air);
     pt.forEach((q, i) => {
-      const d = (topF(q.c.x, q.c.z) - q.c.y + 0.02) / D_; if (d < 0.05) { SNOWC.lift(i); return; }
+      let d = dd[i]; if (d < 0.05) { if (!grounded || d < -0.24) { SNOWC.lift(i); return; } d = 0.06; }
       const bp = SNOWC.brush(soft, 0.35, 0.3 * skid, slip), w = 1 + 0.8 * land; bp[0] *= w; bp[1] = Math.max(0.06, Math.min(1, d + 0.1 * land)); bp[2] = Math.min(1, bp[2] + 0.4 * land); if (fall) bp[0] *= 1.3;
       SNOWC.skiSeg(i, q.a.x, q.a.z, q.b.x, q.b.z, bp);
     });
@@ -10278,9 +10281,20 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     POLE_ALONG: 0.09,        // pendiente máxima en la que se empuja con bastones
     UP_EFFORT0: 0.03, UP_EFFORT1: 0.2,   // pendiente de subida (tan) donde el esfuerzo empieza y llega a 1 (p.effort → cámara/animación)
     DRAG_TUCK: 0.0008, DRAG_UP: 0.0014,  // arrastre cuadrático (agachado / de pie)
-    TURN_DRAG: 0.2,          // pérdida de velocidad al girar (igual en toda superficie)
-    WEDGE_B: 1.1,            // frenado de la cuña: * (v-7,5)
-    WEDGE_TURN: 0.35,        // frenado extra de la cuña al girar: * |giro| * v (no necesita cuerpo)
+    TURN_DRAG: 0.2,          // (antiguo) ya no se usa: ver TD_*
+    // ----- giro (2026-12-11): el giro lo limita la aceleración lateral que aguantan los cantos (om = aLat / v): a más velocidad, curvas más abiertas -----
+    OM_MAX: 1.8,             // rad/s: giro máximo a baja velocidad
+    ALAT_N: 6.5,             // Normal, A/D (cuerpo): m/s² de aceleración lateral máxima (radio = v² / aLat)
+    ALAT_PIV: 7.5,           // Normal, ←/→ (solo esquís, derrapando): gira algo más pero frena mucho
+    ALAT_NB: 3.8,            // Experta sin cuerpo: curvas grandes (a 40 km/h, radio ~32 m)
+    ALAT_B: 6.5,             // Experta con cuerpo (Q/E hacia la curva): canteo, algo más de giro
+    ALAT_W: 4.5,             // cuña: gira cerrado despacio, pero a velocidad casi nada
+    TD_CARVE: 0.06, TD_SKID: 0.2, TD_PIV: 0.38,   // freno por girar: * |om| * v (canteado casi no frena; derrapando sí)
+    V_UNST: 15.3, V_UNST1: 25,   // 55-90 km/h: girar fuerte sin cuerpo se vuelve inestable (los esquís resbalan y te pasas de largo)
+    SKID_B: 6, SKID_FAST: 0.5,   // S: freno (m/s²); a alta velocidad frena hasta un 50 % menos
+    WEDGE_B: 1.3, WEDGE_BV: 0.13,   // cuña: freno = WEDGE_B + WEDGE_BV * v (en pendiente empinada acelera más de lo que frena)
+    WEDGE_TURN: 0.25,        // frenado extra de la cuña al girar: * |giro| * v (no necesita cuerpo)
+    ROCK_FALL_V: 8,          // m/s: bajo esto (29 km/h) chocar con una roca no te tira
     WEDGE_ANG: 0.18,         // ángulo visual/geométrico de cada esquí en la cuña de Normal (rad)
     OFF_TURN: 0.45,          // fuera de pista: el giro vale este factor (los caminos "connection" NO son fuera de pista)
     OFF_BODY_MIN: 0.4,       // Experta fuera de pista sin cuerpo: factor extra mínimo (con cuerpo = 1)
@@ -10295,9 +10309,13 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     DRIFT_SEP: 0.07,         // amplitud de la separación lateral de cada esquí a 80 km/h (m)
     UNB_K: 1.0,              // girar sin cuerpo a ≥45 km/h multiplica la amplitud por (1 + UNB_K * unb)
     UNB_IN: 3, UNB_OUT: 1.5,
-    ASSIST_ANG: 0.10,        // tecla C (Experta): cuña asistida, cada esquí a este ángulo (open = -0,30)
+    ASSIST_ANG: 0.25,        // tecla C (Experta): cuña asistida, cada esquí a este ángulo (open = -0,50; antes 0,10)
     WEDGE_OPEN0: 0.05, WEDGE_OPEN1: 0.30, // Experta: open (aR-aL) que da cuña 0 → 1
     SKI_C: 0.15,             // separación centro-esquí al eje (m): entre centros 0,30 m
+    ANK_Q: 0.2, ANK_FAST: 4, ANK_SLOW: 0.5, ANK_SLOW_W: 0.15, ANK_BACK: 2.6,   // tobillos: hasta 0,2 rad entran al instante; después lento (cuña/tijera muy lento) y vuelven rápido
+    WIDE_W: 0.38, WIDE_T: 0.6,   // m: al abrir en cuña (o tijera) los pies se separan: las puntas solo se tocan cerca del tope (~0,45 rad)
+    FALL_V0: 3, FALL_V1: 9,  // m/s: bajo 11 km/h no te caes; hasta 32 km/h cuesta mucho más (tiempo de toque x hasta 9)
+    BODY_STAB: 0.5,          // con cuerpo hacia la curva, el desvío de los esquís baja a la mitad
     PIVOT: 0.4,              // la bota está al 40 % desde la punta: las colas se abren más que las puntas
     TOUCH: 0.09,             // si la distancia entre puntas o entre colas baja de esto (m) te caes
     TOUCH_T: 0.12,           // s seguidos tocándose antes de caer
@@ -10330,13 +10348,14 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const cl_ = p.cL || 0, cr_ = p.cR || 0, Tc = cl_ * cr_ > 0 ? Math.sign(cl_) * Math.min(Math.abs(cl_), Math.abs(cr_)) / 0.5 : 0, aTc = Math.abs(Tc), sg = Tc < 0 ? -1 : 1, bodyK = clamp(p.body * sg, 0, 1);
     const ubT = ctl && aTc > 0.1 && v >= X.V45 ? (1 - bodyK) * Math.min(1, aTc / 0.4) : 0;
     p.unb = app(p.unb || 0, ubT, ubT > (p.unb || 0) ? X.UNB_IN : X.UNB_OUT);                          // inestabilidad por girar sin cuerpo a ≥45 km/h
-    const sp = Math.pow(clamp((v - X.V45) / (X.DRIFT_V1 - X.V45), 0, 1), X.DRIFT_CURVE), k = ctl ? sp * (1 + X.UNB_K * p.unb) : 0, t = p.xTime;
+    const sp = Math.pow(clamp((v - X.V45) / (X.DRIFT_V1 - X.V45), 0, 1), X.DRIFT_CURVE), k = ctl ? sp * (1 + X.UNB_K * p.unb) * (1 - X.BODY_STAB * bodyK * Math.min(1, aTc / 0.3)) : 0, t = p.xTime;   // cantear con el cuerpo estabiliza
     p.dL = X.DRIFT * k * dnz(t, 1); p.dR = X.DRIFT * k * dnz(t, 2);                                   // desvío de cada punta (rad)
     p.sL = X.DRIFT_SEP * k * dnz(t, 3); p.sR = X.DRIFT_SEP * k * dnz(t, 4);                           // separación lateral de cada esquí (m)
     p.aL = (p.cL || 0) + p.dL; p.aR = (p.cR || 0) + p.dR;
+    { const op = p.aR - p.aL, wide = X.WIDE_W * clamp(-op / 0.6, 0, 1) + X.WIDE_T * clamp(op / 0.6, 0, 1); p.sL -= wide / 2; p.sR += wide / 2; p.wide = wide; }   // en cuña/tijera los pies se separan (como en la nieve de verdad)
     const T = clamp((p.aL + p.aR) / 2 / 0.5, -1, 1); p.lean = T;
     // giro con cuerpo: bajo 45 km/h sin cuerpo gira x0,6; con cuerpo un 10 % más cerrado que Normal
-    p.xg = (v < X.V45 ? X.TURN_NOBODY + (1 - X.TURN_NOBODY) * bodyK : 1) * (1 + X.CB * bodyK);
+    p.xg = 1; p.bodyK = bodyK;   // 2026-12-11: el efecto del cuerpo en el giro va en domainStep (aceleración lateral y freno por girar)
     p.slip = 0.6 * p.unb * Math.min(1, v / 10); p.xd = 1.5 * p.unb * Math.min(1, v / 10);
     // geometría: distancia entre puntas y entre colas (las colas se abren más que las puntas)
     const Lm = SKI.len / 100, sL = Math.sin(p.aL), sR = Math.sin(p.aR), base = 2 * X.SKI_C + (p.sR - p.sL), D = sR - sL;
@@ -10344,9 +10363,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const gmin = Math.min(p.tipGap, p.tailGap), safe = !ctl || p.xpSafe > 0;
     p.bal = safe ? 0 : (p.tipGap < p.tailGap ? -1 : 1) * clamp(1 - (gmin - X.TOUCH) / (X.WARN - X.TOUCH), 0, 1.1) * 0.95;
     if (!safe && gmin < X.TOUCH) p.xTipT = (p.xTipT || 0) + dt; else p.xTipT = Math.max(0, (p.xTipT || 0) - dt * 2);
+    const touchT = v < X.FALL_V0 ? 1e9 : X.TOUCH_T * (1 + 8 * (1 - smr(X.FALL_V0, X.FALL_V1, v)));   // despacio es casi imposible caerse
     if (ctl && ubT > 0.4 && !p.xpBd) xpHint('body', 'Giro rápido: inclina el cuerpo hacia el giro con Q / E', 4); p.xpBd = ubT > 0.4;
     if (ctl && Math.abs(p.bal) > 0.55 && !p.xpAmb) xpHint('drift', 'Se desvían tus esquís: corrígelos con A / D y ← / →', 4); p.xpAmb = Math.abs(p.bal) > 0.55;
-    if (p.xTipT > X.TOUCH_T && ctl) {                                                                  // caída: puntas juntas o esquís cruzados
+    if (p.xTipT > touchT && ctl) {                                                                  // caída: puntas juntas o esquís cruzados
       const tips = p.tipGap < p.tailGap;
       xpFell = true; p.fallT = 2.8; p.v *= X.FALL_V; p.combo = 0; p.comboT = 0; DOM.trauma = 0.6; SND.buzz();
       xpHint('fall', tips ? 'Te caíste: se juntaron las puntas de los esquís' : 'Te caíste: se cruzaron los esquís', 5);
@@ -10359,7 +10379,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (st !== xpUi.s) { xpUi.s = st; balEl.classList.remove('idle'); balEl.classList.toggle('amber', st === 1); balEl.classList.toggle('danger', st === 2); }
     }
   }
-  const DRAGK = { novice: 36, easy: 28, connection: 28, intermediate: 29, advanced: 17, expert: 17, freeride: 22 };
+  const DRAGK = { novice: 13, easy: 11, connection: 10, intermediate: 10, advanced: 7.5, expert: 7, freeride: 8.5 };   // 2026-12-11: antes 36/28/28/29/17/17/22 (punta ~47 km/h); ahora en roja agachado ~85 km/h y se pierde mucho menos al ir plano
   function domainStep(dt) {
     dt = Math.min(dt, 0.05);
     const time = performance.now() / 1000, K = c => !!keys[c], p = DOM.p;
@@ -10395,12 +10415,15 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     if (DIFF === 'real') {   // EXPERTA: cada punta por separado (A/D el esquí izquierdo, ←/→ el derecho); las dos al mismo lado = giro, juntas = cuña, abiertas = tijera
       const tL = ctl ? (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0) : 0, tR = ctl ? (K('ArrowRight') ? 1 : 0) - (K('ArrowLeft') ? 1 : 0) : 0;
       const as = ctl && K('KeyC'), gL = tL ? tL * 0.5 : as ? PH.ASSIST_ANG : 0, gR = tR ? tR * 0.5 : as ? -PH.ASSIST_ANG : 0;   // C: cuña asistida (puntas hacia dentro, sin riesgo de juntarlas)
-      p.cL = app(p.cL || 0, gL, tL || as ? 1.6 : 1.0); p.cR = app(p.cR || 0, gR, tR || as ? 1.6 : 1.0);
+      // tobillos: los primeros 0,2 rad entran al instante; pasado eso cada esquí sigue girando lento (en cuña o tijera, muy lento) y al soltar vuelven rápido
+      const opp = gL * gR < 0, ank = (c, g_) => { if (g_ === c) return c; const out = Math.abs(g_) > Math.abs(c) && (Math.abs(c) < 1e-4 || Math.sign(g_) === Math.sign(c)); if (!out) return app(c, g_, PH.ANK_BACK);
+        if (Math.abs(c) < PH.ANK_Q) { const n = app(c, g_, PH.ANK_FAST); return Math.abs(n) > PH.ANK_Q ? Math.sign(n) * PH.ANK_Q : n; } return app(c, g_, opp ? PH.ANK_SLOW_W : PH.ANK_SLOW); };
+      p.cL = ank(p.cL || 0, gL); p.cR = ank(p.cR || 0, gR);
       p.pivot = 0;
       xpStep(dt, p, ctl, false, sf, time);   // cuerpo Q/E, desvío de los esquís a alta velocidad y caída por esquís: fija p.aL, p.aR (reales), p.lean, p.xg, p.xd, p.slip, p.bal, p.body
       const open = p.aR - p.aL;
-      p.wedge = Math.max(p.wedge, ctl ? clamp((-open - PH.WEDGE_OPEN0) / (PH.WEDGE_OPEN1 - PH.WEDGE_OPEN0), 0, 1) : 0); p.skid = Math.max(p.skid, ctl ? clamp((open - 0.15) / 0.55, 0, 1) : 0);
-    } else { p.aL = p.aR = p.cL = p.cR = 0; p.xg = 1; p.xd = 0; p.slip = 0; p.bal = 0; p.bl = 0; p.body = 0; p.unb = 0; p.tipGap = p.tailGap = 0; }
+      p.wedge = Math.max(p.wedge, ctl ? clamp((-open - PH.WEDGE_OPEN0) / (PH.WEDGE_OPEN1 - PH.WEDGE_OPEN0), 0, 1) : 0); p.wB = ctl ? clamp((-open - PH.WEDGE_OPEN0) / 0.45, 0, 1.3) : 0; p.skid = Math.max(p.skid, ctl ? clamp((open - 0.15) / 0.55, 0, 1) : 0);
+    } else { p.wB = p.wedge; p.aL = p.aR = p.cL = p.cR = 0; p.xg = 1; p.wide = 0; p.xd = 0; p.slip = 0; p.bal = 0; p.bl = 0; p.body = 0; p.unb = 0; p.tipGap = p.tailGap = 0; }
     const turn = Math.max(-1, Math.min(1, p.lean + p.pivot * 0.5));
     // salto cargado: mantén Espacio para agacharte (hasta 0.7 s) y suéltalo para saltar más alto; un toque rápido es un saltito
     if (ctl) { if (K('Space') || p.jumpTap) { p.charge = Math.min(0.7, (p.charge || 0) + dt); p.chg = true; } else if (p.chg) { p.chg = false; p.jc = p.charge || 0; p.charge = 0; p.jumpReq = 0.2; } }
@@ -10421,14 +10444,20 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const go = K('KeyW') || K('ArrowUp'), gm = 1 + PH.G_TUCK * p.tuck, conn = DB.conn != null ? DB.conn : !!(nr && nr.conn), off = sf.kind !== 'groomed' && !conn;   // gravedad completa (agachado un poco más); la superficie NO cambia fricción, arrastre ni gravedad
       const poling = ctl && go && along < PH.POLE_ALONG && p.v < PH.POLE_V && p.skid < 0.2;
       let a = GRAV * gm * along / Math.sqrt(1 + along * along) - GRAV * PH.FR * Math.min(1, p.v / 0.6) - (p.tuck > 0.5 ? PH.DRAG_TUCK : PH.DRAG_UP) * LEN_DRAG() * ((inPark || kk0 > 0.04) && !DB.d ? PH.PARK_DRAG : DRAGK[DB.d || (nr && nr.run && nr.run.d) || 'freeride'] || 22) * p.v * p.v
-        - p.skid * 6 * Math.min(1, p.v / 3) - p.wedge * (PH.WEDGE_B * Math.max(0, p.v - 7.5) + PH.WEDGE_TURN * Math.abs(p.lean + p.pivot * 0.5) * p.v);
+        - p.skid * PH.SKID_B * Math.min(1, p.v / 3) * (1 - PH.SKID_FAST * smr(12, 25, p.v))   // S: frena fuerte despacio; rápido cuesta mucho más frenar
+        - (p.wB || 0) * (PH.WEDGE_B + PH.WEDGE_BV * p.v) - p.wedge * PH.WEDGE_TURN * Math.abs(p.lean + p.pivot * 0.5) * p.v;   // cuña: frena siempre (también despacio), pero en lo empinado la gravedad gana
       if (poling) a += PH.POLE_A * (1 - p.v / PH.POLE_V);   // bastones: en plano y en subida (más empuje que antes)
       p.effort = app(p.effort || 0, poling ? smr(PH.UP_EFFORT0, PH.UP_EFFORT1, -along) : 0, 3);   // esfuerzo de subida (0..1): la cámara/animación lo usan para que se sienta lento y trabajoso
       // giro: en pista preciso y rápido; fuera de pista cuesta mucho (PH.OFF_TURN) y la cuña no aporta giro; en Experta fuera de pista solo gira de verdad en paralelo y con cuerpo
-      const bodyK = DIFF === 'real' ? clamp(p.body * (turn < 0 ? -1 : 1), 0, 1) : 1;
-      om = turn * LEN_TURN() * Math.min(2.6, 17 / Math.max(p.v, 4) * (1 + (off ? 0 : 0.7 * p.wedge))) * (p.v < 1.5 ? 0.6 : 1) * (off ? PH.OFF_TURN * (1 - p.wedge) * (DIFF === 'real' ? PH.OFF_BODY_MIN + (1 - PH.OFF_BODY_MIN) * bodyK : 1) : 1.12);
-      om *= p.xg;
-      a -= PH.TURN_DRAG * Math.abs(om) * p.v * 0.85 * (1 + 1.4 * Math.abs(p.pivot));
+      const bodyK = DIFF === 'real' ? clamp(p.body * (turn < 0 ? -1 : 1), 0, 1) : 1, real_ = DIFF === 'real';
+      // 2026-12-11: el giro lo limita la aceleración lateral (om = aLat / v): despacio giras cerrado; rápido, las curvas se abren y cuesta frenar girando
+      const pivS = real_ ? 0 : Math.min(1, Math.abs(p.pivot) * 0.5 / Math.max(0.05, Math.abs(p.lean) + Math.abs(p.pivot) * 0.5));   // Normal: parte del giro hecha solo con los esquís (←/→)
+      const carve = real_ ? bodyK : 1 - pivS, wk = off ? 0 : p.wedge;
+      const aLat = (real_ ? PH.ALAT_NB + (PH.ALAT_B - PH.ALAT_NB) * bodyK : PH.ALAT_N + (PH.ALAT_PIV - PH.ALAT_N) * pivS) * (1 - wk) + PH.ALAT_W * wk;
+      p.unst = app(p.unst || 0, ctl ? smr(PH.V_UNST, PH.V_UNST1, p.v) * clamp((Math.abs(turn) - 0.4) / 0.6, 0, 1) * (1 - 0.7 * carve) : 0, 3);   // girar fuerte muy rápido: resbala y te pasas de largo
+      om = turn * LEN_TURN() * Math.min(PH.OM_MAX * (1 + 0.4 * wk), aLat / Math.max(p.v, 1)) * (1 - 0.35 * p.unst * (0.7 + 0.3 * Math.sin(time * 7.3))) * (p.v < 1.5 ? 0.6 : 1) * (off ? PH.OFF_TURN * (1 - p.wedge) * (real_ ? PH.OFF_BODY_MIN + (1 - PH.OFF_BODY_MIN) * bodyK : 1) : 1);
+      a -= (PH.TD_CARVE * carve + (real_ ? PH.TD_SKID : PH.TD_PIV) * (1 - carve)) * Math.abs(om) * p.v;   // canteado casi no frena; derrapando sí
+      if (p.unst > 0.02) p.slip = Math.max(p.slip || 0, 0.8 * p.unst);
       a -= p.xd;
       let nv = Math.max(0, p.v + a * dt); if (!poling && nv < PH.V_STICK && Math.abs(along) < PH.STATIC_SLOPE) nv = 0;   // fricción estática: bajo ~2,5° de pendiente, parado = parado
       p.v = nv; p.poling = poling;
@@ -10449,8 +10478,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       for (let a1 = -1; a1 <= 1; a1++) for (let b1 = -1; b1 <= 1; b1++) { const list = DOM.rocks.get((kz + a1) * 10000 + kx + b1); if (!list) continue;
         for (const q of list) {
           if (q.hw) { const dx = p.x - q.x, dz = p.z - q.z, lx = dx * q.cs - dz * q.sn, lz = dx * q.sn + dz * q.cs, ix = q.hw + 0.35 - Math.abs(lx), iz = q.hd + 0.35 - Math.abs(lz); if (ix <= 0 || iz <= 0) continue;
-            if (p.v > 5) { p.fallT = 2.8; p.v *= 0.2; } const ax = ix < iz ? Math.sign(lx || 1) * (ix + 0.01) : 0, az = ix < iz ? 0 : Math.sign(lz || 1) * (iz + 0.01); p.x += ax * q.cs + az * q.sn; p.z += -ax * q.sn + az * q.cs; continue; }
-          const d = Math.hypot(p.x - q.x, p.z - q.z); if (d < q.s * 1.1 + 0.35) { if (p.v > 5) { p.fallT = 2.8; p.v *= 0.2; } const k = (q.s * 1.1 + 0.36) / Math.max(0.01, d); p.x = q.x + (p.x - q.x) * k; p.z = q.z + (p.z - q.z) * k; } } }
+            if (p.v > PH.ROCK_FALL_V) { p.fallT = 2.8; p.v *= 0.2; } else p.v *= 0.6; const ax = ix < iz ? Math.sign(lx || 1) * (ix + 0.01) : 0, az = ix < iz ? 0 : Math.sign(lz || 1) * (iz + 0.01); p.x += ax * q.cs + az * q.sn; p.z += -ax * q.sn + az * q.cs; continue; }
+          const d = Math.hypot(p.x - q.x, p.z - q.z); if (d < q.s * 1.1 + 0.35) { if (p.v > PH.ROCK_FALL_V) { p.fallT = 2.8; p.v *= 0.2; } else p.v *= 0.6; const k = (q.s * 1.1 + 0.36) / Math.max(0.01, d); p.x = q.x + (p.x - q.x) * k; p.z = q.z + (p.z - q.z) * k; } } }
     }
     const ground = dH(p.x, p.z);
     if (p.air) {   // p.air (no la copia "air" del inicio del fotograma): así el salto de Espacio, que activa p.air en este mismo fotograma, no pierde el impulso
@@ -10555,18 +10584,20 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     p.landK = Math.max(0, (p.landK || 0) - dt / 0.35);
     skiMark(onKick ? (x, z) => dH(x, z) + 0.12 : dS, SNOWP.ok ? Vh > 0.15 : !onP, Math.max(p.skid || 0, (p.wedge || 0) * 0.5), p.slip || 0, p.landK, p.fallT > 0);
     // ---- nieve levantada y sonido según la superficie
-    const surfK = air || p.fallT > 0 ? 0 : Math.min(1, p.v / 20) * (0.3 + Math.abs(om) * 0.55 + p.skid * 0.8 + p.wedge * 0.3 + pw * 0.4 + 0.6 * p.slip);
+    const surfK = air || p.fallT > 0 ? 0 : Math.min(1, p.v / 16) * (0.5 + Math.abs(om) * 0.55 + p.skid * 0.8 + p.wedge * 0.3 + pw * 0.4 + 0.6 * p.slip);
     if (!air && p.v > 3 && p.fallT <= 0) { p.sprayAcc = (p.sprayAcc || 0) + dt * surfK * (sf.kind === 'powder' ? 90 : sf.kind === 'crust' ? 25 : 30); const nn = Math.floor(p.sprayAcc);
       if (nn > 0) { p.sprayAcc -= nn; const side = (turn || p.skid) ? -(Math.sign(turn) || 1) * 3 : 0; emitSpray(p.x - dx * 0.4, p.z - dz * 0.4, cxh * side - dx * p.v * 0.15, czh * side - dz * p.v * 0.15, nn, sf.kind === 'powder' ? 1.7 : 0.9); } }
     if (SND.ctx) { if (air) SND.surf('powder', Math.min(1, p.v / 25) * 0.55); else SND.surf(sf.kind, surfK); }
     // velocidad percibida (solo efectos; la velocidad real y el velocímetro no cambian): la pendiente hace que la misma velocidad se sienta más rápida
     if (!p.air) { const sl_ = 0.8 * Math.max(0, along) + 0.2 * Math.hypot(gx, gz); p.slF = (p.slF || 0) + (sl_ - (p.slF || 0)) * (1 - Math.exp(-dt * 1.5)); }
-    const steepK = smr(0.10, 0.50, p.slF || 0), vP = p.v * 3.6 * (1 + 0.8 * steepK);
-    p.spS = (p.spS || 0) + (smr(25, 120, vP) - (p.spS || 0)) * (1 - Math.exp(-dt * 4));
+    const steepK = smr(0.10, 0.50, p.slF || 0), vP = p.v * 3.6 * (1 + 0.35 * steepK);
+    // 2026-12-11: antes los efectos partían en ~50 km/h (smr 25-120) y a 40 km/h no se sentía nada; ahora suben casi lineales desde 10 km/h (40 km/h ≈ 0,35, 95 km/h = 1)
+    p.spS = (p.spS || 0) + (clamp((vP - 10) / 85, 0, 1) - (p.spS || 0)) * (1 - Math.exp(-dt * 4));
+    { const ac_ = (p.v - (p.vPrev == null ? p.v : p.vPrev)) / Math.max(dt, 1e-3); p.vPrev = p.v; p.accS = (p.accS || 0) + (clamp(ac_, -8, 8) - (p.accS || 0)) * (1 - Math.exp(-dt * 3)); }
     // cámara detrás (en el aire sigue la altura del salto)
     let fresh = false; if (!p.cam || snapCam) { p.cam = { yaw: p.h, pos: new THREE.Vector3() }; fresh = true; }
     p.cam.yaw += wrapA(p.h - p.cam.yaw) * Math.min(1, dt * 2.6);
-    const fx = Math.sin(p.cam.yaw), fz = -Math.cos(p.cam.yaw), dist = 4 + 1.4 * speedK + (p.air ? 1.2 + Math.min(1.8, (p.maxA || 0) * 0.3) : 0) - 0.6 * steepK * RMK(), hgt = 1.7 + 0.5 * speedK + (p.air ? Math.min(0.8, (p.maxA || 0) * 0.15) : 0);
+    const fx = Math.sin(p.cam.yaw), fz = -Math.cos(p.cam.yaw), dist = 4 - 0.35 * p.spS + clamp((p.accS || 0) * 0.07, -0.25, 0.45) * RMK() + (p.air ? 1.2 + Math.min(1.8, (p.maxA || 0) * 0.3) : 0) - 0.6 * steepK * RMK(), hgt = 1.7 - 0.35 * p.spS * RMK() + (p.air ? Math.min(0.8, (p.maxA || 0) * 0.15) : 0);
     dv.b.set(p.x - fx * dist, 0, p.z - fz * dist); dv.b.y = Math.max(y + hgt, dS(dv.b.x, dv.b.z) + 1.2); let camHit = false;
     { const hx = p.x, hy = y + 1.4, hz = p.z; let tmax = 1;   // si el terreno (una pared, un lomo) queda entre el esquiador y la cámara, la cámara se acerca hasta tener línea de vista
       for (let s = 1; s <= 12; s++) { const t = s / 12; if (hy + (dv.b.y - hy) * t < dS(hx + (dv.b.x - hx) * t, hz + (dv.b.z - hz) * t) + 0.5) { tmax = Math.max(0.2, (s - 1) / 12); break; } }
@@ -10577,15 +10608,15 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     { const tr_ = DOM.trauma || 0; if (tr_ > 0.01) { const s_ = tr_ * tr_ * 0.6 * RMK(), t_ = performance.now() / 1000; camera.position.x += Math.sin(t_ * 83) * s_; camera.position.y += Math.sin(t_ * 71 + 2) * s_; camera.position.z += Math.cos(t_ * 77) * s_; DOM.trauma = Math.max(0, tr_ - dt * 1.5); } }   /* temblor por trauma: crece con el cuadrado del golpe */
     const lx = p.x + fx * 8, lz = p.z + fz * 8; camera.lookAt(lx, Math.max(dH(lx, lz), y - 2 - 2.5 * steepK * RMK()) + 1, lz);
 { const sp = p.spS, tt = performance.now() / 1000;
-      camera.fov = 60 + 26 * sp * RMK() + (p.air ? 4 : 0) - 7 * (p.effort || 0) * RMK();   // subiendo con esfuerzo el campo se cierra
-      if (sp > 0.05 && !p.air) { const sh = 0.045 * sp * sp * (1 + 0.8 * steepK) * RMK(); camera.position.x += Math.sin(tt * 61) * sh; camera.position.y += Math.sin(tt * 47 + 1) * sh; camera.position.z += Math.cos(tt * 53) * sh; }
+      camera.fov = 60 + 20 * sp * RMK() + (p.air ? 4 : 0) - 7 * (p.effort || 0) * RMK();   // subiendo con esfuerzo el campo se cierra
+      if (sp > 0.03 && !p.air) { const sh = (0.006 * sp + 0.035 * sp * sp + 0.02 * (p.unst || 0)) * (1 + 0.8 * steepK) * RMK();   /* vibración: ya se nota a 30-40 km/h */ camera.position.x += Math.sin(tt * 61) * sh; camera.position.y += Math.sin(tt * 47 + 1) * sh; camera.position.z += Math.cos(tt * 53) * sh; }
       camera.rotateZ(-(p.lean || 0) * 0.05 * sp * RMK());
       camera.updateProjectionMatrix();
       { const hot = sp > 0.6; if (hot !== DOM.hotS) { DOM.hotS = hot; $('sSpeed').classList.toggle('hot', hot); } }
-      if (SND.ctx) SND.wind(sp);
-      if (sp > 0.25 && !p.air) { DOM.snowAcc = (DOM.snowAcc || 0) + dt * 40 * sp * RMK(); const nn_ = Math.floor(DOM.snowAcc); if (nn_ > 0) { DOM.snowAcc -= nn_; for (let k = 0; k < Math.min(nn_, 4); k++) { const a_ = Math.random() * 6.283, r_ = 3 + Math.random() * 5; emitSpray(p.x + fx * (6 + Math.random() * 6) + Math.cos(a_) * r_, p.z + fz * (6 + Math.random() * 6) + Math.sin(a_) * r_, -fx * p.v * 0.9, -fz * p.v * 0.9, 1, 1.4); } } }   /* copos que pasan hacia la cámara */
+      if (SND.ctx) SND.wind(p.v > 1 ? Math.min(1, 0.2 + 0.8 * sp) : 0);
+      if (sp > 0.12 && !p.air) { DOM.snowAcc = (DOM.snowAcc || 0) + dt * 55 * sp * RMK(); const nn_ = Math.floor(DOM.snowAcc); if (nn_ > 0) { DOM.snowAcc -= nn_; for (let k = 0; k < Math.min(nn_, 4); k++) { const a_ = Math.random() * 6.283, r_ = 3 + Math.random() * 5; emitSpray(p.x + fx * (6 + Math.random() * 6) + Math.cos(a_) * r_, p.z + fz * (6 + Math.random() * 6) + Math.sin(a_) * r_, -fx * p.v * 0.9, -fz * p.v * 0.9, 1, 1.4); } } }   /* copos que pasan hacia la cámara */
       if (!DOM.sfxEl) { const e = document.createElement('div'); e.style.cssText = 'position:fixed;inset:-6%;pointer-events:none;z-index:4;opacity:0;background:repeating-conic-gradient(from 0deg at 50% 50%,rgba(255,255,255,0) 0deg 2.6deg,rgba(255,255,255,.6) 3deg 3.3deg,rgba(255,255,255,0) 3.8deg 6.4deg,rgba(255,255,255,.35) 6.6deg 6.8deg,rgba(255,255,255,0) 7.2deg 11deg);-webkit-mask-image:radial-gradient(ellipse at center,transparent 52%,#000 100%);mask-image:radial-gradient(ellipse at center,transparent 52%,#000 100%)'; document.body.appendChild(e); DOM.sfxEl = e; }
-      DOM.sfxEl.style.opacity = (0.55 * smr(0.30, 0.90, sp) * RMK()).toFixed(3); setVig((0.9 * smr(0.5, 1, sp) * (MODE === 'real' ? 0.6 : 1) * (0.4 + 0.6 * RMK())).toFixed(2)); DOM.sfxA = ((DOM.sfxA || 0) + dt * (25 + 40 * sp)) % 360; DOM.sfxEl.style.transform = 'rotate(' + DOM.sfxA.toFixed(0) + 'deg) scale(' + (1 + 0.05 * Math.sin(tt * 25)).toFixed(3) + ')'; }
+      DOM.sfxEl.style.opacity = (0.5 * smr(0.40, 1, sp) * RMK()).toFixed(3); setVig((0.9 * smr(0.5, 1, sp) * (MODE === 'real' ? 0.6 : 1) * (0.4 + 0.6 * RMK())).toFixed(2)); DOM.sfxA = ((DOM.sfxA || 0) + dt * (25 + 40 * sp)) % 360; DOM.sfxEl.style.transform = 'rotate(' + DOM.sfxA.toFixed(0) + 'deg) scale(' + (1 + 0.05 * Math.sin(tt * 25)).toFixed(3) + ')'; }
     placeSun(p.x, y, p.z, 150);
     domBackground();
     const kmh = Math.round(p.v * 3.6); { const rc_ = domRec(); if (kmh > rc_.vmax) rc_.vmax = kmh; } if (kmh !== hudKmh) { hudKmh = kmh; vSpeedEl.textContent = kmh; } gFill.style.strokeDashoffset = GAUGE * (1 - Math.min(1, p.v * 3.6 / KMH_MAX));
