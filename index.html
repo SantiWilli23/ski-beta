@@ -8275,7 +8275,6 @@
       const hx = W + 2.4, hz = 3.5, hw = 2.2, hh = 2.5, hd = 2.4;
       bx('wood', hw, hh, hd, hx, hh / 2, hz); bx('glass', 0.06, 0.9, 1.3, hx - hw / 2 - 0.02, 1.55, hz); bx('dark', 0.06, 1.9, 0.8, hx, 0.95, hz + hd / 2 + 0.02);
       bx('dark', hw + 0.5, 0.12, hd + 0.5, hx, hh + 0.06, hz, 0, 0); bx('snow', hw + 0.6, 0.22, hd + 0.6, hx, hh + 0.23, hz, 0, 0);
-      bx('op', 0.42, 0.62, 0.26, hx - hw / 2 + 0.55, 1.2, hz, 0.3); bx('skin', 0.2, 0.22, 0.2, hx - hw / 2 + 0.55, 1.65, hz, 0.3); bx('dark', 0.24, 0.1, 0.24, hx - hw / 2 + 0.55, 1.8, hz, 0.3);
       for (let i = 0; i < 9; i++) { const c = new THREE.ConeGeometry(0.035, 0.18 + hs(i, 7) * 0.3, 5).rotateX(Math.PI).translate(hx - hw / 2 - 0.2, hh - 0.1, hz - hd / 2 - 0.1 + i * (hd + 0.5) / 8); add(P, 'snow', c); }
     }
     // cartel con el nombre, sobre un pórtico a la entrada del andén
@@ -8426,7 +8425,7 @@
       B('st', 0.28, 0.9, 0.28, -w * 0.3, 0.25 + h + 0.55, -d * 0.25, 0, 0.03); B('cn', 0.4, 0.1, 0.4, -w * 0.3, 0.25 + h + 1.05, -d * 0.25, 0, 0.03);
       B('gr', 0.9, 1.9, 0.08, w * 0.28, 1.2, d / 2 + 0.03, 0, 0.03); B('lit', 0.3, 0.1, 0.1, w * 0.28, 2.28, d / 2 + 0.2, 0, 0.02);
       for (const s of [-0.28, 0.2]) { B('st', 1.0, 0.85, 0.07, w * s - 0.05, 1.65, d / 2 + 0.03, 0, 0.03); B('gl', 0.86, 0.71, 0.08, w * s - 0.05, 1.65, d / 2 + 0.04, 0, 0.02); }
-      B('sk', 0.2, 0.22, 0.2, -w * 0.28, 1.45, d / 2 - 0.5, 0.3, 0.05); B('ac', 0.4, 0.5, 0.26, -w * 0.28, 1.05, d / 2 - 0.5, 0.3, 0.06); B('gr', 0.24, 0.1, 0.24, -w * 0.28, 1.6, d / 2 - 0.5, 0.3, 0.03);
+
       const a = 0.4, sl = (w / 2) / Math.cos(a) + 0.4;
       for (const s of [-1, 1]) B('gr', sl, 0.12, d + 0.7, s * (w / 4 + 0.05), 0.25 + h + (w / 4) * Math.tan(a) + 0.05, 0, 0, 0.03, 0, -s * a);
       Sn('sn', 0, 0.25 + h + (w / 2) * Math.tan(a) * 0.85, 0, w * 0.55, 0.42, d / 2 + 0.38);
@@ -8808,6 +8807,7 @@
     }
     await vnYield('real: pistas');
     // ---- las pistas se marcan en la rejilla (la más cercana manda): plana de lado a lado, con taludes hacia la ladera
+    const S2 = { d: new Float32Array(N).fill(1e9), w: new Float32Array(N), y: new Float32Array(N), r: new Int16Array(N).fill(-1), t: new Float32Array(N), c: new Float32Array(N) };   // segunda pista más cercana (otra distinta): para fundir las uniones
     for (let ri = 0; ri < runs.length; ri++) {
       const ru = runs[ri], R1 = ru.hwMax + 32, rc = Math.ceil(R1 / DCELL);
       for (let i = 0; i <= (ru.free || ru.minor ? -1 : ru.N); i++) {   // (señalización) ni las freeride ni las secundarias sin pisar tallan el terreno: se ven como ladera natural
@@ -8815,17 +8815,27 @@
         const lx = -ru.tz[i], lz = ru.tx[i], csl = (demH(px + lx * 8, pz + lz * 8) - demH(px - lx * 8, pz - lz * 8)) / 16;   // inclinación lateral de la ladera: la pista se peralta con ella en vez de quedar como un escalón
         for (let j = Math.max(0, cj - rc); j <= Math.min(nz - 1, cj + rc); j++) for (let q = Math.max(0, ci - rc); q <= Math.min(nx - 1, ci + rc); q++) {
           const dx = gx0 + q * DCELL - px, dz = gz0 + j * DCELL - pz, d2 = dx * dx + dz * dz; if (d2 > R1 * R1) continue;
-          const k = j * nx + q, d = Math.sqrt(d2); if (d < DG.bestD[k]) { DG.bestD[k] = d; DG.bestY[k] = ru.ys[i]; DG.bestW[k] = ru.hws[i]; DG.bestR[k] = ri; DG.bestT[k] = dx * lx + dz * lz; DG.bestC[k] = csl; }
+          const k = j * nx + q, d = Math.sqrt(d2); if (d < DG.bestD[k]) { if (DG.bestR[k] >= 0 && DG.bestR[k] !== ri) { S2.d[k] = DG.bestD[k]; S2.w[k] = DG.bestW[k]; S2.y[k] = DG.bestY[k]; S2.r[k] = DG.bestR[k]; S2.t[k] = DG.bestT[k]; S2.c[k] = DG.bestC[k]; } DG.bestD[k] = d; DG.bestY[k] = ru.ys[i]; DG.bestW[k] = ru.hws[i]; DG.bestR[k] = ri; DG.bestT[k] = dx * lx + dz * lz; DG.bestC[k] = csl; } else if (DG.bestR[k] !== ri && d < S2.d[k]) { S2.d[k] = d; S2.w[k] = ru.hws[i]; S2.y[k] = ru.ys[i]; S2.r[k] = ri; S2.t[k] = dx * lx + dz * lz; S2.c[k] = csl; }
         }
       }
       if (ri % 8 === 7) await vnTick();
     }
     const H0 = H.slice();
+    const carve = (d, w, by, bt, bc, h0) => {
+      const aa = d - w, tl = Math.max(-0.4, Math.min(0.4, bc * 0.8)) * Math.max(-w, Math.min(w, bt));   // peralte
+      if (aa <= 0) return by + tl + Math.exp(-(((d - w * 0.9) / 3) ** 2)) * 0.25;
+      const tt = smr(0, Math.min(28, 12 + Math.abs(h0 - by) * 0.45), aa), dd = h0 - by; return by + tl * (1 - smr(0, 8, aa)) + Math.exp(-(((aa - 1.3) / 1.3) ** 2)) * 0.5 + tt * dd;   // el talud se une con el terreno sin escalón
+    };
     for (let k = 0; k < N; k++) if (DG.bestR[k] >= 0) {
-      const aa = DG.bestD[k] - DG.bestW[k], by = DG.bestY[k];
-      const tl = Math.max(-0.4, Math.min(0.4, DG.bestC[k] * 0.8)) * Math.max(-DG.bestW[k], Math.min(DG.bestW[k], DG.bestT[k]));   // peralte
-      if (aa <= 0) H[k] = by + tl + Math.exp(-(((DG.bestD[k] - DG.bestW[k] * 0.9) / 3) ** 2)) * 0.25;
-      else { const tt = smr(0, Math.min(28, 12 + Math.abs(H0[k] - by) * 0.45), aa), dd = H0[k] - by; H[k] = by + tl * (1 - smr(0, 8, aa)) + Math.exp(-(((aa - 1.3) / 1.3) ** 2)) * 0.5 + tt * dd; }   // el talud se une con el terreno sin escalón (la zona modificada llega más lejos que el talud)   // el talud se alarga donde la ladera es muy distinta de la pista (sin paredes)
+      const h0 = H0[k]; let h = carve(DG.bestD[k], DG.bestW[k], DG.bestY[k], DG.bestT[k], DG.bestC[k], h0);
+      // unión de dos pistas: en vez de elegir una (dos planos cruzados con un escalón), se funden las dos alturas según cuánto "dentro" está cada una; y el cruce se ondula un poco
+      if (S2.r[k] >= 0 && Math.abs(S2.y[k] - DG.bestY[k]) < 14 && S2.d[k] - S2.w[k] < 10) {
+        const a1 = DG.bestD[k] - DG.bestW[k], a2 = S2.d[k] - S2.w[k], t = smr(-8, 8, a1 - a2), h2 = carve(S2.d[k], S2.w[k], S2.y[k], S2.t[k], S2.c[k], h0);
+        h = h * (1 - t) + h2 * t;
+        const nn = Math.min(1, Math.max(0, 1 - Math.abs(a1 - a2) / 14)) * Math.min(1, Math.max(0, (14 - Math.min(a1, a2)) / 14));   // más fuerte donde las dos pistas se cruzan
+        if (nn > 0) { const x = gx0 + (k % nx) * DCELL, z = gz0 + Math.floor(k / nx) * DCELL; h += (fbm(x * 0.045 + 11, z * 0.045, 2) - 0.5) * 0.9 * nn; }
+      }
+      H[k] = h;
     }
     // ---- plataformas planas junto a las estaciones (la nieve se funde con la ladera alrededor)
     for (const P of PLAT) {
@@ -9089,7 +9099,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       for (const b of DOM.bannerSpots) (tall[b.ru.d] || (tall[b.ru.d] = [])).push([b.x, b.y, b.z]);
       const mkIM = (geo, arr, col) => { const m = new THREE.MeshLambertMaterial({ color: new THREE.Color(col) }), im = new THREE.InstancedMesh(geo, m, arr.length), o = new THREE.Object3D();
         arr.forEach(([x, y, z], i) => { o.position.set(x, y, z); o.updateMatrix(); im.setMatrixAt(i, o.matrix); }); im.frustumCulled = false; DOM.group.add(im); DOM.mats.push({ o: im, styl: m }); };
-      const pole = new THREE.CylinderGeometry(0.075, 0.075, 2.4, 6).translate(0, 1.2, 0), tallP = new THREE.CylinderGeometry(0.08, 0.08, 3.2, 6).translate(0, 1.6, 0);   // (señalización) balizas más gruesas y altas: se leen de lejos
+      const pole = new THREE.CylinderGeometry(0.035, 0.045, 2.2, 8).translate(0, 1.1, 0), tallP = new THREE.CylinderGeometry(0.04, 0.05, 3.2, 8).translate(0, 1.6, 0);   // (señalización) balizas más gruesas y altas: se leen de lejos
       for (const k in groups) mkIM(pole, groups[k], PC(k));
       for (const k in tall) mkIM(tallP, tall[k], PC(k));
     }
@@ -9125,9 +9135,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         posts.forEach((p, k) => { o.position.set(p[0], dH(p[0], p[1]), p[1]); o.updateMatrix(); im.setMatrixAt(k, o.matrix); });
         const r1 = mk(new THREE.BoxGeometry(0.05, 0.07, 1), rails.length * 2, 0x9a7650); rails.forEach((r, k) => { putRail(r1, k * 2, r[0], r[1], 0.55, 1); putRail(r1, k * 2 + 1, r[0], r[1], 1.1, 1); }); }
       if (netRails.length) { const r2 = mk(new THREE.BoxGeometry(0.04, 0.34, 1), netRails.length, 0xe8502a); o.rotation.order = 'YXZ'; netRails.forEach((r, k) => putRail(r2, k, r[0], r[1], 0.8, 1)); }
-      if (archP.length) { const im = mk(new THREE.CylinderGeometry(0.16, 0.18, 4.4, 8).translate(0, 2.2, 0), archP.length, 0xffffff); o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1);
+      if (archP.length) { const im = mk(new THREE.CylinderGeometry(0.07, 0.09, 4.2, 10).translate(0, 2.1, 0), archP.length, 0xffffff); o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1);
         archP.forEach(([p, d], k) => { o.position.set(p[0], dH(p[0], p[1]), p[1]); o.updateMatrix(); im.setMatrixAt(k, o.matrix); im.setColorAt(k, new THREE.Color(PC(d))); }); im.instanceColor.needsUpdate = true; (DOM.archIM = DOM.archIM || []).push([im, archP.map(q => q[1])]);
-        const bm = mk(new THREE.BoxGeometry(0.5, 0.7, 1), archB.length, 0xffffff); archB.forEach(([a, b, d], k) => { putRail(bm, k, a, b, 4.0, 1, true); bm.setColorAt(k, new THREE.Color(PC(d))); }); bm.instanceColor.needsUpdate = true; DOM.archIM.push([bm, archB.map(q => q[2])]); }
+        const bm = mk(new THREE.BoxGeometry(0.1, 0.22, 1), archB.length, 0xffffff); archB.forEach(([a, b, d], k) => { putRail(bm, k, a, b, 3.9, 1, true); bm.setColorAt(k, new THREE.Color(PC(d))); }); bm.instanceColor.needsUpdate = true; DOM.archIM.push([bm, archB.map(q => q[2])]); }
       for (const p of hitP) { const kk = Math.floor(p[1] / 20) * 10000 + Math.floor(p[0] / 20); if (!DOM.rocks.has(kk)) DOM.rocks.set(kk, []); DOM.rocks.get(kk).push({ x: p[0], z: p[1], s: 0.25 }); }
     }
     {   /* vallas de listones de madera (con puntal en diagonal) a los lados de los arrastres, cerca de la base y de la llegada (fotos de Tres Puntas); en la cima de Andes Express, caseta de troncos y valla */
