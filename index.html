@@ -1749,7 +1749,7 @@
     pal: { luz: 0xfff6e4, medio: 0xeee4d8, sombra: 0x9db4e3, hondo: 0xb9b0e2, huella: 0x7f98d1, roca: 0x5c4f5e, tinta: 0x1a1830,
            naranja: 0xff6a2b, azul: 0x2b5fe0, amarillo: 0xffc93a, verde: 0x2fb36b, rojo: 0xe5393b, rosa: 0xff7fa6, cielo: 0x7fb6f5 },
     ol: 0x1a1830,                      // contorno: un solo color (tinta), mismo en esquiador, Tomás, yeti y variantes
-    olRad: 0.03, olNew: 0.011,         // grosor: fracción del radio (esquiador de siempre) y unidades de modelo (cuerpo nuevo); Tomás 0.0055, variantes 0.006
+    olRad: 0.03, olNew: 0.007,         // grosor: fracción del radio (esquiador de siempre) y unidades de modelo (cuerpo nuevo); Tomás 0.0055, variantes 0.006
     ramp: [112, 112, 112, 112, 190, 190, 255, 255],   // 3 tonos nítidos: sombra, medio, luz (ocho muestras = bandas en N·L 0 y 0.5)
     headK: 0.66,                       // escala del hueso Head: da ~5 cabezas de alto (cuerpo de reposo / cabeza con casco)
     snowLit: [1.0, 0.95, 0.85], snowTop: [1.0, 0.965, 0.89], snowShade: [0.88, 0.93, 1.05],   // nieve: crema al sol, azul en sombra
@@ -3962,7 +3962,7 @@
   }
   // esquiador del modo hiperrealista: mismo esqueleto y misma animación, proporciones humanas y materiales PBR
   let skierReal = null, skierAnimReal = null;
-  const REAL_BODY = 1.4;
+  const REAL_BODY = 1.2;
   if (M.skier_real) {
     skierReal = M.skier_real.scene;
     realize(skierReal);
@@ -3995,8 +3995,8 @@
   // rebote, peso, cómo se cae y cómo celebra. El yeti es un personaje nuevo montado sobre el mismo esqueleto,
   // así que usa todas las animaciones (esquiar, caer, levantarse, celebrar).
   const SKINS = [
-    { id: 'clasico', v2: true, name: 'Clásico', sw: ['#ff4a1a', '#0b1a4a'], desc: 'El de siempre. Postura equilibrada; celebra con los brazos arriba.',
-      newBody: false, colors: {}, anim: { flex: 1, arms: 1, bounce: 1, celebrate: 'brazos' } },   /* el cuerpo de Tripo quedó apagado a pedido: vuelve el esquiador naranja original, en estilizado e hiperrealista */
+    { id: 'clasico', v2: true, name: 'Clásico', sw: ['#3f7fc4', '#0b1a4a'], desc: 'El de siempre, ahora azul hielo con azul marino. Postura equilibrada; celebra con los brazos arriba.',
+      newBody: false, colors: { Shirt: 0x3f7fc4, Trim: 0x8cc0ee, SkiOrange: 0x8cc0ee, GoggleFrame: 0x8cc0ee, JacketSeam: 0x0c1e5a }, anim: { flex: 1, arms: 1, bounce: 1, celebrate: 'brazos' } },   /* el cuerpo de Tripo quedó apagado a pedido: vuelve el esquiador naranja original, en estilizado e hiperrealista */
     { id: 'glaciar', v2: true, name: 'Glaciar', sw: ['#f2f6fb', '#18a6b8'], desc: 'Corredor de copa del mundo: muy agachado, brazos quietos; celebra alzando un bastón.',
       colors: { Shirt: 0xf2f6fb, JacketSeam: 0x18a6b8, Collar: 0x13283d, Patch: 0x18a6b8, Pants: 0x13283d, PantSeam: 0x18a6b8, PantPanel: 0x18a6b8, PantCuff: 0x0d1b2a,
                 Helmet: 0xf4f7fb, HelmetRidge: 0x18a6b8, Vent: 0x13283d, GoggleFrame: 0x13283d, GoggleLens: 0xf2c14e, GoggleLensTop: 0xb8860b, Gloves: 0x13283d, GloveSeam: 0x18a6b8,
@@ -5381,13 +5381,22 @@
 
   // ESQUIADOR NUEVO (Tripo): cuerpo, cara y gafas con textura, ya en la pose de reposo del juego y con el mismo esqueleto.
   // Solo se ve con el traje Clásico; los esquís, fijaciones y bastones siguen siendo los del juego.
+  // contorno sin grietas: las normales se promedian por posición (en las costuras de la chaqueta el casco invertido se abría y dejaba rayas negras)
+  function smoothN(g) {
+    const P = g.attributes.position, N = g.attributes.normal; if (!N) return g;
+    const key = i => Math.round(P.getX(i) * 2000) + ',' + Math.round(P.getY(i) * 2000) + ',' + Math.round(P.getZ(i) * 2000), acc = new Map();
+    for (let i = 0; i < P.count; i++) { const k = key(i); let a = acc.get(k); if (!a) acc.set(k, a = [0, 0, 0]); a[0] += N.getX(i); a[1] += N.getY(i); a[2] += N.getZ(i); }
+    const g2 = g.clone(), N2 = N.clone();
+    for (let i = 0; i < P.count; i++) { const a = acc.get(key(i)), l = Math.hypot(a[0], a[1], a[2]) || 1; N2.setXYZ(i, a[0] / l, a[1] / l, a[2] / l); }
+    g2.setAttribute('normal', N2); return g2;
+  }
   function attachNewBody(model, real) {
     const src = NEW.skier_v2, body = model && model.getObjectByName('SkierBody'); if (!src || !body) return;
     let ref = null; body.children.forEach(m => { if (m.isSkinnedMesh && !ref) ref = m; }); if (!ref) return;
     const list = []; src.traverse(o => { if (o.isSkinnedMesh) list.push(o); });
     const BIref = {}; ref.skeleton.bones.forEach((b, i) => BIref[b.name] = i);
     model.userData.nb = [];
-    const mkOutline = () => { const w = { value: ESTI.olNew }, m = new THREE.MeshBasicMaterial({ color: ESTI.ol, side: THREE.BackSide, skinning: true }); m.name = 'Outline';
+    const mkOutline = () => { const w = { value: ESTI.olNew }, m = new THREE.MeshBasicMaterial({ color: ESTI.ol, side: THREE.BackSide, skinning: true, polygonOffset: true, polygonOffsetFactor: 8, polygonOffsetUnits: 80 }); m.name = 'Outline';
       m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += normalize(normal) * outlineW;').replace('void main() {', 'uniform float outlineW;\nvoid main() {'); sh.uniforms.outlineW = w; };
       return m; };
     for (const o of list) {
@@ -5418,7 +5427,7 @@
       const sm = new THREE.SkinnedMesh(geo, mat); sm.name = 'NewBody_' + nm; sm.bind(ref.skeleton, ref.bindMatrix);
       sm.castShadow = !lens; sm.receiveShadow = real && !lens; sm.frustumCulled = false; sm.visible = false; sm.userData.newBody = true; body.add(sm); model.userData.nb.push(sm);
       if (!real && /^(Shirt|Pants|Helmet|Boots|Gloves|Skin|SkiNavy)$/.test(nm)) {
-        const ol = new THREE.SkinnedMesh(geo, mkOutline()); ol.bind(ref.skeleton, ref.bindMatrix); ol.frustumCulled = false; ol.visible = false;
+        const ol = new THREE.SkinnedMesh(smoothN(geo), mkOutline()); ol.bind(ref.skeleton, ref.bindMatrix); ol.frustumCulled = false; ol.visible = false;
         body.add(ol); sm.userData.outline = ol; ol.userData.outlineOf = sm; ol.userData.newBody = true;
       }
     }
