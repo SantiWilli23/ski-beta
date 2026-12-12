@@ -10166,7 +10166,7 @@
       const c1 = [a[0] + 0.05 * k, a[1] + k], c2 = [b[0] - tb[0] * k, b[1] - tb[1] * k], out = [], n = Math.max(4, Math.round(len / 6));
       for (let i = 0; i < n; i++) { const t = i / n, u = 1 - t; out.push([u * u * u * a[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * b[0], u * u * u * a[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * b[1]]); }
       return out.concat(P.slice(1)); };
-    const QUITAR = /^(El Beso|Milonga)$/;   /* (señalización, pedido del usuario) arriba de Ballicas salían 4 rojas del mismo punto: El Beso repetía a Milonga, y Milonga iba pegada a Tango 1 y cruzaba Vals en plano; quedan Retorno Alto y Tango 1 */
+    const QUITAR = /^(El Beso|Milonga|Tap)$/;   /* 2026-12-12 (pedido del usuario): Tap desaparece y su lugar lo ocupa el Snow Park 2 */ //   /* (señalización, pedido del usuario) arriba de Ballicas salían 4 rojas del mismo punto: El Beso repetía a Milonga, y Milonga iba pegada a Tango 1 y cruzaba Vals en plano; quedan Retorno Alto y Tango 1 */
     for (const pr of RV.pistes) {
       let P = pr.p; if (P.length < 2 || QUITAR.test(pr.n)) continue;
       if (pr.n === 'Polka') P = polkaStart(P);
@@ -10212,6 +10212,22 @@
     { const L = lifts.find(l => /Candonga/.test(l.l.n)); if (L) { const b = L.T[0], t = L.T[L.T.length - 1]; let best = null, bd = 1e9;
         for (const r of raw) { if (r.n || r.conn || r.d === 'freeride' || r.d === 'connection') continue; const e = r.xs.length - 1, de = Math.hypot(r.xs[e] - b[0], r.zs[e] - b[1]), ds = Math.hypot(r.xs[0] - t[0], r.zs[0] - t[1]); if (de < 40 && ds < 200 && de + ds < bd) { bd = de + ds; best = r; } }
         if (best) best.n = 'Snow Park'; } }
+    // ---- Snow Park 2 (2026-12-12, pedido del usuario): ocupa el lugar de la pista Tap, a la derecha de la zona freeride. Una pista pisada angosta (en pista) y, a su lado, una pista libre sin pisar (fuera de pista) con los saltos grandes, rieles y la rotonda.
+    //      Sale de la cima del Snow Park, baja por el pasillo que dejó Tap y termina en la misma base de La Candonga. La pista libre es el mismo trazado corrido ~38 m al oeste.
+    { const SPr = raw.find(r => r.n === 'Snow Park');
+      if (SPr && SPr.xs.length > 60) { const nS = SPr.xs.length - 1;
+        const WP = [[SPr.xs[8], SPr.zs[8]], [-262, -330], [-300, -292], [-330, -242], [-352, -182], [-366, -122], [-374, -64], [-366, -20], [SPr.xs[nS], SPr.zs[nS]]];
+        const cr = (p0, p1, p2, p3, t) => { const t2 = t * t, t3 = t2 * t; return [0.5 * ((2 * p1[0]) + (-p0[0] + p2[0]) * t + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3), 0.5 * ((2 * p1[1]) + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3)]; };
+        const fine = []; for (let i = 0; i < WP.length - 1; i++) for (let k = 0; k < 40; k++) fine.push(cr(WP[Math.max(0, i - 1)], WP[i], WP[i + 1], WP[Math.min(WP.length - 1, i + 2)], k / 40)); fine.push(WP[WP.length - 1]);
+        const rs = pts => { const xs = [pts[0][0]], zs = [pts[0][1]]; let carry = 0; for (let i = 1; i < pts.length; i++) { const dx = pts[i][0] - pts[i - 1][0], dz = pts[i][1] - pts[i - 1][1], d = Math.hypot(dx, dz); let s = 4 - carry; while (s <= d) { xs.push(pts[i - 1][0] + dx * s / d); zs.push(pts[i - 1][1] + dz * s / d); s += 4; } carry = d - (s - 4); } xs.push(pts[pts.length - 1][0]); zs.push(pts[pts.length - 1][1]); return [xs, zs]; };
+        const [mx, mz] = rs(fine), n = mx.length, y0 = SPr.ys[8], y1 = SPr.ys[nS], my = mx.map((_, i) => y0 + (y1 - y0) * i / (n - 1));
+        raw.push({ n: 'Snow Park 2', d: 'intermediate', hw: 9, xs: mx, zs: mz, ys: my });
+        // pista libre: sale del Snow Park 2 hacia el oeste, baja por la ladera natural entre la pista y la ruta roja del oeste, y vuelve a unirse cerca de la base
+        const WF = [[mx[24], mz[24]], [-336, -264], [-382, -204], [-404, -138], [-399, -76], [-383, -38], [mx[n - 9], mz[n - 9]]], fine2 = []; for (let i = 0; i < WF.length - 1; i++) for (let k = 0; k < 40; k++) fine2.push(cr(WF[Math.max(0, i - 1)], WF[i], WF[i + 1], WF[Math.min(WF.length - 1, i + 2)], k / 40)); fine2.push(WF[WF.length - 1]);
+        const [fx, fz] = rs(fine2); let fy = fx.map((x, i) => demH(x, fz[i])); const nf = fx.length;
+        for (let pass = 0; pass < 3; pass++) { const ay = fy.slice(); for (let i = 0; i < nf; i++) { let q = 0, c = 0; for (let d = -12; d <= 12; d++) { const k = i + d; if (k >= 0 && k < nf) { q += ay[k]; c++; } } fy[i] = q / c; } }
+        for (let i = 1; i < nf; i++) fy[i] = Math.min(fy[i], fy[i - 1] - 0.024);
+        raw.push({ n: 'Freestyle libre', d: 'freeride', hw: 16, xs: fx, zs: fz, ys: fy }); } }
     // ---- cada base de andarivel recibe una plataforma plana a la altura de la pista que llega, con un camino corto que la une;
     //      cada llegada, una plataforma con salida hacia la pista más cercana (así nunca se queda uno en un hoyo)
     const PLAT = [];
@@ -10279,12 +10295,17 @@
       runs.push({ n: r.n, d: r.d, hw: r.hw, hws, hwMax: hm, free: r.d === 'freeride', minor, main, N: n, xs: Float32Array.from(r.xs), zs: Float32Array.from(r.zs), ys: Float32Array.from(r.ys), tx, tz, conn: !!r.conn });
     }
     DOM.runs = runs;
-    // ---- Snow Park (2026-12-12): la base es una pendiente pareja de punta a punta (recta entre la altura de salida y la de llegada) y de ancho parejo; los saltos se suman encima. Antes seguía el relieve natural y quedaban hoyos y montículos entre saltos
-    { const sp = runs.find(q => q.n === 'Snow Park'); if (sp && sp.N > 40) {
-        const cm = [0]; for (let i = 1; i <= sp.N; i++) cm.push(cm[i - 1] + Math.hypot(sp.xs[i] - sp.xs[i - 1], sp.zs[i] - sp.zs[i - 1]));
-        const y0 = sp.ys[0], y1 = sp.ys[sp.N], wP = Math.min(14, sp.hw);
-        for (let i = 0; i <= sp.N; i++) { sp.ys[i] = y0 + (y1 - y0) * cm[i] / cm[sp.N]; sp.hws[i] = wP; }
-        sp.hwMax = wP; sp.park = true; } }
+    // ---- Snow Park (2026-12-12, 2.ª versión por pedido del usuario): la pista queda AL NIVEL del terreno de alrededor (antes era una pendiente lineal que, en la meseta de arriba, quedaba hasta 22 m bajo el relieve: un tajo entre dos montañas y la estación de Andes colgando al borde).
+    //      Ahora el perfil es el del relieve real, solo suavizado (sin hoyos ni lomos) y siempre en bajada; las subidas y bajadas son las de cada salto. El ancho es parejo.
+    const natProf = (ru, w, y0, y1) => { const n = ru.N, t = Array.from(ru.ys);
+      for (let pass = 0; pass < 6; pass++) { const a = t.slice(), at = q => q < 0 ? 2 * a[0] - a[Math.min(n, -q)] : q > n ? 2 * a[n] - a[Math.max(0, 2 * n - q)] : a[q]; for (let i = 0; i <= n; i++) { let sm = 0; for (let d = -9; d <= 9; d++) sm += at(i + d); t[i] = sm / 19; } }
+      const e0 = (y0 != null ? y0 : ru.ys[0]) - t[0], e1 = (y1 != null ? y1 : ru.ys[n]) - t[n]; for (let i = 0; i <= n; i++) t[i] += e0 * (1 - i / n) + e1 * (i / n);   // extremos: la salida y la llegada conservan su altura (estaciones)
+      for (let i = 1; i <= n; i++) t[i] = Math.min(t[i], t[i - 1] - 0.2);   // siempre en bajada (al menos 5 %)
+      for (let i = 0; i <= n; i++) { ru.ys[i] = t[i]; ru.hws[i] = w; } ru.hw = w; ru.hwMax = w; ru.parkRun = true; };
+    { const sp = runs.find(q => q.n === 'Snow Park'); if (sp && sp.N > 40) natProf(sp, Math.min(14, sp.hw)); }
+    // Snow Park 2: lo mismo (perfil del relieve, angosta: la mayor parte del parque está fuera de pista); sale a la altura del Snow Park y llega a la misma base
+    { const r2 = runs.find(q => q.n === 'Snow Park 2'), sp = runs.find(q => q.n === 'Snow Park');
+      if (r2 && sp && sp.N > 40) natProf(r2, 8, sp.ys[Math.min(8, sp.N)], sp.ys[sp.N]); }
     // ---- datos de cada pista: largo, desnivel, pendiente media y máxima (para carteles, mapa y auditoría)
     {
       DOM.stat = {};
@@ -10392,6 +10413,44 @@
         }
         for (let tries = 0; tries < 8000 && np < 6; tries++) { const x = cx0 + (r() - 0.5) * 500, z = cz0 + (r() - 0.5) * 500, g = slopeG(x, z); if (!g || g.s < 0.14 || g.s > 0.3) continue;
           if (DOM.kick.some(q => Math.hypot(q.x - x, q.z - z) < 50)) continue; const gl = Math.hypot(g.ux, g.uz) || 1; addK(x, z, g.ux / gl, g.uz / gl, 2.4 + np * 0.7, (21 + np * 1.6) * Math.PI / 180, 6 + (np % 2) * 3, 5 + 2.2 * (2.4 + np * 0.7), 5 * (2.4 + np * 0.7)); np++; } }
+      // ---- Snow Park 2 (2026-12-12): elementos sobre el trazado. En pista (pisada, angosta): saltos chicos y medianos, rieles, un cajón y la rotonda (cuenco para girar en círculo).
+      //      Fuera de pista (pista libre, nieve natural): saltos grandes, un riel plano y otro de bajada. Cada elemento se pone en un tramo recto con pendiente de parque y lejos de las estaciones.
+      DOM.rails = []; DOM.bowls = []; DOM.pk2dbg = {};
+      { const r2 = runs.find(q => q.n === 'Snow Park 2'), rf = runs.find(q => q.n === 'Freestyle libre'), stP = lifts.flatMap(L => [L.platB, L.platT]).filter(Boolean);
+        const mk = rr => { const cum = [0]; for (let i = 1; i <= rr.N; i++) cum.push(cum[i - 1] + Math.hypot(rr.xs[i] - rr.xs[i - 1], rr.zs[i] - rr.zs[i - 1])); const at = s => { let i = 0; while (i < rr.N - 1 && cum[i + 1] < s) i++; const f = Math.max(0, Math.min(1, (s - cum[i]) / Math.max(1e-6, cum[i + 1] - cum[i]))), x = rr.xs[i] + (rr.xs[i + 1] - rr.xs[i]) * f, z = rr.zs[i] + (rr.zs[i + 1] - rr.zs[i]) * f, tx = rr.tx[i] * (1 - f) + rr.tx[i + 1] * f, tz = rr.tz[i] * (1 - f) + rr.tz[i + 1] * f, tl = Math.hypot(tx, tz) || 1; return { x, z, tx: tx / tl, tz: tz / tl }; }; return { rr, cum, tot: cum[rr.N], at }; };
+        // un elemento ocupa un rectángulo recto (de largo len) que sale del punto s del trazado en la dirección de la cuerda; el trazado puede curvar un poco (dev m) bajo él
+        const chord = (P, s0, len) => { const a = P.at(s0), b = P.at(s0 + len), dx = b.x - a.x, dz = b.z - a.z, dl = Math.hypot(dx, dz) || 1; return { a, b, ux: dx / dl, uz: dz / dl, dl }; };
+        const okSpot = (P, s0, len, slMin, slMax, dev, cw) => { const c = chord(P, s0, len), why = w => { if (DOM.pk2dbg) (DOM.pk2dbg[len | 0] || (DOM.pk2dbg[len | 0] = [])).push(Math.round(s0) + ':' + w); return false; }; if (c.dl < len * 0.9) return why('dl');
+          for (let t = 0.2; t < 1; t += 0.2) { const q = P.at(s0 + len * t); if (Math.abs((q.x - c.a.x) * -c.uz + (q.z - c.a.z) * c.ux) > dev) return why('dev'); }
+          const sl = (dBase(c.a.x, c.a.z) - dBase(c.b.x, c.b.z)) / c.dl; if (sl < slMin || sl > slMax) return why('sl' + sl.toFixed(2));
+          const m = { x: (c.a.x + c.b.x) / 2, z: (c.a.z + c.b.z) / 2 };
+          for (const q of stP) for (let t = 0; t <= 1; t += 0.25) if (Math.hypot(c.a.x + (c.b.x - c.a.x) * t - q.x, c.a.z + (c.b.z - c.a.z) * t - q.z) < 50) return why('st');
+          const cs = []; for (let t = 0; t <= 1.001; t += 0.125) cs.push([c.a.x + (c.b.x - c.a.x) * t, c.a.z + (c.b.z - c.a.z) * t]);   // puntos de la cuerda del candidato (cw: su semiancho)
+          const near = (ax, az, th) => cs.some(q => Math.hypot(q[0] - ax, q[1] - az) < th);
+          for (const k of DOM.kick) { const th = k.w + cw + 4; for (let t = -k.L - 2; t <= k.T + k.D + 2; t += 6) if (near(k.x + k.ux * t, k.z + k.uz * t, th)) return why('k'); }
+          for (const b2 of DOM.bowls) if (near(b2.x, b2.z, b2.R * 1.5 + cw)) return why('b');
+          for (const r_ of DOM.rails) for (const p0 of r_.pts) if (near(p0[0], p0[1], 5 + cw)) return why('r');
+          return true; };
+        const addRail = (P, s0, len, kind) => { const c = chord(P, s0, len), a = c.a, b = { x: a.x + c.ux * len, z: a.z + c.uz * len }, gA = dH(a.x, a.z), gB = dH(b.x, b.z), box = kind === 'box'; let pts;
+          if (kind === 'kink') { const m = { x: a.x + c.ux * len * 0.42, z: a.z + c.uz * len * 0.42 }; pts = [[a.x, a.z, gA + 0.95], [m.x, m.z, gA + 0.95], [b.x, b.z, gB + 0.62]]; }
+          else if (kind === 'flat') pts = [[a.x, a.z, gA + 0.8], [b.x, b.z, gA + 0.8]];
+          else pts = [[a.x, a.z, gA + (box ? 0.7 : 0.8)], [b.x, b.z, gB + (box ? 0.55 : 0.6)]];
+          const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+          DOM.rails.push({ t: box ? 'box' : 'rail', kind, hw: box ? 0.75 : 0.5, pts, cum, L: cum[cum.length - 1] }); };
+        const addKick = (P, s0, h) => { const ang = Math.min(37, 24 + h * 1.5) * Math.PI / 180, L = 2 * h / Math.tan(ang), len0 = L + 3 + 1.4 * h + 4 * h + 6, c = chord(P, s0, len0), sl = Math.max(0, (dBase(c.a.x, c.a.z) - dBase(c.b.x, c.b.z)) / c.dl), T = 3 + 1.4 * h + 20 * Math.max(0, sl - 0.12), D = 4 * h + 16 * Math.max(0, sl - 0.12);
+          addK(c.a.x + c.ux * L, c.a.z + c.uz * L, c.ux, c.uz, h, ang, Math.max(5, Math.min(10, 4 + h * 0.5)), T, D); const k = DOM.kick[DOM.kick.length - 1]; k.cv = 1; k.park2 = true; };
+        const addBowl = (P, s0, R, dp) => { const c0 = chord(P, s0, R * 2.8), c = { x: c0.a.x + c0.ux * R * 1.4, z: c0.a.z + c0.uz * R * 1.4 }, y0 = dBase(c.x, c.z), rr = R * 2.1, ci = Math.round((c.x - gx0) / DCELL), cj = Math.round((c.z - gz0) / DCELL), rc = Math.ceil(rr / DCELL) + 1;
+          for (let j = Math.max(1, cj - rc); j <= Math.min(nz - 2, cj + rc); j++) for (let q = Math.max(1, ci - rc); q <= Math.min(nx - 2, ci + rc); q++) { const d = Math.hypot(gx0 + q * DCELL - c.x, gz0 + j * DCELL - c.z), u = d / R; if (u > 2.1) continue; const k = j * nx + q;
+            const tg = y0 - dp * Math.pow(Math.max(0, 1 - u * u), 0.8) + 0.9 * Math.exp(-(((u - 1.12) / 0.22) ** 2)); H[k] += (tg - H[k]) * (1 - smr(1.3, 2.1, u)); }
+          DOM.bowls.push({ x: c.x, z: c.z, R, dp, y0 }); };
+        const run = (P, specs, s, sEnd, slMin, slMax) => { for (const sp_ of specs) { let done = false; for (; s + sp_.len < sEnd; s += 3) if (okSpot(P, s, sp_.len, slMin, slMax, sp_.dev, sp_.cw)) { (DOM.pk2log || (DOM.pk2log = [])).push(sp_.n + ' en s=' + Math.round(s) + ' de ' + Math.round(P.tot)); sp_.mk(P, s); s += sp_.len + sp_.gap; done = true; break; } if (!done) (DOM.pk2log || (DOM.pk2log = [])).push('no cabe ' + sp_.n + ' desde s=' + Math.round(s) + ' de ' + Math.round(P.tot)); } return s; };
+        const kk = (h, gap) => ({ n: 'salto ' + h, cw: Math.max(5, Math.min(10, 4 + h * 0.5)), dev: h > 8 ? 18 : 11, len: 2 * h / Math.tan(Math.min(37, 24 + h * 1.5) * Math.PI / 180) + 3 + 1.4 * h + 4 * h + 6, gap, mk: (P, s) => addKick(P, s, h) });
+        const rl = (kind, len, gap) => ({ n: kind, cw: 1.5, dev: 1.5, len, gap, mk: (P, s) => addRail(P, s, len, kind) });
+        if (r2) { const P = mk(r2);
+          run(P, [rl('down', 9, 16), kk(4.5, 12), rl('box', 9, 12), { n: 'rotonda', cw: 24, dev: 12, len: 24 * 2.8, gap: 8, mk: (P_, s) => addBowl(P_, s, 24, 3.2) }, kk(6.5, 12), rl('kink', 13, 10)], 40, P.tot - 20, 0.07, 0.34); }
+        if (rf) { const P = mk(rf);
+          run(P, [kk(12, 6), kk(9, 6), kk(6, 6), rl('flat', 10, 6), rl('down', 10, 6)], 4, P.tot - 4, 0.08, 0.45); }
+        DOM.rails.forEach(r_ => { r_.minX = Math.min(...r_.pts.map(q => q[0])) - 2; r_.maxX = Math.max(...r_.pts.map(q => q[0])) + 2; r_.minZ = Math.min(...r_.pts.map(q => q[1])) - 2; r_.maxZ = Math.max(...r_.pts.map(q => q[1])) + 2; }); }
       const stationPts = lifts.flatMap(L => [L.T[0], L.T[L.T.length - 1]]);
       for (let tries = 0; tries < 20000 && DOM.kick.length < 70; tries++) {
         const x = gx0 + 120 + r() * (nx * DCELL - 240), z = gz0 + 120 + r() * (nz * DCELL - 240), g = slopeG(x, z); if (!g || g.s < 0.21 || g.s > 0.52) continue;
@@ -11316,7 +11375,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (kind === 'lift') { DOM.lifts.forEach((L, i) => { if ((S.cp && S.cp.has(i)) || /Candonga/i.test(L.l.n)) return; cand.push({ node: R + i, name: L.l.n, d: '', c: dist[R + i] }); }); }
       else {
         DOM.runs.forEach((r, i) => {
-          if (!domImportant().includes(r) || !domCountable(r) || r.n === 'Snow Park') return;
+          if (!domImportant().includes(r) || !domCountable(r) || /^Snow Park/.test(r.n)) return;
           const ln = lenOf(r); if (kind === 'run' && S.done && S.done.has(r.n)) return; if (kind === 'clean' && (S.d.cl[r.n] || ln < 350)) return; if (kind === 'fast' && ln < 450) return;
           let dr = 0; for (let j = 4; j <= r.N; j += 4) dr += Math.abs(dH(r.xs[j - 4], r.zs[j - 4]) - dH(r.xs[j], r.zs[j])); const sl = dr / Math.max(1, ln);
           cand.push({ node: i, name: r.n, d: DN(r.d), c: kind === 'fast' ? dist[i] - sl * 4000 : dist[i] + (r.d === 'advanced' ? 300 : r.d === 'intermediate' ? 80 : 0), len: Math.round(ln / 10) * 10 }); });
