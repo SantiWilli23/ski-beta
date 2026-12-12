@@ -1735,6 +1735,17 @@
   // relleno azulado del cielo y rebote frío del suelo -> sombras azules, nieve iluminada cálida.
   // sol de invierno a mediodía en Valle Nevado: desde el norte (~31° de altura, algo hacia el oeste); en el dominio entero el norte es -z
   const SUN_DIR = (VN_HASH ? new THREE.Vector3(-0.826, 0.545, -0.146) : new THREE.Vector3(-0.3, 0.52, -0.8)).normalize();   // sol bajo y de lado: modela el relieve y al esquiador
+  // GUÍA DE ESTILO DEL MODO ESTILIZADO (docs/guia-estilo-estilizado.md): una sola paleta, un solo contorno y una sola regla de luz.
+  // Todo lo que se dibuje en estilizado toma sus colores de aquí; el hiperrealista no la usa.
+  const ESTI = {
+    pal: { luz: 0xfff6e4, medio: 0xeee4d8, sombra: 0x9db4e3, hondo: 0xb9b0e2, huella: 0x7f98d1, roca: 0x5c4f5e, tinta: 0x1a1830,
+           naranja: 0xff6a2b, azul: 0x2b5fe0, amarillo: 0xffc93a, verde: 0x2fb36b, rojo: 0xe5393b, rosa: 0xff7fa6, cielo: 0x7fb6f5 },
+    ol: 0x1a1830,                      // contorno: un solo color (tinta), mismo en esquiador, Tomás, yeti y variantes
+    olRad: 0.03, olNew: 0.011,         // grosor: fracción del radio (esquiador de siempre) y unidades de modelo (cuerpo nuevo); Tomás 0.0055, variantes 0.006
+    ramp: [112, 112, 112, 112, 190, 190, 255, 255],   // 3 tonos nítidos: sombra, medio, luz (ocho muestras = bandas en N·L 0 y 0.5)
+    headK: 0.66,                       // escala del hueso Head: da ~5 cabezas de alto (cuerpo de reposo / cabeza con casco)
+    snowLit: [1.0, 0.95, 0.85], snowTop: [1.0, 0.965, 0.89], snowShade: [0.88, 0.93, 1.05],   // nieve: crema al sol, azul en sombra
+  };
   const hemi = new THREE.HemisphereLight(0x9ec0ff, 0x55688f, 0.5);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xffe4c2, 0.98);
@@ -2006,7 +2017,7 @@
       rockC.setHex(L.rock);
       // Iluminación "pintada" en los vértices (material sin luces): luz de la izquierda un poco de frente,
       // así las caras que miran a la cámara tienen volumen (lado iluminado cálido / lado en sombra azul).
-      const LM = new THREE.Vector3(-0.75, 0.55, 0.38).normalize(), warm = new THREE.Color(0xfff4e6), shadowTint = new THREE.Color(0x9ab4dc);
+      const LM = new THREE.Vector3(-0.75, 0.55, 0.38).normalize(), warm = new THREE.Color(ESTI.pal.luz), shadowTint = new THREE.Color(ESTI.pal.sombra);
       const nv = new THREE.Vector3(), light = new THREE.Color();
       for (let v = 0; v < nor.count; v++) {
         const x = pos[v * 3], z = pos[v * 3 + 2], hf = H[v];
@@ -2562,6 +2573,13 @@
     };
     return P;
   })();
+  // color de la nieve estilizada (guía de estilo). SNOWG0 = el color de antes: la nieve del hiperrealista copia el material estilizado y lo recupera (no cambia)
+  const SNOWG = { a: `vec3 cool = gl_FragColor.rgb * vec3(${ESTI.snowShade.join(',')}) + vec3(0.0, 0.01, 0.035);   // sombra azul
+            vec3 warm = gl_FragColor.rgb * vec3(${ESTI.snowLit.join(',')});                               // luz: blanco hacia crema
+            gl_FragColor.rgb = min(mix(cool, warm, smoothstep(0.55, 0.92, lum)), vec3(${ESTI.snowTop.join(',')}));`, t: 'gl_FragColor.rgb += max(0.0, gl_FragColor.b - gl_FragColor.r) * vec3(0.25, 0.12, -0.05);' };
+  const SNOWG0 = { a: `vec3 cool = gl_FragColor.rgb * vec3(0.95, 0.975, 1.02) + vec3(0.02, 0.025, 0.035);
+            vec3 warm = gl_FragColor.rgb * vec3(1.04, 1.0, 0.93);
+            gl_FragColor.rgb = min(mix(cool, warm, smoothstep(0.6, 0.95, lum)), vec3(0.975, 0.972, 0.955));`, t: 'gl_FragColor.rgb += max(0.0, gl_FragColor.b - gl_FragColor.r) * vec3(0.6, 0.25, -0.1);' };
   function snowShader(m, real) {
     const prevC = m.onBeforeCompile, prevK = m.customProgramCacheKey;   // encadenado: conserva el hook previo (p. ej. el del mapa de compresión)
     const lit = !m.isMeshLambertMaterial;   // Lambert no tiene normal por píxel: sin borde de luz
@@ -2581,11 +2599,9 @@
           diffuseColor.rgb *= mix(0.98, 1.0, macro);`)
         .replace('#include <fog_fragment>', `
           { float lum = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
-            ${real ? '' : `vec3 cool = gl_FragColor.rgb * vec3(0.95, 0.975, 1.02) + vec3(0.02, 0.025, 0.035);
-            vec3 warm = gl_FragColor.rgb * vec3(1.04, 1.0, 0.93);
-            gl_FragColor.rgb = min(mix(cool, warm, smoothstep(0.6, 0.95, lum)), vec3(0.975, 0.972, 0.955));`}
+            ${real ? '' : SNOWG.a}
             ${lit && !real ? 'gl_FragColor.rgb += vec3(0.05, 0.075, 0.12) * pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0);' : ''} 
-            gl_FragColor.rgb += max(0.0, gl_FragColor.b - gl_FragColor.r) * vec3(0.6, 0.25, -0.1); }   // la sombra queda fría, pero la nieve se lee blanca
+            ${SNOWG.t} }
           #include <fog_fragment>`);
     };
     m.customProgramCacheKey = function () { return (prevK ? prevK.call(this) : '') + 'snow' + (real ? 'R' : 'S') + (lit ? 'L' : '') + (m.userData.piste ? 'P' : 'O'); };
@@ -3853,10 +3869,10 @@
   // Su nodo 'Upper' (torso, brazos, cabeza) gira desde la cadera para inclinarse con la velocidad y las curvas.
   let skierUpper = null, upperBase = null, skierAnim = null, skierStyl = null;
   const ANIM_REST = new WeakMap();   // pose de reposo que usa cada animador (la pantalla dividida la copia al segundo esquiador)
-  // rampa de sombreado toon: 4 tonos con transición suave (redondo, sin aspecto de plástico)
+  // rampa de sombreado toon: 3 tonos nítidos (luz, medio, sombra) de la guía de estilo
   const TOON_RAMP = (() => {
-    const d = new Uint8Array([105, 150, 200, 238, 255]), t = new THREE.DataTexture(d, d.length, 1, THREE.LuminanceFormat);
-    t.minFilter = t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; return t;
+    const d = new Uint8Array(ESTI.ramp), t = new THREE.DataTexture(d, d.length, 1, THREE.LuminanceFormat);
+    t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; return t;
   })();
   // une los vértices repetidos y recalcula las normales: las piezas dejan de verse facetadas y quedan redondeadas
   function roundGeo(o, skip) {
@@ -3913,7 +3929,7 @@
     lean.add(model);
     // contorno oscuro (casco invertido): la silueta se reconoce aunque baje rápido o pase por delante de nieve blanca
     {
-      const mk = skinning => { const m = new THREE.MeshBasicMaterial({ color: 0x101a30, side: THREE.BackSide, skinning }); m.name = 'Outline';
+      const mk = skinning => { const m = new THREE.MeshBasicMaterial({ color: ESTI.ol, side: THREE.BackSide, skinning }); m.name = 'Outline';
         m.onBeforeCompile = sh => {
           sh.vertexShader = sh.vertexShader
             .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += normalize(normal) * outlineW;')
@@ -3925,7 +3941,7 @@
       for (const o of meshes) {
         if (!o.geometry.attributes.normal) continue;
         o.geometry.computeBoundingSphere();
-        const m = mk(!!o.isSkinnedMesh); m.userData.w = { value: o.geometry.boundingSphere.radius * 0.03 };
+        const m = mk(!!o.isSkinnedMesh); m.userData.w = { value: o.geometry.boundingSphere.radius * ESTI.olRad };
         if (o.isSkinnedMesh) { const ol = new THREE.SkinnedMesh(o.geometry, m); ol.bind(o.skeleton, o.bindMatrix); ol.position.copy(o.position); ol.quaternion.copy(o.quaternion); ol.scale.copy(o.scale); ol.frustumCulled = false; o.parent.add(ol); o.userData.outline = ol; ol.userData.outlineOf = o; }
         else { const ol = new THREE.Mesh(o.geometry, m); o.add(ol); o.userData.outline = ol; ol.userData.outlineOf = o; }
       }
@@ -4235,7 +4251,7 @@
     // contorno oscuro también para el yeti en el estilo estilizado
     if (!real) for (const p of parts.slice()) {
       if (p.geometry.type === 'PlaneGeometry') continue;
-      const ol = new THREE.Mesh(p.geometry, new THREE.MeshBasicMaterial({ color: 0x101a30, side: THREE.BackSide }));
+      const ol = new THREE.Mesh(p.geometry, new THREE.MeshBasicMaterial({ color: ESTI.ol, side: THREE.BackSide }));
       ol.scale.setScalar(1.07); ol.userData.yetiOutline = true; p.add(ol);
     }
     parts.forEach(p => { p.visible = false; p.userData.yeti = true; });
@@ -4478,7 +4494,7 @@
     }
 
     // fundir las piezas rígidas por hueso y material, colgarlas de los huesos y dejarlo todo oculto hasta elegirlo
-    if (!VAR_OL) { VAR_OL = new THREE.MeshBasicMaterial({ color: 0x101a30, side: THREE.BackSide }); VAR_OL.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += normalize(normal) * 0.006;'); }; }
+    if (!VAR_OL) { VAR_OL = new THREE.MeshBasicMaterial({ color: ESTI.ol, side: THREE.BackSide }); VAR_OL.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += normalize(normal) * 0.006;'); }; }
     for (const k in bk) {
       const b = bk[k], g = THREE.BufferGeometryUtils.mergeBufferGeometries(b.gs); b.gs.forEach(x => x.dispose());
       const me = new THREE.Mesh(g, b.m); me.castShadow = true; me.frustumCulled = false; me.visible = false; me.userData.yeti = true; model.getObjectByName(b.bone).add(me); parts.push(me);
@@ -5224,7 +5240,7 @@
 
     // ---- fundir por material y montar sobre el esqueleto
     // contorno solo en la silueta: se empuja hacia atrás en profundidad para que no dibuje rayas donde se juntan las formas
-    const mkOutline = () => { const m = new THREE.MeshBasicMaterial({ color: 0x101a30, side: THREE.BackSide, skinning: true, polygonOffset: true, polygonOffsetFactor: 6, polygonOffsetUnits: 60 }); m.name = 'Outline';
+    const mkOutline = () => { const m = new THREE.MeshBasicMaterial({ color: ESTI.ol, side: THREE.BackSide, skinning: true, polygonOffset: true, polygonOffsetFactor: 6, polygonOffsetUnits: 60 }); m.name = 'Outline';
       m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += normalize(normal) * 0.0055;'); };
       return m; };
     const made = [];
@@ -5346,7 +5362,7 @@
   [skierStyl, skierReal].forEach(m => { if (!m) return; m.updateMatrixWorld(true); const iv = m.matrixWorld.clone().invert(); m.userData.rest = {};
     m.traverse(o => { if (o.isBone) m.userData.rest[o.name] = iv.clone().multiply(o.matrixWorld); }); });
   // proporciones: cabeza, casco y gafas un poco más pequeños respecto al cuerpo (escalan desde la base del cráneo)
-  [[skierStyl, 0.86 * 1.15], [skierReal, 0.96]].forEach(([m, k]) => { const hb = m && m.getObjectByName('Head'); if (hb) hb.scale.setScalar(k); });
+  [[skierStyl, ESTI.headK], [skierReal, 0.96]].forEach(([m, k]) => { const hb = m && m.getObjectByName('Head'); if (hb) hb.scale.setScalar(k); });
   // viento: árboles (todo lo instanciado y alto) y ropa de los dos esquiadores
   [VIS.stylized, VIS.real].forEach(gr => gr.traverse(o => { if (!o.isInstancedMesh) return; const g = o.geometry; if (!g.boundingBox) g.computeBoundingBox();
     if (g.boundingBox.max.y - g.boundingBox.min.y > 2.2) [].concat(o.material).forEach(addSway); }));
@@ -5362,7 +5378,7 @@
     const list = []; src.traverse(o => { if (o.isSkinnedMesh) list.push(o); });
     const BIref = {}; ref.skeleton.bones.forEach((b, i) => BIref[b.name] = i);
     model.userData.nb = [];
-    const mkOutline = () => { const w = { value: 0.011 }, m = new THREE.MeshBasicMaterial({ color: 0x101a30, side: THREE.BackSide, skinning: true }); m.name = 'Outline';
+    const mkOutline = () => { const w = { value: ESTI.olNew }, m = new THREE.MeshBasicMaterial({ color: ESTI.ol, side: THREE.BackSide, skinning: true }); m.name = 'Outline';
       m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += normalize(normal) * outlineW;').replace('void main() {', 'uniform float outlineW;\nvoid main() {'); sh.uniforms.outlineW = w; };
       return m; };
     for (const o of list) {
@@ -5385,7 +5401,7 @@
         if (nm === 'Hair') { mat.envMapIntensity = 0.5; }
       } else {
         mat = new THREE.MeshToonMaterial(Object.assign(common, { gradientMap: TOON_RAMP, normalMap: m0.normalMap || null }));
-        if (m0.normalMap) mat.normalScale.set(0.6, 0.6);
+        if (m0.normalMap) mat.normalScale.set(0.2, 0.2);   // guía de estilo: bloques de color limpios, casi sin relieve de tela
         if (lens) { mat.transparent = true; mat.opacity = 0.7; }
       }
       mat.name = nm;
@@ -7168,7 +7184,7 @@
   const burst = new THREE.Points(bGeo, bMat); burst.frustumCulled = false; world.add(burst);
   let burstT = 0;
   function fireBurst(x, z) {
-    const real = MODE === 'real', pal = [0xff5a2b, 0xffc233, 0x2b78f0, 0x17a35f, 0xffffff, 0xff7aa8].map(h => new THREE.Color(h));
+    const real = MODE === 'real', pal = (real ? [0xff5a2b, 0xffc233, 0x2b78f0, 0x17a35f, 0xffffff, 0xff7aa8] : [ESTI.pal.naranja, ESTI.pal.amarillo, ESTI.pal.azul, ESTI.pal.verde, ESTI.pal.luz, ESTI.pal.rosa]).map(h => new THREE.Color(h));
     for (let i = 0; i < BN; i++) {
       const a = Math.random() * Math.PI * 2, r = Math.random();
       bPos.set([x + (Math.random() - 0.5) * (real ? 3 : 8), gY(z) + (real ? 0.2 : 5 + Math.random() * 5), z + (Math.random() - 0.5) * 3], i * 3);
@@ -10990,7 +11006,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const real = MODE === 'real';
     for (const [im, ds] of DOM.archIM || []) { ds.forEach((d, k) => { const c = new THREE.Color(PC(d)); if (real) c.convertSRGBToLinear(); im.setColorAt(k, c); }); im.instanceColor.needsUpdate = true; }   // (señalización) pórticos con su color también en hiperrealista
     for (const m of DOM.mats) {
-      if (real && !m.real) { if (!m.snow) m.real = toReal(m.styl); else { /* la nieve en el modo realista se ve igual que en el estilizado: mismo material y colores (se pasan a lineal para que la salida sRGB devuelva los mismos tonos) */ m.real = m.styl.clone(); if (m.styl.defines) m.real.defines = Object.assign({}, m.styl.defines); const pv = m.styl.onBeforeCompile, pk = m.styl.customProgramCacheKey, pis = !!m.styl.userData.piste; if (pis && m.real.normalScale) m.real.normalScale.multiplyScalar(0.4); m.real.customProgramCacheKey = () => (pk ? pk.call(m.styl) : '') + 'snowSame' + (pis ? 'P' : ''); m.real.onBeforeCompile = (sh, rr) => { if (pv) pv.call(m.styl, sh, rr); sh.fragmentShader = sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));").replace("/*ROCKGAM*/1.0", "2.2"); snowReal(sh, pis, true); }; m.real.needsUpdate = true; } }
+      if (real && !m.real) { if (!m.snow) m.real = toReal(m.styl); else { /* la nieve en el modo realista se ve igual que en el estilizado: mismo material y colores (se pasan a lineal para que la salida sRGB devuelva los mismos tonos) */ m.real = m.styl.clone(); if (m.styl.defines) m.real.defines = Object.assign({}, m.styl.defines); const pv = m.styl.onBeforeCompile, pk = m.styl.customProgramCacheKey, pis = !!m.styl.userData.piste; if (pis && m.real.normalScale) m.real.normalScale.multiplyScalar(0.4); m.real.customProgramCacheKey = () => (pk ? pk.call(m.styl) : '') + 'snowSame' + (pis ? 'P' : ''); m.real.onBeforeCompile = (sh, rr) => { if (pv) pv.call(m.styl, sh, rr); sh.fragmentShader = sh.fragmentShader.replace(SNOWG.a, SNOWG0.a).replace(SNOWG.t, SNOWG0.t).replace("#include <color_fragment>", "#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));").replace("/*ROCKGAM*/1.0", "2.2"); snowReal(sh, pis, true); }; m.real.needsUpdate = true; } }
       if (real && m.far && !m.real.userData.far) { m.real.userData.far = 1; chainCompile(m.real, 'domFar', farShade); }
       m.o.material = real ? m.real : m.styl; if (m.far) m.o.renderOrder = 900;
     }

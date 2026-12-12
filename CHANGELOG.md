@@ -1,5 +1,11 @@
 # Cambios
 
+## Estilizado · guía de estilo única
+- `ESTI` en `index.html` + `docs/guia-estilo-estilizado.md`: paleta de 14 colores, un solo contorno (tinta `#1a1830`), rampa toon de 3 tonos (luz, medio, sombra) y regla de luz (sol crema, sombra azul).
+- Esquiador de ~5 cabezas (antes ~3,4), relieve de tela casi nulo para bloques de color limpios.
+- Nieve blanco→crema al sol y azul en sombra; montañas y confeti usan la paleta.
+- Solo estilizado: el hiperrealista se ve igual (la nieve que copia del estilizado recupera su color de antes). Llamadas de dibujo sin cambio (banco suelta: 236 estilizado, 264 hiperrealista).
+
 ## Historia · Tomás rediseñado y te acompaña
 - Nuevo modelo de Tomás (y Zorro): cabeza más grande con cejas, ojos que parpadean, nariz, orejas, bigote y barba, casco inclinado con antiparras subidas, bufanda, chaqueta con banda blanca y reflectante, mochila, guantes, botas con hebillas y esquís con puntas. Piezas fundidas por hueso con color por vértice: ~17 mallas (antes ~25), un solo material.
 - Acompañante (`BUD`): mientras la historia está en curso, Tomás esquía a tu derecha y un poco adelante (con giro, inclinación, nieve y bastones), se detiene cuando paras, te mira, y si llevas rato quieto te señala el destino del paso. Globos cortos sobre su cabeza: frase de cada paso, caídas, saltos grandes, velocidad. Se oculta en andariveles, tiendas, escenas y pantalla dividida; si te alejas más de 60 m o subes en andarivel reaparece junto a ti. No choca contigo (radio 2,6 m) y se oculta si la cámara lo toca.
