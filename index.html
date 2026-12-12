@@ -11459,11 +11459,20 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       return GD;
     }
     const curStep = () => { const d = PROG.d; return d.sx >= ADV_SX && d.xi < XPS.length ? XPS[d.xi] : STORY[d.sx]; };
+    // ya estás bajando la pista del objetivo: el marcador deja el inicio y guía por la pista (~140 m adelante, y al final la llegada)
+    function runAhead(r, p) {
+      if (!p || !Number.isFinite(p.x)) return null; runKey(r); let bd = 1e9, bi = 0;
+      for (let i = 0; i <= r.N; i += 2) { const d = Math.hypot(r.xs[i] - p.x, r.zs[i] - p.z); if (d < bd) { bd = d; bi = i; } }
+      if (bd > (r.hws ? r.hws[bi] : 14) + 12 || r.cum[bi] < 12) return null;   // lejos de la pista, o aún en la salida: sigue apuntando al inicio
+      const tgt = Math.min(r.cum[r.N], r.cum[bi] + 140); let j = bi; while (j < r.N && r.cum[j] < tgt) j++;
+      return { x: r.xs[j], z: r.zs[j] };
+    }
     // objetivo actual de la historia en el mapa: {x, z} (null si el paso no tiene un lugar, p. ej. «salta 8 m») y su texto corto
     function objective() {
       const st = curStep(); if (!st) return null; let T = null, lab = st.t;
       if (st.w) T = st.w();
-      if (st.nav && STORY[PROG.d.sx] === st && GD.k === PROG.d.sx && GD.node >= 0 && DOM.graph) { const R = DOM.graph.R; if (!T) { if (GD.node < R) { const r = DOM.runs[GD.node]; T = { x: r.xs[0], z: r.zs[0] }; } else { const L = DOM.lifts[GD.node - R]; T = { x: L.A0.x, z: L.A0.z }; } } lab = st.tg(GD); }
+      if (st.nav && STORY[PROG.d.sx] === st && GD.k === PROG.d.sx && GD.node >= 0 && DOM.graph) { const R = DOM.graph.R; if (!T) { if (GD.node < R) { const r = DOM.runs[GD.node]; T = runAhead(r, DOM.p) || { x: r.xs[0], z: r.zs[0] }; } else { const L = DOM.lifts[GD.node - R]; T = { x: L.A0.x, z: L.A0.z }; } } lab = st.tg(GD); }
+      if (T && DOM.runs) { const r0 = DOM.runs.find(r => r.xs[0] === T.x && r.zs[0] === T.z); if (r0) T = runAhead(r0, DOM.p) || T; }   // pasos con w() a una pista (p. ej. Shake) también guían por la pista
       return { T, lab, st };
     }
     const shortL = t => { t = t.replace(/\s*\(.*?\)/g, ''); return t.length > 46 ? t.slice(0, 44) + '…' : t; };
