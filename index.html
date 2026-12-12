@@ -10106,6 +10106,13 @@
       for (let i = 1; i <= n; i++) ys[i] = Math.min(ys[i], ys[i - 1] - 0.024);   // siempre en bajada (los caminos, muy suave)
       raw.push({ n: /^\d+$/.test(pr.n) ? '' : pr.n, d: d0, hw: HWD[d0] || 16, xs, zs, ys });
     }
+    // ---- La Candonga (2026-12-12): su llegada quedaba 13 m MÁS BAJA que la base del Andes Express (a 150 m) y desde ahí no se podía llegar. Se alarga el andarivel hacia esa base hasta que la llegada quede a ~75 m de ella (así entra en la regla de enlace plano LINKS: misma altura y camino llano)
+    { const C = lifts.find(l => /Candonga/.test(l.l.n)), A = lifts.find(l => /Andes Express/.test(l.l.n));
+      if (C && A && C.T.length >= 2) { const e = C.T.length - 1, p = C.T[e], q = C.T[e - 1], ul = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1, ux = (p[0] - q[0]) / ul, uz = (p[1] - q[1]) / ul, a0 = A.T[0];
+        let best = 0, bd = 1e9; for (let s = 0; s <= 220; s += 2) { const d = Math.abs(Math.hypot(p[0] + ux * (s + 12) - a0[0], p[1] + uz * (s + 12) - a0[1]) - 75); if (d < bd) { bd = d; best = s; } }
+        if (best > 4 && bd < 20) { const np = [p[0] + ux * best, p[1] + uz * best]; C.T = C.T.slice(0, e);
+          const n = Math.ceil((ul + best) / 120); for (let k = 1; k <= n; k++) C.T.push([q[0] + (np[0] - q[0]) * k / n, q[1] + (np[1] - q[1]) * k / n]);
+          C.cum = [0]; for (let i = 1; i < C.T.length; i++) C.cum.push(C.cum[i - 1] + Math.hypot(C.T[i][0] - C.T[i - 1][0], C.T[i][1] - C.T[i - 1][1])); C.tot = C.cum[C.T.length - 1]; C.l.len = Math.round(C.tot); } } }
     // ---- Lazo: el trazado de OSM sale de Andes Express dando una vuelta de 400 m casi plana (un gancho); se reemplaza por un tramo directo hasta donde empieza a bajar de verdad
     for (const r of raw) if (r.n === 'Lazo') { let j = 0; while (j < r.xs.length - 1 && r.ys[0] - r.ys[j] < 8) j++;
       if (j > 20) { const x0 = r.xs[0], z0 = r.zs[0], y0 = r.ys[0], x1 = r.xs[j], z1 = r.zs[j], y1 = r.ys[j], L = Math.hypot(x1 - x0, z1 - z0) || 1, nx_ = -(z1 - z0) / L, nz_ = (x1 - x0) / L;
@@ -10295,11 +10302,13 @@
         const spR = runs.find(q => q.n === 'Snow Park');
         if (spR && spR.N > 40) {
           const cum = [0]; for (let i = 1; i <= spR.N; i++) cum.push(cum[i - 1] + Math.hypot(spR.xs[i] - spR.xs[i - 1], spR.zs[i] - spR.zs[i - 1]));
-          const tot = cum[spR.N], SZ = [5.0, 7.0, 9.0, 11.0, 12.0, 9.0, 7.0], line = []; let sd_ = 60;
+          const tot = cum[spR.N], SZ = [5.0, 8.0, 12.0, 9.0, 7.0], line = [], stP = lifts.flatMap(L => [L.platB, L.platT]).filter(Boolean); let sd_ = 60;
+          const nearSt = (s0, s1) => { for (let i = 0; i <= spR.N; i++) if (cum[i] >= s0 && cum[i] <= s1 && stP.some(q => Math.hypot(spR.xs[i] - q.x, spR.zs[i] - q.z) < 50)) return true; return false; };   // 2026-12-12: ningún salto (con su subida y su caída) pisa una estación
           while (sd_ < tot - 50 && line.length < SZ.length) {
             let i = 0; while (i < spR.N - 1 && cum[i + 1] < sd_) i++;
             const j = Math.min(spR.N, i + 8), sl = (spR.ys[i] - spR.ys[j]) / Math.max(1, cum[j] - cum[i]), j2 = Math.min(spR.N, i + 12), str = spR.tx[i] * spR.tx[j2] + spR.tz[i] * spR.tz[j2];
             if (sl < 0.07 || sl > 0.4 || str < 0.93) { sd_ += 8; continue; }   // solo en tramos rectos y con pendiente de parque
+            if (nearSt(sd_ - 25, sd_ + 4 * SZ[line.length] + 60)) { sd_ += 8; continue; }
             const h = SZ[line.length]; addK(spR.xs[i], spR.zs[i], spR.tx[i], spR.tz[i], h, Math.min(37, 24 + h * 1.5) * Math.PI / 180, Math.max(5.5, Math.min(9, spR.hws[i] * 0.9)), 3 + 1.4 * h + 20 * Math.max(0, sl - 0.12), 4 * h + 16 * Math.max(0, sl - 0.12));   // 2026-12-12: subida, mesa y caída cortas (antes la bajada medía 6h y se veía un montículo enorme)
             const k = DOM.kick[DOM.kick.length - 1]; k.cv = 1; k.line = line.length; line.push(k); sd_ += Math.max(44, k.L + k.T + k.D + 18);   // tras aterrizar, ~25 m para recuperar velocidad
           }
