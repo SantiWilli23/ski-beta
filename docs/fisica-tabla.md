@@ -57,3 +57,8 @@ No se puede probar sin sentirlo: la sensación de velocidad en pantalla, el tact
 - Snowpark: las subidas frenan `PARK_UP` 0,5 (solo dentro del parque). Saltos de la Línea Candonga: rampa ang min(37, 24+1,5h), mesa 3+1,4h y caída `4h` (antes 5+2,2h y 6h): ahora caben 4 saltos en vez de 3 y el montículo mide ~la mitad. Entrando a 43 km/h despegas a 20-32 km/h (antes 21-29); a 58 km/h aire 2,0-2,3 s; a 72 km/h con saltos chicos pasas de largo y caes.
 - Mortales (salto 2, 65 km/h): ↑0,5 s y 1,1 s limpios, 0,6-0,9 s caen (media vuelta de más), igual que antes.
 - Aviso: sobre la rampa, si la velocidad estimada en el labio (`v² − g·PARK_UP·altura que falta`) es menor a `FLIP_V` 9 m/s (32 km/h) sale «Vas muy lento para un mortal: X km/h · necesitas Y km/h aquí (32 en el labio)».
+
+## 2026-12-12: terreno del Snow Park (base pareja con saltos encima)
+- Causa: la pista Snow Park seguía el relieve natural (perfil con meseta, loma y bajada brusca, 9-31 % de pendiente) y al lado el suavizado de la plataforma/andarivel dejaba hoyos y escalones.
+- Ahora (`buildDomain`, tras `DOM.runs`): `ys` de la pista es una recta entre la altura de salida y la de llegada (~21 % = ~12°, uniforme), ancho fijo 14 m (`run.park`). `carve(..., pk)` talla la base plana de lado a lado (sin peralte ni bordes) con talud de 30 m; se vuelve a tallar después de plataformas/suavizado de andariveles y el talud se alisa 8 pasadas (3×3) para quitar escalones.
+- Saltos: tolerancia de rectitud 0,93 (antes 0,96): ahora caben 4 saltos (5, 7, 9 y 11 m) en vez de 3; subida, mesa y bajada cortas (sin cambios) entre pista lisa. t7 (v 43-72 km/h, saltos 0, 2, 3): despegue 23-52 km/h, aire 1,3-3,1 s, mortales como antes.
