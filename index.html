@@ -2580,6 +2580,7 @@
   const SNOWG0 = { a: `vec3 cool = gl_FragColor.rgb * vec3(0.95, 0.975, 1.02) + vec3(0.02, 0.025, 0.035);
             vec3 warm = gl_FragColor.rgb * vec3(1.04, 1.0, 0.93);
             gl_FragColor.rgb = min(mix(cool, warm, smoothstep(0.6, 0.95, lum)), vec3(0.975, 0.972, 0.955));`, t: 'gl_FragColor.rgb += max(0.0, gl_FragColor.b - gl_FragColor.r) * vec3(0.6, 0.25, -0.1);' };
+  const snowOld = f => f.replace(SNOWG.a, SNOWG0.a).replace(SNOWG.t, SNOWG0.t);   // el hiperrealista deshace el color nuevo de la nieve
   function snowShader(m, real) {
     const prevC = m.onBeforeCompile, prevK = m.customProgramCacheKey;   // encadenado: conserva el hook previo (p. ej. el del mapa de compresión)
     const lit = !m.isMeshLambertMaterial;   // Lambert no tiene normal por píxel: sin borde de luz
@@ -3379,7 +3380,7 @@
     const mat = VIS.stylized.children.find(o => o.geometry === groundGeo).material;
     const f = { x0: X0, z0: Z0, dx, dz, nx, nz, h, off, sdf, nrm, col, mat, parent: world, lift: 0.02, H: (x, z) => bank(x, z), uvG: 'vec2(pW.x / ' + (W2 * 2).toFixed(1) + ' + 0.5, (' + z00.toFixed(2) + ' - pW.y) / ' + L2.toFixed(1) + ')' };
     if (SNOWP.build('race', f)) { raceSn = f; const m = f.styl, pv = m.onBeforeCompile, pk = m.customProgramCacheKey; f.real = m.clone(); f.real.color.setRGB(0.66, 0.685, 0.74); f.real.defines = Object.assign({}, m.defines);   // realista: mismos tonos pasados a lineal
-      f.real.onBeforeCompile = (sh, rr) => { pv.call(m, sh, rr); sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));'); snowReal(sh, false); }; f.real.customProgramCacheKey = () => pk.call(m) + 'snowSame'; }
+      f.real.onBeforeCompile = (sh, rr) => { pv.call(m, sh, rr); sh.fragmentShader = snowOld(sh.fragmentShader).replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));'); snowReal(sh, false); }; f.real.customProgramCacheKey = () => pk.call(m) + 'snowSame'; }
   }
 
   await vnYield("MODO HIPERREALISTA: bosque,");
@@ -3419,7 +3420,7 @@
   {
     const snowSame = styl => { const m = styl.material.clone(); m.defines = styl.material.defines ? Object.assign({}, styl.material.defines) : undefined; const prev = styl.material.onBeforeCompile, prevKey = styl.material.customProgramCacheKey;   // .clone() no copia onBeforeCompile ni la clave: se reasignan del original
       const pis = !!styl.material.userData.piste; if (pis && m.normalScale) m.normalScale.multiplyScalar(0.4);
-      m.onBeforeCompile = (sh, rr) => { if (prev) prev.call(styl.material, sh, rr); sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));'); snowReal(sh, pis); };
+      m.onBeforeCompile = (sh, rr) => { if (prev) prev.call(styl.material, sh, rr); sh.fragmentShader = snowOld(sh.fragmentShader).replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));'); snowReal(sh, pis); };
       m.customProgramCacheKey = () => (prevKey ? prevKey.call(styl.material) : '') + 'snowSame' + (pis ? 'P' : ''); m.needsUpdate = true; m.color.setRGB(0.66, 0.685, 0.74);   /* compensa el sol cálido: nieve blanca */
       const o = new THREE.Mesh(styl.geometry, m); o.receiveShadow = true; VIS.real.add(o); return o; };
     if (groundGeo) groundReal = snowSame(VIS.stylized.children.find(o => o.geometry === groundGeo));
@@ -11006,7 +11007,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const real = MODE === 'real';
     for (const [im, ds] of DOM.archIM || []) { ds.forEach((d, k) => { const c = new THREE.Color(PC(d)); if (real) c.convertSRGBToLinear(); im.setColorAt(k, c); }); im.instanceColor.needsUpdate = true; }   // (señalización) pórticos con su color también en hiperrealista
     for (const m of DOM.mats) {
-      if (real && !m.real) { if (!m.snow) m.real = toReal(m.styl); else { /* la nieve en el modo realista se ve igual que en el estilizado: mismo material y colores (se pasan a lineal para que la salida sRGB devuelva los mismos tonos) */ m.real = m.styl.clone(); if (m.styl.defines) m.real.defines = Object.assign({}, m.styl.defines); const pv = m.styl.onBeforeCompile, pk = m.styl.customProgramCacheKey, pis = !!m.styl.userData.piste; if (pis && m.real.normalScale) m.real.normalScale.multiplyScalar(0.4); m.real.customProgramCacheKey = () => (pk ? pk.call(m.styl) : '') + 'snowSame' + (pis ? 'P' : ''); m.real.onBeforeCompile = (sh, rr) => { if (pv) pv.call(m.styl, sh, rr); sh.fragmentShader = sh.fragmentShader.replace(SNOWG.a, SNOWG0.a).replace(SNOWG.t, SNOWG0.t).replace("#include <color_fragment>", "#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));").replace("/*ROCKGAM*/1.0", "2.2"); snowReal(sh, pis, true); }; m.real.needsUpdate = true; } }
+      if (real && !m.real) { if (!m.snow) m.real = toReal(m.styl); else { /* la nieve en el modo realista se ve igual que en el estilizado: mismo material y colores (se pasan a lineal para que la salida sRGB devuelva los mismos tonos) */ m.real = m.styl.clone(); if (m.styl.defines) m.real.defines = Object.assign({}, m.styl.defines); const pv = m.styl.onBeforeCompile, pk = m.styl.customProgramCacheKey, pis = !!m.styl.userData.piste; if (pis && m.real.normalScale) m.real.normalScale.multiplyScalar(0.4); m.real.customProgramCacheKey = () => (pk ? pk.call(m.styl) : '') + 'snowSame' + (pis ? 'P' : ''); m.real.onBeforeCompile = (sh, rr) => { if (pv) pv.call(m.styl, sh, rr); sh.fragmentShader = snowOld(sh.fragmentShader).replace("#include <color_fragment>", "#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));").replace("/*ROCKGAM*/1.0", "2.2"); snowReal(sh, pis, true); }; m.real.needsUpdate = true; } }
       if (real && m.far && !m.real.userData.far) { m.real.userData.far = 1; chainCompile(m.real, 'domFar', farShade); }
       m.o.material = real ? m.real : m.styl; if (m.far) m.o.renderOrder = 900;
     }
