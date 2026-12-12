@@ -62,3 +62,7 @@ No se puede probar sin sentirlo: la sensación de velocidad en pantalla, el tact
 - Causa: la pista Snow Park seguía el relieve natural (perfil con meseta, loma y bajada brusca, 9-31 % de pendiente) y al lado el suavizado de la plataforma/andarivel dejaba hoyos y escalones.
 - Ahora (`buildDomain`, tras `DOM.runs`): `ys` de la pista es una recta entre la altura de salida y la de llegada (~21 % = ~12°, uniforme), ancho fijo 14 m (`run.park`). `carve(..., pk)` talla la base plana de lado a lado (sin peralte ni bordes) con talud de 30 m; se vuelve a tallar después de plataformas/suavizado de andariveles y el talud se alisa 8 pasadas (3×3) para quitar escalones.
 - Saltos: tolerancia de rectitud 0,93 (antes 0,96): ahora caben 4 saltos (5, 7, 9 y 11 m) en vez de 3; subida, mesa y bajada cortas (sin cambios) entre pista lisa. t7 (v 43-72 km/h, saltos 0, 2, 3): despegue 23-52 km/h, aire 1,3-3,1 s, mortales como antes.
+
+## 2026-12-12: girar frena más a poca velocidad
+- Antes el freno del giro valía 0 bajo ~18 km/h y la gravedad ganaba: A a 22 km/h terminaba a 27 km/h (intermedia 0,25, 3 s). Ahora `smr(1.2,4,v)` en vez de `smr(5,11,v)` y `SLIDE_LOW` 0,8 (hasta x1,8 bajo 18 km/h, normal sobre 43 km/h).
+- A: 15→26 antes, 15→9 ahora; 30→28 antes, 30→9; 54→31 antes, 54→25; 76→37 igual. Alta velocidad, recto, S sola y A+D sin girar sin cambio.
