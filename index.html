@@ -2651,8 +2651,16 @@
     const patch = sh.fragmentShader.includes('varying float vPS'), far = !patch && !piste && dom && DG && DG.sn;
     const mask = patch ? '(1.0 - smoothstep(-0.7, 0.2, vPS))' : piste ? '1.0' : far ? '(1.0 - smoothstep(-0.7, 1.2, texture2D(srT, (vCmpW.xz - srG.xy) * srG.zw).r * 32.0 - 8.0))' : '0.0';
     if (far) { const T = srSdfTex(); sh.uniforms.srT = T.t; sh.uniforms.srG = T.at; sh.fragmentShader = 'uniform sampler2D srT; uniform vec4 srG;\n' + sh.fragmentShader; }
-    sh.uniforms.srQ = SNK.r;
-    sh.fragmentShader = sh.fragmentShader.replace('void main() {', SNOWR_GLSL + '\nvoid main() {').replace('#include <emissivemap_fragment>', `
+    sh.uniforms.srQ = SNK.r; sh.uniforms.srK = SNK.k;
+    // material propio de la nieve (solo hiperrealista): la nieve deja pasar la luz (dispersión bajo la superficie), así que las sombras no son grises sino azul cielo
+    // y el borde entre luz y sombra se suaviza; en el sol directo el blanco se redondea para no quemarse
+    if (sh.fragmentShader.includes('#include <aomap_fragment>') && sh.fragmentShader.includes('reflectedLight')) sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>
+          { vec3 srAl = diffuseColor.rgb; float srLm = dot(srAl, vec3(0.333)), srSn = smoothstep(0.3, 0.5, srLm);
+            float srDl = dot(reflectedLight.directDiffuse, vec3(0.333)) / (srLm * srK * 1.6 + 1e-4), srSh = (1.0 - smoothstep(0.0, 0.85, srDl)) * srSn;
+            reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.84, 0.94, 1.12), srSn);
+            reflectedLight.indirectDiffuse += srAl * vec3(0.3, 0.55, 1.0) * 0.035 * srK * srSh;
+            reflectedLight.directDiffuse *= mix(vec3(1.0), vec3(1.03, 1.0, 0.95), srSn * smoothstep(0.5, 1.1, srDl)); }`);
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'uniform float srK;\n' + SNOWR_GLSL + '\nvoid main() {').replace('#include <emissivemap_fragment>', `
           if (srQ > 0.5) {
             vec2 sp = vCmpW.xz; float srD = length(vViewPosition);
             float pk = ${mask} * (1.0 - smoothstep(0.02, 0.12, texture2D(uCmpTex, cmpU).r) * cmpM);
@@ -3953,7 +3961,7 @@
     skierReal.scale.setScalar(1.16 * REAL_BODY);   // REAL_BODY: cuerpo 20 % más grande (la cabeza se compensa en applySkin y queda del mismo tamaño)
     skierReal.visible = false;
     lean.add(skierReal);
-    if (skierReal.getObjectByName('ThighL')) skierAnimReal = makeSkierAnim(skierReal);
+    if (skierReal.getObjectByName('ThighL')) skierAnimReal = makeSkierAnim(skierReal, true);
   }
 
   await vnYield("SKINS ----------");
@@ -5671,7 +5679,8 @@
   // Cadera que baja y se desplaza hacia la curva, rodillas que flexionan con rebote, esquís de canto,
   // torso que contrarrota mirando la pendiente, y bastones que se clavan alternados.
   // Piernas y brazos con cinemática inversa de 2 huesos: los pies siguen pegados a los esquís.
-  function makeSkierAnim(model) {
+  // isReal: el cuerpo hiperrealista se mueve como un esquiador de verdad (más flexión, menos rebote, cabeza estable, ropa que flamea más); el estilizado conserva su gesto
+  function makeSkierAnim(model, isReal) {
     const names = ['Pelvis', 'Spine', 'Chest', 'Head', 'ThighL', 'ShinL', 'FootL', 'ThighR', 'ShinR', 'FootR',
       'UpperArmL', 'ForearmL', 'HandL', 'UpperArmR', 'ForearmR', 'HandR'];
     const b = {}; names.forEach(n => b[n] = model.getObjectByName(n));
@@ -5757,7 +5766,7 @@
         names.forEach(n => { b[n].quaternion.copy(rest[n].q); b[n].position.copy(rest[n].p); });
         model.updateMatrixWorld(true);
         // perfil de animación de la skin: postura, soltura de brazos, rebote, peso y celebración
-        const pr = st.prof || {}, pFlex = pr.flex || 1, pArms = pr.arms || 1, pBounce = pr.bounce || 1, heavy = pr.heavy ? 1 : 0;
+        const pr = st.prof || {}, pFlex = (pr.flex || 1) * (isReal ? 1.2 : 1), pArms = (pr.arms || 1) * (isReal ? 0.85 : 1), pBounce = (pr.bounce || 1) * (isReal ? 0.7 : 1), heavy = pr.heavy ? 1 : 0;
         const phase = st.phase || 'ski', pt = st.pt || 0, sq = st.squat || 0;
         const amp = 1 - st.fall;                      // al caer, la animación de esquiar se apaga
         const turn = st.turn, aturn = Math.abs(turn);
@@ -5789,9 +5798,9 @@
         { const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n; for (let i = 0; i < n; i++) { LD.v += (-100 * LD.x - 15 * LD.v) * h; LD.x += LD.v * h; LD.x = clampN(LD.x, -0.32, 0.03); } }
         const landC = Math.max(0, -LD.x) * amp, lc = landC / 0.25;
         // ---- física -> postura. Inclinación: ángulo = atan(a_lat / g) con a_lat = v * omega (factor 0,65, tope 40 grados); en Experta suma el cuerpo (Q/E)
-        const vv = st.v || 0, real = !!st.real;
+        const vv = st.v || 0, real = !!st.real || !!isReal;
         const leanT = clampN(0.65 * Math.atan(vv * (st.om || 0) / 9.81), -0.70, 0.70) + turn * 0.1 * (1 - Math.min(1, vv / 5)) + (real ? (st.body || 0) * 0.16 : 0);
-        const L = damp('lean', clampN(leanT, -0.70, 0.70) * amp * (1 - 0.7 * airS), 7, dt), aL_ = Math.abs(L);   // L > 0: curva a la derecha del jugador (lado +x del modelo)
+        const L = damp('lean', clampN(leanT, -0.70, 0.70) * amp * (1 - 0.7 * airS), isReal ? 5.5 : 7, dt), aL_ = Math.abs(L);   // L > 0: curva a la derecha del jugador (lado +x del modelo)
         // cambio de canto: al pasar de una curva a la otra el cuerpo se estira (descarga) y el tronco se adelanta un poco al giro (anticipación)
         const Lr = dt > 1e-4 ? clampN((L - prevL) / dt, -4, 4) : 0; prevL = L;
         const edgeS = damp('edge', clampN(Math.abs(Lr) / 2.2, 0, 1) * amp * (1 - airS) * clampN(vv / 8, 0, 1), 8, dt), antS = damp('ant', clampN(Lr * 0.045, -0.12, 0.12) * amp * (1 - airS), 7, dt);
@@ -5813,7 +5822,7 @@
         tuckS = damp('tuck', tuck, 4.5, dt, tuckS);
         const shift = st.wR != null ? (st.wR - st.wL) * 0.08 : 0;
         // respiración en la salida, empuje con bastones al arrancar, sentadilla al levantarse
-        const breathe = Math.sin(idleT * (heavy ? 1.3 : 1.8)) * 0.012 * (1 + heavy) * W.idle;
+        const breathe = Math.sin(idleT * (heavy ? 1.3 : 1.8)) * (isReal ? 0.016 : 0.012) * (1 + heavy) * W.idle;
         const pushC = Math.sin(pt * Math.PI * 2 / (heavy ? 1.0 : 0.8));               // ciclo del empuje con los dos bastones
         // ---- objetivos de los pies (modelo): se calculan antes que la pelvis para limitar el largo de pierna
         const hasSki = st.skiL != null, wedge = hasSki ? st.skiL - st.skiR : (st.brake ? 0.44 : 0);
@@ -5874,13 +5883,13 @@
         rotModel(b.Chest, Z, L * 0.55 + dLf * 0.4 + dRf * 0.4);   // el torso se contrarrota hacia fuera: queda casi vertical mientras la cadera cae hacia dentro
         // la ropa y el cuerpo vibran un poco con el viento y la velocidad (sin tapar el gesto)
         const fl = (Math.sin(flutterT * 31) * 0.6 + Math.sin(flutterT * 47 + 1.3) * 0.4) * st.speedK * amp;
-        rotModel(b.Chest, Z, fl * 0.014); rotModel(b.Spine, X, Math.sin(flutterT * 2.3) * 0.02 * amp); rotModel(b.Spine, X, -0.3 * grabS);
+        rotModel(b.Chest, Z, fl * (isReal ? 0.026 : 0.014)); rotModel(b.Spine, X, Math.sin(flutterT * 2.3) * 0.02 * amp); rotModel(b.Spine, X, -0.3 * grabS);
         // al perder el equilibrio el torso se agita; al terminar de levantarse, se sacude la nieve
         if (W.lose > 0.01) { rotModel(b.Spine, X, Math.sin(pt * 21) * 0.18 * W.lose); rotModel(b.Chest, Z, Math.sin(pt * 17 + 1) * 0.22 * W.lose); }
         if (W.getup > 0.01 && pt > 1.15) { const k = Math.sin((pt - 1.15) * 30) * 0.12 * Math.max(0, 1 - (pt - 1.15) / 0.45); rotModel(b.Chest, Y, k); rotModel(b.Head, Z, k * 1.3); }
         const look = W.idle * Math.sin(idleT * 0.6) * 0.45;                            // en la salida mira la pista
         rotModel(b.Head, Y, -(turn * 0.18 + st.hrel * 0.2) * amp + look);
-        rotModel(b.Head, Z, L * 0.15);                    // la cabeza se mantiene nivelada con el horizonte
+        rotModel(b.Head, Z, L * (isReal ? 0.3 : 0.15));                    // la cabeza se mantiene nivelada con el horizonte
         rotModel(b.Head, X, flex * 0.25 * amp + tuckS * 0.22 + sq * 0.35 - (pr.celebrate === 'pecho' ? 0.45 * W.finish : 0));
         rotModel(b.Head, Y, -0.45 * spinS); rotModel(b.Head, X, 0.28 * preL + 0.25 * lc + 0.2 * rampS - 0.4 * flipS * Math.max(0, -flipD) + 0.25 * flipS * Math.max(0, flipD));   // busca la nieve donde va a caer
 
@@ -7190,6 +7199,7 @@
   // ---------- CAMBIO DE ESTILO VISUAL ----------
   // Compartido: pista, físicas, colisiones, cámara, HUD, animación, objetos de la estación.
   // Propio de cada estilo: cielo, nubes, montañas, terreno, nieve, árboles, rocas, esquiador, luz, tono, niebla y partículas.
+  const REAL_EXP = 0.74;   // exposición del hiperrealista (antes 0,6: la nieve al sol quedaba en gris claro, p50 215/255; ahora llega a ~230 sin quemar el blanco)
   let MODE = 'stylized', paused = false;
   const fogStyl = scene.fog, fogReal = new THREE.FogExp2(new THREE.Color(0.62, 0.75, 0.94), 0.00065), bgStyl = scene.background;
   const isStyleOwned = o => { for (let p = o; p; p = p.parent) if (p === VIS.stylized || p === VIS.real || p === SKYG.stylized || p === SKYG.real || p === skierStyl || p === skierReal) return true; return false; };
@@ -7264,7 +7274,7 @@
     const real = MODE === 'real';
     fill.intensity = (real ? 0.34 : 0.1) * (t ? t.fillK : 1); rim.intensity = (real ? 0.9 : 0.18) * (t ? t.rimK : 1);
     rim.color.setHex(0xfff1dc); if (t) rim.color.lerp(new THREE.Color(t.sun), 0.6);
-    if (real) renderer.toneMappingExposure = 0.6 * (t ? t.exp : 1);
+    if (real) renderer.toneMappingExposure = REAL_EXP * (t ? t.exp : 1);
     try { if (grade) { const g = t || GRADE0; grade.uniforms.hiT.value.fromArray(g.hi); grade.uniforms.loT.value.fromArray(g.lo); } } catch (e) {}   // grade se crea más abajo
     sun.shadow.radius = (real ? 2 : 3) * (t ? t.soft : 1);   // paso 6: con el sol bajo, sombras largas y de borde más suave
     applyFog();   // incluye el ocaso: más bruma cálida a lo lejos (las montañas del fondo no quedan negras)
@@ -7279,7 +7289,7 @@
     VIS.real.visible = SKYG.real.visible = real; if (raceSn) raceSn.patch.material = real ? raceSn.real : raceSn.styl;
     if (skierStyl) skierStyl.visible = !real || !skierReal;
     if (skierReal) skierReal.visible = real;
-    renderer.toneMappingExposure = real ? 0.6 : 1;
+    renderer.toneMappingExposure = real ? REAL_EXP : 1;
     renderer.outputEncoding = real ? THREE.sRGBEncoding : THREE.LinearEncoding;
     syncOut(); SNK.k.value = real ? 1.6 : 1;
     scene.fog = real ? fogReal : fogStyl;
@@ -8847,7 +8857,7 @@
       fixRest(skierStyl, st); fixRest(skierReal, re);
       const R = { orig: skier, root: cl, flipG: mp(flipG), lean: mp(lean), upper: mp(upper), st, re,
         upperB: st ? st.getObjectByName('Upper') : null,
-        anim: st && st.getObjectByName('ThighL') ? makeSkierAnim(st) : null, animReal: re && re.getObjectByName('ThighL') ? makeSkierAnim(re) : null };
+        anim: st && st.getObjectByName('ThighL') ? makeSkierAnim(st) : null, animReal: re && re.getObjectByName('ThighL') ? makeSkierAnim(re, true) : null };
       cl.visible = true; world.add(cl); cl.add(tagOf[1]); skier.add(tagOf[0]);
       syncOutlines();
       return S.rig = R;
@@ -10986,7 +10996,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     }
     DOM.group.traverse(o => { const t = o.isSprite && o.material.map, e = real ? THREE.sRGBEncoding : THREE.LinearEncoding; if (t && t.encoding !== e) { t.encoding = e; t.needsUpdate = o.material.needsUpdate = true; } });   // carteles: mismos colores en los dos estilos
     if (DOM.rockU) { DOM.rockU.value = real ? 0.92 : 0.65; DOM.rockR.value = real ? 1 : 0; }
-    if (real) { renderer.toneMappingExposure = 0.6; fogReal.density = 0.00009; }
+    if (real) { renderer.toneMappingExposure = REAL_EXP; fogReal.density = 0.00009; }
     syncOut();   // contraste/saturación: en el pase final (o filtro CSS en Baja)
     hemi.intensity = real ? 0.4 : 0.8; sun.intensity = real ? 3.0 : 1.1; sun.color.setHex(0xffe6c6); hemi.color.setHex(real ? 0x8fb0e6 : 0xb4cbf6); hemi.groundColor.setHex(real ? 0xbcc6d6 : 0xd0d7ea);   // relleno moderado: las sombras son azuladas, no negras, y la luz del norte modela el relieve
   }
