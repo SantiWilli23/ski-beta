@@ -5999,7 +5999,7 @@
           if (dist > LEG_CAP * tot) target.copy(rootW).addScaledVector(t3, LEG_CAP * tot / dist);   // última red: nunca se estira del todo
           ik(b['Thigh' + S], b['Shin' + S], b['Foot' + S], target, pole, LEG[S][0], LEG[S][1]);
           qa.setFromAxisAngle(Z, -(L * 0.8 + (st.lean || 0) * 0.12 * amp) + s * 0.2 * wk + dS * 0.6);   // canteo: el tobillo se inclina con la curva, cuña con cantos internos
-          qb.setFromAxisAngle(Y, -(a * amp + s * 0.38 * skateW));   // al patinar los esquís se abren en V
+          qb.setFromAxisAngle(Y, -(a * amp));   // 2026-12-12: al impulsarte con los bastones los esquís van PARALELOS (antes se abrían en V como cuña)
           if (poseS > 0.01 && PF[poseK]) { const dp = PF[poseK](s).p; if (dp) qa.multiply(qc.setFromAxisAngle(X, dp * poseS * amp)); }   // puntas arriba/abajo según la pose
           qa.multiply(qb);
           if (sitS > 0.001) qa.premultiply(t4q.setFromAxisAngle(X, sitS * (-0.28 + Math.sin(sitP * 2.1 + (s > 0 ? 0 : 1.7)) * 0.05)));   // sentado: los esquís cuelgan con la punta algo abajo
@@ -12898,7 +12898,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const sh = K('ShiftLeft') || K('ShiftRight'), w = K('KeyW'), s_ = K('KeyS'), q = K('KeyQ'), z = K('KeyZ'), x = K('KeyX'), c = K('KeyC');
     const grab = w && s_ ? 'double' : w && q ? 'indy' : s_ && q ? 'japan' : sh ? (w ? 'safety' : s_ ? 'stale' : q ? 'ironx' : '') : w ? 'mute' : s_ ? 'tail' : q ? 'nose' : '';
     const pose = z && x ? 'superman' : x && c ? 'tipsup' : z && c ? 'spread' : sh ? (z ? 'scissors' : x ? 'tuck' : c ? 'kosak' : '') : z ? 'cross' : x ? 'daffy' : c ? 'eagle' : '';
-    return { grab, pose };
+    // 2026-12-12: WASD + flechas a la vez = formas con los esquís (poses). Las flechas solas siguen dando mortales y laterales.
+    const wasd = w || s_ || K('KeyA') || K('KeyD'), ul = K('ArrowUp'), dn = K('ArrowDown'), lf = K('ArrowLeft'), rt = K('ArrowRight'), ap = wasd && (ul || dn || lf || rt);
+    const apose = !ap ? '' : ul && lf ? 'kosak' : ul && rt ? 'eagle' : dn && lf ? 'tipsup' : dn && rt ? 'scissors' : ul ? 'daffy' : dn ? 'tuck' : lf ? 'cross' : 'spread';
+    return { grab: ap ? '' : grab, pose: ap ? apose : pose, ap };
   }
   // nombre de un truco: giros (ks medias vueltas), mortales (kf), lateral (kr), con nombres de combinaciones
   function trickParts(ks, kf, kr, grabK, poseK) {
@@ -13008,9 +13011,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     FR: 0.016,               // fricción de rodadura (igual en toda superficie)
     STATIC_SLOPE: 0.0437,    // tan(2,5°): bajo esta pendiente, parado = sigue parado
     V_STICK: 0.5,            // m/s: por debajo de esto y bajo STATIC_SLOPE se queda quieto
-    POLE_A: 4,               // empuje de bastones en plano/subida (antes 2) m/s²; efectivo hasta POLE_V
-    POLE_V: 10.5,
-    POLE_ALONG: 0.09,        // pendiente máxima en la que se empuja con bastones
+    POLE_A: 5.5,             // empuje de bastones en plano/subida (2026-12-12: antes 4) m/s²; efectivo hasta POLE_V
+    POLE_V: 9,               // 32 km/h: en plano los bastones no pasan de aquí; más rápido solo con pendiente (y agachado)
+    POLE_ALONG: 0.11,        // antes 0,09: también empujas en bajadas suaves
+    SPD: 1.17,               // 2026-12-12 «falta velocidad»: la gravedad de bajada vale SPD² (velocidad punta ×SPD, aceleración ×1,37); ver docs/fisica-tabla.md        // pendiente máxima en la que se empuja con bastones
     UP_EFFORT0: 0.03, UP_EFFORT1: 0.2,   // pendiente de subida (tan) donde el esfuerzo empieza y llega a 1 (p.effort → cámara/animación)
     DRAG_TUCK: 0.0008, DRAG_UP: 0.0014,  // arrastre cuadrático (agachado / de pie)
     TURN_DRAG: 0.2,          // (antiguo) ya no se usa: ver TD_*
@@ -13233,7 +13237,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     { const T_ = DOM.tips; if (K('KeyW') || K('ArrowUp')) T_.w = 1;   /* consejos de los primeros minutos, uno por vez y solo si hace falta */
       if (!T_.w && DOM.tipT > 3.5 && p.v < 0.6 && domHintT <= 0) { T_.w = 1; domHint('Mantén W o ↑ para avanzar', 6); }
       else if (!T_.m && DOM.tipT > 30 && domHintT <= 0 && !DOM.ride) { T_.m = 1; domHint('Pulsa M para abrir el mapa y elegir un destino', 7); }
-      else if (!T_.j && DOM.tipT > 55 && p.v > 10 && domHintT <= 0) { T_.j = 1; domHint('Espacio: saltar (mantén para más altura) · en el aire A/D giran y ↑/↓ dan mortal', 8); } }
+      else if (!T_.j && DOM.tipT > 55 && p.v > 10 && domHintT <= 0) { T_.j = 1; domHint('Espacio: saltar (mantén para más altura) · en el aire A/D giran, ↑/↓ mortal · WASD + flechas a la vez = formas con los esquís', 9); } }
     // ---- tipo de nieve bajo los esquís
     const kk0 = kickAt(p.x, p.z), kc = dCell(p.x, p.z), nr = domNearRun(p.x, p.z), inPark = (DOM.park && Math.hypot(p.x - DOM.park.x, p.z - DOM.park.z) < DOM.park.r) || !!(nr && nr.on && nr.run && nr.run.n === 'Snow Park'), DB = PH.dbg, onP = DB.surf ? DB.surf === 'groomed' : (nr && nr.on && (!SNOWP.ok || dSdf(p.x, p.z) < 0.4 || !nr.run.main)) || inPark || kk0 > 0.04, sf = DB.surf ? { kind: DB.surf, depth: DB.depth || 0 } : domSurface(p, onP, kc), pw = sf.kind === 'powder' ? sf.depth : 0; p.surf = sf.kind;
     domTrack(dt, p, nr); domGhostFrame(); LGR.tick(dt, p); BUD.tick(dt, p); COACH.tick(dt, p);
@@ -13285,7 +13289,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       p.slide = app(p.slide || 0, Math.max(hock, slideB / PH.SLIDE_B), 6);
       const poling = ctl && go && along < PH.POLE_ALONG && p.v < PH.POLE_V && p.skid < 0.2;
       const alongG = along < 0 ? along * (inPark ? PH.PARK_UP : PH.UP_K) : along;   /* Snowpark: las subidas (rampas) frenan menos; en el resto del mapa sigue la subida real */    /* la rampa de un salto frena como una subida real: g·senθ (antes se rebajaba a 30 %) */
-      let a = GRAV * LVG * gm * alongG / Math.sqrt(1 + alongG * alongG) - GRAV * PH.FR * (1 - 0.7 * ice) * Math.min(1, p.v / 0.6) - (p.tuck > 0.5 || p.chg ? PH.DRAG_TUCK : PH.DRAG_UP) * (DIFF === 'real' ? 0.88 : 1) * LEN_DRAG() * (inPark && !DB.d ? PH.PARK_DRAG : DRAGK[DB.d || (nr && nr.run && nr.run.d) || 'freeride'] || 22) * (1 - (1 - PH.STRAIGHT_DRAG) * (1 - smr(0.1, 0.5, Math.abs(turn)))) * p.v * p.v
+      let a = GRAV * LVG * PH.SPD * PH.SPD * gm * alongG / Math.sqrt(1 + alongG * alongG) - GRAV * PH.FR * (1 - 0.7 * ice) * Math.min(1, p.v / 0.6) - (p.tuck > 0.5 || p.chg ? PH.DRAG_TUCK : PH.DRAG_UP) * (DIFF === 'real' ? 0.88 : 1) * LEN_DRAG() * (inPark && !DB.d ? PH.PARK_DRAG : DRAGK[DB.d || (nr && nr.run && nr.run.d) || 'freeride'] || 22) * (1 - (1 - PH.STRAIGHT_DRAG) * (1 - smr(0.1, 0.5, Math.abs(turn)))) * p.v * p.v
         - p.skid * smr(0.2, 0.7, Math.abs(turn)) * PH.SKID_TURN * PH.SKID_B * (1 + PH.HOCK_B * hock) * (1 - 0.6 * ice) * Math.min(1, p.v / 0.6) * (1 - PH.SKID_FAST * smr(12, 25, p.v) * (1 - 0.8 * hock))   // S: frena fuerte despacio; rápido cuesta mucho más frenar
         - (p.wB || 0) * (1 - 0.5 * ice) * (PH.WEDGE_B + PH.WEDGE_BV * p.v) * (PH.WEDGE_STRAIGHT + (1 - PH.WEDGE_STRAIGHT) * smr(0.2, 0.7, Math.abs(turn))) - p.wedge * PH.WEDGE_TURN * Math.abs(p.lean + p.pivot * 0.5) * p.v;   // cuña: frena siempre (también despacio), pero en lo empinado la gravedad gana
       if (poling) a += PH.POLE_A * (1 - p.v / PH.POLE_V);   // bastones: en plano y en subida (más empuje que antes)
@@ -13349,14 +13353,14 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         const w = clamp(1 - (tl - 0.15) / 0.5, 0, 1), tgt = (1 - w) * -Math.atan(p.vy / Math.max(4, p.v)) * 0.35 + w * -Math.atan(aL);
         p.apit = (p.apit == null ? tgt : p.apit) + (tgt - (p.apit || 0)) * (1 - Math.exp(-dt * (2.5 + 6 * w))); }
       // giro con A/D, mortales con ↑ (adelante) y ↓ (atrás), agarres con W (mute), S (tail) y Q (nose); todo se acelera y frena con suavidad
-      const hAbove = p.yy - ground, sdir = (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0), fdir = (K('ArrowUp') ? 1 : 0) - (K('ArrowDown') && !(DIFF === 'real' && p.xDn) ? 1 : 0);
+      const tk = trickKeys(K), hAbove = p.yy - ground, sdir = (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0), fdir = tk.ap ? 0 : (K('ArrowUp') ? 1 : 0) - (K('ArrowDown') && !(DIFF === 'real' && p.xDn) ? 1 : 0);
       if (!K('ArrowDown')) p.xDn = false;   /* Experta: si ↓ venía pulsada al despegar (cuerpo), no cuenta como mortal hasta soltarla */
       const dtR = dt / Math.max(0.3, p.tsc || 1), appR = (cur, tg, rate) => cur + Math.max(-rate * dtR, Math.min(rate * dtR, tg - cur));   // giros y mortales en tiempo real: la cámara lenta no los frena
       p.spinV = appR(p.spinV || 0, sdir ? sdir * 8.4 : 0, 34)   /* giro y mortal 100 % manuales: al soltar la tecla se detienen donde estén; si aterrizas a medio giro (>~40°) es mal aterrizaje y caes */; p.spin += p.spinV * dtR;
       p.flipV = appR(p.flipV || 0, (p.airT > 0.03 || hAbove > 0.3 || Math.abs(p.flip || 0) > 0.3) ? (fdir ? fdir * 7.4 : 0) : 0, 28); p.flip = (p.flip || 0) + p.flipV * dtR;
-      const rdir = (K('ArrowRight') ? 1 : 0) - (K('ArrowLeft') ? 1 : 0);   // lateral: ← / → dan un mortal de lado
+      const rdir = tk.ap ? 0 : (K('ArrowRight') ? 1 : 0) - (K('ArrowLeft') ? 1 : 0);   // lateral: ← / → dan un mortal de lado
       p.rollV = appR(p.rollV || 0, (p.airT > 0.03 || hAbove > 0.3 || Math.abs(p.roll || 0) > 0.3) ? (rdir ? rdir * 7.4 : 0) : 0, 28); p.roll = (p.roll || 0) + p.rollV * dtR;
-      const tk = trickKeys(K), gk = p.airT > 0.12 ? tk.grab : '';
+      const gk = p.airT > 0.12 ? tk.grab : '';
       p.grab = app(p.grab || 0, gk ? 1 : 0, 7); if (gk) { p.grabK = gk; p.grabT += dt; p.grabKinds[gk] = (p.grabKinds[gk] || 0) + dt; }
       const pk = p.airT > 0.12 && !gk ? tk.pose : '';   // poses de piernas (ver trickKeys)
       p.pose = app(p.pose || 0, pk ? 1 : 0, 8); if (pk) { p.poseK = pk; p.poseKinds[pk] = (p.poseKinds[pk] || 0) + dt; }
