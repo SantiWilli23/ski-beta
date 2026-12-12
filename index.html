@@ -763,6 +763,8 @@
   #tut:not(.hide) { animation: skFade .25s ease-out; }
   .tutTop { display: flex; align-items: center; justify-content: space-between; }
   .tutK { font: 700 10.5px/1 var(--ui); letter-spacing: .24em; text-transform: uppercase; color: var(--accent2); }
+  .skipTut { pointer-events: auto; cursor: pointer; margin: 0 0 9px; padding: 5px 11px; border-radius: 8px; border: 1px solid rgba(255,255,255,.35); background: rgba(255,255,255,.1); color: #fff; font: 700 12px/1 var(--ui); }
+  .skipTut:hover { background: rgba(255,255,255,.2); } .skipTut.ask { background: #c0392b; border-color: #ff8a7a; }
   #tutX { pointer-events: auto; cursor: pointer; border: 0; background: none; color: var(--mute); font-size: 15px; padding: 2px 4px; }
   #tutT { margin: 7px 0 10px; font: 600 16px/1.4 var(--ui); }
   #tutT kbd, #pause kbd, #shopBox kbd { display: inline-block; min-width: 22px; padding: 1px 6px; margin: 0 1px; border-radius: 5px; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.28); border-bottom-width: 2px; font: 700 12.5px/1.3 var(--ui); text-align: center; color: #fff; }
@@ -1312,7 +1314,7 @@
   <header><div><div class="kicker">Base · Andes Express</div><h2>Taller de esquís</h2></div><button class="ghost" id="shopOut">Salir <kbd>Esc</kbd></button></header>
   <div data-host="gear"></div>
 </div>
-<div id="tut" class="hide" role="status" aria-live="polite"><div class="tutTop"><span class="tutK">Tutorial · <b id="tutN">1/6</b></span><button id="tutX" aria-label="Cerrar tutorial">✕</button></div><p id="tutT"></p><div class="tutBar"><i id="tutBar"></i></div></div>
+<div id="tut" class="hide" role="status" aria-live="polite"><div class="tutTop"><span class="tutK">Tutorial · <b id="tutN">1/6</b></span><button id="tutX" aria-label="Cerrar tutorial">✕</button></div><p id="tutT"></p><button type="button" class="skipTut" data-skiptut>Saltar tutorial</button><div class="tutBar"><i id="tutBar"></i></div></div>
 <div id="styleSel" class="hide">
   <div class="cards">
     <button class="card" data-mode="stylized">
@@ -4106,7 +4108,7 @@
       return '<div class="lockIco" aria-hidden="true">🔒</div><h3>Se abre al terminar el tutorial</h3>'
         + '<p>Equipo (esquís y ropa), Retos y el taller se desbloquean cuando completes el Capítulo 1 de la historia con Tomás: subir a un andarivel, bajar una pista entera y saltar 8 m.</p>'
         + '<p class="lockNow">Ahora: <b>' + st.t + '</b> · paso ' + (PROG.d.sx + 1) + ' de ' + LOCK_SX + '</p>'
-        + '<p><small>¿Prefieres explorar sin historia? Cambia de perfil y elige «Jugar libre».</small></p><button class="ghost" data-lockswitch>Cambiar de perfil</button>';
+        + '<p><small>¿Ya sabes jugar? Puedes saltarte el tutorial y abrir todo ahora. ¿Prefieres explorar sin historia? Cambia de perfil y elige «Jugar libre».</small></p><button class="ghost" data-skiptut>Saltar tutorial</button> <button class="ghost" data-lockswitch>Cambiar de perfil</button>';
     },
     sync() {
       const on = LOCK.on();
@@ -11290,6 +11292,19 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (wasLock !== LOCK.on() || wasAdv !== ADV.on()) LOCK.sync();
       goal();
     }
+    // SALTAR TUTORIAL: cierra los 6 pasos de la pista y, con perfil (candados puestos), da por hecho el Capítulo 1 (sx = 3) para abrir Equipo, Retos y el taller. Pide confirmar tocando dos veces.
+    function skipTutorial() {
+      const was = LOCK.on(); try { TUT.stop(true); } catch (_) {}
+      if (was) { PROG.d.sx = Math.max(PROG.d.sx, LOCK_SX); PROG.save(); skinLocks(); fill(); LOCK.sync(); goal(); toast('Tutorial saltado', 'Se desbloquearon Equipo y ropa, Retos, el taller y Online. Tomás sigue contigo en el Capítulo 2.'); try { SND.ui('cp'); } catch (_) {} }
+      else toast('Tutorial cerrado', 'Lo puedes repasar cuando quieras desde la pausa.');
+    }
+    window.__skipTut = skipTutorial;
+    document.addEventListener('click', e => {
+      const b = e.target.closest && e.target.closest('[data-skiptut]'); if (!b) return;
+      if (b.classList.contains('ask')) { clearTimeout(b._t); b.classList.remove('ask'); skipTutorial(); return; }
+      b.dataset.t0 = b.textContent; b.textContent = '¿Seguro? Toca otra vez'; b.classList.add('ask');
+      clearTimeout(b._t); b._t = setTimeout(() => { b.classList.remove('ask'); b.textContent = b.dataset.t0; }, 4000);
+    });
     // guía del capítulo 2: elige un destino concreto (pista o andarivel que aún no hiciste, el más cercano por ruta) y lo pone en la guía de ruta (flecha amarilla en la nieve y rayo de luz)
     const GD = { k: -1, kind: '', node: -1, name: '', d: '' };
     const DN = d => (PIST[d] || { n: d }).n;
