@@ -66,3 +66,7 @@ No se puede probar sin sentirlo: la sensación de velocidad en pantalla, el tact
 ## 2026-12-12: girar frena más a poca velocidad
 - Antes el freno del giro valía 0 bajo ~18 km/h y la gravedad ganaba: A a 22 km/h terminaba a 27 km/h (intermedia 0,25, 3 s). Ahora `smr(1.2,4,v)` en vez de `smr(5,11,v)` y `SLIDE_LOW` 0,8 (hasta x1,8 bajo 18 km/h, normal sobre 43 km/h).
 - A: 15→26 antes, 15→9 ahora; 30→28 antes, 30→9; 54→31 antes, 54→25; 76→37 igual. Alta velocidad, recto, S sola y A+D sin girar sin cambio.
+
+## 2026-12-12 (2): el freno de girar depende del ángulo, no de la velocidad
+- `angF`: ángulo entre los esquís y la línea de máxima pendiente (0° cuesta abajo, 90° cruzado, 180° cuesta arriba). Frena `SLIDE_B` 4,5 × angF; angF sube suave de 0 (≤12°) a 1 (90°) y hasta 1,8 mirando hacia arriba (150°). Sin multiplicadores por velocidad (`SLIDE_LOW`/`SLIDE_FAST` fuera). En llano (sin línea de caída) frena la mitad si giras a fondo.
+- Banco `/tmp/bench/t10` (rumbo fijo 1 s, pendiente 0,27), km/h finales; sin freno sería ~+5: 30 km/h: 0° 33 · 30° 31 · 45° 28 · 60° 23 · 90° 18 · 120° 12 · 150° 6. 90 km/h: 0° 77 · 45° 72 · 90° 64 · 150° 53. A mayor velocidad el mismo ángulo frena igual de fuerte en m/s², pero cuesta más llegar a él porque el giro es más abierto.
