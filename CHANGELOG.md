@@ -439,3 +439,7 @@ Total: 25 pistas principales (23 nombres), 77 secundarias, 26 caminos. Las demá
 ## 2026-12-11 · Cámara y animación más dinámicas
 - Cámara de bajada: se abre hacia fuera en curva, mirada adelantada, inclinación suave hacia dentro (máx. ~3,5°), en el aire sube con el esquiador y llega suelta, al aterrizar se hunde y rebota con un pequeño golpe de FOV. Todo escalado por RMK (reducir movimiento) y sin llamadas de dibujo nuevas.
 - Esquiador: estiramiento al cambiar de canto y tronco que se adelanta al giro.
+
+## Hiperrealista: efectos y cabeza
+- Nieve levantada solo al frenar, girar fuerte, derrapar o caer (sin polvo ni copos de velocidad al ir recto); sin llamadas de dibujo nuevas.
+- Cabeza del esquiador v3 de x1,4 a x1,25 (con casco ≈ 1/8 de la altura).
