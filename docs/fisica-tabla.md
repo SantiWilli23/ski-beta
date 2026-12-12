@@ -49,3 +49,11 @@ No se puede probar sin sentirlo: la sensación de velocidad en pantalla, el tact
 - Rampa: ya no se rebaja la gravedad de la subida (`alongG` = `along`, antes ×0,3) ni se aplica el arrastre bajo de snowpark sobre los labios (`PARK_DRAG` solo dentro del parque). La subida frena g·senθ.
 - Banco `tools/fisica/t7.js` (copiar a .cjs; ver memoria): Línea Candonga, salto 2 (9 m), entrando a 65 km/h a 14 m del labio: despega a 33-39 km/h (antes 38-43); a 90 km/h despega a 58 (antes 61). Aire 1,7-2 s.
 - Mortal con ↑ en el salto 2: soltar a 0,3 s (226° de giro) cae; 0,5 s (~1 vuelta) limpio; 0,6-1,0 s (media vuelta de más) cae; 1,1-1,6 s (~2 vueltas) limpio. Giro lateral/D: 0,2 s (180°) y 0,4 s (360°) bien; 0,8 s (~640°, a 40° de la vuelta entera) cae.
+
+## 2026-12-12: frenar solo girando, rampas del Snowpark, aviso de mortal
+- La tecla no frena: S sola y la cuña (A+D) sin girar ya no frenan (`SKID_TURN` 0,3 y `WEDGE_STRAIGHT` 0: solo cuentan si `|giro|` > 0,2-0,7). El freno viene de girar: `SLIDE_MIN` 0,75 (el carving también frena) y `SLIDE_B` 3,4, que baja un `SLIDE_FAST` 80 % entre 43 y 100 km/h (a mucha velocidad girar frena menos).
+- En recta pierdes menos: `STRAIGHT_DRAG` 0,72 sobre el arrastre del aire sin girar.
+- Banco `/tmp/bench/t8` (3 s, intermedia 0,25), km/h final: recto 29→42, 54→54, 76→61, 90→66 (antes 39/48/-/57). A 29→28, 54→31, 76→37 (antes 35/44); A+← 54→27; S sola 54→54 (antes 4); A+D 54→54 (antes 30); A+S 54→19. En llano (0,02) recto 90→49 (antes 42).
+- Snowpark: las subidas frenan `PARK_UP` 0,5 (solo dentro del parque). Saltos de la Línea Candonga: rampa ang min(37, 24+1,5h), mesa 3+1,4h y caída `4h` (antes 5+2,2h y 6h): ahora caben 4 saltos en vez de 3 y el montículo mide ~la mitad. Entrando a 43 km/h despegas a 20-32 km/h (antes 21-29); a 58 km/h aire 2,0-2,3 s; a 72 km/h con saltos chicos pasas de largo y caes.
+- Mortales (salto 2, 65 km/h): ↑0,5 s y 1,1 s limpios, 0,6-0,9 s caen (media vuelta de más), igual que antes.
+- Aviso: sobre la rampa, si la velocidad estimada en el labio (`v² − g·PARK_UP·altura que falta`) es menor a `FLIP_V` 9 m/s (32 km/h) sale «Vas muy lento para un mortal: X km/h · necesitas Y km/h aquí (32 en el labio)».
