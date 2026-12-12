@@ -443,3 +443,8 @@ Total: 25 pistas principales (23 nombres), 77 secundarias, 26 caminos. Las demá
 ## Hiperrealista: efectos y cabeza
 - Nieve levantada solo al frenar, girar fuerte, derrapar o caer (sin polvo ni copos de velocidad al ir recto); sin llamadas de dibujo nuevas.
 - Cabeza del esquiador v3 de x1,4 a x1,25 (con casco ≈ 1/8 de la altura).
+
+## Minimapa con lista de checkpoints y ruta tipo GPS
+- Tocar el minimapa abre el mapa grande con la pestaña «Checkpoints» primero: base del valle, base y cima de cada andarivel y Snow Park, ordenados por cercanía. Al elegir uno queda de destino con su ruta (amarilla) en el mapa y el minimapa. La otra pestaña es la lista de pistas y andariveles de antes.
+- El minimapa siempre marca el destino (pin rojo, pegado al borde si queda lejos).
+- Ruta tipo GPS: se calcula desde donde estés, entrando a cualquier pista o andarivel a menos de 320 m (no solo a la más cercana); si estás lejos se dibuja el tramo hasta la pista y las flechitas (mismo aspecto) lo siguen. Ahora también se puede salir de una pista por el costado hacia la base de un andarivel. Los sectores aislados (Piuquenes, al oeste) avisan que no hay camino por pistas.
