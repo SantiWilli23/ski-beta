@@ -1,4 +1,4 @@
-// Capturas del dominio en la nube (SwiftShader). Uso: node tools/rendimiento/captura.cjs <salida.png> [modo=real] [escena=recto|frenando|lado|dorada] [pasos=240]
+// Capturas del dominio en la nube (SwiftShader). Uso: node tools/rendimiento/captura.cjs <salida.png> [modo=real] [escena=recto|frenando|lado|dorada|giro|freno (giro y freno fuerzan 15 m/s y sueltan spray)] [pasos=240]
 // Pone el juego en el dominio, lo avanza a mano con __skiFreeze y dibuja con renderFull. Requiere tools/rendimiento/preparar.sh.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const REPO = process.env.SKI_REPO || path.resolve(__dirname, '../..'), DEPS = process.env.SKI_DEPS || path.join(process.env.HOME, '.cache/ski-bench');
@@ -20,8 +20,8 @@ const mime = { '.js': 'text/javascript', '.html': 'text/html', '.wasm': 'applica
     const S = window.__ski; S.applyMode(mode, false); S.setQuality('3', false); S.startDomain(true);
     await new Promise(r => setTimeout(r, 2500)); window.__skiFreeze = true;
     const K = S.keys; const dt = 1 / 60;
-    for (let i = 0; i < +pasos; i++) { if (escena === 'frenando' && i > pasos - 40) K.KeyS = true; S.domainStep(dt); }
-    if (escena === 'lado' || escena === 'dorada') {   // cámara al costado del esquiador (adelante = (sin h, -cos h), derecha = (cos h, sin h))
+    for (let i = 0; i < +pasos; i++) { if (escena === 'frenando' && i > pasos - 40) K.KeyS = true; if (escena === 'giro' || escena === 'freno') { if (i > pasos - 70) { S.DOM.p.v = Math.max(S.DOM.p.v, 15); if (escena === 'giro') K.KeyA = true; else K.KeyS = true; } } S.domainStep(dt); }
+    if (escena === 'lado' || escena === 'dorada' || escena === 'giro' || escena === 'freno') {   // cámara al costado del esquiador (adelante = (sin h, -cos h), derecha = (cos h, sin h))
       if (escena === 'dorada') window.__setTOD('dorada');
       const p = S.DOM.p, cam = S.camera, W = S.THREE_ ? null : null; const h = p.h || 0, fx = Math.sin(h), fz = -Math.cos(h), rx = Math.cos(h), rz = Math.sin(h);
       const gy = S.dH(p.x, p.z), V = cam.position.constructor;
