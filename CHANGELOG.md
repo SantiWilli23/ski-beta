@@ -1,5 +1,11 @@
 # Cambios
 
+## Historia · Tomás enseña con globos y la primera bajada es en Experta
+- `COACH` (index.html): globo de Tomás abajo a la izquierda con mini animación (esquís y teclas que se mueven). Primera bajada (paso 2): Experta se activa sola y Tomás enseña giro, cuña y cuerpo (cada lección se cumple haciéndola; si no, pasa sola a los 30 s). Experta ya no está bloqueada.
+- Correcciones según tus errores, poco spam (máx. 3-4 por tipo, 10 s entre avisos): te sales de la pista (dice hacia qué lado), vas recto y rápido, vas de lado, mueves un solo esquí en Experta, frenas de más, y por qué te caíste (muy rápido, giro brusco, aterrizaje torcido).
+- Misión Pro: al terminar el Capítulo 1, Tomás pide un salto de 28 m sin caerte (`PROG.d.pj`); da el traje Clásico Pro igual que terminar el Modo experto. Aparece en el objetivo con tu mejor salto limpio.
+- Se apaga con «Tomás te acompaña» en Retos.
+
 ## Estilizado · guía de estilo única
 - `ESTI` en `index.html` + `docs/guia-estilo-estilizado.md`: paleta de 14 colores, un solo contorno (tinta `#1a1830`), rampa toon de 3 tonos (luz, medio, sombra) y regla de luz (sol crema, sombra azul).
 - Esquiador de ~5 cabezas (antes ~3,4), relieve de tela casi nulo para bloques de color limpios.
