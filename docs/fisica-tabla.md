@@ -90,3 +90,5 @@ No se puede probar sin sentirlo: la sensación de velocidad en pantalla, el tact
 - Experta en la rampa y el aire: sin desvío de los esquís y con gracia (`p.ramp > 0.05`); Normal y Experta despegan y giran igual (banco t14).
 - Giro paralelo (Experta): esquís al mismo lado con ≤0,2 rad de diferencia dan canteo mínimo `PAR_BODY` 0,55 sin Q/E y tobillos a `ANK_PAR` 1,8 rad/s. A 50 km/h con D+→ el giro pasa de 0,88 a 1,62 rad en 3 s; con E 1,97→2,11.
 - Aire: con WASD + flecha, W/S dan mortal y A/D giro; las flechas eligen la pose (→ spread, ← cross, ↑ daffy, ↓ tuck, diagonales).
+
+- 2026-12-13: en el aire W/S = mortal (adelante/atrás) con o sin flechas, A/D = giro; flechas con WASD = poses; flechas solas siguen igual. Agarres: Q (nose), Mayús+W/S/Q; antes W/S solo eran mortal si pulsabas también una flecha, por eso «no salía» el backflip.
