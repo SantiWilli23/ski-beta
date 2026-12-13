@@ -1,5 +1,10 @@
 # Cambios
 
+## 2026-12-13 · Modo foto, hora/clima por capítulo y encargos de Tomás
+- Modo foto (tecla K, solo mapa completo): congela con `__skiFreeze`, cámara orbital (arrastrar, rueda, flechas), 6 filtros (1-6), marco instantánea (B), foto con Espacio o el botón; la última foto sale como polaroid para guardar (7 s tras salir). Fuera del modo solo cuesta un `if` por cuadro.
+- Hora y clima de la historia (`ENVX`): Cap. 1 mañana despejada, Cap. 2 mediodía, Cap. 3 ocaso, Cap. 4 hora dorada con nevada y ventisca en Momia, epílogo mañana. No se guarda (los ajustes del jugador quedan); solo cambia al cambiar de paso; se apaga en Ajustes («Hora y clima de la historia» → Mis ajustes) y en «Jugar libre». Cambiar de hora recompila materiales: tirón corto.
+- Encargos (`SIDE`, Retos > Encargos, `PROG.d.sd`): 7 misiones opcionales de a una (foto en el aire, postal del Snow Park, foto con Tomás, bajar sin frenar, mensaje a la cima de Andes Express, bajar con niebla, reto del día). Dan XP; los 7 dan el logro «Mano derecha de Tomás» (sin traje: todos los trajes ya tenían logro).
+
 ## 2026-12-13 · Guardado con respaldo y registro de errores
 - Primer bloque del cuerpo de `index.html`: antes de guardar `skiProg`, `skiSaveVN1`, `skiRunT`, `skiDaily` o `skiScores1` se copia el valor anterior a `bak:<clave>`; si la clave queda ilegible al leerla, se restaura sola. Errores de JS, promesas rechazadas y fallos de cuota quedan en `skiErr` (30 últimos). Pausa → Partida → «Copiar informe de errores». Revertir: borrar ese bloque y el botón `#errBtn`.
 
