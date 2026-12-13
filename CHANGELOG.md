@@ -1,5 +1,8 @@
 # Cambios
 
+## 2026-12-13 · Guardado con respaldo y registro de errores
+- Primer bloque del cuerpo de `index.html`: antes de guardar `skiProg`, `skiSaveVN1`, `skiRunT`, `skiDaily` o `skiScores1` se copia el valor anterior a `bak:<clave>`; si la clave queda ilegible al leerla, se restaura sola. Errores de JS, promesas rechazadas y fallos de cuota quedan en `skiErr` (30 últimos). Pausa → Partida → «Copiar informe de errores». Revertir: borrar ese bloque y el botón `#errBtn`.
+
 ## 2026-12-13 · Experiencia (XPL), sin caída dura y resultado con estrellas
 - Se quitó la «caída dura» por impacto: solo caes al aterrizar mal posicionado (giro/mortal a medias o cruzado). `XPL` (index.html) sube el margen de ese error de 46° a 73° al nivel 20.
 - Experiencia (`skiXP`, por perfil): niveles 0-20; XP por distancia (~1 por 13 m), trucos (puntos/8) y pistas terminadas. Cada nivel sube giro (hasta x2 a alta velocidad), velocidad punta (hasta x1,35), margen de aterrizaje y baja el riesgo de borde enganchado. Barra y aviso de nivel; detalle en Pausa → Progreso. Nivel 0 = física anterior.

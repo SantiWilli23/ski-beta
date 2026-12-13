@@ -1045,6 +1045,47 @@
 </head>
 <body>
 <script>
+// Guardado seguro y registro de errores (antes de todo lo demás): copia de respaldo `bak:<clave>` del valor anterior para las claves JSON críticas (progreso, partida, récords, reto diario, puntajes) y, si una de ellas queda ilegible, se restaura sola. Errores y avisos quedan en `skiErr` (últimos 30; botón «Copiar informe de errores» en Pausa → Partida). Quitar este bloque no afecta nada más.
+(function () {
+  var P = Storage.prototype, g = P.getItem, st = P.setItem, ls = null;
+  try { ls = window.localStorage; g.call(ls, 'skiLast'); } catch (e) { return; }
+  var CRIT = /(^|:)(skiProg|skiSaveVN1|skiRunT|skiDaily|skiScores1)$/;
+  function log(m) {
+    try {
+      var a = JSON.parse(g.call(ls, 'skiErr') || '[]'); if (!Array.isArray(a)) a = [];
+      var last = a[a.length - 1]; m = String(m).slice(0, 300);
+      if (last && last.m === m) { last.n = (last.n || 1) + 1; last.t = Date.now(); } else a.push({ t: Date.now(), m: m });
+      st.call(ls, 'skiErr', JSON.stringify(a.slice(-30)));
+    } catch (e) {}
+  }
+  window.__errLog = log;
+  window.__errReport = function () {
+    var a = []; try { a = JSON.parse(g.call(ls, 'skiErr') || '[]'); } catch (e) {}
+    var o = 'Informe de errores · ' + new Date().toISOString() + '\n' + navigator.userAgent + '\n' + (a.length ? '' : 'Sin errores registrados.\n');
+    a.forEach(function (x) { o += new Date(x.t).toISOString() + (x.n > 1 ? ' (x' + x.n + ')' : '') + ' ' + x.m + '\n'; });
+    return o;
+  };
+  P.getItem = function (k) {
+    var v = g.call(this, k);
+    if (this === ls && v != null && CRIT.test(String(k))) {
+      try { JSON.parse(v); } catch (e) {
+        var b = g.call(this, 'bak:' + k), ok = false; try { ok = b != null && JSON.parse(b) != null; } catch (e2) {}
+        log('guardado ilegible (' + k + '): ' + (ok ? 'restaurado desde la copia' : 'sin copia, se descarta'));
+        if (ok) { try { st.call(this, k, b); } catch (e3) {} return b; }
+        return null;
+      }
+    }
+    return v;
+  };
+  P.setItem = function (k, v) {
+    if (this === ls && CRIT.test(String(k))) {
+      try { var prev = g.call(this, k); if (prev != null && prev !== v && prev.charAt(0) === '{') st.call(this, 'bak:' + k, prev); } catch (e) {}
+    }
+    try { return st.call(this, k, v); } catch (e) { if (this === ls) log('no se pudo guardar ' + k + ': ' + (e && e.name || e)); throw e; }
+  };
+  addEventListener('error', function (e) { log((e && e.message || 'error') + (e && e.filename ? ' @' + String(e.filename).split('/').pop() + ':' + e.lineno : '')); });
+  addEventListener('unhandledrejection', function (e) { log('promesa: ' + (e && e.reason && (e.reason.message || e.reason))); });
+})();
 // Perfiles locales («iniciar sesión» sin servidor): cada perfil guarda su progreso en localStorage con prefijo p:<id>: y «Jugar libre» usa el guardado de siempre, todo desbloqueado.
 // La elección vale por pestaña (sessionStorage skiWho); sin elegir se muestra esta pantalla y se detiene la carga del juego. ?guest=1 o ?todo=1 la saltan (pruebas).
 (function () {
@@ -1455,6 +1496,7 @@
   </div>
   <div id="blk-rst">
     <p class="sNote">Borra la historia, los desbloqueos, los checkpoints, los récords y el tutorial de este perfil. El nombre y los ajustes se conservan.</p>
+    <div class="cfgRow"><button class="linkBtn" id="errBtn">Copiar informe de errores</button></div>
     <div class="cfgRow"><button class="linkBtn" id="rstBtn" style="color:#ff6b5b">Reiniciar progreso</button></div>
     <div class="cfgRow" id="rstAsk" hidden style="margin-top:8px"><span class="cfgLbl">¿Seguro? Se borra todo tu avance</span><div class="seg"><button id="rstNo">Cancelar</button><button id="rstYes" style="color:#ff6b5b">Sí, borrar todo</button></div></div>
   </div>
@@ -13567,6 +13609,11 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     let best = -1, bd = 70; DOM.runs.forEach((ru, i) => { if (!ru.n || mapOff(ru) || BF[ru.d] === false) return; for (let k = 0; k <= ru.N; k += 3) { const d = Math.hypot(ru.xs[k] - wx, ru.zs[k] - wz); if (d < bd) { bd = d; best = i; } } });
     DOM.lifts.forEach((L, i) => { for (const P of [L.A0, L.B0, { x: (L.A0.x + L.B0.x) / 2, z: (L.A0.z + L.B0.z) / 2 }]) { const d = Math.hypot(P.x - wx, P.z - wz); if (d < bd) { bd = d; best = DOM.graph.R + i; } } });
     if (best >= 0) { navSetDest(best); bigDraw(); }
+  });
+  document.addEventListener('click', e => {   // informe de errores para pegar en el chat
+    const b = e.target.closest && e.target.closest('#errBtn'); if (!b || !window.__errReport) return;
+    const t = window.__errReport(), done = m => { b.textContent = m; setTimeout(() => { b.textContent = 'Copiar informe de errores'; }, 2200); };
+    try { navigator.clipboard.writeText(t).then(() => done('Copiado'), () => done('No se pudo copiar')); } catch (_) { done('No se pudo copiar'); }
   });
   // Reiniciar progreso: borra las claves de progreso del perfil actual (o del invitado) y recarga. Se conservan nombre y ajustes.
   document.addEventListener('click', e => {
