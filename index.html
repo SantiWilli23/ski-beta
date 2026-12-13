@@ -13219,6 +13219,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     AIR_FALL: 0.92, GDOWN: 1.3,   // la cámara lenta solo vale al subir y en la cima; al caer el tiempo vuelve casi a normal y la gravedad es 1,3x (el salto pesa y aterriza con impacto)
     AIR_SLOW: 0.55,          // en el aire el tiempo corre a 55 % (60 km/h se ven como ~33); los giros y mortales van en tiempo real; al aterrizar vuelve la velocidad
     LAND_BOOST: 0.16, LAND_MAX: 38,   // aterrizaje limpio: recuperas la velocidad del despegue y hasta +16 % según el tiempo en el aire (tope 137 km/h)
+    WGO_V: 8.33,             // 30 km/h: con W presionado y por debajo, girar no frena (m/s)
     SLIDE_B: 4.5,            // frenada de carving cerrado (mantener A o D a fondo cruzando la pista): m/s² a ≥ 40 km/h; no necesita S
     SLIDE_MIN: 0.75,         // carving limpio: fracción mínima de SLIDE_B que se conserva (casi no frena); el derrape o resbalar (p.unst) la sube a 1
     SLIDE_FAST: 0, SLIDE_V0: 12, SLIDE_V1: 28,   // 2026-12-12: frenar es girar: la frenada del giro baja hasta un 60 % entre 43 y 100 km/h (rápido, girar frena menos)
@@ -13436,7 +13437,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const gl_ = Math.hypot(gx, gz), cosF = gl_ > 1e-4 ? clamp(-(dx * gx + dz * gz) / gl_, -1, 1) : 1, angD = Math.acos(cosF) * 57.2958;   // ángulo entre los esquís y la línea de máxima pendiente: 0° de frente cuesta abajo, 90° cruzado, 180° mirando cuesta arriba
       const angF = (smr(PH.SLIDE_A0, 90, angD) + PH.SLIDE_UP * smr(90, 150, angD)) * smr(0.02, 0.07, gl_) + (1 - smr(0.02, 0.07, gl_)) * 0.5 * smr(0.55, 1, Math.abs(turn));   // en llano no hay línea de caída: frena girando a fondo, mitad de fuerte
       PH.dbg.ang = angD;
-      const hock = p.skid * smr(0.35, 0.9, Math.abs(turn)) * smr(4, 9, p.v), slideB = PH.SLIDE_B * angF * smr(0.4, 1.5, p.v) * (1 - 0.7 * ice) * (1 - p.wedge);   // 2026-12-12: el freno de girar depende del ÁNGULO del esquí respecto a la línea de máxima pendiente (casi de frente: casi nada; de lado: harto; de vuelta hacia arriba: mucho más), no de la velocidad; ver angF
+      const hock = p.skid * smr(0.35, 0.9, Math.abs(turn)) * smr(4, 9, p.v), wGo = go ? 1 - smr(PH.WGO_V - 0.5, PH.WGO_V, p.v) : 0, slideB = PH.SLIDE_B * angF * smr(0.4, 1.5, p.v) * (1 - 0.7 * ice) * (1 - p.wedge) * (1 - wGo);   // 2026-12-13: con W presionado y bajo 30 km/h (WGO_V) girar no frena   // 2026-12-12: el freno de girar depende del ÁNGULO del esquí respecto a la línea de máxima pendiente (casi de frente: casi nada; de lado: harto; de vuelta hacia arriba: mucho más), no de la velocidad; ver angF
       p.slide = app(p.slide || 0, Math.max(hock, slideB / PH.SLIDE_B), 6);
       const poling = ctl && go && along < PH.POLE_ALONG && p.v < PH.POLE_V && p.skid < 0.2;
       const alongG = along < 0 ? along * (inPark ? PH.PARK_UP : PH.UP_K) : along;   /* Snowpark: las subidas (rampas) frenan menos; en el resto del mapa sigue la subida real */    /* la rampa de un salto frena como una subida real: g·senθ (antes se rebajaba a 30 %) */
@@ -13454,7 +13455,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       aLat *= 1 - 0.55 * ice; if (ice > 0.3) { p.slip = Math.max(p.slip || 0, 0.5 * ice); if (!ICE.hint) { ICE.hint = 1; domHint('Placa de hielo: casi no hay agarre. No gires fuerte ni frenes de golpe', 6); } }
       p.unst = app(p.unst || 0, ctl ? STY().unst * Math.pow(170 / SKI.len, 0.5) * smr(PH.V_UNST, PH.V_UNST1, p.v) * clamp((Math.abs(turn) - 0.4) / 0.6, 0, 1) * (1 - 0.7 * carve) : 0, 3);   // girar fuerte muy rápido: resbala y te pasas de largo
       om = turn * LEN_TURN() * Math.min(PH.OM_MAX * (1 + 0.4 * wk), aLat / Math.max(p.v, 1)) * (1 - 0.35 * p.unst * (0.7 + 0.3 * Math.sin(time * 7.3))) * (p.v < 1.5 ? 0.6 : 1) * (off ? STY().off * PH.OFF_TURN * (1 - p.wedge) * (real_ ? PH.OFF_BODY_MIN + (1 - PH.OFF_BODY_MIN) * bodyK : 1) : 1);
-      a -= (PH.TD_CARVE * carve + (real_ ? PH.TD_SKID : PH.TD_PIV) * (1 - carve)) * Math.abs(om) * p.v;   // canteado casi no frena; derrapando sí
+      a -= (PH.TD_CARVE * carve + (real_ ? PH.TD_SKID : PH.TD_PIV) * (1 - carve)) * Math.abs(om) * p.v * (1 - wGo);   // canteado casi no frena; derrapando sí
       if (p.unst > 0.02) p.slip = Math.max(p.slip || 0, 0.8 * p.unst);
       a -= slideB * (1 - PH.SLIDE_FAST * smr(PH.SLIDE_V0, PH.SLIDE_V1, p.v));
       a -= p.xd;

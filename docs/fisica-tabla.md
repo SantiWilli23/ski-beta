@@ -80,3 +80,7 @@ No se puede probar sin sentirlo: la sensación de velocidad en pantalla, el tact
 ## 2026-12-12: salir de errores fácil en plano y en subida
 - `POLE_A` 7 (antes 5,5) con empuje que se mantiene casi completo hasta cerca del techo (`1-(v/POLE_V)²`), `POLE_V` 10 (36 km/h), `POLE_ALONG` 0,14, y `POLE_UP` 2: ayuda extra al subir (m/s² por 1,0 de pendiente, tope 0,3), solo fuera de rampas de salto y del Snow Park. `UP_K` y los saltos no cambian.
 - Banco `tools/fisica/t12.js` (W desde parado, km/h a 1/2/3/5/10 s). Plano (0): antes 14,7/21,9/25,5/28,2/29 → ahora 21,7/30,8/33,3/34,1/34,1 (+7 km/h en el 1.er s, ~+9 a los 2 s). Plano 0,05 de bajada: 16,7/25/29,1/32,1 → 23,7/33/35,4/36. Subida 0,06: 13,8/20,6/24/26,6 → 21/29,9/32,5/33,3. Subida 0,15: 12,5/18,6/21,8/24,1 → 20/28,7/31,3/32,1. Subida 0,3: 10,3/15,4/18/20 → 18,4/26,6/29,2/30.
+
+## 2026-12-13: girar con W bajo 30 km/h no frena
+- `PH.WGO_V` 8,33 m/s (30 km/h). Con W (o ↑) presionado y bajo 30 km/h, `slideB` y el arrastre de giro (`TD_*`) valen 0; entre 28 y 30 km/h vuelven a subir (smr). Sin W no cambia nada. Banco `tools/fisica/t13.js` (1,5 s, km/h finales).
+- Pendiente 0,05, 10 km/h inicial: W+A antes 21,4 → ahora 29,1 (W solo 32,2). 20 km/h: 25,8 → 29,1. Pendiente 0,2, 10 km/h: 3,3 → 24,2 (W solo 24,5). 28 km/h: 28,8 → 29,3. Sobre 35 km/h sin cambio (36,2 y 49,5 iguales). A sola sin W sin cambio (2,2 / 3,9 / 3).
