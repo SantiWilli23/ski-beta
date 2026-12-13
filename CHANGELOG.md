@@ -1,5 +1,8 @@
 # Cambios
 
+## Momia con estrellas y repetir
+- Capítulo 4: bajar Momia ya no exige no caerse. Al llegar a META sale un cuadro con ★ (1 terminar, 2 ≥ 800 pts, 3 ≥ 1400 pts; puntos = velocidad + trucos, +300 si no te caes) y botones «Repetir Momia» (Enter) / «Seguir». Con ★ avanza la historia; se guarda la mejor en `PROG.d.ms`.
+
 ## Historia · Tomás enseña con globos y la primera bajada es en Experta
 - `COACH` (index.html): globo de Tomás abajo a la izquierda con mini animación (esquís y teclas que se mueven). Primera bajada (paso 2): Experta se activa sola y Tomás enseña giro, cuña y cuerpo (cada lección se cumple haciéndola; si no, pasa sola a los 30 s). Experta ya no está bloqueada.
 - Correcciones según tus errores, poco spam (máx. 3-4 por tipo, 10 s entre avisos): te sales de la pista (dice hacia qué lado), vas recto y rápido, vas de lado, mueves un solo esquí en Experta, frenas de más, y por qué te caíste (muy rápido, giro brusco, aterrizaje torcido).
