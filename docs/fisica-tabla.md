@@ -84,3 +84,9 @@ No se puede probar sin sentirlo: la sensación de velocidad en pantalla, el tact
 ## 2026-12-13: girar con W bajo 30 km/h no frena
 - `PH.WGO_V` 8,33 m/s (30 km/h). Con W (o ↑) presionado y bajo 30 km/h, `slideB` y el arrastre de giro (`TD_*`) valen 0; entre 28 y 30 km/h vuelven a subir (smr). Sin W no cambia nada. Banco `tools/fisica/t13.js` (1,5 s, km/h finales).
 - Pendiente 0,05, 10 km/h inicial: W+A antes 21,4 → ahora 29,1 (W solo 32,2). 20 km/h: 25,8 → 29,1. Pendiente 0,2, 10 km/h: 3,3 → 24,2 (W solo 24,5). 28 km/h: 28,8 → 29,3. Sobre 35 km/h sin cambio (36,2 y 49,5 iguales). A sola sin W sin cambio (2,2 / 3,9 / 3).
+
+## 2026-12-13 (hilo saltos/giro/poses)
+- Rampa de salto: el freno por ángulo (`slideB`, b290aa6) veía los esquís "mirando cuesta arriba" (~175°) y frenaba 3,6 m/s² en toda la subida; ahora `PH.RAMP_SLIDE` 0. Entrando a 36 km/h (14 m antes del labio) despegas a 21-22 km/h (antes no llegabas); 50 → 34; 65 → 45 (antes 19-21). A 79 km/h pasas de largo y caes (aire 3 s).
+- Experta en la rampa y el aire: sin desvío de los esquís y con gracia (`p.ramp > 0.05`); Normal y Experta despegan y giran igual (banco t14).
+- Giro paralelo (Experta): esquís al mismo lado con ≤0,2 rad de diferencia dan canteo mínimo `PAR_BODY` 0,55 sin Q/E y tobillos a `ANK_PAR` 1,8 rad/s. A 50 km/h con D+→ el giro pasa de 0,88 a 1,62 rad en 3 s; con E 1,97→2,11.
+- Aire: con WASD + flecha, W/S dan mortal y A/D giro; las flechas eligen la pose (→ spread, ← cross, ↑ daffy, ↓ tuck, diagonales).
