@@ -1,5 +1,11 @@
 # Cambios
 
+## 2026-12-13 · Experiencia (XPL), sin caída dura y resultado con estrellas
+- Se quitó la «caída dura» por impacto: solo caes al aterrizar mal posicionado (giro/mortal a medias o cruzado). `XPL` (index.html) sube el margen de ese error de 46° a 73° al nivel 20.
+- Experiencia (`skiXP`, por perfil): niveles 0-20; XP por distancia (~1 por 13 m), trucos (puntos/8) y pistas terminadas. Cada nivel sube giro (hasta x2 a alta velocidad), velocidad punta (hasta x1,35), margen de aterrizaje y baja el riesgo de borde enganchado. Barra y aviso de nivel; detalle en Pausa → Progreso. Nivel 0 = física anterior.
+- Al terminar cualquier pista: estrellas (mismo criterio que Momia), botón «Repetir pista» y Enter (Enter también reinicia una bajada en curso). Ocultar o achicar la pantalla extra está en Ajustes → Pantalla (otro hilo).
+- Medido en simulación (Momia, banco local): velocidad máx. 129 → 152 → 175 km/h (niveles 0/10/20); giro a 108 km/h 12 → 17 → 22 °/s; a 72 km/h 19 → 26 → 34 °/s.
+
 ## Momia con estrellas y repetir
 - Capítulo 4: bajar Momia ya no exige no caerse. Al llegar a META sale un cuadro con ★ (1 terminar, 2 ≥ 800 pts, 3 ≥ 1400 pts; puntos = velocidad + trucos, +300 si no te caes) y botones «Repetir Momia» (Enter) / «Seguir». Con ★ avanza la historia; se guarda la mejor en `PROG.d.ms`.
 
