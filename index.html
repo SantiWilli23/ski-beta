@@ -1833,10 +1833,12 @@
   const NEW_LIFT = ['lift_v2_veh', 'lift_v2_veh_lod'];   // vehículos de andarivel hechos en Blender (alta y baja definición); si no cargan se usan las formas de siempre
   NEW_LIFT.push('lift_v2_torres');   // torres de andarivel hechas en Blender (módulos con LOD); si no carga se usan las torres de siempre
   const NEW_EST = ['lift_v2_est'];   // módulos de estación hechos en Blender (rueda, andén, columna, caseta, barandas, postes, pórtico, nieve); solo con las estaciones Nuevas. Si no cargan, stNew usa sus formas de siempre
+  const PJ2 = new URLSearchParams(location.search).get('pj') !== '0';   // Tomás niño y Zorro v2 (?pj=0 vuelve a los de antes)
+  const NEW_PJ = PJ2 ? ['tomas_v2', 'zorro_v2'] : [];
   const NEW_ENV = ['env_v2'];   // rocas, pinos y cornisas de nieve hechos en Blender (Draco, con LOD cercano); si no carga se queda lo de siempre
   const NEW_ST = ['st_gondola_base', 'st_gondola_llegada', 'st_desemb_base', 'st_desemb_llegada', 'st_silla_fija_base', 'st_silla_fija_llegada', 'st_arrastre_base', 'st_arrastre_llegada'];
   if (THREE.GLTFLoader && /^https?:/.test(location.protocol)) {
-    const ld = new THREE.GLTFLoader(), all = NEW_CRIT.concat(NEW_SKIER, NEW_LIFT, NEW_ENV, ST_NEW ? NEW_EST : NEW_ST);
+    const ld = new THREE.GLTFLoader(), all = NEW_CRIT.concat(NEW_SKIER, NEW_LIFT, NEW_PJ, NEW_ENV, ST_NEW ? NEW_EST : NEW_ST);
     if (THREE.DRACOLoader) { const dr = new THREE.DRACOLoader(); dr.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/draco/gltf/'); ld.setDRACOLoader(dr); }
     for (const n of all) NEWP[n] = (async () => {
       const ac = new AbortController(); let idle = 0, tot = 0;
@@ -12255,7 +12257,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     return s + '</svg>';
   };
   const CUT = (() => {
-    const S = { on: false, sc: null, t: 0, si: 0, st: 0, pend: [], wait: 0, A: null, T: null, tom: null, med: null, bea: null, you: { yaw: 0 }, fired: 0, tr: 0, ask: null, ai: 0 };
+    const S = { on: false, sc: null, t: 0, si: 0, st: 0, pend: [], wait: 0, A: null, T: null, tom: null, med: null, bea: null, you: { yaw: 0 }, fired: 0, tr: 0, ask: null, ai: 0, hk: 1 };
     const EN = { skip: 'Saltar ›' };
     const bars = ['cutBarT', 'cutBarB', 'cutFade', 'cutSub', 'cutSkip', 'cutTitle', 'cutSep', 'cutMed', 'cutAsk'].map(id => { let e = document.getElementById(id); if (!e) { e = document.createElement('div'); e.id = id; document.body.appendChild(e); } return e; });
     const [barT, barB, fade, sub, skip, title, sep, medH, askEl] = bars; skip.textContent = EN.skip;
@@ -12263,8 +12265,30 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const ease = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); }, outQ = t => { t = Math.max(0, Math.min(1, t)); return 1 - (1 - t) * (1 - t); };
     const seen = () => { const d = PROG.d.cs || (PROG.d.cs = {}); return d; };
     // ----- Tomás: instructor, chaqueta roja, casco blanco, antiparras naranja. ~25 mallas, oculto fuera de escena -----
+    // Tomás niño y Zorro v2 (2026-12-14, Blender de WASD Engine: models/tomas_v2 y zorro_v2): una pieza por grupo, con el pivote del grupo, así las poses de siempre los mueven.
+    // ?pj=0 vuelve a los muñecos de primitivas. Si el modelo no cargó se usan las primitivas.
+    function mkPJ(src, zorro, lite) {
+      const g = new THREE.Group(), grp = (x, y, z, par) => { const o = new THREE.Group(); o.position.set(x, y, z); par.add(o); return o; };
+      const T = { g, pv: grp(0, 0.92, 0, g), skis: [], poles: [], v2: true };
+      T.bd = grp(0, 0, 0, T.pv); T.ch = grp(0, 0.02, 0, T.bd); T.hd = grp(0, 0.6, 0, T.ch);
+      for (const sd of [1, -1]) { const s = sd > 0 ? 'R' : 'L', sh = grp(sd * 0.245, 0.5, 0, T.ch), hip = grp(sd * 0.1, -0.08, 0, T.pv);
+        T['sh' + s] = sh; T['el' + s] = grp(0, -0.26, 0, sh); T['hp' + s] = hip; T['kn' + s] = grp(0, -0.42, 0, hip); T['ft' + s] = grp(0, -0.4, 0, T['kn' + s]); }
+      g.updateMatrixWorld(true); src.updateMatrixWorld(true);
+      const wp = new THREE.Vector3();
+      const put = (name, par) => { const n = src.getObjectByName(name); if (!n) return null; let first = null;
+        for (const m of n.isMesh ? [n] : n.children.filter(c => c.isMesh)) { const o = new THREE.Mesh(m.geometry, m.material); o.position.copy(par.worldToLocal(m.getWorldPosition(wp))); o.castShadow = !lite; par.add(o); first = first || o; }
+        return first; };
+      put('pelvis', T.pv); put('chest', T.ch); put('head', T.hd);
+      T.ey = put('eyes', T.hd) || new THREE.Object3D(); T.mo = put('mouth', T.hd) || new THREE.Object3D();
+      for (const s of ['R', 'L']) { put('sh' + s, T['sh' + s]); put('el' + s, T['el' + s]); put('hp' + s, T['hp' + s]); put('kn' + s, T['kn' + s]); put('ft' + s, T['ft' + s]);
+        const p = put('pole' + s, T['el' + s]); if (p) T.poles.push(p); const k = put('ski' + s, g); if (k) T.skis.push(k); }
+      if (lite) { const bl = new THREE.Mesh(new THREE.CircleGeometry(1, 16), new THREE.MeshBasicMaterial({ color: 0x0a1020, transparent: true, opacity: 0.3, depthWrite: false })); bl.rotation.x = -Math.PI / 2; bl.position.y = 0.03; bl.scale.set(0.55, 1.1, 1); bl.renderOrder = 2; g.add(bl); T.bl = bl; }
+      g.scale.setScalar(zorro ? 0.95 : 0.74);   // Tomás es un niño bajito (~1,35 m); Zorro, un adolescente
+      g.visible = false; return T;
+    }
     function mkTomas(C, lite) {
       C = C || {};
+      { const src = PJ2 && (C.ears ? NEW.zorro_v2 : !C.j ? NEW.tomas_v2 : null); if (src) return mkPJ(src, !!C.ears, lite); }
       const g = new THREE.Group(), lin = typeof renderer !== 'undefined' && renderer.outputEncoding === THREE.sRGBEncoding;
       const MAT = new THREE.MeshLambertMaterial({ vertexColors: true });
       const SPH = new THREE.SphereGeometry(1, lite ? 12 : 22, lite ? 9 : 16), BOX = new THREE.BoxGeometry(1, 1, 1), CY = (a, b) => new THREE.CylinderGeometry(a, b, 1, lite ? 10 : 18, 1);   // en las escenas (no lite) más segmentos: se ve más redondo
@@ -12392,7 +12416,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const loc = (a, f, r) => ({ x: a.x + a.fx * f + a.rx * r, z: a.z + a.fz * f + a.rz * r });
     function pt(s, out) {   // [f,r,h] local · {t:1,h} objetivo · {y:1,h} tú
       const A = S.A;
-      if (Array.isArray(s)) { const q = loc(A, s[0], s[1]); return out.set(q.x, dS(q.x, q.z) + (s[2] || 0), q.z); }
+      if (Array.isArray(s)) { const q = loc(A, s[0], s[1]), h = s[2] || 0; return out.set(q.x, dS(q.x, q.z) + (h < 2.5 ? h * S.hk : h), q.z); }
       if (s.t) { const T = S.T || A; return out.set(T.x, dS(T.x, T.z) + (s.h || 0), T.z); }
       return out.set(A.x, dS(A.x, A.z) + (s.h || 0), A.z);
     }
@@ -12515,6 +12539,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         W.scale.setScalar(sc_); W.lookAt(camera.position);
       }
       // cámara
+      S.hk = PJ2 && NEW.tomas_v2 && sh.tom && !sh.riv ? 0.8 : 1;   // Tomás niño (más bajo): la cámara baja con él
       { const ca = sh.cam, la = sh.look, e = sh.lin ? u : ease(u);
         pt(ca[0], cA); pt(ca[1] || ca[0], cB); pt(la[0], lA); pt(la[1] || la[0], lB);
         camera.position.lerpVectors(cA, cB, e); lk.lerpVectors(lA, lB, e);
