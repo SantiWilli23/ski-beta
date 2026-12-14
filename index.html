@@ -10551,7 +10551,11 @@
     //      cada llegada, una plataforma con salida hacia la pista más cercana (así nunca se queda uno en un hoyo)
     const PLAT = [];
     const nearPt = (x, z, maxD, startsOnly) => { let best = null, bd = maxD; for (const r of raw) for (let i = 0; i < r.xs.length; i += 2) { if (startsOnly && i > 6) break; const d = Math.hypot(r.xs[i] - x, r.zs[i] - z); if (d < bd) { bd = d; best = { x: r.xs[i], z: r.zs[i], y: r.ys[i], d }; } } return best; };
-    const mkConn = (ax, az, ay, bx, bz, by) => { const len = Math.hypot(bx - ax, bz - az), n = Math.max(3, Math.round(len / 4)), xs = [], zs = [], ys = []; for (let i = 0; i <= n; i++) { const f = i / n; xs.push(ax + (bx - ax) * f); zs.push(az + (bz - az) * f); ys.push(ay + (by - ay) * f); } return { n: '', d: 'connection', hw: 9, xs, zs, ys, conn: true }; };
+    const mkConn = (ax, az, ay, bx, bz, by) => { const len = Math.hypot(bx - ax, bz - az), n = Math.max(3, Math.round(len / 4)), xs = [], zs = [], ys = []; for (let i = 0; i <= n; i++) { const f = i / n; xs.push(ax + (bx - ax) * f); zs.push(az + (bz - az) * f); ys.push(ay + (by - ay) * f); }
+      // (2026-12-14, «montañas de la nada» en Sol y La Copa) un enlace largo en rampa recta quedaba hasta 30 m SOBRE el relieve y levantaba un muro al tallarlo: donde la rampa pasa de relieve+2,5 m se baja hasta él (lejos de los extremos, que siguen con la altura de su estación) 
+      if (len > 150) { const dm = xs.map((x, i) => demH(x, zs[i])), sm = dm.map((_, i) => { let q = 0, c = 0; for (let d = -8; d <= 8; d++) { const k = i + d; if (k >= 0 && k <= n) { q += dm[k]; c++; } } return q / c; });
+        for (let i = 0; i <= n; i++) { const sd = Math.min(i, n - i) * 4, e = ys[i] - (sm[i] + 2.5); if (e > 0) ys[i] -= e * smr(20, 70, sd); } }
+      return { n: '', d: 'connection', hw: 9, xs, zs, ys, conn: true }; };
     // plataforma de cada estación (base y cima); las que se pisan entre sí se resuelven antes de aplanar el terreno
     const dir01 = (a, b) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / d, (b[1] - a[1]) / d]; };
     const baseSpec = L => { const T = L.T, u = dir01(T[0], T[1]), x = T[0][0] - u[0] * 8, z = T[0][1] - u[1] * 8, n = nearPt(x, z, 260, false);
@@ -10605,6 +10609,12 @@
         let y = r.ys[0]; for (let i = 1; i <= n; i++) { y -= dr[i - 1]; r.ys[i] = y; } } }
       if (r.n === 'Vals' && n > 40) for (let i = 4; i <= n - 4; i++) r.ys[i] += 0.7 * Math.sin(i * 0.065) * Math.min(1, i / 30, (n - i) / 30);   /* Vals real: ondulaciones suaves (fotos) */
       for (let i = 1; i <= n; i++) r.ys[i] = Math.min(r.ys[i], r.ys[i - 1] - 0.024);
+      // (2026-12-14, «montañas de la nada» en Sol y La Copa) el realce de pendientes de arriba deja varias pistas hasta 10-60 m SOBRE el relieve (flotan sobre una quebrada) y al tallarlas levantan un muro de nieve en medio de otra pista.
+      //      Se bajan hasta el relieve suavizado + 2,5 m; los extremos (estaciones, empalmes) conservan su altura. Las pistas del parque y la libre ya siguen el relieve por su cuenta.
+      if (!r.conn && r.d !== 'connection' && !/^(Snow Park|Freestyle)/.test(r.n || '') && n > 20) { const cum = [0]; for (let i = 1; i <= n; i++) cum.push(cum[i - 1] + Math.hypot(r.xs[i] - r.xs[i - 1], r.zs[i] - r.zs[i - 1]));
+        const dm = r.xs.map((x, i) => demH(x, r.zs[i])), W = Math.max(2, Math.round(30 / Math.max(2, cum[n] / n))); let ch = false;
+        for (let i = 0; i <= n; i++) { let q = 0, c = 0; for (let d = -W; d <= W; d++) { const k = i + d; if (k >= 0 && k <= n) { q += dm[k]; c++; } } const e = r.ys[i] - (q / c + 2.5); if (e > 0.01) { r.ys[i] -= e * smr(25, 80, Math.min(cum[i], cum[n] - cum[i])); ch = true; } }
+        if (ch) for (let i = 1; i <= n; i++) r.ys[i] = Math.min(r.ys[i], r.ys[i - 1] - 0.024); }
       const tx = new Float32Array(n + 1), tz = new Float32Array(n + 1);
       for (let i = 0; i <= n; i++) { const a = Math.max(0, i - 1), b = Math.min(n, i + 1), dx = r.xs[b] - r.xs[a], dz = r.zs[b] - r.zs[a], dl = Math.hypot(dx, dz) || 1; tx[i] = dx / dl; tz[i] = dz / dl; }
       const ri0 = runs.length, hws = new Float32Array(n + 1); let hm = 0;
@@ -11375,9 +11385,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     {
       const R = runs.length, LC = DOM.lifts.length, E = Array.from({ length: R + LC }, () => []), minD = (x, z, r) => { let m = 1e9, mi = 0; for (let i = 0; i <= r.N; i += 2) { const d = Math.hypot(r.xs[i] - x, r.zs[i] - z); if (d < m) { m = d; mi = i; } } return [m, mi]; };
       for (let a = 0; a < R; a++) { const A = runs[a], ex = A.xs[A.N], ez = A.zs[A.N];
-        for (let b = 0; b < R; b++) { if (a === b) continue; const B = runs[b], [d, i] = minD(ex, ez, B); if (d < 45 && i < B.N - 4) E[a].push({ to: b, c: (B.N - i) * 4 / 9, x: ex, z: ez }); }
-        for (let l = 0; l < LC; l++) { const L = DOM.lifts[l]; if (Math.hypot(ex - L.A0.x, ez - L.A0.z) < 120) E[a].push({ to: R + l, c: 12, x: L.A0.x, z: L.A0.z }); else if (minD(L.A0.x, L.A0.z, A)[0] < 70) E[a].push({ to: R + l, c: 20, x: L.A0.x, z: L.A0.z }); } }   // (GPS) también se puede salir de una pista por el costado hacia la estación
-      for (let l = 0; l < LC; l++) { const L = DOM.lifts[l]; for (let b = 0; b < R; b++) { const B = runs[b], [d, i] = minD(L.B0.x, L.B0.z, B); if (d < 130 && i < B.N - 4) E[R + l].push({ to: b, c: (B.N - i) * 4 / 9, x: B.xs[i], z: B.zs[i] }); } }
+        for (let b = 0; b < R; b++) { if (a === b) continue; const B = runs[b], [d, i] = minD(ex, ez, B); if (d < 45 && i < B.N - 4) E[a].push({ to: b, c: (B.N - i) * 4 / 9, x: ex, z: ez, ix: A.N, ei: i }); }
+        for (let l = 0; l < LC; l++) { const L = DOM.lifts[l]; if (Math.hypot(ex - L.A0.x, ez - L.A0.z) < 120) E[a].push({ to: R + l, c: 12, x: L.A0.x, z: L.A0.z, ix: A.N }); else { const mA = minD(L.A0.x, L.A0.z, A); if (mA[0] < 70) E[a].push({ to: R + l, c: 20, x: L.A0.x, z: L.A0.z, ix: mA[1] }); } } }   // ix = índice de la pista donde sales (solo se puede salir hacia abajo de donde entraste); ei = índice donde entras a la pista siguiente   // (GPS) también se puede salir de una pista por el costado hacia la estación
+      for (let l = 0; l < LC; l++) { const L = DOM.lifts[l]; for (let b = 0; b < R; b++) { const B = runs[b], [d, i] = minD(L.B0.x, L.B0.z, B); if (d < 130 && i < B.N - 4) E[R + l].push({ to: b, c: (B.N - i) * 4 / 9, x: B.xs[i], z: B.zs[i], ei: i }); } }
       // de la llegada de un andarivel a la base de otro cercano (más bajo o casi igual): se patina o se baja por el camino de enlace
       for (let l = 0; l < LC; l++) { const L = DOM.lifts[l]; for (let l2 = 0; l2 < LC; l2++) { if (l2 === l) continue; const M = DOM.lifts[l2], d = Math.hypot(L.B0.x - M.A0.x, L.B0.z - M.A0.z); if (d < 260 && M.altA <= L.altB + 12) E[R + l].push({ to: R + l2, c: d / 5, x: M.A0.x, z: M.A0.z }); } }
       DOM.graph = { E, R, LC };
@@ -13843,15 +13853,16 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   function navPlan() {   // camino más corto (por tiempo) desde donde estás hasta el destino, pasando por pistas y andariveles
     const G = DOM.graph, p = DOM.p; if (NAV.dest == null || !G) { NAV.route = null; return; }
     // (GPS) donde sea que estés: puedes entrar a cualquier pista o andarivel cercano (costo ∝ distancia + subida), no solo a la más cercana; así una pista sin salida o un camino equivocado no te deja sin ruta
-    const R = G.R, nC = G.R + G.LC, nl = domNearLift(p), dist = new Float32Array(nC).fill(1e9), prev = new Int16Array(nC).fill(-1), pe = new Array(nC), done = new Uint8Array(nC), ent = new Array(nC), py = dH(p.x, p.z);
+    const R = G.R, nC = G.R + G.LC, nl = domNearLift(p), dist = new Float32Array(nC).fill(1e9), prev = new Int16Array(nC).fill(-1), pe = new Array(nC), done = new Uint8Array(nC), ent = new Array(nC), ei = new Int32Array(nC).fill(-1), py = dH(p.x, p.z);
     let src = -1, sd = 1e9, any = false;
     if (nl) { src = R + DOM.lifts.indexOf(nl); dist[src] = 0; ent[src] = { d: 0, x: nl.A0.x, z: nl.A0.z }; any = true; }
     else for (let r = 0; r < R; r++) { const ru = DOM.runs[r]; let bd = 1e9, bi = 0; for (let i = 0; i <= ru.N; i += 3) { const d = Math.hypot(ru.xs[i] - p.x, ru.zs[i] - p.z); if (d < bd) { bd = d; bi = i; } }
       if (bd < sd) { sd = bd; src = r; } if (bd > 320) continue; const up = Math.max(0, dH(ru.xs[bi], ru.zs[bi]) - py);
-      dist[r] = bd < 22 ? 0 : bd / 3.5 + up * 3 + 8; ent[r] = { d: bd, x: ru.xs[bi], z: ru.zs[bi] }; any = true; }
+      dist[r] = bd < 22 ? 0 : bd / 3.5 + up * 3 + 8; ent[r] = { d: bd, x: ru.xs[bi], z: ru.zs[bi] }; ei[r] = bi; any = true; }
     if (!any && src >= 0) { dist[src] = sd / 2; ent[src] = { d: sd, x: 0, z: 0 }; }
     for (let it = 0; it < nC; it++) { let u = -1, m = 1e9; for (let i = 0; i < nC; i++) if (!done[i] && dist[i] < m) { m = dist[i]; u = i; } if (u < 0 || u === NAV.dest) break; done[u] = 1;
-      for (const e of G.E[u]) { const c = m + e.c + (e.to < R && DOM.runs[e.to].minor ? e.c * 3 + 60 : 0) + (e.to >= R ? DOM.lifts[e.to - R].len / (DOM.lifts[e.to - R].speed * 4) : 0) + ((NAV.pen && NAV.pen[e.to]) || 0); if (c < dist[e.to]) { dist[e.to] = c; prev[e.to] = u; pe[e.to] = e; } } }
+      for (const e of G.E[u]) { if (u < R && e.ix != null && ei[u] >= 0 && e.ix < ei[u] - 6) continue;   // una pista solo baja: no se puede salir de ella por un punto más arriba de donde entraste
+        const c = m + e.c + (e.to < R && DOM.runs[e.to].minor ? e.c * 3 + 60 : 0) + (e.to >= R ? DOM.lifts[e.to - R].len / (DOM.lifts[e.to - R].speed * 4) : 0) + ((NAV.pen && NAV.pen[e.to]) || 0); if (c < dist[e.to]) { dist[e.to] = c; prev[e.to] = u; pe[e.to] = e; ei[e.to] = e.ei != null ? e.ei : -1; } } }
     if (dist[NAV.dest] >= 1e8) { NAV.route = null; NAV.text = 'Sin camino por pistas desde este sector · usa «Volver a la base» en el mapa (M)'; NAV.wp = null; return; }
     let path = []; for (let n = NAV.dest; n !== -1; n = prev[n]) path.unshift({ node: n, via: pe[n] });
     src = path[0].node; const E0 = ent[src] || { d: 0 };
@@ -13921,10 +13932,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   // costo por ruta (andariveles y pistas) desde donde estás hasta cada nodo; mismo grafo y costos que navPlan
   function navDistAll(p) {
     const G = DOM.graph, R = G.R, nC = R + G.LC; let src = -1, sd = 1e9; const nl = domNearLift(p);
-    if (nl) src = R + DOM.lifts.indexOf(nl); else for (let r = 0; r < R; r++) { const ru = DOM.runs[r]; for (let i = 0; i <= ru.N; i += 3) { const d = Math.hypot(ru.xs[i] - p.x, ru.zs[i] - p.z); if (d < sd) { sd = d; src = r; } } }
-    const dist = new Float32Array(nC).fill(1e9), done = new Uint8Array(nC); dist[src] = 0;
+    let si = -1; if (nl) src = R + DOM.lifts.indexOf(nl); else for (let r = 0; r < R; r++) { const ru = DOM.runs[r]; for (let i = 0; i <= ru.N; i += 3) { const d = Math.hypot(ru.xs[i] - p.x, ru.zs[i] - p.z); if (d < sd) { sd = d; src = r; si = i; } } }
+    const dist = new Float32Array(nC).fill(1e9), done = new Uint8Array(nC), ei = new Int32Array(nC).fill(-1); dist[src] = 0; ei[src] = si;
     for (let it = 0; it < nC; it++) { let u = -1, m = 1e9; for (let i = 0; i < nC; i++) if (!done[i] && dist[i] < m) { m = dist[i]; u = i; } if (u < 0) break; done[u] = 1;
-      for (const e of G.E[u]) { const c = m + e.c + (e.to < R && DOM.runs[e.to].minor ? e.c * 3 + 60 : 0) + (e.to >= R ? DOM.lifts[e.to - R].len / (DOM.lifts[e.to - R].speed * 4) : 0); if (c < dist[e.to]) dist[e.to] = c; } }
+      for (const e of G.E[u]) { if (u < R && e.ix != null && ei[u] >= 0 && e.ix < ei[u] - 6) continue; const c = m + e.c + (e.to < R && DOM.runs[e.to].minor ? e.c * 3 + 60 : 0) + (e.to >= R ? DOM.lifts[e.to - R].len / (DOM.lifts[e.to - R].speed * 4) : 0); if (c < dist[e.to]) { dist[e.to] = c; ei[e.to] = e.ei != null ? e.ei : -1; } } }
     return dist;
   }
   // punto del mundo del destino (el lugar elegido, o el centro de la pista / cima del andarivel)
