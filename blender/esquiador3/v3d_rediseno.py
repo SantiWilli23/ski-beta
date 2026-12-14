@@ -129,6 +129,54 @@ def tela_nueva():
         b.inputs['Roughness'].default_value = 0.55 if mn.startswith('Shirt') or mn == 'JacketSeam' else 0.7
 
 
+def ruido(n, escala, rng):
+    """Ruido suave que se repite en los bordes (FFT con filtro)."""
+    w = rng.normal(0, 1, (n, n))
+    fy, fx = np.meshgrid(np.fft.fftfreq(n), np.fft.fftfreq(n), indexing='ij')
+    k = np.sqrt(fx * fx + fy * fy) * n
+    h = np.real(np.fft.ifft2(np.fft.fft2(w) * np.exp(-(k / escala) ** 2)))
+    return (h - h.mean()) / (h.std() + 1e-9)
+
+
+def normal_de(h, fuerza):
+    gy, gx = np.gradient(h)
+    nx, ny, nz = -gx * fuerza, -gy * fuerza, np.ones_like(h)
+    L = np.sqrt(nx * nx + ny * ny + nz * nz)
+    return np.dstack([nx / L * 0.5 + 0.5, ny / L * 0.5 + 0.5, nz / L * 0.5 + 0.5, np.ones_like(h)])
+
+
+def imagen(nombre, arr, cs):
+    n = arr.shape[0]
+    im = bpy.data.images.new(nombre, n, n)
+    im.colorspace_settings.name = cs
+    im.pixels.foreach_set(arr[::-1].astype(np.float32).ravel())
+    im.file_format = 'JPEG'; im.pack()
+    return im
+
+
+def detalle():
+    """2.ª pasada: piel con poros y matices, guantes de cuero granulado (1024 px)."""
+    rng = np.random.default_rng(11)
+    n = 1024
+    poros = np.clip(-ruido(n, 260, rng), 0, None) ** 2 * 0.5      # puntitos hundidos
+    pliegue = ruido(n, 60, rng) * 0.06                             # relieve suave de la piel
+    hp = pliegue - poros
+    manchas = ruido(n, 10, rng)
+    base = 0.95 + 0.008 * manchas - 0.02 * poros
+    dif = np.dstack([np.clip(base * c, 0, 1) for c in (1.0, 0.98, 0.97)] + [np.ones((n, n))])
+    piel = (imagen('v3d_piel_d', dif, 'sRGB'), imagen('v3d_piel_n', normal_de(hp, 1.6), 'Non-Color'))
+    grano = ruido(n, 120, rng); celdas = np.abs(ruido(n, 40, rng))
+    hc = 0.5 * grano - 0.8 * (celdas < 0.12)
+    difc = np.dstack([np.clip(0.885 + 0.05 * grano, 0, 1)] * 3 + [np.ones((n, n))])
+    cuero = (imagen('v3d_cuero_d', difc, 'sRGB'), imagen('v3d_cuero_n', normal_de(hc, 2.5), 'Non-Color'))
+    for mn, (d, nrm) in (('Skin', piel), ('Gloves', cuero), ('GloveSeam', cuero)):
+        m = bpy.data.materials.get(mn)
+        if not m: continue
+        for nd in m.node_tree.nodes:
+            if nd.type == 'TEX_IMAGE' and nd.image:
+                nd.image = nrm if nd.image.name.endswith('_n') else d
+
+
 def construir():
     cargar()
     rig = next(o for o in bpy.data.objects if o.type == 'ARMATURE')
@@ -139,6 +187,7 @@ def construir():
         if mat in SLIM: adelgazar(o, SLIM[mat], S)
         if mat in TARGET: reducir(o, TARGET[mat])
     tela_nueva()
+    detalle()
     tris = {o.name: sum(len(p.vertices) - 2 for p in o.data.polygons) for o in bpy.data.objects if o.type == 'MESH'}
     tmp = os.path.join(tempfile.gettempdir(), 'v3d_out.glb')
     bpy.ops.export_scene.gltf(filepath=tmp, export_format='GLB', export_draco_mesh_compression_enable=True,
