@@ -14329,6 +14329,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     WEDGE_B: 1.0, WEDGE_BV: 0.10,   // cuña: freno = WEDGE_B + WEDGE_BV * v (en pendiente empinada acelera más de lo que frena)
     WEDGE_TURN: 0.25,        // frenado extra de la cuña al girar: * |giro| * v (no necesita cuerpo)
     EDGE_V0: 14, EDGE_V1: 22, EDGE_R0: 0.3, EDGE_T: 0.35,   // borde enganchado: desde 54 km/h, a 86 km/h a tope; r > EDGE_R0 sostenido tira (~1 s)
+    FALL_DEC: 2.6, ROLL_V: 2.2, ROLL_MAX: 9, ROLL_ALIGN: 2.2,   // 2026-12-14 caídas con física: frenado del cuerpo en la nieve (m/s²), vel. bajo la cual dejas de rodar, máx. segundos rodando, giro hacia la línea de caída (rad/s)
     ROCK_FALL_V: 8,          // m/s: bajo esto (29 km/h) chocar con una roca no te tira
     WEDGE_ANG: 0.18,         // ángulo visual/geométrico de cada esquí en la cuña de Normal (rad)
     OFF_TURN: 0.45,          // fuera de pista: el giro vale este factor (los caminos "connection" NO son fuera de pista)
@@ -15011,7 +15012,17 @@ body.photoOn #photoUI{display:block}
         p.fs = { sty, sd: sdn, lose: { spinback: 0.45, tumble: 0.2, cartwheel: 0.25, split: 0.3, forward: 0.2 }[sty] || 0.3 };
         if (sty === 'tumble' || sty === 'cartwheel') p.v = Math.max(p.v, Math.min(v0 * 0.5, 9));   // la voltereta sigue deslizando un trecho
       }
-      p.fallT -= dt; p.v = Math.max(0, p.v - 8 * dt); const ft = 2.8 - p.fallT, lose = p.fs.lose, upAt = 1.2, sty = p.fs.sty, sd = p.fs.sd;
+      p.fallT -= dt; p.v = Math.max(0, p.v - PH.FALL_DEC * (0.4 + 0.6 * smr(0, 4, p.v)) * dt);   // el cuerpo roza la nieve: la gravedad (arriba) sigue tirando cuesta abajo
+      if (2.8 - p.fallT > 1.2 && p.v > PH.ROLL_V && (p.fs.rollT || 0) < PH.ROLL_MAX && !p.fs.noRoll) {   // sigues deslizando: no te levantas, rodando por la ladera
+        p.fallT = 1.6; p.fs.rollT = (p.fs.rollT || 0) + dt; p.v = Math.max(0, p.v - 5 * smr(4.5, 9, p.fs.rollT) * dt);   // al final el cuerpo se va frenando en la nieve aunque la ladera siga
+        if (!p.fs.rolling) { p.fs.rolling = 1; p.fs.axis = Math.max(p.vPre || 0, p.v) > 13 ? 'x' : 'z'; }
+        const gl2 = Math.hypot(gx, gz);   // el cuerpo se va alineando con la línea de máxima pendiente
+        if (gl2 > 0.03) { let dh = Math.atan2(-gx, gz) - p.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); p.h += dh * Math.min(1, PH.ROLL_ALIGN * Math.min(1, gl2 * 4) * dt); }
+        p.fs.ra = (p.fs.ra || 0) + Math.min(14, p.v / 0.45) * dt;
+        p.fs.sw = Math.sin(p.fs.ra * 0.5) * 0.35;
+      } else if (p.fs.rolling) { p.fs.rolling = 0; p.fs.settle = 1; }
+      if (!p.fs.rolling && p.fs.ra) { const w = Math.atan2(Math.sin(p.fs.ra), Math.cos(p.fs.ra)); p.fs.ra = w * Math.exp(-dt * 6); if (Math.abs(p.fs.ra) < 0.01) p.fs.ra = 0; }
+      const ft = 2.8 - p.fallT, lose = p.fs.lose, upAt = 1.2, sty = p.fs.sty, sd = p.fs.sd;
       fallSty = sty; fallSide = sd; fallRotOn = true;
       let roll = 0;
       if (ft < lose) { downK = (ft / lose) * 0.35; fallPhase = 'lose'; fallPt = ft; }
@@ -15026,8 +15037,10 @@ body.photoOn #photoUI{display:block}
       else if (sty === 'cartwheel') flipG.rotation.set(-0.3 * downK, 0, sd * (1.45 * downK + Math.PI * 2 * dk));
       else if (sty === 'split') flipG.rotation.set(-0.25 * downK, 0, sd * (1.05 * downK + wob));
       else flipG.rotation.set(-0.3 * downK, 0, sd * (1.45 * downK + wob));
-      flipG.position.y = 0.85 - (sty === 'back' || sty === 'spinback' ? 0.6 : 0.5) * downK;
-      if (fallPhase === 'down' && p.v > 2.5) { p.fsAcc = (p.fsAcc || 0) + dt * Math.min(40, p.v * 3); const nn = Math.floor(p.fsAcc); if (nn > 0) { p.fsAcc -= nn; emitSpray(p.x, p.z, Math.sin(p.h) * p.v * 0.3 + (Math.random() - 0.5) * 2, -Math.cos(p.h) * p.v * 0.3 + (Math.random() - 0.5) * 2, nn, 0.9); } }   // se desliza levantando nieve
+      if (p.fs.ra) { if (p.fs.axis === 'x') flipG.rotation.x -= p.fs.ra; else flipG.rotation.z += sd * p.fs.ra; flipG.rotation.y += p.fs.sw || 0; }   // rodando: vueltas continuas mientras dura el deslizamiento
+      flipG.position.y = 0.85 - (sty === 'back' || sty === 'spinback' ? 0.6 : 0.5) * downK + (p.fs.rolling ? 0.12 * Math.abs(Math.sin(p.fs.ra)) : 0);
+      if (p.fs.rolling) { fallPhase = 'down'; fallPt = 1 + (p.fs.rollT || 0); }
+      if ((fallPhase === 'down') && p.v > 2.5) { p.fsAcc = (p.fsAcc || 0) + dt * Math.min(40, p.v * 3); const nn = Math.floor(p.fsAcc); if (nn > 0) { p.fsAcc -= nn; emitSpray(p.x, p.z, Math.sin(p.h) * p.v * 0.3 + (Math.random() - 0.5) * 2, -Math.cos(p.h) * p.v * 0.3 + (Math.random() - 0.5) * 2, nn, 0.9); } }   // se desliza levantando nieve
     } else if (p.fs) { p.fs = null; p.fellBy = null; p.fallWhy = null; flipG.rotation.order = 'XYZ'; }
     if (p.chg) squat = Math.max(squat, sm01(Math.min(1, (p.charge || 0) / 0.5)) * 0.85);   // agachado cargando el salto
     // altura visible: los esquís apoyados en la nieve (no la atraviesan) menos lo que se hunden en el polvo
@@ -15043,7 +15056,7 @@ body.photoOn #photoUI{display:block}
     else skier.rotation.set(-Math.atan(along) - 0.12 * pw * smr(3, 12, p.v), -p.h - (p.sw || 0), Math.atan(lat) * 0.8 + p.lean * 0.1 + p.bl * 0.35 + p.bal * 0.12 + BANKS * p.bnk);
     { const bt_ = p.fallT > 0 || p.v < 2 ? 0 : clamp(om * p.v / GRAV, -0.7, 0.7) * 0.6 * (1 - 0.6 * Math.max(p.skid || 0, p.wedge || 0)); p.bnk = (p.bnk || 0) + (bt_ - (p.bnk || 0)) * (1 - Math.exp(-dt * 7)); }   /* el cuerpo entero se inclina hacia dentro de la curva (en diagonal), no solo las caderas */
     { const sq_ = MODE === 'real' ? 0 : p.squash || 0; skier.scale.set(1 + 0.07 * sq_, 1 - 0.16 * sq_, 1 + 0.07 * sq_); }   /* estilizado: se comprime al aterrizar; hiperrealista: lo absorben las rodillas (domAnim, land) */
-    flipG.rotation.set(-0.3 * downK - (p.air ? (p.flip || 0) : (p.flipR || 0)), 0, 1.45 * downK - (p.air ? (p.roll || 0) : (p.rollR || 0))); flipG.position.y = 0.85 - 0.5 * downK;
+    if (!fallRotOn) { flipG.rotation.set(-0.3 * downK - (p.air ? (p.flip || 0) : (p.flipR || 0)), 0, 1.45 * downK - (p.air ? (p.roll || 0) : (p.rollR || 0))); flipG.position.y = 0.85 - 0.5 * downK; }
     const speedK = Math.min(1, p.v / VREF), chat = sf.kind === 'crust' ? Math.min(1, p.v / 14) : 0;
     if (p.grind) squat = Math.max(squat, 0.5);   // sobre el riel: agachado
     domAnim(dt, { turn, speedK, v: p.v, brake: p.skid > 0.3 || p.wedge > 0.3, fall: downK, hrel: p.skid * 0.9, squat, fallPhase, phase: p.fallT > 0 ? (fallPhase === 'getup' ? 'getup' : 'fall') : 'ski',
