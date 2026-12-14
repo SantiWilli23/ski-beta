@@ -12436,9 +12436,17 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     }
     // ----- ciclo de la escena -----
     function show(on) { document.body.classList.toggle('cut', on); }
+    // voces (2026-12-13, ElevenLabs vía WASD Engine): audio/voces/<id>.mp3, el mapa «QUIÉN|texto» → id está en voces.json; ?voz=0 las apaga
+    const VOX = { map: null, a: null, who: '', off: new URLSearchParams(location.search).get('voz') === '0',
+      load() { if (this.map || this.ld || this.off) return; this.ld = 1; fetch('audio/voces/voces.json').then(r => r.json()).then(m => { this.map = m; }).catch(() => {}); },
+      stop() { if (this.a) { try { this.a.pause(); } catch (e) {} this.a = null; } },
+      play(who, t) { this.stop(); const id = this.map && this.map[who + '|' + t]; if (!id || SND.muted) return; const a = new Audio('audio/voces/' + id + '.mp3'); a.volume = Math.max(0, Math.min(1, SND.volS)); this.a = a; this.who = who; a.play().catch(() => {}); },
+      talking(who) { const a = this.a; return !!a && !a.paused && !a.ended && this.who === who; } };
+    VOX.load();
     function say(sh) {
       const sy = typeof sh.say === 'function' ? sh.say() : sh.say;   // say puede ser una función: la línea cambia según lo que respondiste (DEC)
-      if (!sy) { sub.style.display = 'none'; return; }
+      if (!sy) { sub.style.display = 'none'; VOX.stop(); return; }
+      VOX.play(sh.who || 'TOMÁS', sy[1]);
       sub.innerHTML = '<small' + (sh.who === 'ZORRO' ? ' style="color:#c98bff"' : sh.who === 'TÚ' ? ' style="color:#7fd6ff"' : sh.who === 'RAFA' ? ' style="color:#ffb870"' : '') + '>' + (sh.who || 'TOMÁS') + '</small>' + sy[0] + ' ' + sy[1]; sub.style.display = 'block'; sub.classList.remove('pop'); void sub.offsetWidth; sub.classList.add('pop');
     }
     function actorStart(pre, T, ts) {
@@ -12504,6 +12512,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const fx = -Math.sin(oy), fz = -Math.cos(oy), along = (dS(px + fx, pz + fz) - dS(px - fx, pz - fz)) / 2;
       T.g.position.set(px, dS(px, pz), pz); T.g.rotation.order = 'YXZ'; T.g.rotation.set(-Math.atan(along), oy, 0);
       applyPose((GEST[g] || GEST.stand)(tl * ts), d2, T, cur);
+      if (VOX.talking(T === S.riv ? (VOX.who === 'RAFA' ? 'RAFA' : 'ZORRO') : 'TOMÁS')) T.mo.scale.y = 1 + (0.5 + 0.5 * Math.sin(performance.now() * 0.028)) * 5;   // la boca se mueve mientras suena su voz
       if (mv > 0 && uu < 0.97 && g === (ts_.g || 'stand') && (ts_.g === 'glide') && Math.random() < 0.6) emitSpray(px - vx * 2, pz - vz * 2, 0, 0, 2, 0.9);
     }
     function tick(dt) {
@@ -12564,7 +12573,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       shotStart(); return true;
     }
     function finish() {
-      if (!S.on) return; S.on = false; const sc = S.sc;
+      if (!S.on) return; S.on = false; const sc = S.sc; VOX.stop();
       fade.style.transition = 'none'; fade.style.background = '#000'; fade.style.opacity = 1; void fade.offsetWidth; fade.style.transition = 'opacity .6s'; fade.style.opacity = 0;
       show(false); askHide(); skip.style.display = 'none'; sub.style.display = 'none'; title.style.display = 'none'; sep.style.display = 'none'; medH.style.display = 'none';
       if (S.tom) S.tom.g.visible = false; if (S.riv) S.riv.g.visible = false; if (S.med) S.med.w.visible = false; if (S.bea) S.bea.visible = false; S.tpos = null;
