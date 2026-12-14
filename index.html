@@ -1729,11 +1729,7 @@
   const NEW = {}, NEWP = {};
   const NEW_CRIT = ['car_gondola_roja', 'car_silla', 'car_arrastre'];
   const ST_NEW = (() => { try { return localStorage.getItem('skiSt') !== 'old'; } catch (e) { return true; } })();   // estaciones propias (Nuevas) o modelos GLB (Clásicas); se aplica al recargar
-  // esquiador v4 (2026-12-14, Clásico rediseñado en el Blender de WASD Engine: blender/esquiador4): mismo esqueleto y nombres de material que el v2,
-  // ~29k triángulos en vez de ~380k. ?esq4=0 vuelve al v2.
-  const SK4 = new URLSearchParams(location.search).get('esq4') !== '0';
-  const NEW_SKIER = ['skier_v4', 'skier_v2'];   // esquiador hecho en Blender (Draco); si no carga se usa buildBody
-  NEW_SKIER.splice(SK4 ? 1 : 0, 1);   // se descarga solo uno
+  const NEW_SKIER = [];   // esquiador hecho en Blender (Draco): hoy solo el v3 (más abajo)
   // esquiador v3 (solo hiperrealista): el original rehecho en Blender en tres versiones (A refinado, B capas, C plumón).
   // ?esq=a|b|c elige una (a por defecto) y ?esq=0 deja el original; solo se descarga la elegida y si no carga queda el original
   const NEW_ESQ = ['skier_v3a', 'skier_v3b', 'skier_v3c'];
@@ -5743,96 +5739,6 @@
   if (skierStyl) buildYeti(skierStyl, false);
   if (skierReal) buildYeti(skierReal, true);
 
-  // ESQUIADOR NUEVO (Tripo): cuerpo, cara y gafas con textura, ya en la pose de reposo del juego y con el mismo esqueleto.
-  // Solo se ve con el traje Clásico; los esquís, fijaciones y bastones siguen siendo los del juego.
-  // contorno sin grietas: las normales se promedian por posición (en las costuras de la chaqueta el casco invertido se abría y dejaba rayas negras)
-  function smoothN(g) {
-    const P = g.attributes.position, N = g.attributes.normal; if (!N) return g;
-    const key = i => Math.round(P.getX(i) * 2000) + ',' + Math.round(P.getY(i) * 2000) + ',' + Math.round(P.getZ(i) * 2000), acc = new Map();
-    for (let i = 0; i < P.count; i++) { const k = key(i); let a = acc.get(k); if (!a) acc.set(k, a = [0, 0, 0]); a[0] += N.getX(i); a[1] += N.getY(i); a[2] += N.getZ(i); }
-    const g2 = g.clone(), N2 = N.clone();
-    for (let i = 0; i < P.count; i++) { const a = acc.get(key(i)), l = Math.hypot(a[0], a[1], a[2]) || 1; N2.setXYZ(i, a[0] / l, a[1] / l, a[2] / l); }
-    g2.setAttribute('normal', N2); return g2;
-  }
-  // Forma del cuerpo estilizado (ESTI.body): el modelo Tripo sale con piernas y torso gruesos. Se achican en reposo, antes de enlazar al esqueleto,
-  // escalando cada vertice hacia el eje del hueso (muslo-pierna, brazo) o hacia el centro del tronco, segun el peso de piel. No suma mallas ni llamadas.
-  function reshapeBody(geo, ref) {
-    const K = ESTI.body, sk = ref.skeleton, idx = {}; sk.bones.forEach((b, i) => idx[b.name] = i);
-    const bp = n => { const i = idx[n]; return i == null ? null : new THREE.Vector3().setFromMatrixPosition(sk.boneInverses[i].clone().invert()); };
-    const P = geo.attributes.position, SI = geo.attributes.skinIndex, SW = geo.attributes.skinWeight;
-    const seg = {}; for (const S of ['L', 'R']) seg[S] = { leg: [bp('Thigh' + S), bp('Shin' + S), bp('Foot' + S)], arm: [bp('UpperArm' + S), bp('Forearm' + S), bp('Hand' + S)] };
-    const hips = bp('Pelvis'), chest = bp('Chest'), aL = bp('UpperArmL'), aR = bp('UpperArmR'); if (!hips || !chest || !aL || !aR) return;
-    const lat = new THREE.Vector3().subVectors(aL, aR); lat.y = lat.y; lat.normalize();           // eje de hombro a hombro
-    const mid = new THREE.Vector3().addVectors(aL, aR).multiplyScalar(0.5), up = new THREE.Vector3().subVectors(chest, hips).normalize();
-    const fwd = new THREE.Vector3().crossVectors(lat, up).normalize();
-    const nearest = (p, pts) => { let best = null, bd = 1e9; for (let k = 0; k < 2; k++) { const a = pts[k], b = pts[k + 1], ab = new THREE.Vector3().subVectors(b, a), t = Math.max(0, Math.min(1, new THREE.Vector3().subVectors(p, a).dot(ab) / ab.lengthSq())), q = a.clone().addScaledVector(ab, t), d = p.distanceTo(q); if (d < bd) { bd = d; best = q; } } return best; };
-    const p = new THREE.Vector3(), d = new THREE.Vector3(), nm = ['Thigh', 'Shin', 'UpperArm', 'Forearm', 'Pelvis', 'Spine', 'Chest'];
-    for (let i = 0; i < P.count; i++) {
-      const w = {}; for (let k = 0; k < 4; k++) { const wk = SW.array[i * 4 + k]; if (wk > 0) { const n = sk.bones[SI.array[i * 4 + k]].name; w[n] = (w[n] || 0) + wk; } }
-      const g = (n, S) => w[n + S] || 0;
-      let sl = 0, sr = 0, al = 0, ar = 0, tr = (w.Pelvis || 0) + (w.Spine || 0) + (w.Chest || 0);
-      sl = g('Thigh', 'L') + g('Shin', 'L'); sr = g('Thigh', 'R') + g('Shin', 'R'); al = g('UpperArm', 'L') + g('Forearm', 'L'); ar = g('UpperArm', 'R') + g('Forearm', 'R');
-      p.fromBufferAttribute(P, i); const o = p.clone();
-      for (const [S, wl, wa] of [['L', sl, al], ['R', sr, ar]]) {
-        if (wl > 0) { const c = nearest(o, seg[S].leg); d.subVectors(p, c); p.copy(c).addScaledVector(d, 1 - (1 - K.leg) * wl); }
-        if (wa > 0) { const c = nearest(p, seg[S].arm); d.subVectors(p, c); p.copy(c).addScaledVector(d, 1 - (1 - K.arm) * wa); }
-      }
-      if (tr > 0) {   // tronco: mas angosto de lado a lado y un poco menos hondo, alrededor del eje central
-        d.subVectors(p, mid); const x = d.dot(lat), z = d.dot(fwd);
-        p.addScaledVector(lat, -x * (1 - K.torsoW) * tr).addScaledVector(fwd, -z * (1 - K.torsoD) * tr);
-      }
-      P.setXYZ(i, p.x, p.y, p.z);
-    }
-    P.needsUpdate = true; geo.computeBoundingSphere();
-  }
-  function attachNewBody(model, real) {
-    const src = NEW.skier_v4 || NEW.skier_v2, v4 = !!NEW.skier_v4, body = model && model.getObjectByName('SkierBody'); if (!src || !body) return;
-    let ref = null; body.children.forEach(m => { if (m.isSkinnedMesh && !ref) ref = m; }); if (!ref) return;
-    const list = []; src.traverse(o => { if (o.isSkinnedMesh) list.push(o); });
-    const BIref = {}; ref.skeleton.bones.forEach((b, i) => BIref[b.name] = i);
-    model.userData.nb = [];
-    const mkOutline = () => { const w = { value: ESTI.olNew }, m = new THREE.MeshBasicMaterial({ color: ESTI.ol, side: THREE.BackSide, skinning: true, polygonOffset: true, polygonOffsetFactor: 8, polygonOffsetUnits: 80 }); m.name = 'Outline';
-      m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += normalize(normal) * outlineW;').replace('void main() {', 'uniform float outlineW;\nvoid main() {'); sh.uniforms.outlineW = w; };
-      return m; };
-    for (const o of list) {
-      const m0 = o.material, nm = m0.name || 'NewBody', lens = /Lens/.test(nm), tela = /^(Shirt|Pants|Gloves)$/.test(nm), brillo = /^(Helmet|Boots|SkiNavy|SkiOrange)$/.test(nm);
-      // cada modelo tiene su geometria (los esquis se estiran) y los huesos se remapean por nombre al esqueleto del juego
-      const geo = o.geometry.clone(), SI = geo.attributes.skinIndex, jn = o.skeleton.bones.map(b => b.name);
-      for (let i = 0; i < SI.array.length; i++) { const j = BIref[jn[SI.array[i]]]; SI.array[i] = j == null ? 0 : j; }
-      SI.needsUpdate = true;
-      if (!real && !v4) reshapeBody(geo, ref);   // el v4 ya viene con su forma   // estilizado: piernas y torso mas finos (la forma, no solo el color)
-      [m0.map, m0.normalMap].forEach(t => { if (t) t.anisotropy = 8; });
-      const vc = !!geo.attributes.color;
-      const common = { map: m0.map || null, color: m0.color.clone(), skinning: true, vertexColors: vc };
-      let mat;
-      if (real) {
-        mat = new THREE.MeshPhysicalMaterial(Object.assign(common, { normalMap: m0.normalMap || null, roughness: lens ? 0.05 : m0.roughness, metalness: lens ? 0.4 : m0.metalness }));
-        if (m0.normalMap) mat.normalScale.set(tela ? 1.1 : 0.8, tela ? 1.1 : 0.8);
-        if (brillo) { mat.clearcoat = 1; mat.clearcoatRoughness = 0.08; }
-        if (lens) { mat.transparent = true; mat.opacity = 0.62; mat.envMapIntensity = 1.6; }
-        if (tela) { mat.sheen = new THREE.Color(0.25, 0.25, 0.28); mat.envMapIntensity = 0.85; }
-        if (nm === 'Skin') { mat.color.multiplyScalar(0.55); mat.envMapIntensity = 0.45; mat.roughness = 0.62; }   // con el sol real la piel se quemaba a blanco
-        if (nm === 'Hair') { mat.envMapIntensity = 0.5; }
-      } else {
-        mat = new THREE.MeshToonMaterial(Object.assign(common, { gradientMap: TOON_RAMP, normalMap: m0.normalMap || null }));
-        if (m0.normalMap) mat.normalScale.set(0.2, 0.2);   // guía de estilo: bloques de color limpios, casi sin relieve de tela
-        if (lens) { mat.transparent = true; mat.opacity = 0.7; }
-      }
-      mat.name = nm;
-      if (real && !lens) rimLight(mat, [0.55, 0.65, 0.8], 3.0, 0.25);
-      const sm = new THREE.SkinnedMesh(geo, mat); sm.name = 'NewBody_' + nm; sm.bind(ref.skeleton, ref.bindMatrix);
-      sm.castShadow = !lens; sm.receiveShadow = real && !lens; sm.frustumCulled = false; sm.visible = false; sm.userData.newBody = true; body.add(sm); model.userData.nb.push(sm);
-      if (!real && /^(Shirt|Pants|Helmet|Boots|Gloves|Skin|SkiNavy)$/.test(nm)) {
-        const ol = new THREE.SkinnedMesh(smoothN(geo), mkOutline()); ol.bind(ref.skeleton, ref.bindMatrix); ol.frustumCulled = false; ol.visible = false;
-        body.add(ol); sm.userData.outline = ol; ol.userData.outlineOf = sm; ol.userData.newBody = true;
-      }
-    }
-  }
-  if (skierStyl) attachNewBody(skierStyl, false);
-  // hiperrealista usa de momento el esquiador original: el v2 se veia mal ahi (colores y esquis); vuelve cuando este la version nueva
-  const REAL_NEW_BODY = false;
-  if (skierReal && REAL_NEW_BODY) attachNewBody(skierReal, true);
-
   // ESQUIADOR v3 (solo hiperrealista): ropa, cara, casco, antiparras, guantes y botas rehechos sobre el mismo esqueleto.
   // Se ve en los trajes sin figura propia (Clásico, Glaciar, Clásico Pro, Tomás, Zorro); esquís, fijaciones y bastones siguen siendo los del juego.
   // Los materiales se llaman como los del original, así los colores de cada traje se aplican igual.
@@ -6105,13 +6011,6 @@
     const CC = Object.assign({}, SKIN.colors, ropaColors());   // colores del traje + prendas del ropero
     for (const [model, real] of [[skierStyl, false], [skierReal, true]]) {
       if (!model) continue;
-      const NB = !!(SKIN.v2 && model.userData.nb && model.userData.nb.length);
-      // colores del traje sobre los materiales del cuerpo v2 (Clásico usa los suyos); las partes sueltas del cuerpo viejo se ocultan
-      const V2C = { Trim: 'HelmetRidge', Shirt: 'Shirt', Pants: 'Pants', Helmet: 'Helmet', Gloves: 'Gloves', Boots: 'Boots', GoggleFrame: 'GoggleFrame', GoggleLens: 'GoggleLens', SkiNavy: 'SkiNavy', SkiOrange: 'SkiOrange', Poles: 'Poles' };
-      (model.userData.nb || []).forEach(m => { m.visible = NB; if (m.userData.outline) m.userData.outline.visible = NB;
-        const mt = m.material; if (!mt.userData.c0) mt.userData.c0 = mt.color.clone();
-        const hex = CC && V2C[mt.name] ? (CC[V2C[mt.name]] != null ? CC[V2C[mt.name]] : (mt.name === 'Trim' && CC.JacketSeam != null ? CC.JacketSeam : null)) : null;
-        if (hex == null) mt.color.copy(mt.userData.c0); else { mt.color.setHex(hex); if (real) mt.color.convertSRGBToLinear(); } });
       const V3 = !!(model.userData.v3 && !SKIN.v && !SKIN.yeti && !SKIN.orig);   // orig: el esquiador original de las primeras versiones
       if (real) { const hb = model.getObjectByName('Head'); if (hb) hb.scale.setScalar(0.96 * (V3 ? V3_HEAD : 1) / REAL_BODY); }   // trajes que usan el cuerpo v3 (hiperrealista)
       (model.userData.v3 || []).forEach(m => { m.visible = V3; const mt = m.material; if (!mt.userData.c0) mt.userData.c0 = mt.color.clone();
@@ -6129,8 +6028,8 @@
           skinTone(m);
         }
         const name = [].concat(o.material)[0].name;
-        if (o.userData.logo) { o.visible = !SKIN.yeti && !NB && !SKIN.noLogo; return; }
-        o.visible = !o.userData.replaced && !(SKIN.hide && (SKIN.hide.test(name) || SKIN.hide.test(o.name))) && (!SKIN.yeti || KEEP_FOR_YETI.has(name)) && !(!real && DETAIL_STYL.has(name)) && !NB
+        if (o.userData.logo) { o.visible = !SKIN.yeti && !SKIN.noLogo; return; }
+        o.visible = !o.userData.replaced && !(SKIN.hide && (SKIN.hide.test(name) || SKIN.hide.test(o.name))) && (!SKIN.yeti || KEEP_FOR_YETI.has(name)) && !(!real && DETAIL_STYL.has(name))
           && !(V3 && o.parent && o.parent.name === 'SkierBody' && !V3_KEEP.test(name));
         if (o.userData.outline) o.userData.outline.visible = o.visible;
       });
