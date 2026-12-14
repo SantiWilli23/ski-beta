@@ -11,7 +11,7 @@ const SCENES = [
   { id: 'dominio', url: '/?guest=1', pts: ['base', 'tras 8 s'] },
   { id: 'dividida', url: '/?guest=1#vn=sol&split', pts: ['salida'] },
 ];
-const STYLES = [['stylized', 'estilizado'], ['real', 'hiperrealista']], QS = [['2', 'Baja'], ['3', 'Ultra']];
+const STYLES = [['real', 'hiperrealista']], QS = [['2', 'Baja'], ['3', 'Ultra']];
 const med = a => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
 async function openScene(b, sc) {
   const pg = await b.newPage({ viewport: { width: 640, height: 360 } });
