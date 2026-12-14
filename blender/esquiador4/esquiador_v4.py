@@ -18,7 +18,7 @@ def add(a, d): return tuple(a[i] + d[i] for i in range(3))
 
 # colores del Clásico (los del juego: chaqueta naranja, pantalón y casco azules, botas blancas)
 COL = dict(Shirt='#ff6a1f', Trim='#123a9c', Pants='#1f4fc4', Helmet='#2456d6', GoggleFrame='#1b1f2a', GoggleLens='#ffb02e',
-           Gloves='#1b1f2a', Boots='#f2f4f8', Skin='#f2c2a0', Hair='#5a3620', SkiNavy='#123a9c', SkiOrange='#ff6a1f', Poles='#2a2f38')
+           Gloves='#1b1f2a', Boots='#f2f4f8', Skin='#f2c2a0', Hair='#5a3620', SkiNavy='#123a9c', SkiOrange='#ff6a1f', Poles='#c9ced6')
 RIGID = dict(Helmet='Head', GoggleFrame='Head', GoggleLens='Head', Hair='Head', SkiNavy='Foot', SkiOrange='Foot', Poles='Hand', Gloves='Hand')
 
 PIECES = {k: [] for k in COL}   # material -> [(obj, side)]
@@ -40,29 +40,29 @@ L = 'L'   # +x = lado izquierdo del esqueleto (UpperArmL en x positivo)
 
 # ---------------- torso: chaqueta de plumón con canales ----------------
 pel, sp, ch, nk = H('Pelvis'), H('Spine'), H('Chest'), T('Chest')
-jk = blob('jacket', [ball(add(pel, (0, -0.01, 0.09)), (0.15, 0.112, 0.1)), ball(add(sp, (0, 0.0, 0.06)), (0.155, 0.118, 0.11)),
-                     ball(add(ch, (0, 0.005, 0.05)), (0.178, 0.125, 0.12)), ball(add(nk, (0, -0.03, -0.06)), (0.15, 0.11, 0.075)),
-                     ball(add(H('UpperArmL'), (-0.02, 0, -0.01)), 0.07), ball(add(H('UpperArmR'), (0.02, 0, -0.01)), 0.07)], res=0.02)
-shade(jk, lambda p, n: 1 - 0.14 * smoothstep(0.85, 0.99, np.abs(np.sin((p[:, 2] - 0.76) * 34))) * (p[:, 2] > 0.8))   # canales del plumón
+jk = blob('jacket', [ball(add(pel, (0, -0.01, 0.09)), (0.175, 0.135, 0.11)), ball(add(sp, (0, 0.0, 0.06)), (0.185, 0.145, 0.12)),
+                     ball(add(ch, (0, 0.005, 0.05)), (0.2, 0.15, 0.13)), ball(add(nk, (0, -0.03, -0.06)), (0.17, 0.13, 0.08)),
+                     ball(add(H('UpperArmL'), (-0.02, 0, -0.01)), 0.085), ball(add(H('UpperArmR'), (0.02, 0, -0.01)), 0.085)], res=0.02)
+shade(jk, lambda p, n: 1 - 0.32 * smoothstep(0.8, 0.98, np.abs(np.sin((p[:, 2] - 0.76) * 34))) * (p[:, 2] > 0.8))   # canales del plumón
 shade(jk, lambda p, n: 1 - 0.25 * smoothstep(0.012, 0.0, np.abs(p[:, 0])) * (n[:, 1] > 0.2))   # cierre
 put('Shirt', jk)
 # bajo de la chaqueta, cuello alto, franja del pecho y cierre (color de ribete)
-hem = lathe('hem', [(0.145, 0.0), (0.162, 0.0), (0.166, 0.035), (0.15, 0.04)], at=add(pel, (0, -0.01, 0.06)), rot=(8, 0, 0), sides=28)
+hem = lathe('hem', [(0.17, 0.0), (0.19, 0.0), (0.195, 0.035), (0.175, 0.04)], at=add(pel, (0, -0.01, 0.06)), rot=(8, 0, 0), sides=28)
 hem.scale = (1.02, 0.8, 1); put('Trim', hem)
 col = lathe('collar', [(0.07, 0.0), (0.105, 0.0), (0.11, 0.07), (0.095, 0.095), (0.075, 0.08)], at=add(nk, (0, 0.005, -0.06)), rot=(24, 0, 0), sides=24)
 col.scale = (1.08, 0.95, 1); put('Trim', col)
-zip_ = tube('zip', [add(pel, (0, 0.112, 0.1)), add(sp, (0, 0.122, 0.08)), add(ch, (0, 0.126, 0.06)), add(nk, (0, 0.095, -0.02))], 0.01, sides=6)
+zip_ = tube('zip', [add(pel, (0, 0.135, 0.1)), add(sp, (0, 0.15, 0.08)), add(ch, (0, 0.15, 0.06)), add(nk, (0, 0.11, -0.02))], 0.01, sides=6)
 put('Trim', zip_)
-stripe = tube('stripe', [(0.175, 0.05, 1.0), (0.105, 0.132, 0.99), (0.0, 0.145, 0.985), (-0.105, 0.132, 0.99), (-0.175, 0.05, 1.0)], 0.018, sides=8)
+stripe = tube('stripe', [(0.205, 0.05, 1.0), (0.12, 0.155, 0.99), (0.0, 0.17, 0.985), (-0.12, 0.155, 0.99), (-0.205, 0.05, 1.0)], 0.018, sides=8)
 put('Trim', stripe)
 
 # ---------------- brazos (chaqueta) con puños ----------------
 sh, el, wr, ht = H('UpperArmL'), H('ForearmL'), H('HandL'), T('HandL')
-arm = blob('armL', [*limb([sh, el], [0.064, 0.055]), *limb([el, wr], [0.055, 0.047])], res=0.016)
-shade(arm, lambda p, n: 1 - 0.12 * smoothstep(0.86, 0.99, np.abs(np.sin(np.linalg.norm(p - np.array(sh), axis=1) * 36))))
+arm = blob('armL', [*limb([sh, el], [0.078, 0.066]), *limb([el, wr], [0.066, 0.056])], res=0.016)
+shade(arm, lambda p, n: 1 - 0.28 * smoothstep(0.82, 0.98, np.abs(np.sin(np.linalg.norm(p - np.array(sh), axis=1) * 36))))
 put('Shirt', arm, L)
 d = Vector(wr) - Vector(el)
-cuff = tube('cuffL', [tuple(Vector(wr) - d.normalized() * 0.045), tuple(Vector(wr) + d.normalized() * 0.005)], 0.052, sides=16, closed=True)
+cuff = tube('cuffL', [tuple(Vector(wr) - d.normalized() * 0.045), tuple(Vector(wr) + d.normalized() * 0.005)], 0.06, sides=16, closed=True)
 put('Trim', cuff, L)
 # manopla: puño cerrado alrededor del bastón, pulgar arriba
 hd = (Vector(ht) - Vector(wr)).normalized()
@@ -75,18 +75,18 @@ put('Gloves', mit, L)
 gnd = (0.36, -0.12, 0.02)
 pdir = (Vector(gnd) - Vector(fist)).normalized()
 top = tuple(Vector(fist) - pdir * 0.08)
-pole = tube('poleL', [top, fist, gnd], [0.014, 0.013, 0.009], sides=10)
+pole = tube('poleL', [top, fist, gnd], [0.012, 0.011, 0.007], sides=8)
 grip = tube('gripL', [top, tuple(Vector(fist) + pdir * 0.06)], 0.02, sides=10)
 bsk = cylinder('basketL', 0.045, 0.012, at=tuple(Vector(gnd) - pdir * 0.07), sides=14)
 put('Poles', pole, L); put('Gloves', grip, L); put('Trim', bsk, L)
 
 # ---------------- piernas: pantalón con rodilleras, botas con hebillas ----------------
 hp, kn, an, to = H('ThighL'), H('ShinL'), H('FootL'), T('FootL')
-leg = blob('legL', [*limb([add(hp, (0, -0.01, 0.03)), kn], [0.088, 0.07]), *limb([kn, lerp(kn, an, 0.62)], [0.07, 0.068]),
-                    ball(add(pel, (0.055, -0.01, 0.0)), (0.105, 0.105, 0.1))], res=0.018)
+leg = blob('legL', [*limb([add(hp, (0, -0.01, 0.03)), kn], [0.1, 0.082]), *limb([kn, lerp(kn, an, 0.62)], [0.082, 0.078]),
+                    ball(add(pel, (0.06, -0.01, 0.0)), (0.12, 0.12, 0.11))], res=0.018)
 shade(leg, lambda p, n: 1 - 0.18 * smoothstep(0.008, 0.0, np.abs(np.abs(p[:, 0]) - 0.125 - 0.075 * (n[:, 0] > 0))) )   # costura lateral
 put('Pants', leg, L)
-kp = sphere('kneeL', (0.058, 0.032, 0.062), at=add(kn, (0, 0.05, -0.005)), rot=(-30, 0, 0), sides=18)
+kp = sphere('kneeL', (0.07, 0.04, 0.075), at=add(kn, (0, 0.06, -0.005)), rot=(-30, 0, 0), sides=18)
 put('Trim', kp, L)
 # bota: caña alta y casco con puntera, suela oscura (en Trim), dos hebillas
 ax, ay, az = an
@@ -117,15 +117,8 @@ face = blob('face', [ball(hc, (0.145, 0.15, 0.16)), ball(add(hc, (0, 0.06, -0.06
 shade(face, lambda p, n: 1 - 0.18 * smoothstep(0.04, 0.0, np.minimum(np.linalg.norm(p - np.array(add(hc, (0.07, 0.125, -0.04))), axis=1), np.linalg.norm(p - np.array(add(hc, (-0.07, 0.125, -0.04))), axis=1))))   # mejillas
 nose = sphere('nose', (0.024, 0.028, 0.024), at=add(hc, (0, 0.145, -0.02)), sides=12)
 mouth = box('mouth', (0.055, 0.012, 0.014), at=add(hc, (0, 0.158, -0.07)), rot=(-25, 0, 0), bevel=0.005)
-# cabeza de adulto (2.ª pasada): todo lo de la cabeza al 86 %, con pivote en la barbilla
-from mathutils import Matrix
-_pv = Vector(add(hc, (0, 0.02, -0.13))); _M = Matrix.Translation(_pv) @ Matrix.Scale(0.86, 4) @ Matrix.Translation(-_pv)
-def headscale(*obs):
-    for _o in obs: _o.matrix_world = _M @ _o.matrix_world
-headscale(face, nose, mouth)
 put('Skin', join('skinbody', [neck, face, nose])); put('Hair', mouth); shade(mouth, lambda p, n: 0.55)
 eyes = [sphere('eye%d' % s, (0.022, 0.014, 0.03), at=add(hc, (s * 0.05, 0.148, 0.012)), sides=12) for s in (1, -1)]
-headscale(*eyes)
 for e in eyes: put('Hair', e); shade(e, lambda p, n: 0.35)   # ojos y boca en el material del pelo: los trajes no lo recolorean
 hair = blob('hair', [ball(add(hc, (0, -0.05, 0.03)), (0.15, 0.11, 0.13)), ball(add(hc, (0.12, 0.01, -0.03)), (0.03, 0.05, 0.06)),
                      ball(add(hc, (-0.12, 0.01, -0.03)), (0.03, 0.05, 0.06))], res=0.012)
@@ -142,4 +135,3 @@ gf = box('gframe', (0.25, 0.06, 0.09), at=add(hc, (0, 0.175, 0.14)), rot=(24, 0,
 put('GoggleFrame', gf)
 gl = sphere('glens', (0.11, 0.022, 0.034), at=add(hc, (0, 0.203, 0.145)), rot=(24, 0, 0), sides=20)
 put('GoggleLens', gl)
-headscale(hair, helm, ridge, band, gf, gl)
