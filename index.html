@@ -219,6 +219,7 @@
   canvas.enterR { animation: enterR 700ms cubic-bezier(.2, .8, .2, 1) both; }
   @keyframes enterR { from { transform: translateX(16%); opacity: 0; } to { transform: none; opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { #msg.leaving { transform: none; opacity: 0; transition: opacity 200ms; } canvas.enterR { animation: enterFade 200ms both; } @keyframes enterFade { from { opacity: 0; } to { opacity: 1; } } }
+  body.menuBg > *:not(canvas):not(#msg):not(#loading):not(#login):not(script):not(style) { display: none !important; }   /* fondo del menú: solo se ve el juego, sin su HUD */
   #msg .kicker { font: 700 13px/1 var(--ui); letter-spacing: .34em; text-transform: uppercase; color: var(--accent2); }
   #msg h1 { margin: 0; font: italic 800 clamp(56px, 11vw, 120px)/.9 var(--num); letter-spacing: -.01em; text-transform: uppercase;
             text-shadow: 0 6px 30px rgba(0,16,50,.45); }
@@ -7806,6 +7807,11 @@
   const $ = id => document.getElementById(id);
   $('mNew').onclick = () => { if (DOMAIN) domNewGame(); };
   $('mSplit').onclick = () => { if (ADV.on()) { ADV.pop('2 jugadores · pantalla dividida'); return; } if (DOMAIN) { location.hash = 'vn=' + VN_ID + '&split'; location.reload(); } else if (!$('mBtn').disabled) window.__split.begin(); };
+  // fondo del menú (plan del PDF, paso 6): el dominio de verdad, con el esquiador arriba del último andarivel y la física congelada (DOM.hold) hasta pulsar Empezar
+  function domMenuBg() {
+    if (!DOMAIN || !DOM.runs.length || WHO.auto || window.__noMenuBg) return;
+    startDomain(); state = 'ready'; DOM.hold = true; document.body.classList.add('menuBg'); $('msg').classList.remove('hide'); domMenuUI();
+  }
   let enterBusy = false;
   function domEnter() {   // Iniciar/Continuar: el panel se va, el juego entra
     if (enterBusy) return; const m = $('msg'); if (!m || m.classList.contains('hide')) { startDomain(); return; }
@@ -9569,7 +9575,7 @@
       const ms = now - last, dt = Math.min(0.2, ms / 1000); last = now; perfFrame(ms); slimTick();
       if (window.__split && window.__split.on) { window.__split.frame(dt); errN = 0; if (++okN > 90) { okN = 90; hideCrash(); } return; }   // pantalla dividida: dos mundos de cámara, un solo bucle
       if (quality === 0 && ++outlN >= 120) { outlN = 0; syncOutlines(); }   // contornos creados después (cambio de traje o de estilo) también se apagan en Baja
-      if (!paused && !window.__skiFreeze) { if (ms <= 250 && !document.hidden) adapt(ms); if (RP.on) RP.tick(dt); else { const nSub = Math.max(1, Math.ceil(dt / 0.05)), dts = dt / nSub; if (DOM.on) { if (CUT.on) CUT.tick(dt); else for (let i = 0; i < nSub; i++) domainStep(dts); } else if (state === 'ride') rideStep(dt); else for (let i = 0; i < nSub; i++) step(dts); RP.rec(dt); } }   // pasos de física de <=50 ms: bajo 20 fps ya no hay cámara lenta   // __skiFreeze: congela la imagen para pruebas desde la consola
+      if (!paused && !window.__skiFreeze) { if (ms <= 250 && !document.hidden) adapt(ms); if (RP.on) RP.tick(dt); else { const nSub = Math.max(1, Math.ceil(dt / 0.05)), dts = dt / nSub; if (DOM.on) { if (CUT.on) CUT.tick(dt); else for (let i = 0; i < nSub; i++) { if (DOM.hold) { const q = DOM.p, sv = { x: q.x, z: q.z, h: q.h, yy: q.yy }; domainStep(dts); Object.assign(q, sv, { v: 0, vy: 0, air: false, fallT: 0 }); } else domainStep(dts); } } else if (state === 'ride') rideStep(dt); else for (let i = 0; i < nSub; i++) step(dts); RP.rec(dt); } }   // pasos de física de <=50 ms: bajo 20 fps ya no hay cámara lenta   // __skiFreeze: congela la imagen para pruebas desde la consola
       { const sp = DOM.on ? DOM.p : P; if (SNOWC.on && sp && Number.isFinite(sp.x) && Number.isFinite(sp.z)) { const rd = DOM.on && DOM.ride, nm = DOM.on ? 'dom' : 'race', x = rd ? skier.position.x : sp.x, z = rd ? skier.position.z : sp.z; SNOWC.update(nm, x, z); SNOWP.update(nm, x, z, rd ? -skier.rotation.y : sp.h || 0); } }   // mapa de compresión: solo se redibuja con trazos nuevos o desplazamiento
       if (!paused) speedProps(dt);
       pasoApply(); twTick(); freezeTick(now);
@@ -11604,6 +11610,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   }
   let lastTopRun = '';
   function startDomain(fresh) {
+    DOM.hold = false; document.body.classList.remove('menuBg');
     DOM.on = true; DOM.group.visible = true; state = 'domain'; paused = false;
     ['msg', 'results', 'vnMap'].forEach(id => $(id).classList.add('hide'));
     document.body.classList.add('domain'); setPlaying(false);
@@ -15271,7 +15278,7 @@ body.photoOn #photoUI{display:block}
   if (!DOMAIN && !ADV.on() && /[&#]split\b/.test(location.hash)) setTimeout(() => window.__split.begin(), 300);   // llegó desde el botón "2 jugadores" del dominio
   if (VN_RIDE) startRide(VN_RIDE);                   // venías a subir en este andarivel
   else if (VN_HASH && VN.node === CFG.from) reset(true);   // llegaste a la salida desde el mapa: cuenta atrás
-  else if (DOMAIN) showMenu();                             // el dominio entero: menú y "Empezar"
+  else if (DOMAIN) { showMenu(); try { domMenuBg(); } catch (e) { console.warn('fondo del menú', e); } }   // el dominio entero: menú y "Empezar", con el esquiador arriba del último andarivel de fondo
   else vnOpen();                                           // carrera sin pista elegida: el mapa
 
   window.__ski = { IKS, XPL, domRunFinish, domRepeat, domRetry, setLvl: i => setLvl(i), speedProps, SPD, emitSpray, demH, SKI, CULL, SLIM, FRZ, DYN, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderFull: () => { const ac = activeComp(); if (ac) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; ac.render(); } else renderer.render(scene, camera); }, renderer, scene, world, sun, camera,
