@@ -11558,6 +11558,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     syncOut();   // contraste/saturación: en el pase final (o filtro CSS en Baja)
     hemi.intensity = real ? 0.4 : 0.8; sun.intensity = real ? 3.0 : 1.1; sun.color.setHex(0xffe6c6); hemi.color.setHex(real ? 0x8fb0e6 : 0xb4cbf6); hemi.groundColor.setHex(real ? 0xbcc6d6 : 0xd0d7ea);   // relleno moderado: las sombras son azuladas, no negras, y la luz del norte modela el relieve
   }
+  let lastTopRun = '';
   function startDomain(fresh) {
     DOM.on = true; DOM.group.visible = true; state = 'domain'; paused = false;
     ['msg', 'results', 'vnMap'].forEach(id => $(id).classList.add('hide'));
@@ -11573,14 +11574,16 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const ang = Math.atan2(L.p0.ux, -L.p0.uz), bx = L.A0.x, bz = L.A0.z;
     DOM.p = { x: bx - L.p0.ux * 30, z: bz - L.p0.uz * 30, h: ang, v: 0, lean: 0, pivot: 0, wedge: 0, skid: 0, tuck: 0, fallT: 0, cam: null, air: false, vy: 0, yy: dH(bx - L.p0.ux * 30, bz - L.p0.uz * 30), spin: 0, jumpReq: 0, airT: 0, best: 0 };
     DOM.spawn = { x: DOM.p.x, z: DOM.p.z, h: ang };
-    let restored = false; DOM.trk = null;
+    let restored = false; DOM.trk = null; DOM.lastTop = null;
     if (fresh === true) { SNOWC.clearPlayer('dom'); SNOWC.resetSki(); DOM.done = new Set(); DOM.cp = new Set(); DOM.cpLast = null; }
     else if (DOM.sv && DOM.sv.resume && domSaveValid(DOM.sv.j)) {   // continuar: posición, rumbo, checkpoints y pistas del guardado
       const j = DOM.sv.j, q = DOM.p; q.x = j.x; q.z = j.z; q.h = j.h; q.yy = dH(j.x, j.z); q.trickScore = Math.max(0, +j.ts || 0); restored = true;
+      const Ll = DOM.cpLast != null ? DOM.lifts[DOM.cpLast] : null;   // 2026-12-18: entras justo arriba del último andarivel que tomaste, listo para bajar (si nunca subiste a uno, sales en Bajo Zero)
+      if (Ll) { const r = domPlaceAtTop(Ll, 0); lastTopRun = r.run && r.bd < 450 ? r.run.n || '' : ''; DOM.lastTop = Ll.l.n; }
     }
     domHide(); applyTOD(); snapCam = true;
     domHint(document.body.classList.contains('touch') && !window.__phone ? 'Mantén ▲ AVANZAR para empujar · SALTAR salta · SUBIR sube a un andarivel en su base' : 'Mantén W o ↑ para avanzar · Espacio: saltar · G sube a un andarivel cuando estés en su base', 10);
-    if (restored) domHint('Partida recuperada · sigues donde lo dejaste', 7);
+    if (restored) domHint(DOM.lastTop ? 'Arriba de ' + DOM.lastTop + (lastTopRun ? ' · listo para bajar ' + lastTopRun : ' · listo para bajar') : 'Partida recuperada · sigues donde lo dejaste', 7);
   }
   let domHintT = 0;
   function domHint(t, d) { hintEl.textContent = window.__pad ? window.__pad.tx(t) : t; domHintT = d; }
@@ -13561,14 +13564,20 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     dv.a.set(x - L.p1.ux * 6 + L.p1.lx * 5, y + 2.6, z - L.p1.uz * 6 + L.p1.lz * 5); dv.a.y = Math.max(dv.a.y, dH(dv.a.x, dv.a.z) + 1.5); camera.position.lerp(dv.a, 1 - Math.exp(-dt * 5)); camera.up.set(0, 1, 0); camera.lookAt(x, y + 1, z); domBackground();
     if (w >= 1) domEndRide();
   }
+  // deja al esquiador arriba de un andarivel, pasada la estación y mirando a la pista más cercana que sale de ahí (la usan bajarse del andarivel, Iniciar y Continuar)
+  function domPlaceAtTop(L, v0) {
+    let best = null, bd = 1e9; for (const ru of DOM.runs) { const d = Math.hypot(ru.xs[0] - L.B0.x, ru.zs[0] - L.B0.z); if (d < bd) { bd = d; best = ru; } }
+    const hx = L.p1.ux, hz = L.p1.uz, E = domExit(L); Object.assign(DOM.p, { x: E.x, z: E.z, v: v0 || 0, effort: 0, cL: 0, cR: 0, fallT: 0, air: false, vy: 0, spin: 0 });
+    DOM.p.yy = dH(DOM.p.x, DOM.p.z);
+    DOM.p.h = best && bd < 450 ? Math.atan2(best.xs[Math.min(8, best.N)] - DOM.p.x, -(best.zs[Math.min(8, best.N)] - DOM.p.z)) : Math.atan2(hx, -hz); snapCam = true;
+    return { run: best, bd };
+  }
   function domEndRide() {
     const R = DOM.ride; if (!R) return; skier.visible = true; skiVis(true); balUI(false, 0); DOM.ride = null; DOM.noAuto = { L: R.L, t: 8 }; R.L.rate = 1; document.body.classList.remove('riding'); $('rideBox').classList.add('hide'); sndSync();
     // te bajas arriba, pasada la estación, mirando a la pista más cercana que sale de ahí
-    const L = R.L; let best = null, bd = 1e9; for (const ru of DOM.runs) { const d = Math.hypot(ru.xs[0] - L.B0.x, ru.zs[0] - L.B0.z); if (d < bd) { bd = d; best = ru; } }
-    const hx = L.p1.ux, hz = L.p1.uz, E = domExit(L); Object.assign(DOM.p, { x: E.x, z: E.z, v: 3, effort: 0, cL: 0, cR: 0, fallT: 0, air: false, vy: 0, spin: 0 });
-    DOM.p.yy = dH(DOM.p.x, DOM.p.z);
-    DOM.p.h = best && bd < 450 ? Math.atan2(best.xs[Math.min(8, best.N)] - DOM.p.x, -(best.zs[Math.min(8, best.N)] - DOM.p.z)) : Math.atan2(hx, -hz); snapCam = true;
-    domHint(best && bd < 450 && best.n ? `${best.n} · ${L.altB.toLocaleString('es-CL')} m` : L.altB.toLocaleString('es-CL') + ' m', 6);
+    const L = R.L;
+    const best = domPlaceAtTop(L, 3); const bd = best ? best.bd : 1e9, run_ = best ? best.run : null;
+    domHint(run_ && bd < 450 && run_.n ? `${run_.n} · ${L.altB.toLocaleString('es-CL')} m` : L.altB.toLocaleString('es-CL') + ' m', 6);
     DOM.trk = null; domSave();
   }
   function domBackground() {
