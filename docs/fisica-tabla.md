@@ -92,3 +92,5 @@ No se puede probar sin sentirlo: la sensación de velocidad en pantalla, el tact
 - Aire: con WASD + flecha, W/S dan mortal y A/D giro; las flechas eligen la pose (→ spread, ← cross, ↑ daffy, ↓ tuck, diagonales).
 
 - 2026-12-13: en el aire W/S = mortal (adelante/atrás) con o sin flechas, A/D = giro; flechas con WASD = poses; flechas solas siguen igual. Agarres: Q (nose), Mayús+W/S/Q; antes W/S solo eran mortal si pulsabas también una flecha, por eso «no salía» el backflip.
+
+**Freno S (2026-12-18):** STOP_B 6→3,5 y rampa STOP_RAMP 1,2 s (antes 0,5); en carrera 6,5→4. Pista intermedia 0,10: de 72 a 18 km/h pasa de 2,5 s a 4,3 s; con pendiente 0,25 sigue deslizando (como debe).
