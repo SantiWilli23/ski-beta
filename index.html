@@ -1767,8 +1767,8 @@
   // esquiador v3 (solo hiperrealista): el original rehecho en Blender en tres versiones (A refinado, B capas, C plumón).
   // ?esq=a|b|c elige una (a por defecto) y ?esq=0 deja el original; solo se descarga la elegida y si no carga queda el original
   const NEW_ESQ = ['skier_v3a', 'skier_v3b', 'skier_v3c', 'skier_v3d'];
-  const ESQ = (() => { const v = new URLSearchParams(location.search).get('esq'); return v === '0' ? '' : 'skier_v3' + (/^[abcd]$/.test(v) ? v : 'a'); })();   // v3a por defecto (Willy volvió al anterior el 2026-12-14); ?esq=d prueba el rediseño v3d
-  if (ESQ) NEW_SKIER.push(ESQ);
+  const ESQ = (() => { const v = new URLSearchParams(location.search).get('esq'); return v === '0' ? '' : /^[abcd]$/.test(v) ? 'skier_v3' + v : 'skier_v5'; })();   // v5 (2026-12-18, rehecho en Blender con bake: Baja ~40k tris y Ultra ~150k) por defecto; ?esq=a|b|c|d vuelve a los v3   // v3a por defecto (Willy volvió al anterior el 2026-12-14); ?esq=d prueba el rediseño v3d
+  if (ESQ) NEW_SKIER.push(ESQ); const V5 = ESQ === 'skier_v5'; if (V5) NEW_SKIER.push('skier_v5u');   // v5: dos mallas (Baja y Ultra), se muestra la que toca según la calidad
   const NEW_LIFT = ['lift_v2_veh', 'lift_v2_veh_lod'];   // vehículos de andarivel hechos en Blender (alta y baja definición); si no cargan se usan las formas de siempre
   NEW_LIFT.push('lift_v2_torres');   // torres de andarivel hechas en Blender (módulos con LOD); si no carga se usan las torres de siempre
   const NEW_EST = ['lift_v2_est'];   // módulos de estación hechos en Blender (rueda, andén, columna, caseta, barandas, postes, pórtico, nieve); solo con las estaciones Nuevas. Si no cargan, stNew usa sus formas de siempre
@@ -5795,7 +5795,7 @@
         V3_DURO = /^(Helmet|HelmetRidge|Boots|SkiOrange|GoggleFrame)$/, V3_SOMBRA = /^(Shirt|Pants|Collar|Gloves|Skin|Helmet|Boots)$/   /* costuras y suela van pegadas a la ropa: no cambian la sombra */ ,
         V3_KEEP = /^(SkiNavy|SkiBase|SkiEdge|SkiOrange|Skis|Binding|Grip|Poles)$/,
         V3_TONO = { Shirt: 0.9, JacketSeam: 0.9, Boots: 0.86, GoggleFrame: 0.8, GoggleLens: 0.27 },
-        V3_TEJIDO = /^(Shirt|Pants|PantPanel)$/, V3_HEAD = 1.25;   // el tejido repite su relieve fino; cabeza, cuello, casco y antiparras un 12 % mayores que antes   // con el sol real se quemaban: se bajan (también sobre el color de cada traje)
+        V3_TEJIDO = /^(Shirt|Pants|PantPanel)$/, V3_HEAD = 1.25; let V5LV = 'b';   // el tejido repite su relieve fino; cabeza, cuello, casco y antiparras un 12 % mayores que antes   // con el sol real se quemaban: se bajan (también sobre el color de cada traje)
   // suaviza las normales promediando con los vecinos (soldando vértices repetidos por las costuras de UV): menos arrugas visibles, misma silueta
   function smoothNormals(g, it) {
     const P = g.attributes.position, N = g.attributes.normal, I = g.index; if (!N || !I) return;
@@ -5839,23 +5839,25 @@
       const w = y <= y0 ? 1 : 1 - (y - y0) / (y1 - y0); P.setX(i, xc + (x - xc) * (1 - 0.12 * w)); }
     P.needsUpdate = true;
   }
-  function attachV3(model) {
-    const src = ESQ && NEW[ESQ], body = model && model.getObjectByName('SkierBody'); if (!src || !body) return;
+  function attachV3(model, nameSrc, lv) {
+    const src = nameSrc && NEW[nameSrc], body = model && model.getObjectByName('SkierBody'); if (!src || !body) return;
     let ref = null; body.children.forEach(m => { if (m.isSkinnedMesh && !ref) ref = m; }); if (!ref) return;
     const BIref = {}; ref.skeleton.bones.forEach((b, i) => BIref[b.name] = i);
     const list = []; src.traverse(o => { if (o.isSkinnedMesh) list.push(o); });
     const pm = list.find(o => o.material.name === 'Pants'), pbb = pm ? new THREE.Box3().setFromBufferAttribute(pm.geometry.attributes.position) : null;
-    model.userData.v3 = list.map(o => {
+    const isV5 = !!lv;
+    model.userData.v3 = (model.userData.v3 || []).concat(list.map(o => {
       const m0 = o.material, nm = m0.name, lens = nm === 'GoggleLens', tela = V3_TELA.test(nm), duro = V3_DURO.test(nm);
       const geo = o.geometry.clone(), SI = geo.attributes.skinIndex, jn = o.skeleton.bones.map(b => b.name);
       for (let i = 0; i < SI.array.length; i++) { const j = BIref[jn[SI.array[i]]]; SI.array[i] = j == null ? 0 : j; }
       SI.needsUpdate = true;
-      if (nm === 'Shirt') smoothNormals(geo, 8);
-      if (/^Pant/.test(nm) && pbb) flatSeat(geo, pbb, nm === 'Pants');
-      if (!/^(Pant|Boot|Ski|Gloves?$|GloveSeam)/.test(nm) && pbb) taperHem(geo, pbb);   // bajo de la chaqueta: se angosta como el pantalón (no hace falda en la cadera)   // pantalón: glúteos menos marcados (se meten hacia el centro; costuras y paneles siguen la misma forma)
-      if (nm === 'Pants' || nm === 'PantPanel') smoothNormals(geo, 12);   // chaqueta: las arrugas horizontales de la espalda se veían como bultos; la forma no cambia, solo la luz
+      if (isV5) geo.deleteAttribute('color');   // v5: el color ya viene horneado en la textura y la forma ya trae los ajustes
+      if (!isV5 && nm === 'Shirt') smoothNormals(geo, 8);
+      if (!isV5 && /^Pant/.test(nm) && pbb) flatSeat(geo, pbb, nm === 'Pants');
+      if (!isV5 && !/^(Pant|Boot|Ski|Gloves?$|GloveSeam)/.test(nm) && pbb) taperHem(geo, pbb);   // bajo de la chaqueta: se angosta como el pantalón (no hace falda en la cadera)   // pantalón: glúteos menos marcados (se meten hacia el centro; costuras y paneles siguen la misma forma)
+      if (!isV5 && (nm === 'Pants' || nm === 'PantPanel')) smoothNormals(geo, 12);   // chaqueta: las arrugas horizontales de la espalda se veían como bultos; la forma no cambia, solo la luz
       let tmap = m0.map, tnor = m0.normalMap;
-      if (V3_TEJIDO.test(nm)) {   // el mapa se repite 4.5 veces (r128 usa una sola transformación UV para todos los mapas): trama fina, no de jersey
+      if (!isV5 && V3_TEJIDO.test(nm)) {   // el mapa se repite 4.5 veces (r128 usa una sola transformación UV para todos los mapas): trama fina, no de jersey
         [tmap, tnor] = [tmap, tnor].map(t => { if (!t) return t; t = t.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4.5, 4.5); t.needsUpdate = true; return t; });
       }
       [tmap, tnor].forEach(t => { if (t) t.anisotropy = 8; });
@@ -5880,17 +5882,18 @@
       if (nm === 'Eye') { mat.roughness = 0.12; mat.clearcoat = 1; mat.clearcoatRoughness = 0.03; mat.envMapIntensity = 0.6; }   // ojo húmedo
       if (nm === 'Iris') { mat.roughness = 0.3; mat.envMapIntensity = 0.3; }
       if (V3_TEJIDO.test(nm)) {
-        mat.normalScale.set(0.3, 0.3); mat.roughness = 1;
+        mat.normalScale.set(isV5 ? 1 : 0.3, isV5 ? 1 : 0.3); mat.roughness = 1;
         if (mat.sheen === null) mat.sheen = new THREE.Color(0.1, 0.1, 0.12);   // r128: sheen es un color   // brillo de tela, no de plástico
       }
       mat.userData.k = V3_TONO[nm] || 1; mat.color.multiplyScalar(mat.userData.k);
       if (tela) addCloth(mat);   // costuras y cremalleras vibran junto con la tela que tienen debajo
       if (!lens) rimLight(mat, [0.55, 0.65, 0.8], 3.0, duro ? 0.16 : nm === 'Skin' ? 0.14 : 0.28);
       const sm = new THREE.SkinnedMesh(geo, mat); sm.name = 'V3_' + nm; sm.bind(ref.skeleton, ref.bindMatrix);
-      sm.castShadow = V3_SOMBRA.test(nm); sm.receiveShadow = !lens; sm.frustumCulled = false; sm.visible = false; sm.userData.v3 = true; if (lens) sm.renderOrder = 2; body.add(sm); return sm;
-    });
+      sm.castShadow = V3_SOMBRA.test(nm); sm.receiveShadow = !lens; sm.frustumCulled = false; sm.visible = false; sm.userData.v3 = true; sm.userData.lv = lv || null; if (lens) sm.renderOrder = 2; body.add(sm); return sm;
+    }));
   }
-  if (skierReal) attachV3(skierReal);
+  if (skierReal) { if (V5) { attachV3(skierReal, 'skier_v5', 'b'); attachV3(skierReal, 'skier_v5u', 'u'); } else attachV3(skierReal, ESQ); }
+  const v5vis = m => !m.userData.lv || m.userData.lv === V5LV;   // v5: solo la malla del nivel de calidad actual
   const OLD_KEEP = /^Body_(SkiNavy|SkiBase|SkiEdge|SkiOrange|Binding|Metal|Grip|Poles|Skis)$/;
 
   // ---------- EQUIPO: largo y diseño de los esquís (se configuran en el taller bajo el Andes Express) ----------
@@ -6026,7 +6029,7 @@
       if (!model) continue;
       const V3 = !!(model.userData.v3 && !SKIN.v && !SKIN.yeti && !SKIN.orig);   // orig: el esquiador original de las primeras versiones
       if (real) { const hb = model.getObjectByName('Head'); if (hb) hb.scale.setScalar(0.96 * (V3 ? V3_HEAD : 1) / REAL_BODY); }   // trajes que usan el cuerpo v3 (hiperrealista)
-      (model.userData.v3 || []).forEach(m => { m.visible = V3; const mt = m.material; if (!mt.userData.c0) mt.userData.c0 = mt.color.clone();
+      (model.userData.v3 || []).forEach(m => { m.userData.on = V3; m.visible = V3 && v5vis(m); const mt = m.material; if (!mt.userData.c0) mt.userData.c0 = mt.color.clone();
         const hex = CC[mt.name]; if (hex == null) mt.color.copy(mt.userData.c0); else mt.color.setHex(hex).convertSRGBToLinear().multiplyScalar(mt.userData.k); skinTone(mt); });
       if (real) (model.userData.v3 || []).forEach(m => fabSkin(m.material, !!SKIN.fab && V3));
       model.traverse(o => {
@@ -8644,7 +8647,7 @@
   const SH0 = sun.shadow.mapSize.x;
   // aplica un nivel de calidad: 3 ultra (supermuestreo, sombras 4096, AO y rayos), 2 alta (bloom, resolución y sombras completas), 1 media (composer sin bloom), 0 baja (sin sombras ni composer)
   function applyQuality(q) {
-    quality = q; if (q >= 3) pjFull(); fxQuality(q); SNOWC.setQuality(q); SNK.q.value = q >= 3 ? 1 : 0; SNK.r.value = q >= 2 ? 1 : 0;   // destellos y sombras de nubes en la nieve: solo Ultra (en Baja costaban ~8 % de la GPU); el relieve de la nieve sigue igual en Baja
+    quality = q; { const lv = q >= 3 ? 'u' : 'b'; if (lv !== V5LV) { V5LV = lv; if (skierReal) (skierReal.userData.v3 || []).forEach(m => { m.visible = !!m.userData.on && v5vis(m); }); } } if (q >= 3) pjFull(); fxQuality(q); SNOWC.setQuality(q); SNK.q.value = q >= 3 ? 1 : 0; SNK.r.value = q >= 2 ? 1 : 0;   // destellos y sombras de nubes en la nieve: solo Ultra (en Baja costaban ~8 % de la GPU); el relieve de la nieve sigue igual en Baja
     const pr = q === 3 ? Math.min(1.5, Math.max(devicePixelRatio, 1.25)) : (q === 2 || q === 1) ? (typeof DYN !== 'undefined' ? DYN.s : 1) : 0.75;   // Ultra: supermuestreo moderado (2x pesaba mucho en gráficas integradas); Baja: resolución normal   // Ultra: supermuestreo; Baja: dibuja al 75 % de la resolución y el navegador la escala (más fps, imagen algo más blanda)
     if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); compSize(); }
     if (q >= 2 && !composerU && composer) makeUltra();   // Baja también: los rayos de sol solo gastan GPU (no suman llamadas de dibujo)
