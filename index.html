@@ -6204,6 +6204,7 @@
           // perdiendo el equilibrio una pierna se despega; tumbado, las piernas se abren un poco
           foot.y += W.lose * Math.max(0, Math.sin(pt * 13 + (s > 0 ? 0 : 2))) * 0.12;
           foot.x += s * 0.06 * W.down;
+          foot.y += ((S === 'L' ? st.ikL : st.ikR) || 0) * amp * (1 - airS);   // IK por esquí: el pie baja hasta la nieve de su esquí
           if (W.down > 0.01) { const dd = Math.exp(-Math.max(0, pt) * 0.35); foot.y += W.down * (0.1 + 0.09 * Math.max(0, Math.sin(pt * 7.5 + (s > 0 ? 0 : 2.2))) * dd); foot.z += W.down * 0.07 * Math.sin(pt * 6 + s) * dd; }   // en el suelo: rodillas dobladas y piernas que patalean hasta quedarse quietas
           if (st.fallStyle === 'split') foot.x += s * 0.24 * Math.max(W.down, W.lose * 0.7);   // esquís cruzados: piernas abiertas
           // patinar en el llano: cada pierna empuja hacia fuera y atrás por turnos y la otra se recoge (más marcado al subir con esfuerzo)
@@ -13714,6 +13715,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   }
   // topF: altura de la nieve sin pisar; soft: nieve honda; fall: además marca el cuerpo
   const bodyLast = {};
+  const IKS = { on: /[?&]ikski=1/.test(location.search), w: 0.35, L: 0, R: 0, eL: 0, eR: 0 };   // IK por esquí: ver domainStep
   function skiMark(topF, soft, skid, slip, land, fall) {
     if (!SNOWC.on || !skMap) return;
     const D_ = SNOWC.DEPTH, pt = skiPts(); if (!pt) return;
@@ -15052,7 +15054,7 @@ body.photoOn #photoUI{display:block}
     if (!fallRotOn) { flipG.rotation.set(-0.3 * downK - (p.air ? (p.flip || 0) : (p.flipR || 0)), 0, 1.45 * downK - (p.air ? (p.roll || 0) : (p.rollR || 0))); flipG.position.y = 0.85 - 0.5 * downK; }
     const speedK = Math.min(1, p.v / VREF), chat = sf.kind === 'crust' ? Math.min(1, p.v / 14) : 0;
     if (p.grind) squat = Math.max(squat, 0.5);   // sobre el riel: agachado
-    domAnim(dt, { turn, speedK, v: p.v, brake: p.skid > 0.3 || p.wedge > 0.3, fall: downK, hrel: p.skid * 0.9, squat, fallPhase, phase: p.fallT > 0 ? (fallPhase === 'getup' ? 'getup' : 'fall') : 'ski',
+    domAnim(dt, { ikL: IKS.L, ikR: IKS.R, turn, speedK, v: p.v, brake: p.skid > 0.3 || p.wedge > 0.3, fall: downK, hrel: p.skid * 0.9, squat, fallPhase, phase: p.fallT > 0 ? (fallPhase === 'getup' ? 'getup' : 'fall') : 'ski',
       pt: p.fallT > 0 ? fallPt : 2.8 - p.fallT, fallStyle: fallSty === 'split' ? 'split' : p.fallT > 0 ? 'side' : '', bal: p.bal, skiL: DIFF === 'real' ? p.aL : PH.WEDGE_ANG * p.wedge, skiR: DIFF === 'real' ? p.aR : -PH.WEDGE_ANG * p.wedge, lean: p.lean, om, body: DIFF === 'real' ? p.body : 0, dL: DIFF === 'real' ? p.dL : 0, dR: DIFF === 'real' ? p.dR : 0, wedgeK: p.wedge, vy: p.vy, real: DIFF === 'real', tuck: p.air ? 0.4 * p.tuck : p.tuck, slope: along, ramp: p.ramp || 0, pop: p.popT > 0 ? p.popT / 0.3 : 0, landHit: p.landHit || 0, tLand: p.air && !p.grind ? p.tLand : 9, airT: p.air && !p.grind ? p.airT : 0,
       spinV: p.air ? (p.spinV || 0) / 8.4 : 0, flipV: p.air ? (p.flipV || 0) / 7.4 : 0, airErr: p.air ? Math.min(Math.abs(p.spin - Math.round(p.spin / Math.PI) * Math.PI), 2) : 0, skate: p.poling ? 1 + 0.5 * p.effort : 0, effort: p.effort, deep: pw, bump: chat * Math.sin(time * 38) * 0.35, air: p.air && !p.grind ? 1 : 0, grab: p.air ? (p.grab || 0) : 0, grabK: p.grabK || '', pose: p.air ? (p.pose || 0) : 0, poseK: p.poseK || '' });
     p.landHit = 0; domLine(p); trickLive(p);
@@ -15061,6 +15063,15 @@ body.photoOn #photoUI{display:block}
     { const cl = domClear(p.fallT > 0 || p.air ? 0 : (p.sink || 0), Math.min(1, Math.hypot(gx, gz)), clOn); DOM.cl = cl; if (clOn && cl.lift > 0.001) { skier.position.y += cl.lift; skier.updateMatrixWorld(true); } }
     p.landK = Math.max(0, (p.landK || 0) - dt / 0.35);
     skiMark(onKick ? (x, z) => dH(x, z) + 0.12 : dS, SNOWP.ok ? Vh > 0.15 : !onP, Math.max(p.skid || 0, (p.wedge || 0) * 0.5, (p.slide || 0) * 0.8), p.slip || 0, p.landK, p.fallT > 0);
+    // IK por esquí (plan del PDF, paso 10): cada pie busca la nieve bajo SU esquí. Se mide cuánto flota cada esquí (altura de la nieve − altura del centro del esquí)
+    // y el pie baja esa diferencia (con 35 % de peso y suavizado); sin efecto en el aire, en caídas ni subiendo a un andarivel. EXPERIMENTAL, apagado por defecto (en la prueba empeoró la diferencia entre esquís de 0,9 a 3,7 cm): se prende con ?ikski=1
+    { const k_ = 1 - Math.exp(-dt * 25); let tR = 0, tL = 0;
+      if (IKS.on && skMap && skPt && skPt[0] && skPt[1] && !p.air && p.fallT <= 0 && !DOM.ride && !onKick) {
+        const g = (q) => Math.max(-0.12, Math.min(0.12, dS(q.c.x, q.c.z) - q.c.y));
+        const eR = g(skPt[0]), eL = g(skPt[1]), ref = Math.min(eR, eL); IKS.eR = eR; IKS.eL = eL;
+        tR = (eR - ref) * IKS.w; tL = (eL - ref) * IKS.w;   // se sube el pie del esquí que queda más hundido (bajar el otro lo anula el empuje de domClear)
+      }
+      IKS.R += (tR - IKS.R) * k_; IKS.L += (tL - IKS.L) * k_; }
     // ---- nieve levantada y sonido según la superficie
     const surfK = air || p.fallT > 0 ? 0 : MODE === 'real' ? Math.min(1, p.v / 16) * Math.min(1.6, Math.max(smr(0.3, 0.65, Math.abs(om) * p.v / GRAV), Math.max(p.skid, p.slide || 0, p.slip || 0) * 1.1, p.wedge * 0.6)) : Math.min(1, p.v / 16) * (0.5 + Math.abs(om) * 0.55 + Math.max(p.skid, p.slide || 0) * 0.8 + p.wedge * 0.3 + pw * 0.4 + 0.6 * p.slip);   // hiperrealista: nieve levantada solo al frenar, girar fuerte o derrapar
     if (!air && p.v > 3 && p.fallT <= 0) { p.sprayAcc = (p.sprayAcc || 0) + dt * surfK * (sf.kind === 'powder' ? 90 : sf.kind === 'crust' ? 25 : 30); const nn = Math.floor(p.sprayAcc);
@@ -15234,7 +15245,7 @@ body.photoOn #photoUI{display:block}
   else if (DOMAIN) showMenu();                             // el dominio entero: menú y "Empezar"
   else vnOpen();                                           // carrera sin pista elegida: el mapa
 
-  window.__ski = { XPL, domRunFinish, domRepeat, domRetry, setLvl: i => setLvl(i), speedProps, SPD, emitSpray, demH, SKI, CULL, SLIM, FRZ, DYN, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderFull: () => { const ac = activeComp(); if (ac) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; ac.render(); } else renderer.render(scene, camera); }, renderer, scene, world, sun, camera,
+  window.__ski = { IKS, XPL, domRunFinish, domRepeat, domRetry, setLvl: i => setLvl(i), speedProps, SPD, emitSpray, demH, SKI, CULL, SLIM, FRZ, DYN, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderFull: () => { const ac = activeComp(); if (ac) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; ac.render(); } else renderer.render(scene, camera); }, renderer, scene, world, sun, camera,
                    applyMode, get mode() { return MODE; }, setPause };
   // dificultad (jugabilidad): se recuerda la última elegida
   let savedDiff = null;
