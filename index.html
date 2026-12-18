@@ -214,6 +214,11 @@
   /* menú */
   #msg { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 14px;
          background: radial-gradient(ellipse at 50% 40%, rgba(10,30,70,.25), rgba(6,18,44,.68)); backdrop-filter: blur(4px); }
+  /* entrada al juego (2026-12-18): el panel del menú sale por la izquierda y el juego entra por la derecha */
+  #msg.leaving { transform: translateX(-110%); transition: transform 450ms cubic-bezier(.5, 0, .75, 0); pointer-events: none; }
+  canvas.enterR { animation: enterR 700ms cubic-bezier(.2, .8, .2, 1) both; }
+  @keyframes enterR { from { transform: translateX(16%); opacity: 0; } to { transform: none; opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { #msg.leaving { transform: none; opacity: 0; transition: opacity 200ms; } canvas.enterR { animation: enterFade 200ms both; } @keyframes enterFade { from { opacity: 0; } to { opacity: 1; } } }
   #msg .kicker { font: 700 13px/1 var(--ui); letter-spacing: .34em; text-transform: uppercase; color: var(--accent2); }
   #msg h1 { margin: 0; font: italic 800 clamp(56px, 11vw, 120px)/.9 var(--num); letter-spacing: -.01em; text-transform: uppercase;
             text-shadow: 0 6px 30px rgba(0,16,50,.45); }
@@ -7750,7 +7755,7 @@
       if (e.code === 'Escape' || e.code === 'KeyP') setPause(!paused);
       return;
     }
-    if (DOMAIN && state === 'ready' && (e.code === 'Space' || e.code === 'Enter') && $('msg').className !== 'hide') { startDomain(); return; }
+    if (DOMAIN && state === 'ready' && (e.code === 'Space' || e.code === 'Enter') && $('msg').className !== 'hide') { domEnter(); return; }
     if (VN.open) { if (e.code === 'Escape') vnClose(); return; }
     if (state === 'ride') { if (['Space', 'Enter', 'Escape'].includes(e.code)) endRide(); return; }
     if ((e.code === 'Escape' || e.code === 'KeyP') && (state === 'playing' || state === 'count' || (window.__split && window.__split.on && !window.__split.shown))) { setPause(!paused); return; }
@@ -7768,7 +7773,13 @@
   const $ = id => document.getElementById(id);
   $('mNew').onclick = () => { if (DOMAIN) domNewGame(); };
   $('mSplit').onclick = () => { if (ADV.on()) { ADV.pop('2 jugadores · pantalla dividida'); return; } if (DOMAIN) { location.hash = 'vn=' + VN_ID + '&split'; location.reload(); } else if (!$('mBtn').disabled) window.__split.begin(); };
-  $('mBtn').onclick = () => { if (DOMAIN) startDomain(); else if (VN.node === CFG.from) reset(true); else vnOpen(); };
+  let enterBusy = false;
+  function domEnter() {   // Iniciar/Continuar: el panel se va, el juego entra
+    if (enterBusy) return; const m = $('msg'); if (!m || m.classList.contains('hide')) { startDomain(); return; }
+    enterBusy = true; m.classList.add('leaving');
+    setTimeout(() => { try { startDomain(); } finally { m.classList.remove('leaving'); const c = renderer.domElement; c.classList.add('enterR'); setTimeout(() => c.classList.remove('enterR'), 800); enterBusy = false; } }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 200 : 450);
+  }
+  $('mBtn').onclick = () => { if (DOMAIN) domEnter(); else if (VN.node === CFG.from) reset(true); else vnOpen(); };
   document.querySelectorAll('.mode[data-mode]').forEach(el => el.onclick = () => setDiff(el.dataset.mode, true));
   document.querySelectorAll('[data-lvl]').forEach(el => el.onclick = () => setLvl(+el.dataset.lvl, true, true));
   function setDiff(d, ui) {
