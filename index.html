@@ -1750,7 +1750,7 @@
   // Las descargas arrancan YA y en paralelo con todo lo demás; solo se espera a cada grupo justo antes de usarlo:
   // el esquiador y los vehículos antes de construir el esquiador, las estaciones antes de construir el dominio.
   // Si no se pueden pedir (por ejemplo al abrir index.html con doble clic) el juego usa las formas de siempre.
-  const NEW = {}, NEWP = {};
+  const NEW = {}, NEWP = {}; let NEWLOAD = null;
   const NEW_CRIT = ['car_gondola_roja', 'car_silla', 'car_arrastre'];
   const ST_NEW = (() => { try { return localStorage.getItem('skiSt') !== 'old'; } catch (e) { return true; } })();   // estaciones propias (Nuevas) o modelos GLB (Clásicas); se aplica al recargar
   const NEW_SKIER = [];   // esquiador hecho en Blender (Draco): hoy solo el v3 (más abajo)
@@ -1763,13 +1763,13 @@
   NEW_LIFT.push('lift_v2_torres');   // torres de andarivel hechas en Blender (módulos con LOD); si no carga se usan las torres de siempre
   const NEW_EST = ['lift_v2_est'];   // módulos de estación hechos en Blender (rueda, andén, columna, caseta, barandas, postes, pórtico, nieve); solo con las estaciones Nuevas. Si no cargan, stNew usa sus formas de siempre
   const PJ2 = new URLSearchParams(location.search).get('pj') !== '0';   // Tomás niño y Zorro v2 (?pj=0 vuelve a los de antes)
-  const NEW_PJ = PJ2 ? ['tomas_v2', 'zorro_v2'] : [];
+  const NEW_PJ = PJ2 ? ['tomas_v3l', 'zorro_v3l', 'tomas_v2', 'zorro_v2'] : [];   // v3 liviana (~9 mil triángulos, Baja/Media) + v2 de respaldo. La v3 completa (~100 mil triángulos, Ultra) se baja aparte, solo en Ultra: pjFull()
   const NEW_ENV = ['env_v2'];   // rocas, pinos y cornisas de nieve hechos en Blender (Draco, con LOD cercano); si no carga se queda lo de siempre
   const NEW_ST = ['st_gondola_base', 'st_gondola_llegada', 'st_desemb_base', 'st_desemb_llegada', 'st_silla_fija_base', 'st_silla_fija_llegada', 'st_arrastre_base', 'st_arrastre_llegada'];
   if (THREE.GLTFLoader && /^https?:/.test(location.protocol)) {
     const ld = new THREE.GLTFLoader(), all = NEW_CRIT.concat(NEW_SKIER, NEW_LIFT, NEW_PJ, NEW_ENV, ST_NEW ? NEW_EST : NEW_ST);
     if (THREE.DRACOLoader) { const dr = new THREE.DRACOLoader(); dr.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/draco/gltf/'); ld.setDRACOLoader(dr); }
-    for (const n of all) NEWP[n] = (async () => {
+    const loadNew = n => NEWP[n] = (async () => {
       const ac = new AbortController(); let idle = 0, tot = 0;
       // se cancela tras 25 s SIN recibir datos (o 120 s en total). Se cuentan latidos, no reloj: mientras se genera el terreno la página está ocupada y ese rato no cuenta
       const to = setInterval(() => { if (++idle > 25 || ++tot > 120) ac.abort(); }, 1000);
@@ -1785,7 +1785,12 @@
       } catch (e) { console.warn('modelo 3D no cargado, se usa la forma de reserva:', n, e && e.message); }
       finally { clearInterval(to); }
     })();
+    for (const n of all) loadNew(n);
+    NEWLOAD = loadNew;
   }
+  // Tomás y Zorro completos (v3, Ultra): se descargan solo cuando la calidad llega a Ultra (o si ya estaba guardada)
+  function pjFull() { if (!PJ2 || !NEWLOAD) return; for (const n of ['tomas_v3', 'zorro_v3']) if (!NEWP[n]) NEWLOAD(n); }
+  try { if (localStorage.getItem('skiQ') === '3') setTimeout(pjFull, 0); } catch (e) {}
   const newWait = names => Promise.all(names.map(n => NEWP[n]));
   // texturas de nieve horneadas en Blender (polvo, pana, sastrugi, hielo y mapa de variación; 1024 px, JPEG) en models/snow_v2.wasm: 4 bytes con el largo del índice JSON, el índice y los archivos. Si no cargan quedan las de canvas de siempre
   const SNOWTX = {};
@@ -8624,7 +8629,7 @@
   const SH0 = sun.shadow.mapSize.x;
   // aplica un nivel de calidad: 3 ultra (supermuestreo, sombras 4096, AO y rayos), 2 alta (bloom, resolución y sombras completas), 1 media (composer sin bloom), 0 baja (sin sombras ni composer)
   function applyQuality(q) {
-    quality = q; fxQuality(q); SNOWC.setQuality(q); SNK.q.value = q >= 3 ? 1 : 0; SNK.r.value = q >= 2 ? 1 : 0;   // destellos y sombras de nubes en la nieve: solo Ultra (en Baja costaban ~8 % de la GPU); el relieve de la nieve sigue igual en Baja
+    quality = q; if (q >= 3) pjFull(); fxQuality(q); SNOWC.setQuality(q); SNK.q.value = q >= 3 ? 1 : 0; SNK.r.value = q >= 2 ? 1 : 0;   // destellos y sombras de nubes en la nieve: solo Ultra (en Baja costaban ~8 % de la GPU); el relieve de la nieve sigue igual en Baja
     const pr = q === 3 ? Math.min(1.5, Math.max(devicePixelRatio, 1.25)) : (q === 2 || q === 1) ? (typeof DYN !== 'undefined' ? DYN.s : 1) : 0.75;   // Ultra: supermuestreo moderado (2x pesaba mucho en gráficas integradas); Baja: resolución normal   // Ultra: supermuestreo; Baja: dibuja al 75 % de la resolución y el navegador la escala (más fps, imagen algo más blanda)
     if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); compSize(); }
     if (q >= 2 && !composerU && composer) makeUltra();   // Baja también: los rayos de sol solo gastan GPU (no suman llamadas de dibujo)
@@ -12114,7 +12119,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     }
     function mkTomas(C, lite) {
       C = C || {};
-      { const src = PJ2 && (C.ears ? NEW.zorro_v2 : !C.j ? NEW.tomas_v2 : null); if (src) return mkPJ(src, !!C.ears, lite); }
+      { const z = !!C.ears, ok = z || !C.j, hi = quality >= 3, src = PJ2 && ok && ((hi && NEW[z ? 'zorro_v3' : 'tomas_v3']) || NEW[z ? 'zorro_v3l' : 'tomas_v3l'] || NEW[z ? 'zorro_v2' : 'tomas_v2']); if (src) return mkPJ(src, z, lite); }
       const g = new THREE.Group(), lin = typeof renderer !== 'undefined' && renderer.outputEncoding === THREE.sRGBEncoding;
       const MAT = new THREE.MeshLambertMaterial({ vertexColors: true });
       const SPH = new THREE.SphereGeometry(1, lite ? 12 : 22, lite ? 9 : 16), BOX = new THREE.BoxGeometry(1, 1, 1), CY = (a, b) => new THREE.CylinderGeometry(a, b, 1, lite ? 10 : 18, 1);   // en las escenas (no lite) más segmentos: se ve más redondo
@@ -12374,7 +12379,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         W.scale.setScalar(sc_); W.lookAt(camera.position);
       }
       // cámara
-      S.hk = PJ2 && NEW.tomas_v2 && sh.tom && !sh.riv ? 0.8 : 1;   // Tomás niño (más bajo): la cámara baja con él
+      S.hk = PJ2 && (NEW.tomas_v3l || NEW.tomas_v2) && sh.tom && !sh.riv ? 0.8 : 1;   // Tomás niño (más bajo): la cámara baja con él
       { const ca = sh.cam, la = sh.look, e = sh.lin ? u : ease(u);
         pt(ca[0], cA); pt(ca[1] || ca[0], cB); pt(la[0], lA); pt(la[1] || la[0], lB);
         camera.position.lerpVectors(cA, cB, e); lk.lerpVectors(lA, lB, e);
