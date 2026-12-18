@@ -1,0 +1,151 @@
+"""Esquiador v6 'Clásico' (hoja ref_clasico_v6b): rehace la forma y el diseño sobre el v3a antes del pipeline de bake de esquiador5.
+Cambios: antiparras subidas sobre el casco, casco azul mate, capucha tras la cabeza, chaqueta naranja pareja (hombros iguales),
+franja blanca en el pecho, franja celeste en el pantalón, guantes rojos, botas blanco/negro.
+Uso: blender -b --factory-startup -P clasico_v6.py -- <skier_v3a.glb> <salida.glb> [paso1|render <carpeta>]
+"""
+import math, os, sys
+import bmesh, bpy
+import numpy as np
+from mathutils import Vector, Matrix
+
+A = sys.argv[sys.argv.index('--') + 1:]
+SRC, OUT = os.path.abspath(A[0]), os.path.abspath(A[1])
+MODO = A[2] if len(A) > 2 else 'build'
+GOG_DZ = float(os.environ.get('GOG_DZ', 0.075)); GOG_DY = float(os.environ.get('GOG_DY', -0.01)); GOG_ROT = float(os.environ.get('GOG_ROT', 28))
+
+def srgb(h):
+    c = [((h >> s) & 255) / 255 for s in (16, 8, 0)]
+    return tuple((x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4) for x in c) + (1.0,)
+
+COL = dict(Shirt=srgb(0xff5a14), JacketSeam=srgb(0xff5a14), Collar=srgb(0xff5a14), Helmet=srgb(0x1f4fb5), HelmetRidge=srgb(0x163a8a),
+           Vent=srgb(0x0e2656), GoggleFrame=srgb(0x1a1a1c), Gloves=srgb(0xc4161c), GloveSeam=srgb(0x161616), Pants=srgb(0x0e1a3a),
+           PantSeam=srgb(0x4aa8e8), PantCuff=srgb(0x0a1226), Zipper=srgb(0xf4f4f2), Strap=srgb(0x141414), Boots=srgb(0xe9ecef),
+           BootSole=srgb(0x101012), BootStrap=srgb(0x141416), Metal=srgb(0x8a929c), Skin=srgb(0xe6b49a))
+
+def cargar():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=SRC)
+    for o in list(bpy.data.objects):
+        if o.name == 'Icosphere': bpy.data.objects.remove(o, do_unlink=True)
+    return {o.name[3:]: o for o in bpy.data.objects if o.type == 'MESH'}
+
+def co(me):
+    a = np.empty(len(me.vertices) * 3, dtype=np.float32); me.vertices.foreach_get('co', a); return a.reshape(-1, 3).astype(np.float64)
+def setco(me, a):
+    me.vertices.foreach_set('co', a.astype(np.float32).ravel()); me.update()
+
+def mover_antiparras(M):
+    piv = np.array([0, 0.14, 1.37]); r = math.radians(GOG_ROT)
+    R = np.array([[1, 0, 0], [0, math.cos(r), -math.sin(r)], [0, math.sin(r), math.cos(r)]])
+    for nm in ('GoggleFrame', 'GoggleLens'):
+        me = M[nm].data; p = co(me); p = (p - piv) @ R.T + piv + np.array([0, GOG_DY, GOG_DZ]); setco(me, p)
+    # correa de las antiparras (vive dentro de Strap: vértices altos, de la cabeza)
+    for nm2 in ('Metal',):
+        me = M[nm2].data; p = co(me); m = (p[:, 2] > 1.28) & (np.abs(p[:, 0]) < 0.14) & (p[:, 1] > -0.05)
+        p[m] = (p[m] - piv) @ R.T + piv + np.array([0, GOG_DY, GOG_DZ]); setco(me, p)
+    me = M['Strap'].data; p = co(me); m = p[:, 2] > 1.27
+    q = (p[m] - piv) @ R.T + piv + np.array([0, GOG_DY, GOG_DZ]); p[m] = q; setco(me, p)
+
+def pesos(o, nombres_w):
+    for n in nombres_w:
+        if n not in o.vertex_groups: o.vertex_groups.new(name=n)
+
+def quitar_aro(M):
+    me = M['Vent'].data; bm = bmesh.new(); bm.from_mesh(me)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().z < 1.415 and f.calc_center_median().y > 0.1], context='FACES')
+    bm.to_mesh(me); bm.free()
+
+
+def capucha(M):
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=36, v_segments=22, radius=1.0)
+    for v in bm.verts:
+        x, y, z = v.co
+        v.co = Vector((x * 0.15, y * 0.05 - 0.02, z * 0.075 + 1.2))
+        if v.co.y > 0.04: v.co.y = 0.04 + (v.co.y - 0.04) * 0.2   # la parte de delante queda pegada al cuello
+    me = bpy.data.meshes.new('hood'); bm.to_mesh(me); bm.free()
+    o = bpy.data.objects.new('hood', me); bpy.context.collection.objects.link(o)
+    o.vertex_groups.new(name='Head'); o.vertex_groups.new(name='Chest')
+    for v in me.vertices:
+        w = min(1, max(0, (1.27 - v.co.z) / 0.12 + 0.5)); o.vertex_groups['Head'].add([v.index], 1 - w * 0.5, 'REPLACE'); o.vertex_groups['Chest'].add([v.index], w * 0.5, 'REPLACE')
+    for p in me.polygons: p.use_smooth = True
+    return o
+
+def banda(M, z0, z1, ymin, xmax, nombre):
+    src = M['Shirt']; me = src.data.copy(); o = bpy.data.objects.new(nombre, me); bpy.context.collection.objects.link(o)
+    for g in src.vertex_groups: o.vertex_groups.new(name=g.name)
+    # copiar pesos
+    sg = {g.index: g.name for g in src.vertex_groups}
+    for v_src, v_dst in zip(src.data.vertices, me.vertices):
+        for ge in v_src.groups: o.vertex_groups[sg[ge.group]].add([v_dst.index], ge.weight, 'REPLACE')
+    bm = bmesh.new(); bm.from_mesh(me)
+    quitar = [f for f in bm.faces if not (z0 <= f.calc_center_median().z <= z1 and f.calc_center_median().y > ymin and abs(f.calc_center_median().x) < xmax)]
+    bmesh.ops.delete(bm, geom=quitar, context='FACES')
+    for v in bm.verts: v.co += v.normal * 0.0035
+    bm.to_mesh(me); bm.free()
+    return o
+
+def unir(dest, extras):
+    for e in extras: e.select_set(True)
+    for s in bpy.context.selected_objects: s.select_set(False)
+    for e in extras: e.select_set(True)
+    dest.select_set(True); bpy.context.view_layer.objects.active = dest
+    bpy.ops.object.join()
+    me = dest.data
+    for p in me.polygons: p.material_index = 0
+    while len(me.materials) > 1: me.materials.pop(index=len(me.materials) - 1)
+
+def colorear(M):
+    for nm, c in COL.items():
+        o = M.get(nm)
+        if not o: continue
+        mt = o.data.materials[0]
+        bs = next(n for n in mt.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+        for l in list(bs.inputs['Base Color'].links): mt.node_tree.links.remove(l)
+        bs.inputs['Base Color'].default_value = c
+        mt.diffuse_color = c
+
+def construir():
+    M = cargar()
+    mover_antiparras(M); quitar_aro(M)
+    h = capucha(M)
+    fr = banda(M, 1.03, 1.047, 0.04, 0.2, 'franja')
+    pe = banda(M, 0.79, 0.84, -9, 9, 'tmp_no')   # no se usa
+    bpy.data.objects.remove(pe, do_unlink=True)
+    bpy.context.view_layer.objects.active = M['Collar']
+    unir(M['Collar'], [h]); unir(M['Zipper'], [fr])
+    colorear(M)
+    # reescribir: juntar quedó con el material del destino
+    for o in bpy.data.objects:
+        if o.type == 'MESH' and len(o.data.color_attributes) and 'Color' in o.data.color_attributes:
+            pass
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in bpy.data.objects:
+        if o.type in ('MESH', 'ARMATURE'): o.select_set(True)
+    bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', use_selection=True, export_skins=True, export_animations=False, export_yup=True, export_vertex_color='ACTIVE')
+    print('EXPORTADO', OUT, os.path.getsize(OUT))
+
+def render(carpeta):
+    import json, struct
+    b = open(SRC, 'rb').read(); n = struct.unpack('<I', b[12:16])[0]; j = json.loads(b[20:20 + n])
+    FAC = {mm['name']: tuple(mm['pbrMetallicRoughness'].get('baseColorFactor', [.5, .5, .5, 1])) for mm in j['materials']}
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=SRC)
+    sc = bpy.context.scene; sc.render.engine = 'BLENDER_WORKBENCH'
+    sh = sc.display.shading; sh.light = 'STUDIO'; sh.color_type = 'MATERIAL'; sh.show_cavity = False
+    for o in bpy.data.objects:
+        if o.type == 'MESH' and o.data.materials and o.data.materials[0]:
+            m = o.data.materials[0]; m.diffuse_color = FAC.get(m.name.split('.')[0], (0.5, 0.5, 0.5, 1))
+            if o.name == 'Icosphere': o.hide_render = True
+    sc.render.resolution_x, sc.render.resolution_y = 600, 900; sc.render.film_transparent = False
+    sc.world = bpy.data.worlds.new('w'); sc.world.color = (0.75, 0.82, 0.9)
+    cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); bpy.context.collection.objects.link(cam); sc.camera = cam
+    cam.data.type = 'ORTHO'; cam.data.ortho_scale = 1.95
+    c = Vector((0, 0.1, 0.8)); d = 6
+    for nm, ang in (('frente', 0), ('lado', 90), ('atras', 180)):
+        a = math.radians(ang); cam.location = c + Vector((math.sin(a) * d, math.cos(a) * d, 0)); 
+        cam.rotation_euler = (math.pi / 2, 0, math.radians(180) + a) if False else (Vector(c - cam.location)).to_track_quat('-Z', 'Y').to_euler()
+        sc.render.filepath = os.path.join(carpeta, f'r_{nm}.png'); bpy.ops.render.render(write_still=True)
+
+if MODO == 'render': render(A[3])
+else: construir()
