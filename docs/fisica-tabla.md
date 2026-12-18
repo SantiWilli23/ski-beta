@@ -94,3 +94,5 @@ No se puede probar sin sentirlo: la sensación de velocidad en pantalla, el tact
 - 2026-12-13: en el aire W/S = mortal (adelante/atrás) con o sin flechas, A/D = giro; flechas con WASD = poses; flechas solas siguen igual. Agarres: Q (nose), Mayús+W/S/Q; antes W/S solo eran mortal si pulsabas también una flecha, por eso «no salía» el backflip.
 
 **Freno S (2026-12-18):** STOP_B 6→3,5 y rampa STOP_RAMP 1,2 s (antes 0,5); en carrera 6,5→4. Pista intermedia 0,10: de 72 a 18 km/h pasa de 2,5 s a 4,3 s; con pendiente 0,25 sigue deslizando (como debe).
+
+**Aire y postura (2026-12-18, plan del PDF paso 10):** SPD 1,17→1,05, DRAG_TUCK 0,0008→0,0005, DRAG_UP 0,0014→0,0011 (intermedia agachado: tope 89→99 km/h, pero a los 4 s va a 39 en vez de 47), AIR_SLOW 0,55→0,85, GDOWN 1,3→1,15 (banco de saltos t5: mismas 3 caídas antes y después). Cadera: flex 0,16, tuck 0,22, vel 0,08, aL 0,14; inclinación 0,9·atan tope ±1,0; pie interior +6 cm.
