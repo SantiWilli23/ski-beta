@@ -1476,7 +1476,7 @@
 <!-- bloques compartidos: se mueven a la pestaña que esté abierta (menú, pausa o taller); así cada control existe una sola vez -->
 <div id="blocks" hidden>
   <div id="blk-gfx">
-    <div class="cfgRow"><span class="cfgLbl">Calidad</span><div class="seg" id="pQual" role="radiogroup" aria-label="Calidad"><button data-q="3" role="radio" title="Máximos gráficos: más resolución, sombras 4096, oclusión ambiental, rayos de sol y relieve de la nieve">Ultra</button><button data-q="2" role="radio" title="Gráficos completos (bloom, sombras, contorno, y rayos de sol) a resolución normal y con sombras más chicas: más fluido">Baja</button></div></div>
+    <div class="cfgRow"><span class="cfgLbl">Calidad</span><div class="seg" id="pQual" role="radiogroup" aria-label="Calidad"><button data-q="auto" role="radio" title="Elige sola según tu equipo y sube o baja la calidad para mantener la fluidez">Auto</button><button data-q="3" role="radio" title="Máximos gráficos: más resolución, sombras 4096, oclusión ambiental, rayos de sol y relieve de la nieve">Ultra</button><button data-q="2" role="radio" title="Gráficos completos (bloom, sombras, contorno, y rayos de sol) a resolución normal y con sombras más chicas: más fluido">Baja</button></div></div>
     <div class="cfgRow"><span class="cfgLbl">Hora del día</span><div class="seg" id="pTod" role="radiogroup" aria-label="Hora del día"><button data-tod="mediodia" role="radio">Mediodía</button><button data-tod="manana" role="radio">Mañana</button><button data-tod="dorada" role="radio">Dorada</button><button data-tod="ocaso" role="radio">Ocaso</button></div></div>
     <div class="cfgRow"><span class="cfgLbl">Clima</span><div class="seg" id="pWx" role="radiogroup" aria-label="Clima"><button data-wx="normal" role="radio">Normal</button><button data-wx="despejado" role="radio">Despejado</button><button data-wx="niebla" role="radio">Niebla</button><button data-wx="nevada" role="radio" title="Más copos: Ultra los usa todos, Baja la mitad">Nevada</button><button data-wx="ventisca" role="radio" title="Nevada con viento fuerte y niebla">Ventisca</button></div></div>
     <div class="cfgRow"><span class="cfgLbl">Ayuda en Experta</span><div class="seg" id="pAsst" role="radiogroup" aria-label="Ayuda en Experta"><button data-as="1" role="radio" title="El cuerpo se inclina solo hacia la curva y los esquís se desvían la mitad">Asistida</button><button data-as="0" role="radio" title="Q/E y desvío completos">Sin ayuda</button></div></div>
@@ -8639,7 +8639,7 @@
   // aplica un nivel de calidad: 3 ultra (supermuestreo, sombras 4096, AO y rayos), 2 alta (bloom, resolución y sombras completas), 1 media (composer sin bloom), 0 baja (sin sombras ni composer)
   function applyQuality(q) {
     quality = q; fxQuality(q); SNOWC.setQuality(q); SNK.q.value = q >= 3 ? 1 : 0; SNK.r.value = q >= 2 ? 1 : 0;   // destellos y sombras de nubes en la nieve: solo Ultra (en Baja costaban ~8 % de la GPU); el relieve de la nieve sigue igual en Baja
-    const pr = q === 3 ? Math.min(1.5, Math.max(devicePixelRatio, 1.25)) : q === 2 ? (typeof DYN !== 'undefined' ? DYN.s : 1) : q === 1 ? 1 : 0.75;   // Ultra: supermuestreo moderado (2x pesaba mucho en gráficas integradas); Baja: resolución normal   // Ultra: supermuestreo; Baja: dibuja al 75 % de la resolución y el navegador la escala (más fps, imagen algo más blanda)
+    const pr = q === 3 ? Math.min(1.5, Math.max(devicePixelRatio, 1.25)) : (q === 2 || q === 1) ? (typeof DYN !== 'undefined' ? DYN.s : 1) : 0.75;   // Ultra: supermuestreo moderado (2x pesaba mucho en gráficas integradas); Baja: resolución normal   // Ultra: supermuestreo; Baja: dibuja al 75 % de la resolución y el navegador la escala (más fps, imagen algo más blanda)
     if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); compSize(); }
     if (q >= 2 && !composerU && composer) makeUltra();   // Baja también: los rayos de sol solo gastan GPU (no suman llamadas de dibujo)
     else if (q < 2 && composerU) { composerU.renderTarget1.dispose(); composerU.renderTarget2.dispose(); }   // libera la memoria de Ultra
@@ -8656,25 +8656,47 @@
   }
   // Baja: sin contorno negro (estilizado). El contorno redibuja todo el esquiador y el entorno con contorno (~240 mil triángulos más por fotograma)
   function syncOutlines() { const on = quality >= 1; scene.traverse(o => { if (o.material && !Array.isArray(o.material) && o.material.name === 'Outline') o.material.visible = on; }); }
+  // ---- calidad automática (paso 1 del plan): nivel de partida según la gráfica y ventanas de 1 s ----
+  // niveles internos: 0 Mínima (75 % de resolución, sin sombras), 1 Media, 2 Alta ("Baja" del menú, con DYN), 3 Ultra
+  const AQ = { gpu: '', start: 1, hist: [], good: 0, need: 10, dropAt: -1e9, upAt: -1e9, swings: 0, lock: false, t: 0, acc: 0, n: 0, log: [] };
+  function gpuStartLevel() {
+    let r = '';
+    try { const g = renderer.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'); r = String(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER)); } catch (e) {}
+    AQ.gpu = r;
+    if (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)) return 0;                     // celular
+    if (/Apple/i.test(r) || /Iris|Arc|Radeon.*Graphics|Radeon\(TM\)|Vega/i.test(r) && !/RX|Pro W/i.test(r)) return 2;   // Iris, Apple, Radeon integrada
+    if (/Intel|UHD|HD Graphics|Mali|Adreno|PowerVR|SwiftShader|llvmpipe/i.test(r)) return 1;    // Intel UHD y similares
+    return 2;                                                                                  // gráfica dedicada: parte en Alta y puede subir a Ultra
+  }
+  function autoMax() { return /NVIDIA|GeForce|Radeon RX|Radeon Pro|Quadro|Arc A/i.test(AQ.gpu) ? 3 : 2; }
   function setQualityMode(m, save) {
-    m = m === '3' ? '3' : '2';   // solo hay Baja ('2') y Ultra ('3'): Auto, Media y la Baja vieja pasan a Baja
-    qMode = m; slowAcc = slowN = 0;
+    m = m === '3' ? '3' : m === '2' ? '2' : 'auto';   // Auto (por defecto), Baja ('2' = Alta interna con resolución dinámica) y Ultra ('3')
+    qMode = m; slowAcc = slowN = 0; AQ.hist.length = 0; AQ.good = 0; AQ.acc = AQ.n = 0;
     if (save !== false) { try { localStorage.setItem('skiQ', m); } catch (e) {} }
-    applyQuality(+m);
+    if (m === 'auto') { if (!AQ.gpu) AQ.start = gpuStartLevel(); AQ.swings = 0; AQ.lock = false; AQ.need = 10; applyQuality(AQ.start); }
+    else applyQuality(+m);
     document.querySelectorAll('#pQual button').forEach(b => b.classList.toggle('on', b.dataset.q === m));
   }
-  let okRun = 0, upNeed = 4, upAt = -1e9;
+  function aqMove(to, why) {
+    if (to === quality) return;
+    AQ.log.push({ t: Math.round(performance.now()), from: quality, to, why }); if (AQ.log.length > 30) AQ.log.shift();
+    DYN.s = 1; applyQuality(to); AQ.hist.length = 0; AQ.good = 0;
+  }
   function adapt(frameMs) {
-    if (qMode !== 'auto') return;
-    slowAcc += frameMs; slowN++;
-    if (slowN < 90) return;
-    const avg = slowAcc / slowN; slowAcc = slowN = 0;
-    if ((avg > 40 && quality > 0) || (avg > 22 && quality > 1)) {   // bajo ~45 fps deja Alta/Ultra; bajo 25 fps baja hasta Baja (un celular a 30 Hz no cae a Baja sin necesidad).
-      // Si acaba de subir y no aguantó, la próxima subida exige más ventanas buenas (sin oscilar)
-      if (performance.now() - upAt < 30000) upNeed = Math.min(64, upNeed * 2);
-      applyQuality(Math.min(quality, 2) - 1); okRun = 0;
-    } else if (avg < 18 && quality < 2) { if (++okRun >= upNeed) { applyQuality(quality + 1); upAt = performance.now(); okRun = 0; } }   // sube (nunca a Ultra) tras varias ventanas seguidas holgadas
-    else okRun = 0;
+    if (qMode !== 'auto' || AQ.lock) return;
+    AQ.acc += frameMs; AQ.n++; const now = performance.now();
+    if (now - AQ.t < 1000 || AQ.n < 3) return;
+    const avg = AQ.acc / AQ.n; AQ.acc = AQ.n = 0; AQ.t = now;
+    AQ.hist.push(avg); if (AQ.hist.length > 3) AQ.hist.shift();
+    const sp = DOM.on ? DOM.p : P, busy = !!sp && (sp.air || (sp.v || 0) > 11.1);   // no cambia en el aire ni sobre 40 km/h
+    const slow3 = AQ.hist.length >= 3 && AQ.hist.filter(v => v > 20).length >= 2;
+    if ((avg > 40 || slow3) && quality > 0) {
+      if (busy && avg <= 70) return;
+      if (now - AQ.upAt < 30000 && AQ.upAt > 0) { AQ.need = Math.min(80, AQ.need * 2); if (++AQ.swings >= 3) { AQ.lock = true; } }
+      AQ.dropAt = now; aqMove(quality - 1, avg > 40 ? 'fps<25' : '2 de 3 >20ms'); return;
+    }
+    if (avg < 14 && quality < autoMax()) { if (++AQ.good >= AQ.need && !busy) { AQ.upAt = now; aqMove(quality + 1, 'holgado ' + AQ.need + ' s'); } }
+    else AQ.good = 0;
   }
   // al volver a la pestaña no hay un fotograma enorme que baje la calidad
   document.addEventListener('visibilitychange', () => { last = performance.now(); slowAcc = slowN = 0; sndSync(); });
@@ -8981,9 +9003,9 @@
   // Ultra no se toca. Sin temporizador usa el tiempo entre cuadros.
   var DYN = { s: 1, ext: null, gl: null, q: [], cur: null, gpu: 0, fr: 0, t: 0, n: 0 };
   try { DYN.gl = renderer.getContext(); DYN.ext = DYN.gl.getExtension('EXT_disjoint_timer_query_webgl2'); } catch (e) {}
-  function dynBegin() { if (quality !== 2 || !DYN.ext || DYN.cur || DYN.q.length > 6) return; const g = DYN.gl, q = g.createQuery(); g.beginQuery(DYN.ext.TIME_ELAPSED_EXT, q); DYN.cur = q; }
+  function dynBegin() { if (quality < 1 || quality > 2 || !DYN.ext || DYN.cur || DYN.q.length > 6) return; const g = DYN.gl, q = g.createQuery(); g.beginQuery(DYN.ext.TIME_ELAPSED_EXT, q); DYN.cur = q; }
   function dynEnd(now, ms) {
-    if (quality !== 2) { DYN.q.length = 0; DYN.cur = null; if (DYN.s !== 1) { DYN.s = 1; } return; }
+    if (quality < 1 || quality > 2) { DYN.q.length = 0; DYN.cur = null; if (DYN.s !== 1) { DYN.s = 1; } return; }
     const g = DYN.gl;
     if (DYN.cur) { g.endQuery(DYN.ext.TIME_ELAPSED_EXT); DYN.q.push(DYN.cur); DYN.cur = null; }
     while (DYN.q.length && g.getQueryParameter(DYN.q[0], g.QUERY_RESULT_AVAILABLE)) { const q = DYN.q.shift(); const v = g.getQueryParameter(q, g.QUERY_RESULT) / 1e6; g.deleteQuery(q);
@@ -9544,10 +9566,10 @@
     requestAnimationFrame(loop);
     if (ctxLost) return;
     try {
-      const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now; perfFrame(ms); slimTick();
+      const ms = now - last, dt = Math.min(0.2, ms / 1000); last = now; perfFrame(ms); slimTick();
       if (window.__split && window.__split.on) { window.__split.frame(dt); errN = 0; if (++okN > 90) { okN = 90; hideCrash(); } return; }   // pantalla dividida: dos mundos de cámara, un solo bucle
       if (quality === 0 && ++outlN >= 120) { outlN = 0; syncOutlines(); }   // contornos creados después (cambio de traje o de estilo) también se apagan en Baja
-      if (!paused && !window.__skiFreeze) { if (ms <= 250 && !document.hidden) adapt(ms); if (RP.on) RP.tick(dt); else { if (DOM.on) { if (CUT.on) CUT.tick(dt); else domainStep(dt); } else if (state === 'ride') rideStep(dt); else step(dt); RP.rec(dt); } }   // __skiFreeze: congela la imagen para pruebas desde la consola
+      if (!paused && !window.__skiFreeze) { if (ms <= 250 && !document.hidden) adapt(ms); if (RP.on) RP.tick(dt); else { const nSub = Math.max(1, Math.ceil(dt / 0.05)), dts = dt / nSub; if (DOM.on) { if (CUT.on) CUT.tick(dt); else for (let i = 0; i < nSub; i++) domainStep(dts); } else if (state === 'ride') rideStep(dt); else for (let i = 0; i < nSub; i++) step(dts); RP.rec(dt); } }   // pasos de física de <=50 ms: bajo 20 fps ya no hay cámara lenta   // __skiFreeze: congela la imagen para pruebas desde la consola
       { const sp = DOM.on ? DOM.p : P; if (SNOWC.on && sp && Number.isFinite(sp.x) && Number.isFinite(sp.z)) { const rd = DOM.on && DOM.ride, nm = DOM.on ? 'dom' : 'race', x = rd ? skier.position.x : sp.x, z = rd ? skier.position.z : sp.z; SNOWC.update(nm, x, z); SNOWP.update(nm, x, z, rd ? -skier.rotation.y : sp.h || 0); } }   // mapa de compresión: solo se redibuja con trazos nuevos o desplazamiento
       if (!paused) speedProps(dt);
       pasoApply(); twTick(); freezeTick(now);
@@ -15264,13 +15286,13 @@ body.photoOn #photoUI{display:block}
   // defineProperties (no Object.assign): así los getters siguen vivos y devuelven el valor actual
   Object.defineProperties(window.__ski, Object.getOwnPropertyDescriptors({ setDiff, SK, FALL, RUN, GATES, hit, obstacles, cam, gY, cx, lineX, hw, slopeAt, bank,
     camBlocked, TREE_DIM, COLL, CAMC, DOM, dailyPick, dailyDone, dailyHtml, dailyGo, dayStr, runKey, bigToggle, bigDraw, navSetDest, navPlan, navArrows, drawMini, navDestXZ, NAV, PIST, domClear, get clOn() { return clOn; }, set clOn(v) { clOn = v; }, skier, flipG, startDomain, domainStep, domBoard, dH, rideStep, startRide, get ride() { return RIDE; }, bg: { mountains, mountainsReal, clouds, cloudsReal, sky, get skyReal() { return skyReal; } },
-    get quality() { return quality; }, get gfx() { return { composer, bloom, grade, syncOut, composerU, ultraPass }; }, get qMode() { return qMode; }, setQuality: setQualityMode, domRespawn, SND, sndSync, get errN() { return errN; }, get slowN() { return slowN; },
+    get quality() { return quality; }, get gfx() { return { composer, bloom, grade, syncOut, composerU, ultraPass }; }, get qMode() { return qMode; }, AQ, setQuality: setQualityMode, domRespawn, SND, sndSync, get errN() { return errN; }, get slowN() { return slowN; },
     get diff() { return DIFF; }, get balance() { return balance; }, set balance(b) { balance = b; }, get dangerT() { return dangerT; },
     get touched() { return touched; }, set touched(b) { touched = b; }, get t() { return t; },
     get falls() { return falls; }, get crashes() { return crashes; }, get score() { return score; } }));
   window.__ski.snowc = SNOWC; window.__ski.snowp = { V: (x, z) => dV(x, z), S: (x, z) => dS(x, z), sdf: (x, z) => dSdf(x, z), P: SNOWP, pts: () => skiPts(), get on() { return SNOWP.on; }, set on(v) { SNOWP.on = v; }, update() { SNOWP.update('dom', DOM.p.x, DOM.p.z, DOM.p.h); } };
   Object.defineProperties(window.__ski, { PH: { get: () => PH }, XP: { get: () => XP }, xpStep: { get: () => xpStep }, xpH: { get: () => xpH }, xpFell: { get: () => xpFell, set: v => { xpFell = v; } } });
-  { let qs = 'auto'; try { qs = localStorage.getItem('skiQ') || 'auto'; } catch (e) {} setQualityMode(qs, false); }
+  { let qs = 'auto'; try { if (localStorage.getItem('skiQv') !== '2') { localStorage.removeItem('skiQ'); localStorage.setItem('skiQv', '2'); } qs = localStorage.getItem('skiQ') || 'auto'; } catch (e) {} setQualityMode(qs, false); }   // skiQv: borra el Ultra viejo que quedaba guardado
   // ---------- accesibilidad: tamaño de texto, contraste, daltonismo, movimiento, teclas remapeadas, botones táctiles grandes ----------
   const A11Y = (() => {
     const KEY = 'skiA11y', st = { tx: 0, hc: 0, cb: 'off', tb: 0, keys: {} };
