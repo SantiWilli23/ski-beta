@@ -17,7 +17,7 @@ def srgb(h):
     c = [((h >> s) & 255) / 255 for s in (16, 8, 0)]
     return tuple((x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4) for x in c) + (1.0,)
 
-COL = dict(Shirt=srgb(0xff5a14), JacketSeam=srgb(0xff5a14), Collar=srgb(0xff5a14), Helmet=srgb(0x1f4fb5), HelmetRidge=srgb(0x163a8a),
+COL = dict(Shirt=srgb(0xff5a14), JacketSeam=srgb(0xff5a14), Collar=srgb(0xff5a14), Helmet=srgb(0x153c8c), HelmetRidge=srgb(0x163a8a),
            Vent=srgb(0x0e2656), GoggleFrame=srgb(0x1a1a1c), Gloves=srgb(0xc4161c), GloveSeam=srgb(0x161616), Pants=srgb(0x0e1a3a),
            PantSeam=srgb(0x4aa8e8), PantCuff=srgb(0x0a1226), Zipper=srgb(0xf4f4f2), Strap=srgb(0x141414), Boots=srgb(0xe9ecef),
            BootSole=srgb(0x101012), BootStrap=srgb(0x141416), Metal=srgb(0x8a929c), Skin=srgb(0xe6b49a))
@@ -70,7 +70,7 @@ def recortar_cintura(M, zmax=0.80):
         bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().z > zmax], context='FACES')
         bm.to_mesh(me); bm.free()
 
-def suavizar_asiento(M, iters=int(os.environ.get('SEAT_IT', 40)), infl=float(os.environ.get('SEAT_INFL', 0.012))):
+def suavizar_asiento(M, iters=int(os.environ.get('SEAT_IT', 60)), infl=float(os.environ.get('SEAT_INFL', 0.006))):
     # glúteos: el pantalón terminaba en un escalón plano y colgaba como bolsa; se suaviza atrás (Laplaciano soldado) y se redondea un poco hacia fuera
     me = M['Pants'].data; p = co(me)
     key = {}; ids = np.empty(len(p), dtype=np.int64)
@@ -80,7 +80,7 @@ def suavizar_asiento(M, iters=int(os.environ.get('SEAT_IT', 40)), infl=float(os.
     pos = np.zeros((m, 3)); pos[ids] = p
     sm = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
     w = sm((pos[:, 2] - 0.56) / 0.10) * sm((0.74 - pos[:, 2]) / -0.01 + 0)  # placeholder, se redefine abajo
-    w = sm((pos[:, 2] - 0.56) / 0.10) * (1 - sm((pos[:, 2] - 0.74) / 0.06))
+    w = sm((pos[:, 2] - 0.42) / 0.20) * (1 - sm((pos[:, 2] - 0.74) / 0.06))   # llega hasta el muslo: asiento y piernas se funden
     w *= sm((0.06 - pos[:, 1]) / 0.08)                                        # solo atrás (y negativa = espalda)
     w *= sm((0.17 - np.abs(pos[:, 0])) / 0.05 + 0.5)                          # no tocar el lado exterior de las piernas
     for _ in range(iters):
@@ -89,6 +89,39 @@ def suavizar_asiento(M, iters=int(os.environ.get('SEAT_IT', 40)), infl=float(os.
         pos += (s_ / np.maximum(c, 1)[:, None] - pos) * (0.55 * w)[:, None]
     pos[:, 1] -= infl * w * sm((pos[:, 2] - 0.60) / 0.06)                     # un poco más de volumen atrás
     setco(me, pos[ids])
+
+def _lap(me, wfun, iters, f=0.6, borde=True):
+    p = co(me); key = {}; ids = np.empty(len(p), dtype=np.int64)
+    for i, k in enumerate(map(tuple, np.round(p * 2e3).astype(np.int64))): ids[i] = key.setdefault(k, len(key))
+    m = len(key); ed = np.empty(len(me.edges) * 2, dtype=np.int64); me.edges.foreach_get('vertices', ed); ed = ed.reshape(-1, 2)
+    a, b = ids[ed[:, 0]], ids[ed[:, 1]]; pos = np.zeros((m, 3)); pos[ids] = p; w = wfun(pos)
+    if borde:   # los bordes abiertos no se mueven (si se encogen, entre las piezas asoma el interior oscuro)
+        cnt = {}
+        for e in me.edges:
+            k = tuple(sorted((ids[e.vertices[0]], ids[e.vertices[1]]))); cnt[k] = cnt.get(k, 0)
+        fc = {}
+        for pl in me.polygons:
+            vs = [ids[v] for v in pl.vertices]
+            for i in range(len(vs)):
+                k = tuple(sorted((vs[i], vs[(i + 1) % len(vs)]))); fc[k] = fc.get(k, 0) + 1
+        for k, n in fc.items():
+            if n == 1: w[k[0]] = 0; w[k[1]] = 0
+        for _ in range(3):   # y un par de anillos más, con rampa
+            pass
+    for _ in range(iters):
+        s_ = np.zeros((m, 3)); c = np.zeros(m)
+        np.add.at(s_, a, pos[b]); np.add.at(c, a, 1); np.add.at(s_, b, pos[a]); np.add.at(c, b, 1)
+        pos += (s_ / np.maximum(c, 1)[:, None] - pos) * (f * w)[:, None]
+    setco(me, pos[ids])
+
+def espalda_lisa(M, iters=int(os.environ.get('BACK_IT', 50))):
+    # espalda y hombros arrugados: se suavizan Shirt y JacketSeam fuera del pecho (donde van cierre y bolsillos)
+    sm = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
+    wf = lambda P: sm((0.10 - P[:, 1]) / 0.08) * sm((P[:, 2] - 0.80) / 0.04) * (1 - sm((P[:, 2] - 1.27) / 0.03)) * sm((0.34 - np.abs(P[:, 0])) / 0.04)
+    _lap(M['Shirt'].data, wf, iters); _lap(M['JacketSeam'].data, wf, iters)
+    me = M['JacketSeam'].data; bm = bmesh.new(); bm.from_mesh(me)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().y < -0.02 and 0.80 < f.calc_center_median().z < 0.97], context='FACES')   # costuras de la espalda baja
+    bm.to_mesh(me); bm.free()
 
 def capucha(M):
     bm = bmesh.new()
@@ -143,7 +176,7 @@ def colorear(M):
 
 def construir():
     M = cargar()
-    mover_antiparras(M); quitar_aro(M); recortar_cintura(M); suavizar_asiento(M)
+    mover_antiparras(M); quitar_aro(M); recortar_cintura(M); suavizar_asiento(M); espalda_lisa(M)
     h = capucha(M)
     fr = banda(M, 1.03, 1.047, 0.04, 0.2, 'franja')
     pe = banda(M, 0.79, 0.84, -9, 9, 'tmp_no')   # no se usa

@@ -345,7 +345,7 @@ def paso_export():
     tmp = bpy.data.scenes.new('tmp')
     # (rugosidad/metal: se fijan por nombre; el juego las vuelve a ajustar en attachV3)
     ROUGH = dict(Boots=0.32, BootSole=0.86, BootStrap=0.44, Collar=0.84, Eye=0.6, Gloves=0.58, GloveSeam=0.52, GoggleFrame=0.38, GoggleLens=0.06,
-                 Helmet=0.27, HelmetRidge=0.44, Iris=0.6, JacketSeam=0.64, Metal=0.3, PantCuff=0.64, Pants=0.76, PantSeam=0.66, Shirt=0.72,
+                 Helmet=0.62, HelmetRidge=0.44, Iris=0.6, JacketSeam=0.64, Metal=0.3, PantCuff=0.64, Pants=0.9, PantSeam=0.66, Shirt=0.72,
                  Skin=0.56, SkiOrange=0.34, Strap=0.74, Vent=0.86, Zipper=0.42)
     METAL = dict(GoggleLens=0.92, Metal=0.95, Zipper=0.55, Helmet=0.05, HelmetRidge=0.05)
     img = {}
