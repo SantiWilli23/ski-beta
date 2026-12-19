@@ -70,7 +70,7 @@ def recortar_cintura(M, zmax=0.80):
         bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().z > zmax], context='FACES')
         bm.to_mesh(me); bm.free()
 
-def suavizar_asiento(M, iters=int(os.environ.get('SEAT_IT', 60)), infl=float(os.environ.get('SEAT_INFL', 0.006))):
+def suavizar_asiento(M, iters=int(os.environ.get('SEAT_IT', 220)), infl=float(os.environ.get('SEAT_INFL', 0.0))):
     # glúteos: el pantalón terminaba en un escalón plano y colgaba como bolsa; se suaviza atrás (Laplaciano soldado) y se redondea un poco hacia fuera
     me = M['Pants'].data; p = co(me)
     key = {}; ids = np.empty(len(p), dtype=np.int64)
@@ -80,8 +80,8 @@ def suavizar_asiento(M, iters=int(os.environ.get('SEAT_IT', 60)), infl=float(os.
     pos = np.zeros((m, 3)); pos[ids] = p
     sm = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
     w = sm((pos[:, 2] - 0.56) / 0.10) * sm((0.74 - pos[:, 2]) / -0.01 + 0)  # placeholder, se redefine abajo
-    w = sm((pos[:, 2] - 0.42) / 0.20) * (1 - sm((pos[:, 2] - 0.74) / 0.06))   # llega hasta el muslo: asiento y piernas se funden
-    w *= sm((0.06 - pos[:, 1]) / 0.08)                                        # solo atrás (y negativa = espalda)
+    w = sm((pos[:, 2] - 0.46) / 0.12) * (1 - sm((pos[:, 2] - 0.78) / 0.04))   # llega hasta el muslo: asiento y piernas se funden
+    w *= sm((0.12 - pos[:, 1]) / 0.08)                                        # solo atrás (y negativa = espalda)
     w *= sm((0.17 - np.abs(pos[:, 0])) / 0.05 + 0.5)                          # no tocar el lado exterior de las piernas
     for _ in range(iters):
         s_ = np.zeros((m, 3)); c = np.zeros(m)
@@ -89,6 +89,31 @@ def suavizar_asiento(M, iters=int(os.environ.get('SEAT_IT', 60)), infl=float(os.
         pos += (s_ / np.maximum(c, 1)[:, None] - pos) * (0.55 * w)[:, None]
     pos[:, 1] -= infl * w * sm((pos[:, 2] - 0.60) / 0.06)                     # un poco más de volumen atrás
     setco(me, pos[ids])
+    rampa_gluteo(M)
+
+def rampa_gluteo(M, z0=0.57, z1=0.76):
+    # el glúteo salía como una repisa (9 cm de salto en 4 cm de alto): la espalda del pantalón sigue una curva suave del muslo a la cadera
+    sm = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
+    p = co(M['Pants'].data); sel = np.abs(p[:, 0]) < 0.25
+    def back(z):
+        m = sel & (np.abs(p[:, 2] - z) < 0.012); return p[m, 1].min() if m.sum() else None
+    b0, b1 = back(z0), back(z1)
+    if b0 is None or b1 is None: return
+    zs = np.arange(0.50, 0.80, 0.01); cur = {round(z, 2): back(z) for z in zs}
+    me = M['PantSeam'].data; bm = bmesh.new(); bm.from_mesh(me)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().y < 0.03 and 0.50 < f.calc_center_median().z < 0.80 and abs(f.calc_center_median().x) < 0.22], context='FACES')   # sin costuras sueltas bajo el glúteo
+    bm.to_mesh(me); bm.free()
+    for nm in ('Pants',):
+        me = M[nm].data; q = co(me)
+        for i, v in enumerate(q):
+            z = v[2]
+            if z < z0 - 0.04 or z > z1 + 0.02: continue
+            c = cur.get(round(float(np.clip(z, 0.5, 0.79)), 2))
+            if c is None: continue
+            tgt = b0 + (b1 - b0) * sm((z - z0) / (z1 - z0))
+            wb = sm((0.10 - (v[1] - c)) / 0.10)   # solo lo que está cerca de la espalda de ese nivel
+            q[i, 1] += (tgt - c) * wb
+        setco(me, q)
 
 def _lap(me, wfun, iters, f=0.6, borde=True):
     p = co(me); key = {}; ids = np.empty(len(p), dtype=np.int64)
