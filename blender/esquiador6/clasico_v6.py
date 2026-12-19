@@ -145,16 +145,16 @@ def espalda_lisa(M, iters=int(os.environ.get('BACK_IT', 120))):
     wf = lambda P: sm((0.10 - P[:, 1]) / 0.08) * sm((P[:, 2] - 0.80) / 0.04) * (1 - sm((P[:, 2] - 1.31) / 0.03)) * np.maximum(sm((0.34 - np.abs(P[:, 0])) / 0.04), sm((np.abs(P[:, 0]) - 0.28) / 0.05) * sm((P[:, 2] - 0.78) / 0.04))
     _lap(M['Shirt'].data, wf, iters); _lap(M['JacketSeam'].data, wf, iters)
     me = M['JacketSeam'].data; bm = bmesh.new(); bm.from_mesh(me)
-    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().y < -0.02 and 0.80 < f.calc_center_median().z < 1.30 and abs(f.calc_center_median().x) < 0.55], context='FACES')   # costuras de la espalda baja
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if (f.calc_center_median().y < -0.02 and 0.80 < f.calc_center_median().z < 1.30 and abs(f.calc_center_median().x) < 0.55) or (f.calc_center_median().y < 0.10 and f.calc_center_median().z > 1.0)], context='FACES')   # costuras de la espalda baja
     bm.to_mesh(me); bm.free()
 
-HOOD_W = float(os.environ.get('HOOD_W', 0.15)); HOOD_D = float(os.environ.get('HOOD_D', 0.035)); HOOD_H = float(os.environ.get('HOOD_H', 0.065))
+HOOD_Z = float(os.environ.get('HOOD_Z', 1.15)); HOOD_W = float(os.environ.get('HOOD_W', 0.17)); HOOD_D = float(os.environ.get('HOOD_D', 0.05)); HOOD_H = float(os.environ.get('HOOD_H', 0.045))
 def capucha(M):
     bm = bmesh.new()
     bmesh.ops.create_uvsphere(bm, u_segments=36, v_segments=22, radius=1.0)
     for v in bm.verts:
         x, y, z = v.co
-        v.co = Vector((x * HOOD_W, y * HOOD_D - 0.02, z * HOOD_H + 1.175))   # capucha caída: ancha y plana sobre la espalda alta, no un chorizo detrás del cuello
+        v.co = Vector((x * HOOD_W, y * HOOD_D - 0.02, z * HOOD_H + HOOD_Z))   # capucha caída: ancha y plana sobre la espalda alta, no un chorizo detrás del cuello
         if v.co.y > 0.04: v.co.y = 0.04 + (v.co.y - 0.04) * 0.2   # la parte de delante queda pegada al cuello
     me = bpy.data.meshes.new('hood'); bm.to_mesh(me); bm.free()
     o = bpy.data.objects.new('hood', me); bpy.context.collection.objects.link(o)
@@ -164,6 +164,20 @@ def capucha(M):
     for p in me.polygons: p.use_smooth = True
     return o
 
+def igualar_grises(M, h):
+    # el gris de detalle (color de vértice) marcaba una banda más oscura en hombros/espalda y la capucha sin gris salía más clara: todo arriba de la cintura queda parejo
+    for o in (M['Shirt'], M['JacketSeam'], M['Collar'], h):
+        me = o.data
+        if not me.color_attributes: me.color_attributes.new('Color', 'BYTE_COLOR', 'CORNER')
+        ca = me.color_attributes[0]
+        c = np.zeros(len(ca.data) * 4, dtype=np.float32); ca.data.foreach_get('color', c); c = c.reshape(-1, 4)
+        li = np.zeros(len(me.loops), dtype=np.int64); me.loops.foreach_get('vertex_index', li)
+        z = co(me)[li, 2]
+        k = np.clip((z - 0.92) / 0.08, 0, 1) if o is not h else np.ones(len(z))
+        c[:, :3] = c[:, :3] * (1 - k[:, None]) + GRIS_ALTO * k[:, None]; c[:, 3] = 1
+        ca.data.foreach_set('color', c.ravel()); me.update()
+
+GRIS_ALTO = float(os.environ.get("GRIS_ALTO", 0.96))
 def banda(M, z0, z1, ymin, xmax, nombre):
     src = M['Shirt']; me = src.data.copy(); o = bpy.data.objects.new(nombre, me); bpy.context.collection.objects.link(o)
     for g in src.vertex_groups: o.vertex_groups.new(name=g.name)
@@ -204,6 +218,7 @@ def construir():
     M = cargar()
     mover_antiparras(M); quitar_aro(M); recortar_cintura(M); suavizar_asiento(M); espalda_lisa(M)
     h = capucha(M)
+    igualar_grises(M, h)
     fr = banda(M, 1.03, 1.047, 0.04, 0.2, 'franja')
     pe = banda(M, 0.79, 0.84, -9, 9, 'tmp_no')   # no se usa
     bpy.data.objects.remove(pe, do_unlink=True)
