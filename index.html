@@ -13749,6 +13749,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (!S.side[0] || !S.side[1]) S = null; skMap.set(m, S);
     }
     if (!S) return null;
+    if (DOM.p && DOM.p.fallT > 0) S.me.skeleton.update();   // caído: la pose de este fotograma, no la del anterior
     S.side.forEach((s, k) => { for (const q of ['a', 'b', 'c']) { const o = skPt[k][q].set(0, 0, 0); for (const i of s[q]) { S.me.boneTransform(i, skV); o.add(skV.applyMatrix4(S.me.matrixWorld)); } o.multiplyScalar(0.5); } });
     return skPt;
   }
@@ -13785,6 +13786,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       else if (DOM.p.fallT > 0 && !DOM.p.air && core.min > 0.03) { skier.position.y -= Math.min(0.35, core.min - 0.015); skier.updateMatrixWorld(true); }
       for (const k in CL_CH) ik += clLimb(bn, CL_CH[k], k) > 0 ? 1 : 0;
       skier.updateMatrixWorld(true);
+      // 2026-12-19: caído, los esquís (punta y cola) tampoco atraviesan la nieve: antes solo se medían los pies y, al rodar, las puntas se hundían
+      if (DOM.p.fallT > 0 && !DOM.p.air) { const pt = skiPts(); if (pt) { let worst = 0; for (const q of pt) for (const k of ['a', 'b', 'c']) { const v = q[k]; worst = Math.max(worst, clNeed('Foot', v, 0.035) - v.y); } if (worst > 0.002) { skier.position.y += worst; skier.updateMatrixWorld(true); } } }
     }
     const all1 = clGroup(bn, Object.keys(CL_R), CL_SEG.concat(Object.values(CL_CH).flatMap(c => [[c[0], c[1]], [c[1], c[2]]])));
     return { lift: Math.max(0, -all1.min), min: all0.min, who: all0.who, after: all1.min, whoAfter: all1.who, ik };
@@ -14363,7 +14366,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     WEDGE_B: 1.0, WEDGE_BV: 0.10,   // cuña: freno = WEDGE_B + WEDGE_BV * v (en pendiente empinada acelera más de lo que frena)
     WEDGE_TURN: 0.25,        // frenado extra de la cuña al girar: * |giro| * v (no necesita cuerpo)
     EDGE_V0: 14, EDGE_V1: 22, EDGE_R0: 0.3, EDGE_T: 0.35,   // borde enganchado: desde 54 km/h, a 86 km/h a tope; r > EDGE_R0 sostenido tira (~1 s)
-    FALL_DEC: 2.6, ROLL_V: 2.2, ROLL_MAX: 9, ROLL_ALIGN: 2.2,   // 2026-12-14 caídas con física: frenado del cuerpo en la nieve (m/s²), vel. bajo la cual dejas de rodar, máx. segundos rodando, giro hacia la línea de caída (rad/s)
+    FALL_DEC: 2.6, ROLL_V: 2.2, ROLL_MAX: 5, ROLL_W: 6, ROLL_ALIGN: 2.2,   // 2026-12-14 caídas con física: frenado del cuerpo en la nieve (m/s²), vel. bajo la cual dejas de rodar, máx. segundos rodando, giro hacia la línea de caída (rad/s)
     ROCK_FALL_V: 8,          // m/s: bajo esto (29 km/h) chocar con una roca no te tira
     WEDGE_ANG: 0.18,         // ángulo visual/geométrico de cada esquí en la cuña de Normal (rad)
     OFF_TURN: 0.45,          // fuera de pista: el giro vale este factor (los caminos "connection" NO son fuera de pista)
@@ -15056,16 +15059,17 @@ body.photoOn #photoUI{display:block}
       }
       p.fallT -= dt; p.v = Math.max(0, p.v - PH.FALL_DEC * (0.4 + 0.6 * smr(0, 4, p.v)) * dt);   // el cuerpo roza la nieve: la gravedad (arriba) sigue tirando cuesta abajo
       if (2.8 - p.fallT > 1.2 && p.v > PH.ROLL_V && (p.fs.rollT || 0) < PH.ROLL_MAX && !p.fs.noRoll) {   // sigues deslizando: no te levantas, rodando por la ladera
-        p.fallT = 1.6; p.fs.rollT = (p.fs.rollT || 0) + dt; p.v = Math.max(0, p.v - 5 * smr(4.5, 9, p.fs.rollT) * dt);   // al final el cuerpo se va frenando en la nieve aunque la ladera siga
+        p.fallT = 1.6; p.fs.rollT = (p.fs.rollT || 0) + dt; p.v = Math.max(0, p.v - 6 * smr(1.5, 5, p.fs.rollT) * dt);   // al final el cuerpo se va frenando en la nieve aunque la ladera siga
         if (!p.fs.rolling) { p.fs.rolling = 1; p.fs.axis = Math.max(p.vPre || 0, p.v) > 13 ? 'x' : 'z'; }
         const gl2 = Math.hypot(gx, gz);   // el cuerpo se va alineando con la línea de máxima pendiente
         if (gl2 > 0.03) { let dh = Math.atan2(-gx, gz) - p.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); p.h += dh * Math.min(1, PH.ROLL_ALIGN * Math.min(1, gl2 * 4) * dt); }
-        p.fs.ra = (p.fs.ra || 0) + Math.min(14, p.v / 0.45) * dt;
+        p.fs.ra = (p.fs.ra || 0) + Math.min(PH.ROLL_W, p.v / 1.1) * dt;   // 2026-12-19: antes hasta 14 rad/s (2 vueltas por segundo): ahora una vuelta por segundo como mucho
         p.fs.sw = Math.sin(p.fs.ra * 0.5) * 0.35;
       } else if (p.fs.rolling) { p.fs.rolling = 0; p.fs.settle = 1; }
       if (!p.fs.rolling && p.fs.ra) { const w = Math.atan2(Math.sin(p.fs.ra), Math.cos(p.fs.ra)); p.fs.ra = w * Math.exp(-dt * 6); if (Math.abs(p.fs.ra) < 0.01) p.fs.ra = 0; }
       const ft = 2.8 - p.fallT, lose = p.fs.lose, upAt = 1.2, sty = p.fs.sty, sd = p.fs.sd;
       fallSty = sty; fallSide = sd; fallRotOn = true;
+      if (!p.fs.hit && ft >= lose) { p.fs.hit = 1; const v_ = p.v; p.v *= 0.82; const nn_ = Math.min(140, Math.round(v_ * 6)); if (nn_ > 8) emitSpray(p.x, p.z, Math.sin(p.h) * v_ * 0.25, -Math.cos(p.h) * v_ * 0.25, nn_, 1.3); }   // 2026-12-19: el cuerpo golpea la nieve: nube de nieve y pierdes velocidad en el impacto
       let roll = 0;
       if (ft < lose) { downK = (ft / lose) * 0.35; fallPhase = 'lose'; fallPt = ft; }
       else if (ft < upAt) { downK = 0.35 + 0.65 * sm01((ft - lose) / 0.3); fallPhase = 'down'; fallPt = ft - lose; }
@@ -15300,7 +15304,7 @@ body.photoOn #photoUI{display:block}
   setDiff(savedDiff === 'real' ? 'real' : 'normal'); setLvl(LVI, false);
   // defineProperties (no Object.assign): así los getters siguen vivos y devuelven el valor actual
   Object.defineProperties(window.__ski, Object.getOwnPropertyDescriptors({ setDiff, SK, FALL, RUN, GATES, hit, obstacles, cam, gY, cx, lineX, hw, slopeAt, bank,
-    camBlocked, TREE_DIM, COLL, CAMC, DOM, dailyPick, dailyDone, dailyHtml, dailyGo, dayStr, runKey, bigToggle, bigDraw, navSetDest, navPlan, navArrows, drawMini, navDestXZ, NAV, PIST, domClear, get clOn() { return clOn; }, set clOn(v) { clOn = v; }, skier, flipG, startDomain, domainStep, domBoard, dH, rideStep, startRide, get ride() { return RIDE; }, bg: { mountains, mountainsReal, clouds, cloudsReal, sky, get skyReal() { return skyReal; } },
+    camBlocked, TREE_DIM, COLL, CAMC, DOM, dailyPick, dailyDone, dailyHtml, dailyGo, dayStr, runKey, bigToggle, bigDraw, navSetDest, navPlan, navArrows, drawMini, navDestXZ, NAV, PIST, domClear, skiPts, clNeed, get clOn() { return clOn; }, set clOn(v) { clOn = v; }, skier, flipG, startDomain, domainStep, domBoard, dH, rideStep, startRide, get ride() { return RIDE; }, bg: { mountains, mountainsReal, clouds, cloudsReal, sky, get skyReal() { return skyReal; } },
     get quality() { return quality; }, get gfx() { return { composer, bloom, grade, syncOut, composerU, ultraPass }; }, get qMode() { return qMode; }, AQ, setQuality: setQualityMode, domRespawn, SND, sndSync, get errN() { return errN; }, get slowN() { return slowN; },
     get diff() { return DIFF; }, get balance() { return balance; }, set balance(b) { balance = b; }, get dangerT() { return dangerT; },
     get touched() { return touched; }, set touched(b) { touched = b; }, get t() { return t; },
