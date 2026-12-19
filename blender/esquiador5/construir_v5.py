@@ -35,6 +35,10 @@ GROUPS = {
     'gear': (2048 if NIVEL == 'ultra' else 1024, ['Helmet', 'HelmetRidge', 'Vent', 'GoggleFrame', 'GoggleLens', 'Gloves', 'GloveSeam', 'Boots', 'BootSole', 'BootStrap', 'Metal', 'SkiOrange']),
 }
 DUROS = {'Metal', 'Zipper', 'Vent', 'GoggleFrame', 'HelmetRidge', 'BootSole', 'SkiOrange', 'BootStrap'}   # aristas vivas (bisel); el resto, suave
+K_CADERA = float(os.environ.get('K_CADERA', 0.03))   # antes 0,12: el pantalón quedaba flaco y plano atrás (caderas y glúteos raros)
+K_BAJO = float(os.environ.get('K_BAJO', 0.03))   # antes 0,12: el bajo de la chaqueta se hundía y dejaba salir el pantalón
+RAYO = float(os.environ.get('RAYO', 0.03))
+SIN_ALTA = set(os.environ.get('SIN_ALTA', 'Strap').split(','))
 MAT_PROPS = {}   # nombre -> (rugosidad, metal), se copian del v3a
 
 
@@ -86,9 +90,9 @@ def ajustes_del_juego(meshes):
         if nm.startswith('Pant'):
             yC, yR = bmax[1] - H * 0.2, H * 0.16
             w = np.maximum(0, 1 - ((t[:, 1] - yC) / yR) ** 2)
-            t[:, 0] = xc + (t[:, 0] - xc) * (1 - 0.12 * w)
+            t[:, 0] = xc + (t[:, 0] - xc) * (1 - K_CADERA * w)
             back = t[:, 2] > zc
-            t[back, 2] = zc + (t[back, 2] - zc) * (1 - 0.12 * w[back])
+            t[back, 2] = zc + (t[back, 2] - zc) * (1 - K_CADERA * w[back])
             if nm == 'Pants':   # Laplaciano solo atrás y en la franja: rellena la raja de los glúteos
                 me = ob.data
                 ids, m = weld_ids(t)
@@ -119,7 +123,7 @@ def ajustes_del_juego(meshes):
             hw = (bmax[0] - bmin[0]) / 2 * 1.15
             ok = (t[:, 1] <= y1) & (np.abs(t[:, 0] - xc) <= hw)
             w = np.where(t[:, 1] <= y0, 1.0, 1 - (t[:, 1] - y0) / (y1 - y0))
-            t[ok, 0] = xc + (t[ok, 0] - xc) * (1 - 0.12 * w[ok])
+            t[ok, 0] = xc + (t[ok, 0] - xc) * (1 - K_BAJO * w[ok])
         set_co(ob.data, to_blender(t))
 
 
@@ -176,6 +180,7 @@ def paso_bake():
         # ---- alta: copias unidas del grupo
         hs = []
         for nm in names:
+            if nm in SIN_ALTA: continue   # piezas de color plano que ensuciaban el horneado de las vecinas (manchas negras en el bajo de la chaqueta)
             o = meshes[nm]
             c = o.copy(); c.data = o.data.copy()
             bpy.context.collection.objects.link(c)
@@ -284,14 +289,18 @@ def paso_bake():
             high.select_set(True); low.select_set(True)
             bpy.context.view_layer.objects.active = low
             if kind == 'NORMAL':
-                bpy.ops.object.bake(type='NORMAL', use_selected_to_active=True, cage_extrusion=0.012, max_ray_distance=0.03,
+                bpy.ops.object.bake(type='NORMAL', use_selected_to_active=True, cage_extrusion=0.012, max_ray_distance=RAYO,
                                     normal_space='TANGENT', margin=5, margin_type='EXTEND')
             else:
                 bpy.ops.object.bake(type='DIFFUSE', pass_filter={'COLOR'}, use_selected_to_active=True, cage_extrusion=0.012,
-                                    max_ray_distance=0.03, margin=5, margin_type='EXTEND')
+                                    max_ray_distance=RAYO, margin=5, margin_type='EXTEND')
         print('hornear', g, flush=True)
         bake('NORMAL', img_n)
         bake('DIFFUSE', img_c)
+        pxc = np.array(img_c.pixels[:]).reshape(size, size, 4)   # texeles donde el rayo no encontró la alta (negros): gris neutro 0,8 para que no queden manchas oscuras en el modelo
+        pxc[pxc[..., :3].max(axis=2) < 0.04] = (0.8, 0.8, 0.8, 1.0); img_c.pixels = pxc.ravel().tolist()
+        pxn = np.array(img_n.pixels[:]).reshape(size, size, 4)   # igual con el mapa de normales: el negro daba sombras oscuras (manchas en el bajo de la chaqueta)
+        pxn[pxn[..., :3].max(axis=2) < 0.04] = (0.5, 0.5, 1.0, 1.0); img_n.pixels = pxn.ravel().tolist()
         for im, neutro in ((img_n, (0.5, 0.5, 1.0, 1.0)), (img_c, (0.8, 0.8, 0.8, 1.0))):   # parche neutro (color gris 0,8 / normal plana)
             px = np.array(im.pixels[:]).reshape(size, size, 4); k = int(size * 0.985); px[k:, k:] = neutro; im.pixels = px.ravel().tolist()
         for im, ext in ((img_n, 'n'), (img_c, 'c')):
@@ -401,7 +410,7 @@ def paso_export():
     rig.select_set(True)
     bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', use_selection=True, export_skins=True, export_animations=False,
                               export_image_format='JPEG', export_jpeg_quality=90, export_apply=False, export_yup=True,
-                              export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=6,
+                              export_draco_mesh_compression_enable=not os.environ.get('SIN_DRACO'), export_draco_mesh_compression_level=6,
                               export_vertex_color='NONE' if 'export_vertex_color' in bpy.ops.export_scene.gltf.get_rna_type().properties else 'ACTIVE')
     print('EXPORTADO', OUT, os.path.getsize(OUT), flush=True)
 

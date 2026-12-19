@@ -11,7 +11,7 @@ from mathutils import Vector, Matrix
 A = sys.argv[sys.argv.index('--') + 1:]
 SRC, OUT = os.path.abspath(A[0]), os.path.abspath(A[1])
 MODO = A[2] if len(A) > 2 else 'build'
-GOG_DZ = float(os.environ.get('GOG_DZ', 0.075)); GOG_DY = float(os.environ.get('GOG_DY', -0.01)); GOG_ROT = float(os.environ.get('GOG_ROT', 28))
+GOG_DZ = float(os.environ.get('GOG_DZ', 0.066)); GOG_DY = float(os.environ.get('GOG_DY', -0.025)); GOG_ROT = float(os.environ.get('GOG_ROT', 16))
 
 def srgb(h):
     c = [((h >> s) & 255) / 255 for s in (16, 8, 0)]
@@ -34,17 +34,24 @@ def co(me):
 def setco(me, a):
     me.vertices.foreach_set('co', a.astype(np.float32).ravel()); me.update()
 
+HEL_S = np.array([float(x) for x in os.environ.get('HEL_S', '1.20,1.14,1.10').split(',')])   # casco más grande (x, y, z) alrededor de la cabeza
+HEL_P = np.array([0.0, 0.12, 1.38]); HEL_DZ = float(os.environ.get('HEL_DZ', 0.012))
+def escalar_casco(p):
+    return (p - HEL_P) * HEL_S + HEL_P + np.array([0, 0, HEL_DZ])
+
 def mover_antiparras(M):
     piv = np.array([0, 0.14, 1.37]); r = math.radians(GOG_ROT)
     R = np.array([[1, 0, 0], [0, math.cos(r), -math.sin(r)], [0, math.sin(r), math.cos(r)]])
+    tg = lambda p: (escalar_casco(p) - piv) @ R.T + piv + np.array([0, GOG_DY, GOG_DZ])   # las antiparras crecen con el casco y se inclinan menos
     for nm in ('GoggleFrame', 'GoggleLens'):
-        me = M[nm].data; p = co(me); p = (p - piv) @ R.T + piv + np.array([0, GOG_DY, GOG_DZ]); setco(me, p)
-    # correa de las antiparras (vive dentro de Strap: vértices altos, de la cabeza)
-    for nm2 in ('Metal',):
-        me = M[nm2].data; p = co(me); m = (p[:, 2] > 1.28) & (np.abs(p[:, 0]) < 0.14) & (p[:, 1] > -0.05)
-        p[m] = (p[m] - piv) @ R.T + piv + np.array([0, GOG_DY, GOG_DZ]); setco(me, p)
+        me = M[nm].data; p = co(me); setco(me, tg(p))
+    # correa de las antiparras (vive dentro de Strap y Metal: vértices altos, de la cabeza)
+    me = M['Metal'].data; p = co(me); m = (p[:, 2] > 1.28) & (np.abs(p[:, 0]) < 0.14) & (p[:, 1] > -0.05)
+    p[m] = tg(p[m]); setco(me, p)
     me = M['Strap'].data; p = co(me); m = p[:, 2] > 1.27
-    q = (p[m] - piv) @ R.T + piv + np.array([0, GOG_DY, GOG_DZ]); p[m] = q; setco(me, p)
+    p[m] = tg(p[m]); setco(me, p)
+    for nm in ('Helmet', 'HelmetRidge', 'Vent'):
+        me = M[nm].data; setco(me, escalar_casco(co(me)))
 
 def pesos(o, nombres_w):
     for n in nombres_w:
@@ -52,22 +59,49 @@ def pesos(o, nombres_w):
 
 def quitar_aro(M):
     me = M['Vent'].data; bm = bmesh.new(); bm.from_mesh(me)
-    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().z < 1.415 and f.calc_center_median().y > 0.1], context='FACES')
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().y > 0.17 or (f.calc_center_median().z < 1.415 and f.calc_center_median().y > 0.1)], context='FACES')   # sin la lengüeta oscura del frente (parecía una visera bajo las antiparras)
     bm.to_mesh(me); bm.free()
 
+
+def recortar_cintura(M, zmax=0.80):
+    # la parte alta del pantalón queda dentro de la chaqueta: se quita para que el horneado no pinte manchas oscuras en el bajo de la chaqueta
+    for nm in ('Pants', 'PantSeam'):
+        me = M[nm].data; bm = bmesh.new(); bm.from_mesh(me)
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().z > zmax], context='FACES')
+        bm.to_mesh(me); bm.free()
+
+def suavizar_asiento(M, iters=int(os.environ.get('SEAT_IT', 40)), infl=float(os.environ.get('SEAT_INFL', 0.012))):
+    # glúteos: el pantalón terminaba en un escalón plano y colgaba como bolsa; se suaviza atrás (Laplaciano soldado) y se redondea un poco hacia fuera
+    me = M['Pants'].data; p = co(me)
+    key = {}; ids = np.empty(len(p), dtype=np.int64)
+    for i, k in enumerate(map(tuple, np.round(p * 2e3).astype(np.int64))): ids[i] = key.setdefault(k, len(key))
+    m = len(key); ed = np.empty(len(me.edges) * 2, dtype=np.int64); me.edges.foreach_get('vertices', ed); ed = ed.reshape(-1, 2)
+    a, b = ids[ed[:, 0]], ids[ed[:, 1]]
+    pos = np.zeros((m, 3)); pos[ids] = p
+    sm = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
+    w = sm((pos[:, 2] - 0.56) / 0.10) * sm((0.74 - pos[:, 2]) / -0.01 + 0)  # placeholder, se redefine abajo
+    w = sm((pos[:, 2] - 0.56) / 0.10) * (1 - sm((pos[:, 2] - 0.74) / 0.06))
+    w *= sm((0.06 - pos[:, 1]) / 0.08)                                        # solo atrás (y negativa = espalda)
+    w *= sm((0.17 - np.abs(pos[:, 0])) / 0.05 + 0.5)                          # no tocar el lado exterior de las piernas
+    for _ in range(iters):
+        s_ = np.zeros((m, 3)); c = np.zeros(m)
+        np.add.at(s_, a, pos[b]); np.add.at(c, a, 1); np.add.at(s_, b, pos[a]); np.add.at(c, b, 1)
+        pos += (s_ / np.maximum(c, 1)[:, None] - pos) * (0.55 * w)[:, None]
+    pos[:, 1] -= infl * w * sm((pos[:, 2] - 0.60) / 0.06)                     # un poco más de volumen atrás
+    setco(me, pos[ids])
 
 def capucha(M):
     bm = bmesh.new()
     bmesh.ops.create_uvsphere(bm, u_segments=36, v_segments=22, radius=1.0)
     for v in bm.verts:
         x, y, z = v.co
-        v.co = Vector((x * 0.15, y * 0.05 - 0.02, z * 0.075 + 1.2))
+        v.co = Vector((x * 0.20, y * 0.02 - 0.015, z * 0.04 + 1.185))   # capucha caída: ancha y plana sobre la espalda alta, no un chorizo detrás del cuello
         if v.co.y > 0.04: v.co.y = 0.04 + (v.co.y - 0.04) * 0.2   # la parte de delante queda pegada al cuello
     me = bpy.data.meshes.new('hood'); bm.to_mesh(me); bm.free()
     o = bpy.data.objects.new('hood', me); bpy.context.collection.objects.link(o)
     o.vertex_groups.new(name='Head'); o.vertex_groups.new(name='Chest')
     for v in me.vertices:
-        w = min(1, max(0, (1.27 - v.co.z) / 0.12 + 0.5)); o.vertex_groups['Head'].add([v.index], 1 - w * 0.5, 'REPLACE'); o.vertex_groups['Chest'].add([v.index], w * 0.5, 'REPLACE')
+        w = min(1, max(0, (1.27 - v.co.z) / 0.12 + 0.5)); o.vertex_groups['Head'].add([v.index], 0.04, 'REPLACE'); o.vertex_groups['Chest'].add([v.index], 0.96, 'REPLACE')   # casi todo al pecho: con la cabeza el juego la agrandaba y salía como una oreja detrás
     for p in me.polygons: p.use_smooth = True
     return o
 
@@ -79,6 +113,8 @@ def banda(M, z0, z1, ymin, xmax, nombre):
     for v_src, v_dst in zip(src.data.vertices, me.vertices):
         for ge in v_src.groups: o.vertex_groups[sg[ge.group]].add([v_dst.index], ge.weight, 'REPLACE')
     bm = bmesh.new(); bm.from_mesh(me)
+    for zc in (z0, z1):   # cortes rectos: sin ellos el borde de la franja salía dentado
+        bmesh.ops.bisect_plane(bm, geom=list(bm.verts) + list(bm.edges) + list(bm.faces), plane_co=(0, 0, zc), plane_no=(0, 0, 1))
     quitar = [f for f in bm.faces if not (z0 <= f.calc_center_median().z <= z1 and f.calc_center_median().y > ymin and abs(f.calc_center_median().x) < xmax)]
     bmesh.ops.delete(bm, geom=quitar, context='FACES')
     for v in bm.verts: v.co += v.normal * 0.0035
@@ -107,7 +143,7 @@ def colorear(M):
 
 def construir():
     M = cargar()
-    mover_antiparras(M); quitar_aro(M)
+    mover_antiparras(M); quitar_aro(M); recortar_cintura(M); suavizar_asiento(M)
     h = capucha(M)
     fr = banda(M, 1.03, 1.047, 0.04, 0.2, 'franja')
     pe = banda(M, 0.79, 0.84, -9, 9, 'tmp_no')   # no se usa
