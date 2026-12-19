@@ -101,7 +101,7 @@ def rampa_gluteo(M, z0=0.57, z1=0.76):
     if b0 is None or b1 is None: return
     zs = np.arange(0.50, 0.80, 0.01); cur = {round(z, 2): back(z) for z in zs}
     me = M['PantSeam'].data; bm = bmesh.new(); bm.from_mesh(me)
-    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().y < 0.03 and 0.50 < f.calc_center_median().z < 0.80 and abs(f.calc_center_median().x) < 0.22], context='FACES')   # sin costuras sueltas bajo el glúteo
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().y < 0.10 and 0.50 < f.calc_center_median().z < 0.80 and abs(f.calc_center_median().x) < 0.22], context='FACES')   # sin costuras sueltas bajo el glúteo
     bm.to_mesh(me); bm.free()
     for nm in ('Pants',):
         me = M[nm].data; q = co(me)
@@ -139,13 +139,13 @@ def _lap(me, wfun, iters, f=0.6, borde=True):
         pos += (s_ / np.maximum(c, 1)[:, None] - pos) * (f * w)[:, None]
     setco(me, pos[ids])
 
-def espalda_lisa(M, iters=int(os.environ.get('BACK_IT', 50))):
+def espalda_lisa(M, iters=int(os.environ.get('BACK_IT', 120))):
     # espalda y hombros arrugados: se suavizan Shirt y JacketSeam fuera del pecho (donde van cierre y bolsillos)
     sm = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
-    wf = lambda P: sm((0.10 - P[:, 1]) / 0.08) * sm((P[:, 2] - 0.80) / 0.04) * (1 - sm((P[:, 2] - 1.27) / 0.03)) * np.maximum(sm((0.34 - np.abs(P[:, 0])) / 0.04), sm((np.abs(P[:, 0]) - 0.28) / 0.05) * sm((P[:, 2] - 0.78) / 0.04))
+    wf = lambda P: sm((0.10 - P[:, 1]) / 0.08) * sm((P[:, 2] - 0.80) / 0.04) * (1 - sm((P[:, 2] - 1.31) / 0.03)) * np.maximum(sm((0.34 - np.abs(P[:, 0])) / 0.04), sm((np.abs(P[:, 0]) - 0.28) / 0.05) * sm((P[:, 2] - 0.78) / 0.04))
     _lap(M['Shirt'].data, wf, iters); _lap(M['JacketSeam'].data, wf, iters)
     me = M['JacketSeam'].data; bm = bmesh.new(); bm.from_mesh(me)
-    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().y < -0.02 and 0.80 < f.calc_center_median().z < 1.22 and abs(f.calc_center_median().x) < 0.30], context='FACES')   # costuras de la espalda baja
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().y < -0.02 and 0.80 < f.calc_center_median().z < 1.30 and abs(f.calc_center_median().x) < 0.55], context='FACES')   # costuras de la espalda baja
     bm.to_mesh(me); bm.free()
 
 HOOD_W = float(os.environ.get('HOOD_W', 0.15)); HOOD_D = float(os.environ.get('HOOD_D', 0.035)); HOOD_H = float(os.environ.get('HOOD_H', 0.065))
