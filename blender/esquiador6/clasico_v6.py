@@ -117,18 +117,19 @@ def _lap(me, wfun, iters, f=0.6, borde=True):
 def espalda_lisa(M, iters=int(os.environ.get('BACK_IT', 50))):
     # espalda y hombros arrugados: se suavizan Shirt y JacketSeam fuera del pecho (donde van cierre y bolsillos)
     sm = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
-    wf = lambda P: sm((0.10 - P[:, 1]) / 0.08) * sm((P[:, 2] - 0.80) / 0.04) * (1 - sm((P[:, 2] - 1.27) / 0.03)) * sm((0.34 - np.abs(P[:, 0])) / 0.04)
+    wf = lambda P: sm((0.10 - P[:, 1]) / 0.08) * sm((P[:, 2] - 0.80) / 0.04) * (1 - sm((P[:, 2] - 1.27) / 0.03)) * np.maximum(sm((0.34 - np.abs(P[:, 0])) / 0.04), sm((np.abs(P[:, 0]) - 0.28) / 0.05) * sm((P[:, 2] - 0.78) / 0.04))
     _lap(M['Shirt'].data, wf, iters); _lap(M['JacketSeam'].data, wf, iters)
     me = M['JacketSeam'].data; bm = bmesh.new(); bm.from_mesh(me)
-    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().y < -0.02 and 0.80 < f.calc_center_median().z < 0.97], context='FACES')   # costuras de la espalda baja
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().y < -0.02 and 0.80 < f.calc_center_median().z < 1.22 and abs(f.calc_center_median().x) < 0.30], context='FACES')   # costuras de la espalda baja
     bm.to_mesh(me); bm.free()
 
+HOOD_W = float(os.environ.get('HOOD_W', 0.15)); HOOD_D = float(os.environ.get('HOOD_D', 0.035)); HOOD_H = float(os.environ.get('HOOD_H', 0.065))
 def capucha(M):
     bm = bmesh.new()
     bmesh.ops.create_uvsphere(bm, u_segments=36, v_segments=22, radius=1.0)
     for v in bm.verts:
         x, y, z = v.co
-        v.co = Vector((x * 0.20, y * 0.02 - 0.015, z * 0.04 + 1.185))   # capucha caída: ancha y plana sobre la espalda alta, no un chorizo detrás del cuello
+        v.co = Vector((x * HOOD_W, y * HOOD_D - 0.02, z * HOOD_H + 1.175))   # capucha caída: ancha y plana sobre la espalda alta, no un chorizo detrás del cuello
         if v.co.y > 0.04: v.co.y = 0.04 + (v.co.y - 0.04) * 0.2   # la parte de delante queda pegada al cuello
     me = bpy.data.meshes.new('hood'); bm.to_mesh(me); bm.free()
     o = bpy.data.objects.new('hood', me); bpy.context.collection.objects.link(o)
