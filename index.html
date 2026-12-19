@@ -8896,6 +8896,26 @@
     document.body.classList.remove('riding'); $('rideBox').classList.add('hide'); $('count').classList.remove('hide');
     state = 'ready'; VN.node = l.to; snapCam = true; reset(false); vnOpen();
   }
+  // Mirar libre en el andarivel: arrastra (mouse / dedo), flechas o stick del control para girar la cámara alrededor de ti
+  const LK = { yaw: 0, pit: 0, drag: null, t: 0 };
+  addEventListener('pointerdown', e => { if ((RIDE || DOM.ride) && e.button === 0 && !e.target.closest('button, a, input, select, #pauseM, .modal')) LK.drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
+  addEventListener('pointermove', e => { const d = LK.drag; if (!d || d.id !== e.pointerId) return; LK.yaw -= (e.clientX - d.x) * 0.006; LK.pit += (e.clientY - d.y) * 0.004; d.x = e.clientX; d.y = e.clientY; LK.t = 0; });
+  const lkEnd = () => { LK.drag = null; }; addEventListener('pointerup', lkEnd); addEventListener('pointercancel', lkEnd);
+  function lkStep(R, dt, keysOk) {
+    if (!R.lk) { R.lk = 1; LK.yaw = LK.pit = 0; LK.drag = null; }
+    if (keysOk) { const kx = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0), ky = (keys.ArrowUp ? 1 : 0) - (keys.ArrowDown ? 1 : 0); if (kx || ky) { LK.yaw += kx * 1.7 * dt; LK.pit -= ky * 1.0 * dt; LK.t = 0; } }
+    LK.t += dt; if (!LK.drag && LK.t > 8) { const k = 1 - Math.exp(-dt * 0.8); LK.yaw -= LK.yaw * k; LK.pit -= LK.pit * k; }   // si sueltas la vista 8 s, vuelve despacio a la cámara de siempre
+    LK.pit = Math.max(-0.45, Math.min(0.9, LK.pit)); if (LK.yaw > Math.PI) LK.yaw -= 2 * Math.PI; else if (LK.yaw < -Math.PI) LK.yaw += 2 * Math.PI;
+  }
+  // gira la posición de la cámara alrededor del esquiador (cx,cy,cz) y mira más hacia él cuanto más te alejas del frente
+  function lkApply(cp, look, cx, cy, cz, gnd) {
+    if (Math.abs(LK.yaw) < 1e-4 && Math.abs(LK.pit) < 1e-4) return;
+    const ox = cp.x - cx, oz = cp.z - cz, oy = cp.y - cy, r = Math.hypot(ox, oz) || 1, len = Math.hypot(r, oy);
+    const el = Math.max(-0.5, Math.min(1.2, Math.atan2(oy, r) + LK.pit)), c = Math.cos(LK.yaw), sn = Math.sin(LK.yaw), nx = (ox * c - oz * sn) / r, nz = (ox * sn + oz * c) / r;
+    cp.set(cx + nx * len * Math.cos(el), cy + len * Math.sin(el), cz + nz * len * Math.cos(el));
+    cp.y = Math.max(cp.y, gnd(cp.x, cp.z) + 1.2);
+    look.lerp(v3c.set(cx, cy + 1, cz), Math.min(1, Math.abs(LK.yaw) / 0.9 + Math.abs(LK.pit)));
+  }
   const rideV = new THREE.Vector3(), rideTrav = new THREE.Vector3(), rideSide = new THREE.Vector3(), ridePv = new THREE.Vector3();
   function rideStep(dt) {
     const R = RIDE, L = R.ln, time = performance.now() / 1000; R.t += dt;
@@ -8941,8 +8961,9 @@
     const ang = Math.sin(R.t * 0.18) * 0.45, back = 4.2, sd = 6 + Math.cos(R.t * 0.13) * 1.5;
     const cam0 = v3a.set(rideV.x, py + 1.4, rideV.z).addScaledVector(rideTrav, -back * Math.cos(ang)).addScaledVector(rideSide, sd + back * Math.sin(ang));
     cam0.y = Math.max(cam0.y + 0.8, bank(cam0.x, cam0.z) + 1.5);
+    v3b.set(rideV.x, py + 1, rideV.z).addScaledVector(rideTrav, 5); lkStep(R, dt, !pch); lkApply(cam0, v3b, rideV.x, py, rideV.z, bank);
     camera.position.copy(cam0); camera.up.set(0, 1, 0);
-    camera.lookAt(v3b.set(rideV.x, py + 1, rideV.z).addScaledVector(rideTrav, 5));
+    camera.lookAt(v3b);
     cam.fov = camera.fov = 58; camera.updateProjectionMatrix(); camera.updateMatrixWorld(); camera.getWorldPosition(camW);   // cam.fov = 58: al bajar, el FOV no salta
     if (DOM.sfxEl) { DOM.sfxO = (DOM.sfxO || 0) * Math.exp(-dt * 4); DOM.sfxEl.style.opacity = DOM.sfxO.toFixed(3); }
     if (MODE === 'real') { if (skyReal) skyReal.position.copy(camW); cloudsReal.position.copy(camW); mountainsReal.position.set(camW.x * 0.96, camW.y, camW.z * 0.96); }
@@ -13907,13 +13928,16 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     if (perch && R.on) { skier.updateMatrixWorld(true); skiMark(dS, false, 0, 0, 0, false); }   // el arrastre también deja sus dos surcos
     if (perch) {   // arrastre: la cámara va en los pies, detrás y a poca altura, mirando las puntas de los esquís
       dv.a.set(cx_ - q.ux * 1.5, py + 0.75, cz_ - q.uz * 1.5); dv.a.y = Math.max(dv.a.y, dH(dv.a.x, dv.a.z) + 0.55);
-      camera.position.copy(dv.a); camera.up.set(0, 1, 0); camera.lookAt(cx_ + q.ux * 3.2, py + 0.12, cz_ + q.uz * 3.2); camera.fov = 72; camera.updateProjectionMatrix();
+      v3b.set(cx_ + q.ux * 3.2, py + 0.12, cz_ + q.uz * 3.2); lkStep(R, dt, false); lkApply(dv.a, v3b, cx_, py, cz_, dH);
+      camera.position.copy(dv.a); camera.up.set(0, 1, 0); camera.lookAt(v3b); camera.fov = 72; camera.updateProjectionMatrix();
     } else {
     const ang = Math.sin(R.t * 0.18) * 0.45, back = 4.6, sd = 6 + Math.cos(R.t * 0.13) * 1.5;
     dv.a.set(cx_, py + 1.4, cz_); dv.a.x += -q.ux * back * Math.cos(ang) + sx * (sd + back * Math.sin(ang)); dv.a.z += -q.uz * back * Math.cos(ang) + sz * (sd + back * Math.sin(ang));
     dv.a.y = Math.max(dv.a.y + 0.8, dH(dv.a.x, dv.a.z) + 1.5);
-    camera.position.copy(dv.a); camera.up.set(0, 1, 0); camera.lookAt(cx_ + q.ux * 5, py + 1, cz_ + q.uz * 5); camera.fov = 58; camera.updateProjectionMatrix();
+    v3b.set(cx_ + q.ux * 5, py + 1, cz_ + q.uz * 5); lkStep(R, dt, true); lkApply(dv.a, v3b, cx_, py, cz_, dH);
+    camera.position.copy(dv.a); camera.up.set(0, 1, 0); camera.lookAt(v3b); camera.fov = 58; camera.updateProjectionMatrix();
     }
+    if (R.on && R.tr > 1 && !DOM.lkH && !perch) { DOM.lkH = 1; domHint('Mira alrededor: arrastra con el mouse o el dedo, o usa ← → ↑ ↓', 5); }
     placeSun(cx_, py, cz_, 150);
     domBackground(); setAlt(Math.round(L.altA + (L.altB - L.altA) * e).toLocaleString('es-CL') + ' m s. n. m.'); $('rideBar').style.width = (f * 100) + '%';
     hintEl.classList.remove('on');
