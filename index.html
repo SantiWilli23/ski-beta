@@ -14143,19 +14143,23 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     return { min, who };
   }
   function clChainMin(bn, ch) { return clGroup(bn, ch.slice(1), [[ch[0], ch[1]], [ch[1], ch[2]]]); }
+  const clSm = {};   // ángulo suavizado por cadena: el salto discreto (pasos de 0,13 rad) hacía girar el muslo 23° de golpe al tocar la nieve
   function clLimb(bn, ch, key) {
     const root = bn[ch[0]], end = bn[ch[2]]; if (!root || !end) return 0;
-    if (clChainMin(bn, ch).min >= 0) return 0;
+    const free = clChainMin(bn, ch).min >= 0; let sm0 = clSm[key] || 0;
+    if (free && sm0 < 0.002) { clSm[key] = 0; return 0; }
     const q0 = root.quaternion.clone(); root.getWorldPosition(clA); end.getWorldPosition(clV); clAx.copy(clV).sub(clA).normalize();
     // eje: perpendicular al brazo y a la vertical (el brazo sube hacia la superficie); si cuelga recto, gira hacia el lado
     clAx.crossVectors(clAx, UPV); if (clAx.lengthSq() < 0.09) { skier.getWorldQuaternion(clQ); clAx.set(0, 0, key[0] === 'A' ? 1 : -1).applyQuaternion(clQ); }
     clAx.normalize();
     root.parent.getWorldQuaternion(clQ2); clQ2.invert(); const axL = clAx.clone().applyQuaternion(clQ2);
-    let best = 0, bestMin = clChainMin(bn, ch).min;
-    for (let k = 1; k <= 16; k++) { const th = k * 0.13; root.quaternion.copy(q0).premultiply(clQ.setFromAxisAngle(axL, th)); root.updateMatrixWorld(true);
-      const c = clChainMin(bn, ch).min; if (c > bestMin) { bestMin = c; best = th; } if (c >= 0) break; }
-    root.quaternion.copy(q0).premultiply(clQ.setFromAxisAngle(axL, best)); root.updateMatrixWorld(true);
-    return best;
+    let best = 0;
+    if (!free) { let bestMin = clChainMin(bn, ch).min;
+      for (let k = 1; k <= 16; k++) { const th = k * 0.13; root.quaternion.copy(q0).premultiply(clQ.setFromAxisAngle(axL, th)); root.updateMatrixWorld(true);
+        const c = clChainMin(bn, ch).min; if (c > bestMin) { bestMin = c; best = th; } if (c >= 0) break; } }
+    const sm = sm0 + (best - sm0) * (best > sm0 ? 0.5 : 0.18); clSm[key] = Math.abs(best - sm) < 0.004 ? best : sm;   // sube rápido, baja despacio
+    root.quaternion.copy(q0).premultiply(clQ.setFromAxisAngle(axL, clSm[key])); root.updateMatrixWorld(true);
+    return clSm[key];
   }
   // ---- huella real: cola, centro y punta de cada esquí salen de la suela del modelo con la pose de este fotograma, y la hondura es la que el esquí está hundido de verdad
   var skMap = new Map(), skV = new THREE.Vector3(), skPt = [0, 1].map(() => ({ a: new THREE.Vector3(), c: new THREE.Vector3(), b: new THREE.Vector3() }));
