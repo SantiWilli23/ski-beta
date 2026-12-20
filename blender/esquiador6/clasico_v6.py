@@ -164,6 +164,154 @@ def capucha(M):
     for p in me.polygons: p.use_smooth = True
     return o
 
+TAPA_ABOMB = float(os.environ.get('TAPA_ABOMB', 8.0))   # abombado del hombro: más alto = más redondo
+TAPA_RING_R = float(os.environ.get('TAPA_RING_R', 0.074)); TAPA_RING_Z = float(os.environ.get('TAPA_RING_Z', 1.19))
+def tapa_hombros(M):
+    """Cierra el hueco de arriba de la chaqueta (hombros y espalda alta): una membrana lisa (Poisson con abombado) cosida a los vértices del borde, alrededor del cuello. Sustituye la esfera de la capucha."""
+    from scipy.spatial import Delaunay
+    import scipy.sparse as sp, scipy.sparse.linalg as spl
+    from mathutils import kdtree
+    C = np.array([0.0, 0.06])
+    # 1) borde exterior: lazo mayor de Shirt+JacketSeam soldados
+    bm = bmesh.new(); src = []
+    for nm in ('Shirt', 'JacketSeam'):
+        o = M[nm]; b2 = bmesh.new(); b2.from_mesh(o.data); me_ = bpy.data.meshes.new('t'); b2.to_mesh(me_); b2.free(); bm.from_mesh(me_); bpy.data.meshes.remove(me_)
+        for v in o.data.vertices: src.append((nm, v.index))
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=float(os.environ.get('TAPA_WELD', 0.004)))
+    be = [e for e in bm.edges if e.is_boundary]; adj = {}
+    for e in be:
+        for v in e.verts: adj.setdefault(v.index, []).append(e)
+    seen = set(); best = None
+    for e in be:
+        if e.index in seen: continue
+        comp = []; st = [e]; seen.add(e.index)
+        while st:
+            x = st.pop(); comp.append(x)
+            for v in x.verts:
+                for f in adj[v.index]:
+                    if f.index not in seen: seen.add(f.index); st.append(f)
+        Pc = np.array([v.co[:] for x in comp for v in x.verts]); span = Pc[:, 0].max() - Pc[:, 0].min()
+        print('TAPA cand', len(comp), round(span, 3), Pc.min(0).round(3), Pc.max(0).round(3)) if len(comp) > 150 else None
+        if span > 0.35 and (best is None or len(comp) > len(best)): best = comp
+    # vértices del lazo ordenados por ángulo alrededor del cuello (el lazo rodea el cuello)
+    vs = {v.index: v for x in best for v in x.verts}
+    Pall = np.array([v.co[:] for v in vs.values()]); ang = np.arctan2(Pall[:, 0] - C[0], Pall[:, 1] - C[1]); o_ = np.argsort(ang); Pall = Pall[o_]
+    P = [Pall[0]]
+    for q in Pall[1:]:
+        if np.linalg.norm(q[:2] - P[-1][:2]) > 0.004: P.append(q)
+    P = np.array(P); order = list(range(len(P)))
+    print('TAPA lazo', len(P), P.min(0).round(3), P.max(0).round(3))
+    # 2) puntos: borde + anillo del cuello + rejilla interior
+    N_R = 56; th = np.linspace(0, 2 * np.pi, N_R, endpoint=False)
+    Rg = np.stack([C[0] + TAPA_RING_R * 1.0 * np.sin(th), C[1] + TAPA_RING_R * 1.1 * np.cos(th)], 1)
+    h = 0.0065; gx, gy = np.meshgrid(np.arange(P[:, 0].min(), P[:, 0].max(), h), np.arange(P[:, 1].min(), P[:, 1].max(), h)); G = np.stack([gx.ravel(), gy.ravel()], 1)
+    def dentro(pt, poly):
+        x, y = pt[:, 0], pt[:, 1]; ins = np.zeros(len(pt), bool); j = len(poly) - 1
+        for i in range(len(poly)):
+            xi, yi = poly[i]; xj, yj = poly[j]
+            c = ((yi > y) != (yj > y)) & (x < (xj - xi) * (y - yi) / (yj - yi + 1e-12) + xi); ins ^= c; j = i
+        return ins
+    def dist_poly(pt, poly):
+        d = np.full(len(pt), 9.0)
+        for i in range(len(poly)):
+            a = poly[i]; b = poly[(i + 1) % len(poly)]; ab = b - a; t = np.clip(((pt - a) @ ab) / (ab @ ab + 1e-12), 0, 1); q = a + t[:, None] * ab; d = np.minimum(d, np.linalg.norm(pt - q, axis=1))
+        return d
+    ok = dentro(G, P[:, :2]) & (dist_poly(G, P[:, :2]) > 0.0045) & (np.linalg.norm((G - C) / np.array([1.0, 1.1]), axis=1) > TAPA_RING_R + 0.0045)
+    G = G[ok]
+    X = np.vstack([P[:, :2], Rg, G]); nB = len(P); nR = len(Rg); T = Delaunay(X)
+    tri = T.simplices; cen = X[tri].mean(1)
+    keep = dentro(cen, P[:, :2]) & (np.linalg.norm((cen - C) / np.array([1.0, 1.1]), axis=1) > TAPA_RING_R * 0.995)
+    # fuera: triángulos con aristas larguísimas entre puntos del borde (concavidades)
+    e1 = np.linalg.norm(X[tri[:, 0]] - X[tri[:, 1]], axis=1); e2 = np.linalg.norm(X[tri[:, 1]] - X[tri[:, 2]], axis=1); e3 = np.linalg.norm(X[tri[:, 2]] - X[tri[:, 0]], axis=1)
+    keep &= (np.maximum(np.maximum(e1, e2), e3) < 0.06)
+    tri = tri[keep]
+    # 3) Poisson con abombado: L z = -k
+    n = len(X); rows = []; cols = []; vals = []
+    E = set()
+    for a, b, c in tri:
+        for u, v in ((a, b), (b, c), (c, a)): E.add((min(u, v), max(u, v)))
+    deg = np.zeros(n)
+    for u, v in E: deg[u] += 1; deg[v] += 1
+    fixed = np.zeros(n, bool); fixed[:nB + nR] = True
+    z = np.zeros(n); z[:nB] = P[:, 2]; z[nB:nB + nR] = TAPA_RING_Z
+    idx = np.where(~fixed)[0]; pos = -np.ones(n, int); pos[idx] = np.arange(len(idx))
+    A = sp.lil_matrix((len(idx), len(idx))); b = np.zeros(len(idx))
+    nb = [[] for _ in range(n)]
+    for u, v in E: nb[u].append(v); nb[v].append(u)
+    for i in idx:
+        r = pos[i]; A[r, r] = len(nb[i]); b[r] = 0.0
+        for j in nb[i]:
+            if fixed[j]: b[r] += z[j]
+            else: A[r, pos[j]] = -1
+    b += TAPA_ABOMB * h * h * np.array([len(nb[i]) for i in idx]) / 4.0   # abombado: el hombro sube en el centro como una cúpula suave
+    z[idx] = spl.spsolve(A.tocsr(), b)
+    # 3b) cuello de la chaqueta: tubo cerrado que sale del anillo de la tapa (el cuello original solo cubría el frente; atrás lo tapaba la capucha)
+    ring0 = nB; tube = []; rowsI = [list(range(ring0, ring0 + nR))]
+    prof = [(0.012, 1.0), (0.024, 0.975), (0.036, 0.955), (0.048, 0.945), (0.060, 0.945), (0.071, 0.96), (0.077, 0.985), (0.074, 0.985 - 0.045), (0.062, 0.985 - 0.06), (0.048, 0.985 - 0.06)]
+    Xl = [tuple(X[i]) for i in range(n)]; zl = list(z)
+    for k, (dz, f) in enumerate(prof):
+        r0 = TAPA_RING_R * f
+        ids = []
+        for t_ in th:
+            Xl.append((C[0] + r0 * np.sin(t_), C[1] + r0 * 1.1 * np.cos(t_))); zl.append(TAPA_RING_Z + dz); ids.append(len(Xl) - 1)
+        rowsI.append(ids)
+    for k in range(len(rowsI) - 1):
+        for j in range(nR):
+            a_, b_ = rowsI[k][j], rowsI[k][(j + 1) % nR]; c_, d_ = rowsI[k + 1][(j + 1) % nR], rowsI[k + 1][j]
+            tube.append((a_, b_, c_, d_))
+    nOld = n; n = len(Xl); X = np.array(Xl); z = np.array(zl)
+    # 4) objeto
+    me = bpy.data.meshes.new('tapa'); me.from_pydata([(X[i, 0], X[i, 1], z[i]) for i in range(n)], [], [tuple(t) for t in tri] + tube); me.update()
+    o = bpy.data.objects.new('tapa', me); bpy.context.collection.objects.link(o)
+    bm2 = bmesh.new(); bm2.from_mesh(me); bmesh.ops.recalc_face_normals(bm2, faces=bm2.faces)
+    nUp = len(tri)
+    for fi, f in enumerate(bm2.faces):
+        if fi < nUp:
+            if f.normal.z < 0: f.normal_flip()
+        else:
+            cx = np.array(f.calc_center_median()[:2]) - C; nx = np.array(f.normal[:2]); outward = (cx @ nx) > 0
+            k_row = (fi - nUp) // nR
+            want_out = k_row < 7   # filas de subida: normal hacia afuera; borde y pared interior: hacia adentro
+            if outward != want_out: f.normal_flip()
+    bm2.to_mesh(me); bm2.free()
+    # 5) pesos: interpolación inversa a la distancia de los vértices del borde (de Shirt/JacketSeam)
+    kd = kdtree.KDTree(nB); srcO = []
+    sidx = []
+    for k_, i in enumerate(order):
+        kd.insert(Vector(P[k_]), k_)
+    kd.balance()
+    # índice fuente: vértice de Shirt/JacketSeam más cercano a cada punto del borde
+    kds = {}
+    for nm in ('Shirt', 'JacketSeam'):
+        kk = kdtree.KDTree(len(M[nm].data.vertices))
+        for i, v in enumerate(M[nm].data.vertices): kk.insert(v.co, i)
+        kk.balance(); kds[nm] = kk
+    bw = []
+    for k_ in range(nB):
+        bestd = 9; bw_ = None
+        for nm in ('Shirt', 'JacketSeam'):
+            _, ii, d = kds[nm].find(Vector(P[k_]))
+            if d < bestd: bestd = d; src_o = M[nm]; bw_ = {src_o.vertex_groups[g.group].name: g.weight for g in src_o.data.vertices[ii].groups}
+        bw.append(bw_)
+    names = sorted({k for w in bw for k in w})
+    for nm in names: o.vertex_groups.new(name=nm)
+    for i in range(n):
+        if i < nB: w = bw[i]
+        else:
+            nn = kd.find_n(Vector((X[i, 0], X[i, 1], z[i])), 4); tot = 0; w = {}
+            for _, k_, d in nn:
+                wt = 1.0 / (d + 0.01) ** 2; tot += wt
+                for g, v in bw[k_].items(): w[g] = w.get(g, 0) + v * wt
+            w = {g: v / tot for g, v in w.items()}
+        for g, v in w.items():
+            if v > 0.002: o.vertex_groups[g].add([i], v, 'REPLACE')
+    for p_ in me.polygons: p_.use_smooth = True
+    me.color_attributes.new('Color', 'BYTE_COLOR', 'CORNER'); ca = me.color_attributes[0]
+    ca.data.foreach_set('color', np.full(len(ca.data) * 4, 1.0, dtype=np.float32)); me.update()
+    # material del yugo
+    o.data.materials.append(M['Shirt'].data.materials[0])
+    return o
+
 def igualar_grises(M, h):
     # el gris de detalle (color de vértice) marcaba una banda más oscura en hombros/espalda y la capucha sin gris salía más clara: todo arriba de la cintura queda parejo
     for o in (M['Shirt'], M['JacketSeam'], M['Collar'], h):
@@ -177,7 +325,7 @@ def igualar_grises(M, h):
         c[:, :3] = c[:, :3] * (1 - k[:, None]) + GRIS_ALTO * k[:, None]; c[:, 3] = 1
         ca.data.foreach_set('color', c.ravel()); me.update()
 
-GRIS_ALTO = float(os.environ.get("GRIS_ALTO", 0.96))
+GRIS_ALTO = float(os.environ.get("GRIS_ALTO", 0.85))
 def banda(M, z0, z1, ymin, xmax, nombre):
     src = M['Shirt']; me = src.data.copy(); o = bpy.data.objects.new(nombre, me); bpy.context.collection.objects.link(o)
     for g in src.vertex_groups: o.vertex_groups.new(name=g.name)
@@ -272,18 +420,120 @@ def lineas_espalda(M):
 
 
 
+def _suave(t):
+    t = np.clip(t, 0, 1); return t * t * (3 - 2 * t)
+
+
+def huesos_extra(M):
+    """Fase 3: huesos nuevos para movimiento fluido: Neck (entre pecho y cabeza), ClavicleL/R (hombro sube con el brazo)
+    y ForearmTwL/R (la torsión de la muñeca se reparte en el antebrazo, sin 'caramelo' en el puño). Reparte los pesos existentes."""
+    rig = next(o for o in bpy.data.objects if o.type == 'ARMATURE')
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode='EDIT')
+    eb = rig.data.edit_bones
+    def nuevo(n, h, t, par):
+        b = eb.new(n); b.head = Vector(h); b.tail = Vector(t); b.parent = eb[par]; b.use_connect = False; b.use_deform = True; return b
+    nuevo('Neck', (0, 0.085, 1.175), (0, 0.098, 1.26), 'Chest')
+    nuevo('Torso2', (0, 0.049, 1.076), (0, 0.075, 1.16), 'Spine'); eb['Chest'].parent = eb['Torso2']
+    eb['Head'].parent = eb['Neck']
+    FA = {}
+    for S, sx in (('L', 1), ('R', -1)):
+        ua = eb['UpperArm' + S]; fa = eb['Forearm' + S]
+        FA[S] = (np.array(fa.head), np.array(fa.tail))
+        nuevo('Clavicle' + S, (sx * 0.03, 0.08, 1.19), tuple(ua.head), 'Chest')
+        ua.parent = eb['Clavicle' + S]
+        mid = (np.array(fa.head) + np.array(fa.tail)) / 2
+        nuevo('ForearmTw' + S, tuple(mid), tuple(fa.tail), 'Forearm' + S)
+        eh = np.array(fa.head); nuevo('Elbow' + S, tuple(eh), tuple(eh + (np.array(fa.tail) - eh) * 0.3), 'UpperArm' + S)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    NEW = ['Neck', 'Torso2', 'ClavicleL', 'ClavicleR', 'ForearmTwL', 'ForearmTwR', 'ElbowL', 'ElbowR']
+    for o in bpy.data.objects:
+        if o.type != 'MESH' or not len(o.vertex_groups): continue
+        P = co(o.data); mw = np.array(o.matrix_world); P = P @ mw[:3, :3].T + mw[:3, 3]
+        gi = {g.name: g.index for g in o.vertex_groups}
+        for n in NEW:
+            if n not in gi: gi[n] = o.vertex_groups.new(name=n).index
+        nm = {v: k for k, v in gi.items()}
+        sel = np.where((P[:, 2] > 1.0) | ((np.abs(P[:, 0]) > 0.15) & (P[:, 2] > 0.8) & (P[:, 2] < 1.3)) | (np.abs(P[:, 0]) > 0.18))[0]
+        for vi in sel:
+            v = o.data.vertices[int(vi)]; w = {nm[g.group]: g.weight for g in v.groups}
+            if not w: continue
+            x, y, z = P[vi]; ch = {}
+            wC, wH = w.get('Chest', 0), w.get('Head', 0); T = wC + wH
+            if T > 0.3 and 1.15 < z < 1.33:
+                t = float(_suave((z - 1.17) / 0.13)); f = 0.85 * math.sin(math.pi * float(np.clip((z - 1.17) / 0.13, 0, 1)))
+                if f > 0.001:
+                    ch['Neck'] = w.get('Neck', 0) + f * T; ch['Chest'] = wC * (1 - f); ch['Head'] = wH * (1 - f); wC = ch['Chest']
+            S = 'L' if x > 0 else 'R'
+            if wC > 0.05 and 0.05 < abs(x) < 0.22 and 1.0 < z < 1.27:
+                f = float(_suave((abs(x) - 0.05) / 0.12) * _suave((z - 1.0) / 0.12)) * 0.75
+                if f > 0.001:
+                    ch['Clavicle' + S] = f * wC; ch['Chest'] = wC * (1 - f)
+            for S2 in 'LR':
+                wF = w.get('Forearm' + S2, 0)
+                if wF > 0.02:
+                    h, t_ = FA[S2]; ax = t_ - h; tt = float(np.dot(P[vi] - h, ax) / np.dot(ax, ax))
+                    f = float(_suave((tt - 0.25) / 0.7)) * 0.9
+                    if f > 0.001: ch['ForearmTw' + S2] = f * wF; ch['Forearm' + S2] = wF * (1 - f)
+            wS, wC2 = w.get('Spine', 0), ch.get('Chest', w.get('Chest', 0))
+            if 1.02 < z < 1.16 and wS + wC2 > 0.3:   # banda del torso: parte del peso pasa al hueso intermedio
+                f = 0.8 * math.sin(math.pi * float(np.clip((z - 1.02) / 0.14, 0, 1)))
+                if f > 0.001: ch['Torso2'] = (wS + wC2) * f; ch['Spine'] = wS * (1 - f); ch['Chest'] = wC2 * (1 - f)
+            for S2 in 'LR':   # codo: el hueso auxiliar toma parte del brazo y del antebrazo cerca de la articulación
+                h, t_ = FA[S2]; d = np.linalg.norm(P[vi] - h)
+                wU, wF = w.get('UpperArm' + S2, 0), ch.get('Forearm' + S2, w.get('Forearm' + S2, 0))
+                if d < 0.11 and wU + wF > 0.3:
+                    f = 0.75 * float(1 - _suave(d / 0.11))
+                    ch['Elbow' + S2] = ch.get('Elbow' + S2, 0) + (wU + wF) * f; ch['UpperArm' + S2] = wU * (1 - f); ch['Forearm' + S2] = wF * (1 - f)
+            for k, val in ch.items(): o.vertex_groups[k].add([int(vi)], float(val), 'REPLACE')
+    print('HUESOS_EXTRA ok')
+
+
+def suavizar_pesos_hombros(M, iters=int(os.environ.get('PESOS_IT', 45)), a=float(os.environ.get('PESOS_A', 0.7))):
+    """Pesos del hombro: promedio suave entre vecinos (también entre la tapa y el yugo, que son mallas separadas pero pegadas) para que no salgan puntas al subir el brazo."""
+    from scipy.spatial import cKDTree
+    import scipy.sparse as sp
+    objs = [M['Shirt'], M['JacketSeam']]; Ps = []; names = sorted({g.name for o in objs for g in o.vertex_groups}); gi = {n: i for i, n in enumerate(names)}
+    offs = [0]; Ws = []; edges = []
+    for o in objs:
+        me = o.data; P = co(me); Ps.append(P); n = len(P); W = np.zeros((n, len(names)))
+        for v in me.vertices:
+            for g in v.groups: W[v.index, gi[o.vertex_groups[g.group].name]] = g.weight
+        Ws.append(W)
+        e = np.zeros(len(me.edges) * 2, dtype=np.int64); me.edges.foreach_get('vertices', e); edges.append(e.reshape(-1, 2) + offs[-1]); offs.append(offs[-1] + n)
+    P = np.vstack(Ps); W = np.vstack(Ws); N = len(P)
+    E = np.vstack(edges); kd = cKDTree(P); pr = np.array(list(kd.query_pairs(0.0025)))
+    if len(pr): E = np.vstack([E, pr])
+    A = sp.coo_matrix((np.ones(len(E)), (E[:, 0], E[:, 1])), shape=(N, N)); A = (A + A.T).tocsr(); A.data[:] = 1
+    d = np.asarray(A.sum(1)).ravel(); d[d == 0] = 1; A = sp.diags(1 / d) @ A
+    m = ((P[:, 2] > 0.95) & (np.abs(P[:, 0]) > 0.06)) | (P[:, 2] > 1.1)
+    for _ in range(iters):
+        Wm = A @ W; W[m] = (1 - a) * W[m] + a * Wm[m]
+    W /= np.maximum(W.sum(1, keepdims=True), 1e-9)
+    for k, o in enumerate(objs):
+        sel = np.where(m[offs[k]:offs[k + 1]])[0]; Wk = W[offs[k]:offs[k + 1]]
+        gmap = {n: o.vertex_groups.get(n) or o.vertex_groups.new(name=n) for n in names if Wk[:, gi[n]].max() > 0.01}
+        for vi in sel:
+            for g in o.vertex_groups: g.remove([int(vi)])
+            top = np.argsort(-Wk[vi])[:4]; tw = Wk[vi, top].sum()
+            for t in top:
+                if Wk[vi, t] > 0.01 and names[t] in gmap: gmap[names[t]].add([int(vi)], float(Wk[vi, t] / tw), 'REPLACE')
+    print('PESOS suavizados', int(m.sum()))
+
 def construir():
     M = cargar()
     mover_antiparras(M); quitar_aro(M); recortar_cintura(M); suavizar_asiento(M); espalda_lisa(M)
-    h = capucha(M)
+    h = tapa_hombros(M)
     igualar_grises(M, h)
     fr = banda(M, 1.03, 1.047, 0.04, 0.2, 'franja')
     pe = banda(M, 0.79, 0.84, -9, 9, 'tmp_no')   # no se usa
     bpy.data.objects.remove(pe, do_unlink=True)
     bpy.context.view_layer.objects.active = M['Collar']
     cp = lineas_espalda(M)   # único cambio al modelo restaurado: líneas finas del pantalón por detrás
-    unir(M['Collar'], [h]); unir(M['Zipper'], [fr]); unir(M['PantSeam'], [cp])
+    unir(M['Shirt'], [h]); unir(M['Zipper'], [fr]); unir(M['PantSeam'], [cp])
     colorear(M)
+    suavizar_pesos_hombros(M)
+    if not os.environ.get('SIN_HUESOS'): huesos_extra(M)
     # reescribir: juntar quedó con el material del destino
     for o in bpy.data.objects:
         if o.type == 'MESH' and len(o.data.color_attributes) and 'Color' in o.data.color_attributes:
