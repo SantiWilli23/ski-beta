@@ -11,7 +11,7 @@ from mathutils import Vector, Matrix
 A = sys.argv[sys.argv.index('--') + 1:]
 SRC, OUT = os.path.abspath(A[0]), os.path.abspath(A[1])
 MODO = A[2] if len(A) > 2 else 'build'
-GOG_DZ = float(os.environ.get('GOG_DZ', 0.066)); GOG_DY = float(os.environ.get('GOG_DY', -0.025)); GOG_ROT = float(os.environ.get('GOG_ROT', 16))
+GOG_DZ = float(os.environ.get('GOG_DZ', 0.062)); GOG_DY = float(os.environ.get('GOG_DY', 0.03)); GOG_ROT = float(os.environ.get('GOG_ROT', 12))
 
 def srgb(h):
     c = [((h >> s) & 255) / 255 for s in (16, 8, 0)]
@@ -34,15 +34,12 @@ def co(me):
 def setco(me, a):
     me.vertices.foreach_set('co', a.astype(np.float32).ravel()); me.update()
 
-HEL_S = np.array([float(x) for x in os.environ.get('HEL_S', '1.20,1.14,1.10').split(',')])   # casco más grande (x, y, z) alrededor de la cabeza
-HEL_P = np.array([0.0, 0.12, 1.38]); HEL_DZ = float(os.environ.get('HEL_DZ', 0.012))
-def escalar_casco(p):
-    return (p - HEL_P) * HEL_S + HEL_P + np.array([0, 0, HEL_DZ])
-
+HEL_P = np.array([0.0, 0.12, 1.38])
+GOG_S = float(os.environ.get('GOG_S', 1.0)); GOG_SX = float(os.environ.get('GOG_SX', 0.86))   # las antiparras conservan su tamaño (antes crecían con el casco y quedaban más anchas que la cara)
 def mover_antiparras(M):
     piv = np.array([0, 0.14, 1.37]); r = math.radians(GOG_ROT)
     R = np.array([[1, 0, 0], [0, math.cos(r), -math.sin(r)], [0, math.sin(r), math.cos(r)]])
-    tg = lambda p: (escalar_casco(p) - piv) @ R.T + piv + np.array([0, GOG_DY, GOG_DZ])   # las antiparras crecen con el casco y se inclinan menos
+    tg = lambda p: ((p - HEL_P) * np.array([GOG_SX, 1.0, 1.0]) * GOG_S + HEL_P - piv) @ R.T + piv + np.array([0, GOG_DY, GOG_DZ])
     for nm in ('GoggleFrame', 'GoggleLens'):
         me = M[nm].data; p = co(me); setco(me, tg(p))
     # correa de las antiparras (vive dentro de Strap y Metal: vértices altos, de la cabeza)
@@ -50,8 +47,83 @@ def mover_antiparras(M):
     p[m] = tg(p[m]); setco(me, p)
     me = M['Strap'].data; p = co(me); m = p[:, 2] > 1.27
     p[m] = tg(p[m]); setco(me, p)
-    for nm in ('Helmet', 'HelmetRidge', 'Vent'):
-        me = M[nm].data; setco(me, escalar_casco(co(me)))
+    # los herrajes laterales de la correa quedaban sueltos fuera del casco nuevo (alitas negras junto a las sienes): se quitan
+    for nm in ('Strap', 'Metal'):
+        me = M[nm].data; bm = bmesh.new(); bm.from_mesh(me)
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().z > 1.34 and abs(f.calc_center_median().x) > 0.092 and f.calc_center_median().y > -0.02], context='FACES')
+        bm.to_mesh(me); bm.free()
+
+# ---------- casco nuevo: cúpula que sigue la cabeza (borde más alto en la frente y bajo en la nuca), con grosor y borde ----------
+HC = dict(ax=float(os.environ.get('HC_AX', 0.106)), byf=float(os.environ.get('HC_BYF', 0.128)), byb=float(os.environ.get('HC_BYB', 0.122)),
+          cy=0.135, zt=float(os.environ.get('HC_ZT', 1.522)), zs=float(os.environ.get('HC_ZS', 1.335)), zf=float(os.environ.get('HC_ZF', 1.412)), zb=float(os.environ.get('HC_ZB', 1.318)))
+def casco_pt(th, v, off=0.0):
+    """punto de la cúpula: th = ángulo (0 = frente, +x = lado), v = 0 borde .. 1 coronilla"""
+    c, s_ = math.cos(th), math.sin(th)
+    zr = HC['zs'] + (HC['zf'] - HC['zs']) * max(0, c) ** 1.6 + (HC['zb'] - HC['zs']) * max(0, -c) ** 1.6
+    ph = v * math.pi / 2; rho = math.cos(ph) ** 0.8
+    by = HC['byf'] if c >= 0 else HC['byb']
+    # superelipse: lados más rectos que una elipse
+    n = 2.5; k = (abs(c) ** n + abs(s_) ** n) ** (1 / n) if (abs(c) + abs(s_)) > 0 else 1
+    x = HC['ax'] * s_ / k * rho + off * s_; y = HC['cy'] + by * c / k * rho + off * c
+    z = zr + (HC['zt'] - zr) * math.sin(ph) ** 0.9 + off * math.sin(ph)
+    return (x, y, z)
+
+def rehacer_casco(M):
+    NU, NV = 48, 16
+    bm = bmesh.new(); T = 0.013
+    out = [[None] * NU for _ in range(NV + 1)]; inn = [[None] * NU for _ in range(NV + 1)]
+    for j in range(NV + 1):
+        v = j / NV
+        for i in range(NU):
+            th = 2 * math.pi * i / NU
+            if j == NV and i > 0: out[j][i] = out[j][0]; inn[j][i] = inn[j][0]; continue
+            po = casco_pt(th, v); out[j][i] = bm.verts.new(po)
+            pi_ = casco_pt(th, v, -T) if j < NV else (po[0], po[1], po[2] - T)
+            inn[j][i] = bm.verts.new((pi_[0] * 1.0, pi_[1], pi_[2]))
+    for j in range(NV):
+        for i in range(NU):
+            i2 = (i + 1) % NU
+            a, b, c, d = out[j][i], out[j][i2], out[j + 1][i2], out[j + 1][i]
+            try: bm.faces.new((a, b, c, d) if j < NV - 1 else (a, b, c))
+            except ValueError: pass
+            a, b, c, d = inn[j][i], inn[j][i2], inn[j + 1][i2], inn[j + 1][i]
+            try: bm.faces.new((d, c, b, a) if j < NV - 1 else (c, b, a))
+            except ValueError: pass
+    for i in range(NU):   # borde: une el borde exterior con el interior
+        i2 = (i + 1) % NU
+        try: bm.faces.new((out[0][i], inn[0][i], inn[0][i2], out[0][i2]))
+        except ValueError: pass
+    bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=1e-6)
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+    ob = M['Helmet']; me = ob.data
+    bm.to_mesh(me); bm.free()
+    for pl in me.polygons: pl.use_smooth = True
+    ob.vertex_groups.clear(); g = ob.vertex_groups.new(name='Head'); g.add(list(range(len(me.vertices))), 1.0, 'REPLACE')
+    if not me.color_attributes: me.color_attributes.new('Color', 'BYTE_COLOR', 'CORNER')
+    ca = me.color_attributes[0]; ca.data.foreach_set('color', np.full(len(ca.data) * 4, 0.9, dtype=np.float32)); me.update()
+    # cresta y vientos (HelmetRidge / Vent) sobre la cúpula nueva
+    def tira(th0, th1, v0, v1, off, nu=10, nv=8):
+        verts = [[bm2.verts.new(casco_pt(th0 + (th1 - th0) * i / nu, v0 + (v1 - v0) * j / nv, off)) for i in range(nu + 1)] for j in range(nv + 1)]
+        for j in range(nv):
+            for i in range(nu): bm2.faces.new((verts[j][i], verts[j][i + 1], verts[j + 1][i + 1], verts[j + 1][i]))
+    for nm in ('HelmetRidge', 'Vent'):
+        bm2 = bmesh.new()
+        if nm == 'HelmetRidge':
+            for sg in (0, math.pi):   # cresta de frente a nuca (dos mitades, tira angosta)
+                for k in range(-1, 2, 2): pass
+            th_w = 0.07
+            tira(-th_w, th_w, 0.30, 0.995, 0.0045, 3, 12); tira(math.pi - th_w, math.pi + th_w, 0.30, 0.995, 0.0045, 3, 12)
+            tira(0, 2 * math.pi - 1e-6, 0.0, 0.07, 0.0035, 48, 2)   # banda del borde
+        else:
+            for sd in (1, -1):
+                for t0 in (0.75, 1.05, 1.35, 1.65, 1.95):   # 5 ranuras por lado
+                    th = t0 if sd > 0 else 2 * math.pi - t0
+                    tira(th - 0.09, th + 0.09, 0.45, 0.78, 0.0035, 3, 4)
+        me2 = M[nm].data; bmesh.ops.recalc_face_normals(bm2, faces=list(bm2.faces)); bm2.to_mesh(me2); bm2.free()
+        o2 = M[nm]; o2.vertex_groups.clear(); g2 = o2.vertex_groups.new(name='Head'); g2.add(list(range(len(me2.vertices))), 1.0, 'REPLACE')
+        for pl in me2.polygons: pl.use_smooth = True
+        if not me2.color_attributes: me2.color_attributes.new('Color', 'BYTE_COLOR', 'CORNER')
+        ca2 = me2.color_attributes[0]; ca2.data.foreach_set('color', np.full(len(ca2.data) * 4, 0.9, dtype=np.float32)); me2.update()
 
 def pesos(o, nombres_w):
     for n in nombres_w:
@@ -259,7 +331,7 @@ def lineas_espalda(M):
     return ch, pa
 
 
-HOOD_Z = float(os.environ.get('HOOD_Z', 1.175)); HOOD_W = float(os.environ.get('HOOD_W', 0.11)); HOOD_D = float(os.environ.get('HOOD_D', 0.05)); HOOD_H = float(os.environ.get('HOOD_H', 0.035))
+HOOD_Z = float(os.environ.get('HOOD_Z', 1.175)); HOOD_W = float(os.environ.get('HOOD_W', 0.11)); HOOD_D = float(os.environ.get('HOOD_D', 0.03)); HOOD_H = float(os.environ.get('HOOD_H', 0.012))
 def capucha(M):
     bm = bmesh.new()
     bmesh.ops.create_uvsphere(bm, u_segments=36, v_segments=22, radius=1.0)
@@ -275,16 +347,41 @@ def capucha(M):
     for p in me.polygons: p.use_smooth = True
     return o
 
-def igualar_grises(M, h):
+CU_RX = float(os.environ.get("CU_RX", 0.064)); CU_RY = float(os.environ.get('CU_RY', 0.072)); CU_Y = float(os.environ.get('CU_Y', 0.10))
+CU_PERFIL = [(1.09, 1.95), (1.12, 1.55), (1.15, 1.25), (1.17, 1.1), (1.205, 1.0)]   # (z, factor del radio): cuello alto que ensancha hacia los hombros
+def cuello(M):
+    """cuello alto de la chaqueta: anillo cerrado alrededor del cuello que tapa el hueco oscuro de la nuca y une pecho, cuello y casco"""
+    bm = bmesh.new(); N = 40; filas = []
+    for z, k in CU_PERFIL:
+        filas.append([bm.verts.new((CU_RX * k * math.sin(2 * math.pi * i / N), CU_Y + CU_RY * k * math.cos(2 * math.pi * i / N), z)) for i in range(N)])
+    for j in range(len(filas) - 1):
+        for i in range(N):
+            i2 = (i + 1) % N; bm.faces.new((filas[j][i], filas[j][i2], filas[j + 1][i2], filas[j + 1][i]))
+    inn = [[bm.verts.new((v.co.x * 0.9, CU_Y + (v.co.y - CU_Y) * 0.9, v.co.z - 0.002)) for v in f] for f in filas]
+    for j in range(len(filas) - 1):
+        for i in range(N):
+            i2 = (i + 1) % N; bm.faces.new((inn[j][i], inn[j + 1][i], inn[j + 1][i2], inn[j][i2]))
+    for i in range(N):
+        i2 = (i + 1) % N; bm.faces.new((filas[-1][i], filas[-1][i2], inn[-1][i2], inn[-1][i]))
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+    me = bpy.data.meshes.new('cuello'); bm.to_mesh(me); bm.free()
+    o = bpy.data.objects.new('cuello', me); bpy.context.collection.objects.link(o)
+    o.vertex_groups.new(name='Head'); o.vertex_groups.new(name='Chest')
+    for v in me.vertices:
+        t = min(1, max(0, (v.co.z - 1.14) / 0.065)); o.vertex_groups['Head'].add([v.index], 0.35 * t, 'REPLACE'); o.vertex_groups['Chest'].add([v.index], 1 - 0.35 * t, 'REPLACE')
+    for p in me.polygons: p.use_smooth = True
+    return o
+
+def igualar_grises(M, h, cu=None):
     # el gris de detalle (color de vértice) marcaba una banda más oscura en hombros/espalda y la capucha sin gris salía más clara: todo arriba de la cintura queda parejo
-    for o in (M['Shirt'], M['JacketSeam'], M['Collar'], h):
+    for o in (M["Shirt"], M["JacketSeam"], M["Collar"], h) + ((cu,) if cu else ()):
         me = o.data
         if not me.color_attributes: me.color_attributes.new('Color', 'BYTE_COLOR', 'CORNER')
         ca = me.color_attributes[0]
         c = np.zeros(len(ca.data) * 4, dtype=np.float32); ca.data.foreach_get('color', c); c = c.reshape(-1, 4)
         li = np.zeros(len(me.loops), dtype=np.int64); me.loops.foreach_get('vertex_index', li)
         z = co(me)[li, 2]
-        k = np.clip((z - 0.92) / 0.08, 0, 1) if o is not h else np.ones(len(z))
+        k = np.clip((z - 0.92) / 0.08, 0, 1) if (o is not h and o is not cu) else np.ones(len(z))
         c[:, :3] = c[:, :3] * (1 - k[:, None]) + GRIS_ALTO * k[:, None]; c[:, 3] = 1
         ca.data.foreach_set('color', c.ravel()); me.update()
 
@@ -382,15 +479,15 @@ def huesos_extra(M):
 
 def construir():
     M = cargar()
-    mover_antiparras(M); quitar_aro(M); recortar_cintura(M); suavizar_asiento(M); espalda_lisa(M)
-    yg = yugo(M); unir(M['Shirt'], [yg]); h = capucha(M)
-    igualar_grises(M, h)
+    mover_antiparras(M); quitar_aro(M); rehacer_casco(M); recortar_cintura(M); suavizar_asiento(M); espalda_lisa(M)
+    yg = yugo(M); unir(M['Shirt'], [yg]); h = capucha(M); cu = cuello(M)
+    igualar_grises(M, h, cu)
     fr = banda(M, 1.03, 1.047, 0.04, 0.2, 'franja')
     pe = banda(M, 0.79, 0.84, -9, 9, 'tmp_no')   # no se usa
     bpy.data.objects.remove(pe, do_unlink=True)
     bpy.context.view_layer.objects.active = M['Collar']
     cj, cp = lineas_espalda(M)
-    unir(M['Collar'], [h]); unir(M['Zipper'], [fr, cj]); unir(M['PantSeam'], [cp])
+    unir(M['Collar'], [h, cu]); unir(M['Zipper'], [fr, cj]); unir(M['PantSeam'], [cp])
     colorear(M)
     if not os.environ.get('SIN_HUESOS'): huesos_extra(M)
     # reescribir: juntar quedó con el material del destino
