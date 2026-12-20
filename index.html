@@ -11433,7 +11433,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       // estaciones
       for (const [pp, big, yaw] of [[p0, true, yawB], [p1, false, yawT + Math.PI]]) {
         const st = domStation(type, big, gap, hEnd, { custom: real0, vig: !big && real0, name: L.l.n }), y = big ? yB : yT;
+        (L.sts = L.sts || []).push(st);
         // choque con la estación: cajas orientadas de lo que llega al suelo, dejando libre el pasillo del andén (|x| < gap + 2,4)
+        { const cs = Math.cos(yaw), sn = Math.sin(yaw), sols = stationSolids(st); st.userData.nsol = sols.length; for (const { x: mx, z: mz, hw, hd } of sols) { const wx = pp.x + mx * cs + mz * sn, wz = pp.z - mx * sn + mz * cs; solid(wx, wz, Math.abs(cs) * hw + Math.abs(sn) * hd, Math.abs(sn) * hw + Math.abs(cs) * hd, { x: wx, z: wz, hw, hd, cs, sn }); } }
         if (st.userData.sol) { const cs = Math.cos(yaw), sn = Math.sin(yaw); for (const { x: mx, z: mz, hw, hd } of st.userData.sol) { const wx = pp.x + mx * cs + mz * sn, wz = pp.z - mx * sn + mz * cs; solid(wx, wz, Math.abs(cs) * hw + Math.abs(sn) * hd, Math.abs(sn) * hw + Math.abs(cs) * hd, { x: wx, z: wz, hw, hd, cs, sn }); } }
         else { st.updateMatrixWorld(true); const free = gap + 2.4, cs = Math.cos(yaw), sn = Math.sin(yaw), bb = new THREE.Box3(); let model = false;
           st.traverse(o => { if (!o.isMesh || o.userData.nc) return; bb.setFromObject(o); if (bb.min.y > 1.6 || bb.max.y < 1.2) return;
@@ -11694,6 +11696,41 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   }
   let domHintT = 0;
   function domHint(t, d) { hintEl.textContent = window.__pad ? window.__pad.tx(t) : t; domHintT = d; }
+  // Colisión real de estaciones (2026-12-20): se mira la malla de verdad (nivel LOD más detallado), no cajas a mano. Todo lo que ocupa el cuerpo (0,35-1,9 m sobre el suelo)
+  // se pasa a una rejilla de 0,3 m en el marco local de la estación y se junta en rectángulos. Devuelve [{x,z,hw,hd}] en ese marco.
+  function stationSolids(st) {
+    const CS = 0.3, Y0 = 0.35, Y1 = 1.9, cells = new Map(), v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    st.updateMatrixWorld(true);
+    const sample = (geo, M) => {
+      const pos = geo.attributes.position, idx = geo.index, n = idx ? idx.count : pos.count;
+      for (let t = 0; t + 2 < n; t += 3) {
+        for (let k = 0; k < 3; k++) { const i = idx ? idx.getX(t + k) : t + k; v[k].set(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(M); }
+        const ymn = Math.min(v[0].y, v[1].y, v[2].y), ymx = Math.max(v[0].y, v[1].y, v[2].y); if (ymx < Y0 || ymn > Y1) continue;
+        const e = Math.max(v[0].distanceTo(v[1]), v[1].distanceTo(v[2]), v[2].distanceTo(v[0])), N = Math.min(40, Math.max(1, Math.ceil(e / 0.14)));
+        for (let a = 0; a <= N; a++) for (let b = 0; a + b <= N; b++) { const u = a / N, w = b / N, c = 1 - u - w, y = v[0].y * c + v[1].y * u + v[2].y * w; if (y < Y0 || y > Y1) continue;
+          const x = v[0].x * c + v[1].x * u + v[2].x * w, z = v[0].z * c + v[1].z * u + v[2].z * w; cells.set(Math.floor(z / CS) * 4096 + Math.floor(x / CS), 1); }
+      }
+    };
+    const visit = o => {
+      if (o.isLOD) { if (o.levels.length) visit(o.levels[0].object); return; }
+      if (o.isMesh && o.geometry && o.geometry.attributes.position && o.geometry.type !== 'PlaneGeometry') {
+        const m0 = [].concat(o.material)[0]; if (m0 && (m0.transparent || m0.opacity < 1 || m0.isMeshBasicMaterial)) return;
+        sample(o.geometry, o.matrixWorld);
+      }
+      for (const c of o.children) visit(c);
+    };
+    visit(st);
+    if (st.userData.v2 && st.userData.v2.comp) { const I = new THREE.Matrix4(); for (const k in st.userData.v2.comp.hi) if (k !== 'gl' && k !== 'lit' && k !== 'sn') sample(st.userData.v2.comp.hi[k], I); }   // módulos v2 (instancias): su malla está en el marco de la estación
+    const rows = new Map(); for (const k of cells.keys()) { const j = Math.round(k / 4096), i = k - j * 4096; (rows.get(j) || rows.set(j, []).get(j)).push(i); }
+    const out = [], open = new Map();   // runs en x; se juntan filas vecinas con el mismo tramo
+    for (const j of [...rows.keys()].sort((a, b) => a - b)) {
+      const r = rows.get(j).sort((a, b) => a - b), runs = []; for (const i of r) { const l = runs[runs.length - 1]; if (l && l[1] === i - 1) l[1] = i; else runs.push([i, i]); }
+      const nx = new Map(); for (const [a, b] of runs) { const key = a + ',' + b, prev = open.get(key); if (prev && prev.j1 === j - 1) { prev.j1 = j; nx.set(key, prev); } else nx.set(key, { a, b, j0: j, j1: j }); }
+      for (const [key, q] of open) if (!nx.has(key)) out.push(q); open.clear(); for (const [key, q] of nx) open.set(key, q);
+    }
+    for (const q of open.values()) out.push(q);
+    return out.map(q => ({ x: (q.a + q.b + 1) * CS / 2, z: (q.j0 + q.j1 + 1) * CS / 2, hw: (q.b - q.a + 1) * CS / 2, hd: (q.j1 - q.j0 + 1) * CS / 2 }));
+  }
   function domNearLift(p) { for (const L of DOM.lifts) if (Math.hypot(p.x - L.A0.x, p.z - L.A0.z) < 20) return L; return null; }
   function domNearRun(x, z) { const k = dCell(x, z); if (k < 0 || DG.bestR[k] < 0) return null; const rr = DOM.runs[DG.bestR[k]]; return { run: rr, on: !rr.minor && DG.bestD[k] < DG.bestW[k] + 1, any: DG.bestD[k] < DG.bestW[k] + 1.5, conn: !!(rr.conn || rr.d === 'connection') && DG.bestD[k] < DG.bestW[k] + 1 }; }   // conn: sobre un camino de conexión (no cuenta como fuera de pista)
   // ---------- guardado (skiSaveVN1), pasaporte de pistas y récords ----------
@@ -15038,7 +15075,7 @@ body.photoOn #photoUI{display:block}
       p.x = Math.max(g.x0 + 2 * DCELL, Math.min(mxX, nx_)); p.z = Math.max(g.z0 + 2 * DCELL, Math.min(mxZ, nz_));
       if ((p.x !== nx_ || p.z !== nz_) && p.v > 1 && time - (DOM.edgeT || -99) > 5) { DOM.edgeT = time; domHint('Llegaste al borde del mapa · da la vuelta', 4); } }   // antes el límite era silencioso
     domTrail(dt, onP, air, gx, gz);
-    if (p.fallT <= 0 && !air) {   // choque con rocas grandes
+    if (p.fallT <= 0 && (!air || p.yy - dH(p.x, p.z) < 0.9)) {   // choque con rocas grandes y estaciones (también si vas saltando a ras)
       const kx = Math.floor(p.x / 20), kz = Math.floor(p.z / 20);
       for (let a1 = -1; a1 <= 1; a1++) for (let b1 = -1; b1 <= 1; b1++) { const list = DOM.rocks.get((kz + a1) * 10000 + kx + b1); if (!list) continue;
         for (const q of list) {
