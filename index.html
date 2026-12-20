@@ -6255,6 +6255,7 @@
   function makeSkierAnim(model, isReal) {
     const names = ['Pelvis', 'Spine', 'Chest', 'Head', 'ThighL', 'ShinL', 'FootL', 'ThighR', 'ShinR', 'FootR',
       'UpperArmL', 'ForearmL', 'HandL', 'UpperArmR', 'ForearmR', 'HandR'];
+    ['Neck', 'ClavicleL', 'ClavicleR', 'ForearmTwL', 'ForearmTwR'].forEach(n => { if (model.getObjectByName(n)) names.push(n); });   // huesos extra (fase 3): cuello, clavículas y torsión del antebrazo; los modelos viejos no los tienen
     const b = {}; names.forEach(n => b[n] = model.getObjectByName(n));
     const rest = {}; names.forEach(n => rest[n] = { q: b[n].quaternion.clone(), p: b[n].position.clone() }); ANIM_REST.set(model, rest);
     const v = () => new THREE.Vector3(), qq = () => new THREE.Quaternion();
@@ -6269,6 +6270,7 @@
     const len = (a, c) => restM[a].distanceTo(restM[c]) * worldScale;
     const LEG = { L: [len('ThighL', 'ShinL'), len('ShinL', 'FootL')], R: [len('ThighR', 'ShinR'), len('ShinR', 'FootR')] };
     const ARM = { L: [len('UpperArmL', 'ForearmL'), len('ForearmL', 'HandL')], R: [len('UpperArmR', 'ForearmR'), len('ForearmR', 'HandR')] };
+    const twAx = {}; for (const S of 'LR') if (b['ForearmTw' + S]) twAx[S] = rest['Hand' + S].p.clone().normalize();   // eje del antebrazo en su propio espacio
     const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
     const PF = {   // poses de piernas en el aire (s = +1 esquí derecho, -1 izquierdo): x,y,z = pie; a = ángulo del esquí; p = cabeceo de la punta (+ arriba); hx,hy,hz = mano; hug = manos a las canillas
       cross: s => ({ x: -s * 0.06, z: -s * 0.05, a: -s * 0.62, hx: -s * 0.04, hz: -0.06 }),
@@ -6544,9 +6546,29 @@
           if (sitS > 0.001) {   // sentado: manos sobre la barra de seguridad, delante de los muslos; el brazo de fuera baja a cada lado
             const l1 = LEG[S][0] / worldScale, sp = t1.copy(restM.Pelvis); sp.x = s * 0.17; sp.y += 0.13 + Math.sin(sitP * 0.8 + s) * 0.004 - 0.05 * sitQ; sp.z -= l1 * (0.78 + 0.12 * sitQ);
             hand.lerp(sp, sitS); }
+          if (b['Clavicle' + S]) {   // el hombro acompaña al brazo: sube cuando la mano sube y se adelanta cuando la mano va delante
+            const reach = (ARM[S][0] + ARM[S][1]) / worldScale, el = (hand.y - restM['UpperArm' + S].y) / reach, fw = (hand.z - restM['UpperArm' + S].z) / reach;
+            const up = Math.min(1, Math.max(0, el + 0.55)), ang = restM['UpperArm' + S].x > 0 ? 1 : -1;
+            rotModel(b['Clavicle' + S], Z, ang * (0.32 * up));
+            rotModel(b['Clavicle' + S], Y, ang * Math.max(-0.1, Math.min(0.2, (restM['UpperArm' + S].z - hand.z) / reach * 0.25)));
+          }
           ik(b['UpperArm' + S], b['Forearm' + S], b['Hand' + S], toWorld(hand), modelDir(v().set(s, -0.2, 0.6)), ARM[S][0], ARM[S][1]);
           // el bastón se inclina con la mano: punta adelante al clavar, hacia atrás en posición de huevo, abajo al empujar
           setModelQ(b['Hand' + S], qa.setFromAxisAngle(X, 0.55 * plant - 0.2 * st.speedK - tuckS * 0.45 + W.start * 0.6 * pushC - pushUp * 0.5 - 0.45 * airS - 0.3 * rampS - 0.7 * sitS).multiply(restMQ['Hand' + S]));
+        }
+        for (const S of 'LR') {   // torsión de la muñeca repartida a medias en el antebrazo (sin «caramelo» en el puño)
+          const tw = b['ForearmTw' + S]; if (!tw) continue;
+          const hq = rest['Hand' + S], ax = twAx[S];
+          qa.copy(b['Hand' + S].quaternion).multiply(qb.copy(hq.q).invert());
+          let ang = 2 * Math.atan2(qa.x * ax.x + qa.y * ax.y + qa.z * ax.z, qa.w); if (ang > Math.PI) ang -= 2 * Math.PI; if (ang < -Math.PI) ang += 2 * Math.PI;
+          tw.quaternion.copy(rest['ForearmTw' + S].q).premultiply(qa.setFromAxisAngle(ax, ang * 0.5));
+        }
+        if (b.Neck) {   // cuello: reparte a medias el giro de la cabeza (la cabeza sola giraba «de golpe» sobre el pecho)
+          const rN = rest.Neck.q, rH = rest.Head.q, qh = qm.copy(b.Head.quaternion), dN = qa.copy(rN).multiply(qh).multiply(qc.copy(rH).invert()).multiply(qb.copy(rN).invert());
+          const half = qc.identity().slerp(dN, 0.5);
+          b.Neck.quaternion.copy(half).multiply(rN);
+          b.Head.quaternion.copy(rN).invert().multiply(qb.copy(half).invert()).multiply(rN).multiply(qh);
+          b.Neck.updateMatrixWorld(true);
         }
         // bufanda y otras piezas sueltas: ondean con la velocidad y se agitan al caer
         const flaps = model.userData.flaps;

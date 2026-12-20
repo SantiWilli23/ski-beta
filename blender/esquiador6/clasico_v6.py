@@ -325,6 +325,61 @@ def colorear(M):
         bs.inputs['Base Color'].default_value = c
         mt.diffuse_color = c
 
+def _suave(t):
+    t = np.clip(t, 0, 1); return t * t * (3 - 2 * t)
+
+def huesos_extra(M):
+    """Fase 3: huesos nuevos para movimiento fluido: Neck (entre pecho y cabeza), ClavicleL/R (hombro sube con el brazo)
+    y ForearmTwL/R (la torsión de la muñeca se reparte en el antebrazo, sin 'caramelo' en el puño). Reparte los pesos existentes."""
+    rig = next(o for o in bpy.data.objects if o.type == 'ARMATURE')
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode='EDIT')
+    eb = rig.data.edit_bones
+    def nuevo(n, h, t, par):
+        b = eb.new(n); b.head = Vector(h); b.tail = Vector(t); b.parent = eb[par]; b.use_connect = False; b.use_deform = True; return b
+    nuevo('Neck', (0, 0.085, 1.175), (0, 0.098, 1.26), 'Chest')
+    eb['Head'].parent = eb['Neck']
+    FA = {}
+    for S, sx in (('L', 1), ('R', -1)):
+        ua = eb['UpperArm' + S]; fa = eb['Forearm' + S]
+        FA[S] = (np.array(fa.head), np.array(fa.tail))
+        nuevo('Clavicle' + S, (sx * 0.03, 0.08, 1.19), tuple(ua.head), 'Chest')
+        ua.parent = eb['Clavicle' + S]
+        mid = (np.array(fa.head) + np.array(fa.tail)) / 2
+        nuevo('ForearmTw' + S, tuple(mid), tuple(fa.tail), 'Forearm' + S)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    NEW = ['Neck', 'ClavicleL', 'ClavicleR', 'ForearmTwL', 'ForearmTwR']
+    for o in bpy.data.objects:
+        if o.type != 'MESH' or not len(o.vertex_groups): continue
+        P = co(o.data); mw = np.array(o.matrix_world); P = P @ mw[:3, :3].T + mw[:3, 3]
+        gi = {g.name: g.index for g in o.vertex_groups}
+        for n in NEW:
+            if n not in gi: gi[n] = o.vertex_groups.new(name=n).index
+        nm = {v: k for k, v in gi.items()}
+        sel = np.where((P[:, 2] > 1.0) | ((np.abs(P[:, 0]) > 0.15) & (P[:, 2] > 0.8) & (P[:, 2] < 1.3)) | (np.abs(P[:, 0]) > 0.18))[0]
+        for vi in sel:
+            v = o.data.vertices[int(vi)]; w = {nm[g.group]: g.weight for g in v.groups}
+            if not w: continue
+            x, y, z = P[vi]; ch = {}
+            wC, wH = w.get('Chest', 0), w.get('Head', 0); T = wC + wH
+            if T > 0.3 and 1.15 < z < 1.33:
+                t = float(_suave((z - 1.17) / 0.13)); f = 0.85 * math.sin(math.pi * float(np.clip((z - 1.17) / 0.13, 0, 1)))
+                if f > 0.001:
+                    ch['Neck'] = w.get('Neck', 0) + f * T; ch['Chest'] = wC * (1 - f); ch['Head'] = wH * (1 - f); wC = ch['Chest']
+            S = 'L' if x > 0 else 'R'
+            if wC > 0.05 and 0.05 < abs(x) < 0.22 and 1.0 < z < 1.27:
+                f = float(_suave((abs(x) - 0.05) / 0.12) * _suave((z - 1.0) / 0.12)) * 0.75
+                if f > 0.001:
+                    ch['Clavicle' + S] = f * wC; ch['Chest'] = wC * (1 - f)
+            for S2 in 'LR':
+                wF = w.get('Forearm' + S2, 0)
+                if wF > 0.02:
+                    h, t_ = FA[S2]; ax = t_ - h; tt = float(np.dot(P[vi] - h, ax) / np.dot(ax, ax))
+                    f = float(_suave((tt - 0.25) / 0.7)) * 0.9
+                    if f > 0.001: ch['ForearmTw' + S2] = f * wF; ch['Forearm' + S2] = wF * (1 - f)
+            for k, val in ch.items(): o.vertex_groups[k].add([int(vi)], float(val), 'REPLACE')
+    print('HUESOS_EXTRA ok')
+
 def construir():
     M = cargar()
     mover_antiparras(M); quitar_aro(M); recortar_cintura(M); suavizar_asiento(M); espalda_lisa(M)
@@ -337,6 +392,7 @@ def construir():
     cj, cp = lineas_espalda(M)
     unir(M['Collar'], [h]); unir(M['Zipper'], [fr, cj]); unir(M['PantSeam'], [cp])
     colorear(M)
+    if not os.environ.get('SIN_HUESOS'): huesos_extra(M)
     # reescribir: juntar quedó con el material del destino
     for o in bpy.data.objects:
         if o.type == 'MESH' and len(o.data.color_attributes) and 'Color' in o.data.color_attributes:
