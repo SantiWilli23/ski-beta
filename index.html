@@ -6287,7 +6287,12 @@
     const len = (a, c) => restM[a].distanceTo(restM[c]) * worldScale;
     const LEG = { L: [len('ThighL', 'ShinL'), len('ShinL', 'FootL')], R: [len('ThighR', 'ShinR'), len('ShinR', 'FootR')] };
     const ARM = { L: [len('UpperArmL', 'ForearmL'), len('ForearmL', 'HandL')], R: [len('UpperArmR', 'ForearmR'), len('ForearmR', 'HandR')] };
-    const armPrev = {};
+    const armPrev = {}; let fallM = false, curDt = 1 / 60;
+    function limitBone(key, bn, mx) {   // limita cuánto puede girar un hueso (local) de un fotograma al siguiente; mx en rad a 60 fps
+      const pr = armPrev[key]; mx *= curDt * 60;
+      if (pr && curDt < 0.1) { const ang = 2 * Math.acos(Math.min(1, Math.abs(pr.dot(bn.quaternion)))); if (ang > mx) { bn.quaternion.copy(qa.copy(pr).slerp(bn.quaternion, mx / ang)); bn.updateMatrixWorld(true); } }
+      (armPrev[key] || (armPrev[key] = new THREE.Quaternion())).copy(bn.quaternion);
+    }
     const twAx = {}; for (const S of 'LR') if (b['ForearmTw' + S]) twAx[S] = rest['Hand' + S].p.clone().normalize();   // eje del antebrazo en su propio espacio
     const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
     const PF = {   // poses de piernas en el aire (s = +1 esquí derecho, -1 izquierdo): x,y,z = pie; a = ángulo del esquí; p = cabeceo de la punta (+ arriba); hx,hy,hz = mano; hug = manos a las canillas
@@ -6361,6 +6366,7 @@
         const pr = st.prof || {}, pFlex = (pr.flex || 1) * (isReal ? 1.2 : 1), pArms = (pr.arms || 1) * (isReal ? 0.85 : 1), pBounce = (pr.bounce || 1) * (isReal ? 0.7 : 1), heavy = pr.heavy ? 1 : 0;
         const phase = st.phase || 'ski', pt = st.pt || 0, sq = st.squat || 0;
         const amp = 1 - st.fall;                      // al caer, la animación de esquiar se apaga
+        curDt = dt; fallM = amp < 0.7 || W.lose > 0.2 || W.down > 0.2;
         const turn = st.turn, aturn = Math.abs(turn);
         pumpPhase += dt * (3 + 5 * aturn) * (heavy ? 0.7 : 1);
         armPhase += dt * (1.6 + 2.2 * st.speedK) * (st.v > 0.6 ? 1 : 0) * (heavy ? 0.75 : 1) * (1 - 0.4 * clampN(st.effort || 0, 0, 1));
@@ -6502,6 +6508,7 @@
           const dist = t3.subVectors(target, rootW).length(); dbg.reach[s > 0 ? 0 : 1] = dist / tot; dbg.cap[s > 0 ? 0 : 1] = LEG_CAP;
           if (dist > LEG_CAP * tot) target.copy(rootW).addScaledVector(t3, LEG_CAP * tot / dist);   // última red: nunca se estira del todo
           ik(b['Thigh' + S], b['Shin' + S], b['Foot' + S], target, pole, LEG[S][0], LEG[S][1]);
+          for (const nm of ['Thigh', 'Shin']) limitBone(nm + S, b[nm + S], fallM ? 0.22 : 0.14);
           qa.setFromAxisAngle(Z, -(L * 0.8 + (st.lean || 0) * 0.12 * amp) + s * 0.2 * wk + dS * 0.6);   // canteo: el tobillo se inclina con la curva, cuña con cantos internos
           qb.setFromAxisAngle(Y, -(a * amp));   // 2026-12-12: al impulsarte con los bastones los esquís van PARALELOS (antes se abrían en V como cuña)
           if (poseS > 0.01 && PF[poseK]) { const dp = PF[poseK](s).p; if (dp) qa.multiply(qc.setFromAxisAngle(X, dp * poseS * amp)); }   // puntas arriba/abajo según la pose
@@ -6571,10 +6578,7 @@
             rotModel(b['Clavicle' + S], Y, ang * Math.max(-0.1, Math.min(0.2, (restM['UpperArm' + S].z - hand.z) / reach * 0.25)));
           }
           ik(b['UpperArm' + S], b['Forearm' + S], b['Hand' + S], toWorld(hand), modelDir(v().set(s, -0.2, 0.6)), ARM[S][0], ARM[S][1]);
-          if (amp > 0.7 && W.lose < 0.2 && W.down < 0.2 && dt < 0.1) for (const nm of ['UpperArm', 'Forearm']) {   // límite de velocidad angular: al despegar/aterrizar o cambiar de pose los brazos no «saltan» de golpe (antes 13° por fotograma)
-            const bn = b[nm + S], pr = armPrev[nm + S]; if (pr) { const ang = 2 * Math.acos(Math.min(1, Math.abs(pr.dot(bn.quaternion)))), mx = 0.075 * dt * 60; if (ang > mx) { bn.quaternion.copy(qa.copy(pr).slerp(bn.quaternion, mx / ang)); bn.updateMatrixWorld(true); } }
-            (armPrev[nm + S] || (armPrev[nm + S] = new THREE.Quaternion())).copy(bn.quaternion);
-          } else { armPrev['UpperArm' + S] = armPrev['Forearm' + S] = null; }
+          for (const nm of ['UpperArm', 'Forearm']) limitBone(nm + S, b[nm + S], fallM ? 0.22 : 0.075);   // límite de velocidad angular: al despegar, aterrizar, cambiar de pose o caer el brazo no «salta» de golpe (antes hasta 80° en un fotograma)
           // el bastón se inclina con la mano: punta adelante al clavar, hacia atrás en posición de huevo, abajo al empujar
           setModelQ(b['Hand' + S], qa.setFromAxisAngle(X, 0.55 * plant - 0.2 * st.speedK - tuckS * 0.45 + W.start * 0.6 * pushC - pushUp * 0.5 - 0.45 * airS - 0.3 * rampS - 0.7 * sitS).multiply(restMQ['Hand' + S]));
         }
