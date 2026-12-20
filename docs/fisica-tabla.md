@@ -96,3 +96,6 @@ No se puede probar sin sentirlo: la sensación de velocidad en pantalla, el tact
 **Freno S (2026-12-18):** STOP_B 6→3,5 y rampa STOP_RAMP 1,2 s (antes 0,5); en carrera 6,5→4. Pista intermedia 0,10: de 72 a 18 km/h pasa de 2,5 s a 4,3 s; con pendiente 0,25 sigue deslizando (como debe).
 
 **Aire y postura (2026-12-18, plan del PDF paso 10):** SPD 1,17→1,05, DRAG_TUCK 0,0008→0,0005, DRAG_UP 0,0014→0,0011 (intermedia agachado: tope 89→99 km/h, pero a los 4 s va a 39 en vez de 47), AIR_SLOW 0,55→0,85, GDOWN 1,3→1,15 (banco de saltos t5: mismas 3 caídas antes y después). Cadera: flex 0,16, tuck 0,22, vel 0,08, aL 0,14; inclinación 0,9·atan tope ±1,0; pie interior +6 cm.
+
+## Puerta de física (2026-12-20)
+`npm run fisica` (con `npm run serve` abierto) mide 8 escenarios fijos y 20 corridas de teclas al azar y los compara con `docs/fisica-baseline.json` (±15-25 %). Falla si algo se mueve. Si cambias la física a propósito: `node tools/fisica/puerta.cjs --guardar` y explícalo en el commit. Regla: ningún hilo sube un cambio de física sin pasar esta puerta.
