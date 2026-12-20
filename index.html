@@ -1588,6 +1588,7 @@
             <div class="gm on" data-gm="libre"><b>Montaña libre</b><small>Todo Valle Nevado: pistas, andariveles, saltos y el taller</small></div>
             <div class="gm" data-gm="candonga" role="button" tabindex="0"><b>Candonga · sesión de parque</b><small>5 bajadas por el Snow Park, un objetivo por bajada, puntaje y medalla. Empiezas arriba de Candonga.</small></div>
             <div class="gm" data-gm="slalom" role="button" tabindex="0"><b>Slalom en la montaña</b><small>12 puertas en la pista que elijas: cada puerta fallada suma 2 s a tu tiempo</small></div>
+            <div class="gm" data-gm="ciclo" role="button" tabindex="0"><b>Contrarreloj de andarivel</b><small>El reloj corre desde que subes a la silla hasta la META de la pista que bajes: ciclo completo</small></div>
           </div>
         </section>
       </div>
@@ -14273,7 +14274,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   function domRetry() { const T = DOM.trk, rr = DOM.runRes; const r = (T && T.run && (T.tm || T.fin)) ? T.run : DOM.lastRun; if (r && ((T && (T.tm || T.fin)) || rr || DOM.md)) { DOM.md = null; const ce = $('mdCard'); if (ce) ce.className = ''; domRepeat(r); } }
   const domStarsHtml = n => '<span class="rtS">' + '★'.repeat(n) + '<u>' + '★'.repeat(3 - n) + '</u></span>';
   function domRunFinish(ru, T, el) {
-    T.tm = false; T.fin = true; T.res = true; PSN.end(ru, DOM.p || {}); SLM.end(ru, el); if (!T.fell) LGR.clean(ru.n); RP.runEnd(ru.n, el); if (window.__side) window.__side.run(ru, T);
+    T.tm = false; T.fin = true; T.res = true; PSN.end(ru, DOM.p || {}); SLM.end(ru, el); CIC.end(ru, el); if (!T.fell) LGR.clean(ru.n); RP.runEnd(ru.n, el); if (window.__side) window.__side.run(ru, T);
     const key = T.key, all = runTimes(), prev = all[key], rec = !prev || el < prev.t;
     const fellRun = !!T.fell, scX = scoreCalc(ru.cum[ru.N], el, ((DOM.p && DOM.p.trickScore) || 0) - (T.tr0 || 0)), stars = starCalc(scX, T.nf || 0).n;
     all[key] = { n: ru.n, t: rec ? +el.toFixed(2) : prev.t, c: ((prev && prev.c) || 0) + 1, s: Math.max(stars, (prev && prev.s) || 0) };
@@ -14445,7 +14446,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const tauB = L.tauOf(2);
     const dur = Math.max(14, Math.min(75, L.len / L.speed / 11)), total = L.tauOf(L.len - 2) - tauB;
     DOM.ride = { L, i, t: 0, tr: 0, w0, c0: L.clock, tauB, total, k: Math.max(1, total / dur), on: false, from: { x: DOM.p.x, z: DOM.p.z }, yaw: -DOM.p.h - Math.PI, out: 0, sRem: 1e9, xf0: { p: camera.position.clone(), q: camera.quaternion.clone() } };
-    if (!(DOM.cp && DOM.cp.has(DOM.lifts.indexOf(L)))) SND.ui('cp'); (DOM.cp = DOM.cp || new Set()).add(DOM.lifts.indexOf(L)); DOM.cpLast = DOM.lifts.indexOf(L); if (window.__side) window.__side.board(DOM.cpLast);   // checkpoint: la base del último andarivel que tomaste (el mapa permite volver)
+    if (!(DOM.cp && DOM.cp.has(DOM.lifts.indexOf(L)))) SND.ui('cp'); (DOM.cp = DOM.cp || new Set()).add(DOM.lifts.indexOf(L)); DOM.cpLast = DOM.lifts.indexOf(L); CIC.board(L); if (window.__side) window.__side.board(DOM.cpLast);   // checkpoint: la base del último andarivel que tomaste (el mapa permite volver)
     DOM.trk = null; domSave();
     document.body.classList.add('riding'); sndSync();
     $('rideBox').classList.remove('hide'); $('rideT').textContent = 'Subiendo en ' + L.l.n;
@@ -15398,6 +15399,16 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const tot = el + S.miss * PEN, key = 'skiSlalom1', rec = (() => { try { return JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) { return {}; } })(), k = ru.n + (XPL.std ? '|E' : ''), prev = rec[k], nb = !prev || tot < prev; if (nb) { rec[k] = +tot.toFixed(2); try { localStorage.setItem(key, JSON.stringify(rec)); } catch (e) {} }
       trickRes('SLALOM · ' + ru.n.toUpperCase(), (S.pass) + '/' + NG + ' puertas' + (nb ? ' · ¡MEJOR TIEMPO!' : ' · mejor ' + prev.toFixed(2) + ' s'), S.miss ? '' : '', { pts: Math.round(Math.max(0, 1200 - tot * 10 - S.miss * 80)), chips: [['TIEMPO', el.toFixed(2) + ' s'], ['PENALIZACIÓN', '+' + (S.miss * PEN) + ' s', 1], ['TOTAL', tot.toFixed(2) + ' s']] }); S.hud(); if (S.miss <= 2) { try { window.__side && window.__side.done('sl'); } catch (_) {} } return tot; };
     window.__slm = S; return S;
+  })();
+  // ---------- CONTRARRELOJ DE ANDARIVEL (2026-12-20): modo «ciclo». El reloj arranca al subirte a un andarivel y se detiene en la META de la siguiente pista terminada. Mejor ciclo por andarivel y liga. ----------
+  const CIC = (() => {
+    const C = { t0: null, lift: '' };
+    C.mode = () => { try { return localStorage.getItem('skiGM') === 'ciclo'; } catch (e) { return false; } };
+    C.board = L => { if (!C.mode()) { C.t0 = null; return; } C.t0 = DOM.rc; C.lift = L.l.n; domHint('Contrarreloj de andarivel: el reloj corre hasta la META de la pista que bajes', 6); };
+    C.end = (ru, el) => { if (C.t0 == null) return; const tot = DOM.rc - C.t0; C.t0 = null; const key = 'skiCiclo1', rec = (() => { try { return JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) { return {}; } })(), k = C.lift + (XPL.std ? '|E' : ''), prev = rec[k], nb = !prev || tot < prev; if (nb) { rec[k] = +tot.toFixed(1); try { localStorage.setItem(key, JSON.stringify(rec)); } catch (e) {} }
+      const f = t => Math.floor(t / 60) + ':' + ('0' + (t % 60).toFixed(1)).slice(-4);
+      trickRes('CICLO COMPLETO · ' + C.lift.toUpperCase(), (nb ? '¡MEJOR CICLO!' : 'mejor ' + f(prev)) + ' · ' + ru.n, '', { pts: Math.round(Math.max(0, 1500 - tot * 3)), chips: [['SUBIDA + BAJADA', f(tot)], ['BAJADA', f(el)], ['SUBIDA Y ESPERA', f(Math.max(0, tot - el))]] }); };
+    window.__cic = C; return C;
   })();
   const XPL = (() => {
     const KEY = 'skiXP', MAXL = 20, need = L => 200 + 80 * L, cum = L => 200 * L + 40 * L * (L - 1);   /* 2026-12-14: más lento (antes 150+60·L): nivel 1 a los 200 XP, nivel 20 a los 19.200 */
