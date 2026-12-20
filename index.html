@@ -10145,7 +10145,7 @@
     freeride: { c: '#f2b705', n: 'freeride', lv: 'sin pisar', hw: 16 },
     connection: { c: '#e8730c', n: 'camino', lv: 'camino de enlace', hw: 4.5 },
     park: { c: '#a855f7', n: 'parque', lv: 'snowpark', hw: 14 } };
-  const PC = d => d === 'fin' ? '#14171c' : d === 'finb' ? '#ffffff' : (PIST[d] || { c: '#6b7280' }).c;   // 'fin'/'finb': postes y viga del pórtico de META (negro y blanco)
+  const PC = d => d && d[0] === '#' ? d : d === 'fin' ? '#d7262e' : d === 'finb' ? '#ffffff' : (PIST[d] || { c: '#6b7280' }).c;   // 'fin'/'finb': postes y viga del pórtico de META (negro y blanco)
   const normN = s => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
   // dificultad de la guía de Valle Nevado cuando OpenStreetMap la tiene distinta o no la tiene
   const PIST_OVR = { twist: 'intermediate', charleston: 'intermediate', diablada: 'easy', 'can can': 'easy', 'retorno medio': 'easy', 'sol 2': 'freeride', 'el dedo': 'freeride', 'la ola': 'freeride', 'cerro amarillo': 'freeride',
@@ -11343,9 +11343,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
             cc.copy(cw).lerp(ce, smr(0.84, 1, Math.abs(f)));
             const lit = DOM.shadowG(x, z), kS = (1 - lit) * 0.42; cc.r += (0.72 * cc.r - cc.r) * kS; cc.g += (0.8 * cc.g - cc.g) * kS; cc.b += (0.94 * cc.b - cc.b) * kS; cols.push(cc.r, cc.g, cc.b); }
           if (i < ru.N) for (let a = 0; a < A; a++) { const p0 = base + i * (A + 1) + a, p1 = p0 + A + 1; idx.push(p0, p0 + 1, p1, p1, p0 + 1, p1 + 1); }
-          if ((i % 10 === 5 || (i < 40 && i % 5 === 0 && i > 0)) && ru.d !== 'connection') for (const sd of [-1, 1]) { const x = ru.xs[i] - ru.tz[i] * sd * (hwi + 0.8), z = ru.zs[i] + ru.tx[i] * sd * (hwi + 0.8); poleSpots.push([x, dH(x, z), z, ru.d]); }
+          if (i % 5 === 0 && i > 0 && ru.d !== 'connection') for (const sd of [-1, 1]) { const x = ru.xs[i] - ru.tz[i] * sd * (hwi + 0.8), z = ru.zs[i] + ru.tx[i] * sd * (hwi + 0.8); poleSpots.push([x, dH(x, z), z, ru.d, Math.atan2(ru.tx[i], ru.tz[i]), 1]); }   // (señalización v3) baliza cada ~20 m a cada lado
           // banderola con el nombre y el color cada ~145 m, alternando los lados
-          if (ru.n && !ru.conn && i % 36 === 18 && i > 8 && i < ru.N - 8) { const sd = (i / 36 | 0) % 2 ? 1 : -1, x = ru.xs[i] - ru.tz[i] * sd * (hwi + 2.4), z = ru.zs[i] + ru.tx[i] * sd * (hwi + 2.4); DOM.bannerSpots.push({ x, y: dH(x, z), z, ru, sd }); }
+          if (ru.n && !ru.conn && i % 36 === 18 && i > 8 && i < ru.N - 8) { const sd = (i / 36 | 0) % 2 ? 1 : -1, x = ru.xs[i] - ru.tz[i] * sd * (hwi + 2.4), z = ru.zs[i] + ru.tx[i] * sd * (hwi + 2.4); DOM.bannerSpots.push({ x, y: dH(x, z), z, ru, sd, i }); }
         }
         base += (ru.N + 1) * (A + 1);
       }
@@ -11386,14 +11386,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
             SNOWC.track('dom', pts, SNOWC.brush(false, 0.3, 0.1, 0)); }
         }
       }
-      // balizas: cada dificultad con su color (verde, azul, roja, negra); los postes de las banderolas, más altos
-      const groups = {}, tall = {}; for (const q of poleSpots) (groups[q[3]] || (groups[q[3]] = [])).push(q);
-      for (const b of DOM.bannerSpots) (tall[b.ru.d] || (tall[b.ru.d] = [])).push([b.x, b.y, b.z]);
-      const mkIM = (geo, arr, col) => { const m = new THREE.MeshLambertMaterial({ color: new THREE.Color(col) }), im = new THREE.InstancedMesh(geo, m, arr.length), o = new THREE.Object3D();
-        arr.forEach(([x, y, z], i) => { o.position.set(x, y, z); o.updateMatrix(); im.setMatrixAt(i, o.matrix); }); im.frustumCulled = false; DOM.group.add(im); DOM.mats.push({ o: im, styl: m }); };
-      const pole = new THREE.CylinderGeometry(0.035, 0.045, 2.2, 8).translate(0, 1.1, 0), tallP = new THREE.CylinderGeometry(0.04, 0.05, 3.2, 8).translate(0, 1.6, 0);   // (señalización) balizas más gruesas y altas: se leen de lejos
-      for (const k in groups) mkIM(pole, groups[k], PC(k));
-      for (const k in tall) mkIM(tallP, tall[k], PC(k));
+      // (señalización v3) balizas de borde: poste grueso y alto del color de la pista, con placa en la punta y anillos blancos; todas en 2 mallas instanciadas (antes ~10, finitas); se construyen tras colocar los pórticos (embudo de balizas en entradas y metas)
+      DOM.poleSpots = poleSpots; for (const b of DOM.bannerSpots) poleSpots.push([b.x, b.y, b.z, b.ru.d, Math.atan2(b.ru.tx[b.i], b.ru.tz[b.i]), 1.5]);
     }
     // (pedido del usuario) las vallas de los arrastres y las redes de las bases no deben cortar una pista: onRun(x, z) dice si ese punto cae dentro del ancho de alguna pista
     const onRun = (() => { const G = new Map(), GS = 32, key = (a, b) => a * 100003 + b;
@@ -11418,17 +11412,22 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       // (señalización v2) 1.º las METAS (el cronómetro las fija al 97 %; dos metas pegadas comparten un pórtico más ancho); 2.º las ENTRADAS se corren pista abajo (máx. 130 m) hasta quedar lejos del cable, de las estaciones, de otras entradas y de las metas
       const dCab = (x, z) => { let m = 1e9; for (const L of lifts) { const T = L.T; for (let k = 0; k + 1 < T.length; k++) { const ax = T[k][0], az = T[k][1], dx = T[k + 1][0] - ax, dz = T[k + 1][1] - az, l2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)), e = Math.hypot(x - ax - t * dx, z - az - t * dz); if (e < m) m = e; } } return m; };
       const stn = lifts.flatMap(L => [L.platB, L.platT]).filter(Boolean);
+      const gW = (ru, i) => Math.min(17, Math.max(7, ru.hws[i] * 0.92));   // (señalización v3) el pórtico cubre casi todo el ancho de la pista (antes máx. 9 m de semi-ancho)
       DOM.finGates = []; const seenF = new Set(), finT = [], finL = [];
       for (const ru of runs) { if (!ru.main || ru.N < 40 || !ru.n || ru.conn || ru.minor || ru.free || ru.d === 'connection' || seenF.has(ru.n)) continue; seenF.add(ru.n);
         const cm = new Float32Array(ru.N + 1); for (let k = 1; k <= ru.N; k++) cm[k] = cm[k - 1] + Math.hypot(ru.xs[k] - ru.xs[k - 1], ru.zs[k] - ru.zs[k - 1]);
         const Lr = cm[ru.N]; let i = ru.N - 1; for (let k = 1; k <= ru.N; k++) if (cm[k] >= 0.97 * Lr) { i = k; break; } if (i < 2 || i >= ru.N) continue;
-        finL.push({ ru, i, cm, L: Lr, cx: ru.xs[i], cz: ru.zs[i], w: Math.min(9, ru.hws[i] * 0.6) }); }
+        finL.push({ ru, i, cm, L: Lr, cx: ru.xs[i], cz: ru.zs[i], w: gW(ru, i) }); }
       for (let a = 0; a < finL.length; a++) { const A = finL[a]; if (A.dup) continue; for (let b = a + 1; b < finL.length; b++) { const B = finL[b]; if (B.dup) continue; const dx = B.cx - A.cx, dz = B.cz - A.cz;
-        if (Math.hypot(dx, dz) < 32) { const r = A.ru, i = A.i, px = -r.tz[i], pz = r.tx[i]; B.dup = A; A.w = Math.min(20, Math.max(9, Math.abs(dx * px + dz * pz) / 2 + 8)); A.cx += dx / 2; A.cz += dz / 2; break; } } }
-      const placed = [];
+        if (Math.hypot(dx, dz) < 32) { const r = A.ru, i = A.i, px = -r.tz[i], pz = r.tx[i]; B.dup = A; A.w = Math.min(26, Math.max(9, Math.abs(dx * px + dz * pz) / 2 + 8)); A.cx += dx / 2; A.cz += dz / 2; break; } } }
+      const placed = [], stripT = [];
+      // (señalización v3) tiras a cuadros bajo la viga (2 filas) y embudo de balizas pegado al pórtico; ru, i = nodo del pórtico; cA/cB = colores de las tiras
+      const gateDeco = (ru, i, cx, cz, w, gy, cA, cB, funnel) => { const tx = ru.tx[i], tz = ru.tz[i], q = a => [cx - tz * a, cz + tx * a], n = Math.max(6, Math.round(w * 2 / 1.5)), sg = w * 2 / n;
+        for (let r = 0; r < 2; r++) for (let k = 0; k < n; k++) stripT.push([q(-w + k * sg), q(-w + (k + 1) * sg), (k + r) % 2 ? cA : cB, r, gy]);
+        for (let m = 2; m <= funnel; m += 2) for (const sd of [-1, 1]) { const j = Math.max(0, i - m), h = ru.hws[j] + 0.9, x = ru.xs[j] - ru.tz[j] * sd * h, z = ru.zs[j] + ru.tx[j] * sd * h; DOM.poleSpots.push([x, dH(x, z), z, ru.d, Math.atan2(ru.tx[j], ru.tz[j]), 1.35]); } };
       for (const F of finL) { const { ru, i, cm, cx, cz, w } = F, tx = ru.tx[i], tz = ru.tz[i], dup = F.dup;
         const pa = [cx - tz * w, cz + tx * w], pb = [cx + tz * w, cz - tx * w], gy = Math.min(dH(pa[0], pa[1]), dH(pb[0], pb[1]));
-        if (!dup) { archP.push([pa, 'fin'], [pb, 'fin']); archB.push([pa, pb, 'finb']); hitP.push(pa, pb); placed.push([cx, cz]);
+        if (!dup) { archP.push([pa, 'fin'], [pb, 'fin']); archB.push([pa, pb, 'finb']); hitP.push(pa, pb); placed.push([cx, cz]); gateDeco(ru, i, cx, cz, w, gy, '#14171c', '#ffffff', 10);
           const hl = Math.min(Math.max(ru.hws[i] - 1, w), 20), n = Math.max(4, Math.round(hl * 2 / 1.6)), sg = hl * 2 / n;
           for (let r = 0; r < 2; r++) { const d = (r - 0.5) * 1.2; for (let k = 0; k < n; k++) { const q = a => [cx - tz * a + tx * d, cz + tx * a + tz * d]; finT.push([q(-hl + k * sg), q(-hl + (k + 1) * sg), (k + r) % 2 ? 0x15181d : 0xffffff]); } } }
         DOM.finGates.push({ x: dup ? dup.cx : cx, z: dup ? dup.cz : cz, y: dup ? Math.min(dH(dup.cx, dup.cz), gy) : gy, ru, i, cm, L: F.L, dup: !!dup }); }
@@ -11437,12 +11436,15 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       for (const ru of runs) { if (!ru.main || ru.N < 40 || seenA.has(ru.n)) continue; seenA.add(ru.n);
         let bi = 3, bs = -9, cum = 0;
         for (let i = 3; i < ru.N - 10; i++) { if (i > 3) cum += Math.hypot(ru.xs[i] - ru.xs[i - 1], ru.zs[i] - ru.zs[i - 1]); if (cum > 130) break;
-          const w = Math.min(9, ru.hws[i] * 0.6), cx = ru.xs[i], cz = ru.zs[i], pa = [cx - ru.tz[i] * w, cz + ru.tx[i] * w], pb = [cx + ru.tz[i] * w, cz - ru.tx[i] * w];
+          const w = gW(ru, i), cx = ru.xs[i], cz = ru.zs[i], pa = [cx - ru.tz[i] * w, cz + ru.tx[i] * w], pb = [cx + ru.tz[i] * w, cz - ru.tx[i] * w];
           const cab = Math.min(dCab(cx, cz), dCab(pa[0], pa[1]), dCab(pb[0], pb[1])); let oth = 1e9, st = 1e9;
           for (const q of placed) oth = Math.min(oth, Math.hypot(q[0] - cx, q[1] - cz)); for (const q of stn) st = Math.min(st, Math.hypot(q.x - cx, q.z - cz));
           const sc = Math.min(1, cab / 16, oth / 45, st / 40) - cum / 2500; if (sc > bs) { bs = sc; bi = i; } }
-        const i = bi, w = Math.min(9, ru.hws[i] * 0.6), pa = [ru.xs[i] - ru.tz[i] * w, ru.zs[i] + ru.tx[i] * w], pb = [ru.xs[i] + ru.tz[i] * w, ru.zs[i] - ru.tx[i] * w];
-        placed.push([ru.xs[i], ru.zs[i]]); archP.push([pa, ru.d], [pb, ru.d]); archB.push([pa, pb, ru.d]); hitP.push(pa, pb); DOM.gates.push({ x: ru.xs[i], z: ru.zs[i], y: Math.min(dH(pa[0], pa[1]), dH(pb[0], pb[1])), ru }); }
+        const i = bi, w = gW(ru, i), pa = [ru.xs[i] - ru.tz[i] * w, ru.zs[i] + ru.tx[i] * w], pb = [ru.xs[i] + ru.tz[i] * w, ru.zs[i] - ru.tx[i] * w];
+        placed.push([ru.xs[i], ru.zs[i]]); archP.push([pa, ru.d], [pb, ru.d]); archB.push([pa, pb, ru.d]); hitP.push(pa, pb);
+        { const cx = ru.xs[i], cz = ru.zs[i], tx = ru.tx[i], tz = ru.tz[i], gy = Math.min(dH(pa[0], pa[1]), dH(pb[0], pb[1])); gateDeco(ru, i, cx, cz, w, gy, PC(ru.d), '#ffffff', 10);
+          const hl = Math.min(Math.max(ru.hws[i] - 1, w), 20), n = Math.max(4, Math.round(hl * 2 / 1.6)), sg = hl * 2 / n;   // alfombra de color y blanco en la nieve (línea de salida)
+          for (let r = 0; r < 3; r++) { const d = (r - 1) * 1.2; for (let k = 0; k < n; k++) { const q = a => [cx - tz * a + tx * d, cz + tx * a + tz * d]; finT.push([q(-hl + k * sg), q(-hl + (k + 1) * sg), (k + r) % 2 ? 0xffffff : new THREE.Color(PC(ru.d)).getHex()]); } } } DOM.gates.push({ x: ru.xs[i], z: ru.zs[i], y: Math.min(dH(pa[0], pa[1]), dH(pb[0], pb[1])), ru }); }
       DOM.finT = finT;
       // red naranja sobre estacas alrededor de la base de cada andarivel (foto de Ballicas): un arco detrás de la estación, la entrada queda libre
       const netRails = [];
@@ -11457,10 +11459,20 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         posts.forEach((p, k) => { o.position.set(p[0], dH(p[0], p[1]), p[1]); o.updateMatrix(); im.setMatrixAt(k, o.matrix); });
         const r1 = mk(new THREE.BoxGeometry(0.05, 0.07, 1), rails.length * 2, 0x9a7650); rails.forEach((r, k) => { putRail(r1, k * 2, r[0], r[1], 0.55, 1); putRail(r1, k * 2 + 1, r[0], r[1], 1.1, 1); }); }
       if (netRails.length) { const r2 = mk(new THREE.BoxGeometry(0.04, 0.34, 1), netRails.length, 0xe8502a); o.rotation.order = 'YXZ'; netRails.forEach((r, k) => putRail(r2, k, r[0], r[1], 0.8, 1)); }
-      if (archP.length) { const im = mk(new THREE.CylinderGeometry(0.13, 0.17, 4.6, 10).translate(0, 2.3, 0), archP.length, 0xffffff); o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1);
+      if (archP.length) { const im = mk(THREE.BufferGeometryUtils.mergeBufferGeometries([new THREE.CylinderGeometry(0.3, 0.38, 8.6, 12).translate(0, 4.3, 0), new THREE.SphereGeometry(0.55, 12, 8).translate(0, 9.0, 0)]), archP.length, 0xffffff); o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1);
         archP.forEach(([p, d], k) => { o.position.set(p[0], dH(p[0], p[1]), p[1]); o.updateMatrix(); im.setMatrixAt(k, o.matrix); im.setColorAt(k, new THREE.Color(PC(d))); }); im.instanceColor.needsUpdate = true; (DOM.archIM = DOM.archIM || []).push([im, archP.map(q => q[1])]);
-        const bm = mk(new THREE.BoxGeometry(0.2, 0.42, 1), archB.length, 0xffffff); archB.forEach(([a, b, d], k) => { putRail(bm, k, a, b, 4.1, 1, true); bm.setColorAt(k, new THREE.Color(PC(d))); }); bm.instanceColor.needsUpdate = true; DOM.archIM.push([bm, archB.map(q => q[2])]); }
+        const bm = mk(new THREE.BoxGeometry(0.5, 0.85, 1), archB.length, 0xffffff); archB.forEach(([a, b, d], k) => { putRail(bm, k, a, b, 7.7, 1, true); bm.setColorAt(k, new THREE.Color(PC(d))); }); bm.instanceColor.needsUpdate = true; DOM.archIM.push([bm, archB.map(q => q[2])]); }
       if (finT.length) { const ft = mk(new THREE.BoxGeometry(1.2, 0.07, 1), finT.length, 0xffffff); o.rotation.order = 'YXZ'; finT.forEach((t, k) => { putRail(ft, k, t[0], t[1], 0.1, 1, true); ft.setColorAt(k, new THREE.Color(t[2])); }); ft.instanceColor.needsUpdate = true; }
+      if (stripT.length) { const sb = mk(new THREE.BoxGeometry(0.3, 0.55, 1), stripT.length, 0xffffff); o.rotation.order = 'YXZ';
+        stripT.forEach(([a, b, c, r, gy], k) => { const dx = b[0] - a[0], dz = b[1] - a[1], hl = Math.hypot(dx, dz) || 1; o.position.set((a[0] + b[0]) / 2, gy + 6.95 - r * 0.58, (a[1] + b[1]) / 2); o.rotation.set(0, Math.atan2(dx, dz), 0); o.scale.set(1, 1, hl); o.updateMatrix(); sb.setMatrixAt(k, o.matrix); sb.setColorAt(k, new THREE.Color(c)); });
+        sb.instanceColor.needsUpdate = true; (DOM.archIM = DOM.archIM || []).push([sb, stripT.map(q => typeof q[2] === 'string' ? q[2] : '#' + q[2].toString(16))]); }
+      // balizas de borde (2 mallas instanciadas: poste + placas del color de la pista, y anillos/remate blancos)
+      if (DOM.poleSpots.length) { const PS = DOM.poleSpots, cyl = (r0, r1, h, y) => new THREE.CylinderGeometry(r0, r1, h, 8).translate(0, y, 0);
+        const gA = THREE.BufferGeometryUtils.mergeBufferGeometries([cyl(0.09, 0.115, 3.7, 1.85), new THREE.BoxGeometry(0.85, 1.0, 0.06).translate(0, 3.0, 0), new THREE.BoxGeometry(0.06, 1.0, 0.85).translate(0, 3.0, 0)]),
+          gB = THREE.BufferGeometryUtils.mergeBufferGeometries([cyl(0.135, 0.135, 0.45, 2.2), cyl(0.135, 0.135, 0.4, 0.85), new THREE.SphereGeometry(0.15, 8, 6).translate(0, 3.78, 0)]);
+        const iA = mk(gA, PS.length, 0xffffff), iB = mk(gB, PS.length, 0xffffff); o.rotation.order = 'YXZ';
+        PS.forEach((q, k) => { o.position.set(q[0], q[1], q[2]); o.rotation.set(0, q[4] || 0, 0); o.scale.set(1, q[5] || 1, 1); o.updateMatrix(); iA.setMatrixAt(k, o.matrix); iB.setMatrixAt(k, o.matrix); iA.setColorAt(k, new THREE.Color(PC(q[3]))); });
+        iA.instanceColor.needsUpdate = true; (DOM.archIM = DOM.archIM || []).push([iA, PS.map(q => q[3])]); o.scale.set(1, 1, 1); }
       for (const p of hitP) { const kk = Math.floor(p[1] / 20) * 10000 + Math.floor(p[0] / 20); if (!DOM.rocks.has(kk)) DOM.rocks.set(kk, []); DOM.rocks.get(kk).push({ x: p[0], z: p[1], s: 0.25 }); }
     }
     {   /* vallas de listones de madera (con puntal en diagonal) a los lados de los arrastres, cerca de la base y de la llegada (fotos de Tres Puntas); en la cima de Andes Express, caseta de troncos y valla */
@@ -11775,8 +11787,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         return bMat[k] = new THREE.SpriteMaterial({ map: tex, depthWrite: false, fog: true }); };
       // banderolas: todas las de una misma pista en UNA malla de instancias que mira siempre a la cámara (antes un sprite = una llamada de dibujo cada una)
       const bb = new Map(), bput = (ru, x, y, z, w, h) => { const mt = bannerMat(ru); (bb.get(mt) || bb.set(mt, []).get(mt)).push([x, y, z, w, h]); };
-      for (const G of DOM.gates || []) bput(G.ru, G.x, G.y + 5.6, G.z, 5.2, 1.3);   // entrada: nombre grande sobre el pórtico
-      { const FR = { n: 'META', d: 'fin', fin: 1 }; for (const G of DOM.finGates || []) { if (!G.dup) bput(FR, G.x, G.y + 5.7, G.z, 6.4, 1.6); } }   // META: banderola negra/roja sobre el pórtico
+      for (const G of DOM.gates || []) bput(G.ru, G.x, G.y + 10.7, G.z, 11, 2.75);   // entrada: nombre grande sobre el pórtico
+      { const FR = { n: 'META', d: 'fin', fin: 1 }; for (const G of DOM.finGates || []) { if (!G.dup) bput(FR, G.x, G.y + 11, G.z, 12, 3); } }   // META: banderola negra/roja sobre el pórtico
       for (const b of DOM.bannerSpots) { if (nb++ > 520) break; bput(b.ru, b.x, b.y + 3.3, b.z, 3.7, 0.925); }
       const bGeo = new THREE.PlaneGeometry(1, 1);
       for (const [sm, pts] of bb) {
