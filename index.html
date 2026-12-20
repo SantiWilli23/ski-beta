@@ -12495,6 +12495,86 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     // ----- Tomás: instructor, chaqueta roja, casco blanco, antiparras naranja. ~25 mallas, oculto fuera de escena -----
     // Tomás niño y Zorro v2 (2026-12-14, Blender de WASD Engine: models/tomas_v2 y zorro_v2): una pieza por grupo, con el pivote del grupo, así las poses de siempre los mueven.
     // ?pj=0 vuelve a los muñecos de primitivas. Si el modelo no cargó se usan las primitivas.
+
+    // ----- más huesos y cara de verdad (2026-12-20): cintura, columna alta, cuello, clavículas y muñecas con piel suave (SkinnedMesh) y una cara con ojos blancos, iris, párpados, cejas y boca con labios, dientes y lengua -----
+    function skinify(mesh, bones, wfn) {
+      const geo = mesh.geometry.clone(), ps = geo.attributes.position, n = ps.count, si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) { const w = wfn(ps.getX(i), ps.getY(i), ps.getZ(i)); for (let k = 0; k < 4; k++) { si[i * 4 + k] = w[k] ? w[k][0] : 0; sw[i * 4 + k] = w[k] ? w[k][1] : 0; } }
+      geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+      const mat = mesh.material.clone(); mat.skinning = true; const sk = new THREE.SkinnedMesh(geo, mat); sk.castShadow = mesh.castShadow; sk.frustumCulled = false; sk.position.copy(mesh.position);
+      const par = mesh.parent; par.remove(mesh); par.add(sk); return sk;
+    }
+    const sstep = (a, b, x) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
+    function rigExtra(T, zorro) {
+      try {
+        const chM = T.ch.children.find(c => c.isMesh); if (!chM) return;
+        const B = (par, x, y, z) => { const b = new THREE.Bone(); b.position.set(x, y, z); par.add(b); return b; };
+        const bW = B(T.ch, 0, 0, 0), bS = B(bW, 0, 0.3, 0), bN = B(bS, 0, 0.3, 0);   // cintura → columna alta (y 0,3) → base del cuello (y 0,6 = origen de la cabeza)
+        // hombros y cabeza cuelgan de la columna alta / cuello para seguir sus giros; entre columna y brazo, una clavícula
+        for (const s of ['R', 'L']) { const sh = T['sh' + s], sd = s === 'R' ? 1 : -1; const cl = new THREE.Group(); cl.position.set(sd * 0.09, 0.2, 0); bS.add(cl); sh.position.set(sd * 0.155, 0, 0); cl.add(sh); T['cl' + s] = cl; }
+        T.hd.position.set(0, 0, 0); bN.add(T.hd); T.bW = bW; T.bS = bS; T.bN = bN;
+        T.ch.updateMatrixWorld(true); T.g.updateMatrixWorld(true);
+        const sk = skinify(chM, [bW, bS, bN], (x, y) => { const a = sstep(0.12, 0.34, y), n = sstep(0.5, 0.62, y); const wN = n, wS = (1 - n) * a, wW = (1 - n) * (1 - a); return [[2, wN], [1, wS], [0, wW]].filter(q => q[1] > 0.001); });
+        T.g.updateMatrixWorld(true); sk.bind(new THREE.Skeleton([bW, bS, bN]), sk.matrixWorld);
+        // muñecas
+        T.bWr = {};
+        for (const s of ['R', 'L']) { const el = T['el' + s], m = el.children.find(c => c.isMesh && T.poles.indexOf(c) < 0); if (!m) continue;
+          const bE = B(el, 0, 0, 0), bWr = B(bE, 0, -0.2, 0); el.updateMatrixWorld(true);
+          const f = skinify(m, [bE, bWr], (x, y) => { const w = sstep(-0.13, -0.24, y); return [[1, w], [0, 1 - w]].filter(q => q[1] > 0.001); });
+          T.g.updateMatrixWorld(true); f.bind(new THREE.Skeleton([bE, bWr]), f.matrixWorld); T.bWr[s] = bWr;
+          for (const po of T.poles) if (po.parent === el) { el.remove(po); bWr.add(po); po.position.y += 0.2; } }
+      } catch (e) { console.warn('rigExtra', e); }
+    }
+    function buildFace(T, zorro) {
+      try {
+        const E = T.ey, M = T.mo; if (!E || !E.geometry || !M.geometry) return;
+        const skin = zorro ? 0xe08a45 : 0xf5d8c6, par = T.hd, V = THREE.Vector3;
+        const eg = E.geometry, ep = eg.attributes.position, sides = [[1e9, -1e9, 1e9, -1e9, 1e9, -1e9, 0], [1e9, -1e9, 1e9, -1e9, 1e9, -1e9, 0]];
+        const ox = E.position.x, oy = E.position.y, oz = E.position.z;
+        // el mesh de ojos ya está centrado en su caja (piv): separo izquierdo/derecho por el signo de x
+        for (let i = 0; i < ep.count; i++) { const x = ep.getX(i), y = ep.getY(i), z = ep.getZ(i), q = sides[x >= 0 ? 0 : 1]; q[0] = Math.min(q[0], x); q[1] = Math.max(q[1], x); q[2] = Math.min(q[2], y); q[3] = Math.max(q[3], y); q[4] = Math.min(q[4], z); q[5] = Math.max(q[5], z); }
+        T.fc = { eyes: [], g: new THREE.Group(), gx: 0, gy: 0, sk: 0 }; const FG = T.fc.g; par.add(FG);
+        const mL = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x303030 }), mI = new THREE.MeshLambertMaterial({ color: zorro ? 0xd9992b : 0x6a4120, emissive: 0x201008 }), mP = new THREE.MeshBasicMaterial({ color: 0x07070a }), mH = new THREE.MeshBasicMaterial({ color: 0xffffff }), mS = new THREE.MeshLambertMaterial({ color: skin, emissive: zorro ? 0x301808 : 0x3a2a22 });
+        const sph = new THREE.SphereGeometry(1, 16, 12), cap = new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+        E.visible = false; M.visible = false;
+        sides.forEach((q, i) => { if (q[0] > 1e8 && q[2] > 1e8) return; const cx = ox + (q[0] + q[1]) / 2, cy = oy + (q[2] + q[3]) / 2, cz = oz + (q[4] + q[5]) / 2, rx = Math.max(0.03, (q[1] - q[0]) / 2) * 1.0, ry = Math.max(0.03, (q[3] - q[2]) / 2) * 1.0, rz = Math.min(rx, ry) * 0.55;
+          const g = new THREE.Group(); g.position.set(cx, cy, cz); FG.add(g);
+          const w = new THREE.Mesh(sph, mL); w.scale.set(rx, ry, rz); g.add(w);
+          const ir = new THREE.Group(); g.add(ir); const r0 = Math.min(rx, ry);
+          const iris = new THREE.Mesh(sph, mI); iris.scale.set(r0 * 0.66, r0 * 0.66, r0 * 0.16); iris.position.z = -rz * 0.78; ir.add(iris);
+          const pu = new THREE.Mesh(sph, mP); pu.scale.set(r0 * 0.34, r0 * 0.34, r0 * 0.1); pu.position.z = -rz * 0.78 - r0 * 0.12; ir.add(pu);
+          const hl = new THREE.Mesh(sph, mH); hl.scale.set(r0 * 0.12, r0 * 0.12, r0 * 0.05); hl.position.set(r0 * 0.2, r0 * 0.22, -rz * 0.78 - r0 * 0.16); ir.add(hl);
+          const lu = new THREE.Mesh(cap, mS); lu.scale.set(rx * 1.1, ry * 1.1, rz * 1.35); g.add(lu);
+          const ll = new THREE.Mesh(cap, mS); ll.scale.set(rx * 1.1, ry * 1.1, rz * 1.35); g.add(ll);
+          T.fc.eyes.push({ g, ir, lu, ll, rx, ry, rz, r0, side: cx >= ox ? 1 : -1 }); });
+        // boca con forma propia: labio superior e inferior son curvas; entre ellas va el interior, la lengua y los dientes
+        const msz = M.userData.sz, N = 13, mx = M.position.x, my = M.position.y, mz = M.position.z - msz.z / 2;
+        const strip = (col) => { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 2 * 3), 3)); const idx = []; for (let i = 0; i < N - 1; i++) { const a = i * 2, b = a + 1, c = a + 2, d = a + 3; idx.push(a, b, c, c, b, d); } geo.setIndex(idx); const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide })); m.frustumCulled = false; FG.add(m); return m; };
+        T.fc.mouth = { dark: strip(0x4a1519), tongue: strip(0xe0707c), teeth: strip(0xfbf7f0), lip: strip(0x7a2e2e), w0: msz.x, cx: mx, cy: my, z: mz, R: 0.2 };
+        // las cejas existentes pasan a la cara nueva
+        if (T.br) for (const b of T.br) { b.material.color.setHex(zorro ? 0x4a2a14 : 0x3b2616); }
+        T.fc.mix = 0;
+      } catch (e) { console.warn('buildFace', e); T.fc = null; if (T.ey) T.ey.visible = true; if (T.mo) T.mo.visible = true; }
+    }
+    function updateFace(T, c, op, blink, dt) {
+      const F = T.fc; if (!F) return; const now = performance.now() / 1000;
+      // mirada: pequeños saltos al azar; en «pensar» mira arriba, al hablar vuelve a ti
+      F.gt = (F.gt || 0) - dt; if (F.gt <= 0) { F.gt = 1.2 + Math.random() * 2.8; F.tx = (Math.random() - 0.5) * 0.7; F.ty = (Math.random() - 0.5) * 0.4; if (T.fx && T.fx.e === 'think') { F.tx = -0.4; F.ty = 0.5; } if (T.fx && T.fx.talk > 0 && Math.random() < 0.7) { F.tx = 0; F.ty = 0; } }
+      const kg = 1 - Math.exp(-dt * 16); F.gx += ((F.tx || 0) - F.gx) * kg; F.gy += ((F.ty || 0) - F.gy) * kg;
+      for (const e of F.eyes) {
+        const lu = blink ? -1.15 : c.lu, ll = blink ? -0.55 : c.ll; e.lu.rotation.x = lu; e.ll.rotation.x = Math.PI - ll;
+        e.ir.position.set(F.gx * e.rx * 0.38, -F.gy * e.ry * 0.3, 0); const sc = 1 + (c.lu > 0.9 ? 0.08 : 0); e.ir.scale.set(sc, sc, 1);
+      }
+      const m = F.mouth; if (!m) return; const W = m.w0 * c.mw * 1.15, hO = 0.05 * Math.min(1.3, op), R = m.R, sm = c.sm, sk = c.sk || 0;
+      const th = 0.0045 + 0.004 * Math.abs(sm), toothK = Math.max(0, Math.min(1, (op - 0.1) * 3)), tongK = Math.max(0, Math.min(1, (op - 0.35) * 2));
+      const P = (mesh, fn) => { const a = mesh.geometry.attributes.position.array; for (let i = 0; i < N_; i++) { const u = i / (N_ - 1) * 2 - 1, r = fn(u); a[i * 6] = a[i * 6 + 3] = r.x; a[i * 6 + 1] = r.yt; a[i * 6 + 4] = r.yb; a[i * 6 + 2] = a[i * 6 + 5] = r.z; } mesh.geometry.attributes.position.needsUpdate = true; };
+      const N_ = 13, base = u => { const x = u * W / 2, e = 1 - u * u, yc = sm * 0.016 * u * u + sk * 0.01 * u; return { x: m.cx + x, e, yu: m.cy + yc, z: m.z + x * x / (2 * R) - 0.002 }; };
+      P(m.dark, u => { const b = base(u); const yl = b.yu - (th + hO * Math.pow(Math.max(0, b.e), 0.7) + 0.006 * Math.max(0, sm) * b.e); return { x: b.x, yt: b.yu, yb: yl, z: b.z }; });
+      P(m.lip, u => { const b = base(u), t = 0.0035; return { x: b.x, yt: b.yu + t, yb: b.yu - t * 0.3, z: b.z - 0.0008 }; });
+      P(m.teeth, u => { const b = base(u), vis = Math.abs(u) < 0.78 ? 1 : 0, d = Math.min(hO * 0.5, 0.014) * toothK * vis; return { x: b.x, yt: b.yu - 0.0008, yb: b.yu - 0.0008 - d, z: b.z - 0.0005 }; });
+      P(m.tongue, u => { const b = base(u), yl = b.yu - (th + hO * Math.pow(Math.max(0, b.e), 0.7) + 0.006 * Math.max(0, sm) * b.e), vis = Math.abs(u) < 0.62 ? 1 : 0, d = hO * 0.5 * Math.max(0, b.e) * tongK * vis; return { x: b.x, yt: yl + d, yb: yl + 0.0004, z: b.z - 0.0003 }; });
+      m.tongue.visible = tongK > 0.02; m.teeth.visible = toothK > 0.02;
+    }
     function mkPJ(src, zorro, lite) {
       const g = new THREE.Group(), grp = (x, y, z, par) => { const o = new THREE.Group(); o.position.set(x, y, z); par.add(o); return o; };
       const T = { g, pv: grp(0, 0.92, 0, g), skis: [], poles: [], v2: true };
@@ -12515,6 +12595,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
           T.br = []; for (const sd of [1, -1]) { const b = new THREE.Mesh(new THREE.BoxGeometry(sz.x * 0.4, Math.max(sz.y * 0.2, 0.006), Math.max(sz.z, 0.012) * 0.6), bm); b.userData.bx = sd * sz.x * 0.27; b.userData.by = sz.y * 0.78; b.position.set(T.ey.position.x + b.userData.bx, T.ey.position.y + b.userData.by, T.ey.position.z - sz.z * 0.1); T.hd.add(b); T.br.push(b); } } }
       for (const s of ['R', 'L']) { put('sh' + s, T['sh' + s]); put('el' + s, T['el' + s]); put('hp' + s, T['hp' + s]); put('kn' + s, T['kn' + s]); put('ft' + s, T['ft' + s]);
         const p = put('pole' + s, T['el' + s]); if (p) T.poles.push(p); const k = put('ski' + s, g); if (k) T.skis.push(k); }
+      if (new URLSearchParams(location.search).get('rig') !== '0') { rigExtra(T, zorro); buildFace(T, zorro); }   // ?rig=0 vuelve a los huesos y cara de antes
       if (lite) { const bl = new THREE.Mesh(new THREE.CircleGeometry(1, 16), new THREE.MeshBasicMaterial({ color: 0x0a1020, transparent: true, opacity: 0.3, depthWrite: false })); bl.rotation.x = -Math.PI / 2; bl.position.y = 0.03; bl.scale.set(0.55, 1.1, 1); bl.renderOrder = 2; g.add(bl); T.bl = bl; }
       g.scale.setScalar(zorro ? 0.95 : 0.74);   // Tomás es un niño bajito (~1,35 m); Zorro, un adolescente
       g.visible = false; return T;
@@ -12658,10 +12739,16 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const yawOf = (dx, dz) => Math.atan2(-dx, -dz);   // rotation.y con la que un modelo que mira a -z mira hacia (dx,dz)
     // ----- cara viva (2026-12-20): parpadeo al azar (a veces doble), expresiones, boca que habla, cejas y mirada hacia el jugador -----
     // CUT.say(T, texto, seg) elige la expresión según el texto y mueve la boca mientras dura; CUT.face(T, 'happy', seg) fuerza una. Valores: ey/ex ojos, mw/mh boca (negativo = triste), bu/bt cejas (subir/inclinar).
-    const FACES = {
-      n: { ey: 1, ex: 1, mw: 1, mh: 0.75, bu: 0, bt: 0 }, happy: { ey: 0.55, ex: 1.08, mw: 2.1, mh: 0.8, bu: 0.35, bt: -0.05 }, wow: { ey: 1.4, ex: 1.15, mw: 0.8, mh: 3.0, bu: 1.2, bt: 0 },
-      worry: { ey: 1.08, ex: 1, mw: 0.9, mh: 0.5, bu: 0.7, bt: 0.4 }, sad: { ey: 0.75, ex: 1, mw: 0.75, mh: 0.45, bu: 0.25, bt: 0.55 }, think: { ey: 0.85, ex: 1, mw: 0.6, mh: 0.5, bu: 0.55, bt: -0.18 },
-      proud: { ey: 0.65, ex: 1.05, mw: 1.8, mh: 0.6, bu: 0.45, bt: -0.1 }, cheeky: { ey: 0.75, ex: 1, mw: 1.7, mh: 0.5, bu: 0.15, bt: -0.35 }, ask: { ey: 1.15, ex: 1, mw: 0.9, mh: 0.8, bu: 0.9, bt: 0.05 }
+    const FACES = {   // ey/ex/mw/mh: ojos y boca de la cara antigua · lu/ll párpados (1 muy abierto, 0,15 entrecerrado) · sm sonrisa (−1 triste) · op boca abierta · sk sonrisa ladeada · sr hombros arriba
+      n: { ey: 1, ex: 1, mw: 1, mh: 0.75, bu: 0, bt: 0, lu: 0.5, ll: 1.15, sm: 0.3, op: 0, sk: 0, sr: 0 },
+      happy: { ey: 0.55, ex: 1.08, mw: 1.55, mh: 0.8, bu: 0.35, bt: -0.05, lu: 0.12, ll: 0.35, sm: 1, op: 0.28, sk: 0, sr: 0.05 },
+      wow: { ey: 1.4, ex: 1.15, mw: 0.75, mh: 3.0, bu: 1.2, bt: 0, lu: 1.15, ll: 1.3, sm: 0, op: 1, sk: 0, sr: 0.12 },
+      worry: { ey: 1.08, ex: 1, mw: 0.95, mh: 0.5, bu: 0.7, bt: 0.4, lu: 0.6, ll: 1.15, sm: -0.55, op: 0.1, sk: 0, sr: 0.1 },
+      sad: { ey: 0.75, ex: 1, mw: 0.8, mh: 0.45, bu: 0.25, bt: 0.55, lu: 0.3, ll: 1.15, sm: -1, op: 0, sk: 0, sr: -0.04 },
+      think: { ey: 0.85, ex: 1, mw: 0.6, mh: 0.5, bu: 0.55, bt: -0.18, lu: 0.4, ll: 1.1, sm: 0, op: 0.05, sk: 0.7, sr: 0 },
+      proud: { ey: 0.65, ex: 1.05, mw: 1.3, mh: 0.6, bu: 0.45, bt: -0.1, lu: 0.2, ll: 0.6, sm: 0.85, op: 0.1, sk: 0, sr: 0.03 },
+      cheeky: { ey: 0.75, ex: 1, mw: 1.3, mh: 0.5, bu: 0.15, bt: -0.35, lu: 0.28, ll: 0.8, sm: 0.7, op: 0.3, sk: 0.9, sr: 0 },
+      ask: { ey: 1.15, ex: 1, mw: 0.85, mh: 0.8, bu: 0.9, bt: 0.05, lu: 0.85, ll: 1.15, sm: 0.1, op: 0.2, sk: 0, sr: 0 }
     };
     const faceFor = t => {
       t = String(t || '').toLowerCase();
@@ -12692,13 +12779,15 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       // pequeños gestos en reposo: cejas arriba, ojos grandes un instante
       f.idle -= dt; if (f.idle <= 0) { f.idle = 5 + Math.random() * 8; f.ip = 0.9; } if (f.ip > 0) f.ip -= dt;
       const ip = f.ip > 0 ? Math.sin(Math.min(1, f.ip / 0.9) * Math.PI) : 0;
-      T.ey.scale.set(c.ex, Math.max(0.05, c.ey * blink * (1 + ip * 0.12)), 1);
+      if (T.fc) { c.lu += ip * 0.25 * 0; updateFace(T, c, c.op + op * 0.95, f.bl > 0, dt); }
+      else { T.ey.scale.set(c.ex, Math.max(0.05, c.ey * blink * (1 + ip * 0.12)), 1);
       const mh = c.mh < 0 ? c.mh - op * 1.8 : c.mh + op * 2.6; T.mo.scale.set(c.mw * (1 - op * 0.12), Math.abs(mh) < 0.05 ? 0.05 * Math.sign(mh || 1) : mh, 1);
-      if (T.mo.userData.sz) T.mo.position.y = (T.mo.userData.y0 == null ? (T.mo.userData.y0 = T.mo.position.y) : T.mo.userData.y0) - op * T.mo.userData.sz.y * 0.35;
+      if (T.mo.userData.sz) T.mo.position.y = (T.mo.userData.y0 == null ? (T.mo.userData.y0 = T.mo.position.y) : T.mo.userData.y0) - op * T.mo.userData.sz.y * 0.35; }
       if (T.br) { const sz = T.ey.userData.sz; for (let i = 0; i < 2; i++) { const b = T.br[i], sd = i ? -1 : 1; b.position.y = T.ey.position.y + b.userData.by + (c.bu + ip * 0.5) * sz.y * 0.6 * (blink < 1 ? 0.3 : 1); b.rotation.z = sd * -c.bt; } }
       if (f.talk > 0) T.hd.rotation.x += Math.sin(f.tt * 5.3 + f.seed) * 0.03; if (T.lk) T.hd.rotation.y += T.lk;
       // cuerpo vivo: respiración, balanceo suave y, al hablar, gestos con los brazos al ritmo de las frases (no en poses de brazos arriba)
       const tm = now + f.seed, tk = f.talk > 0 ? Math.min(1, f.talk * 3) : 0, free = Math.max(0, 1 - P.rp * 1.4) * (P.poles > 0.5 ? 0.35 : 1);
+      if (T.clR) { const br = Math.sin(tm * 1.9) * 0.02, sr = (c.sr || 0) + br; T.clR.rotation.z = sr + P.ra * 0.0 + (P.ra > 1.2 ? 0.1 : 0); T.clL.rotation.z = -(sr + (P.la > 1.2 ? 0.1 : 0)); }
       T.ch.scale.y = 1 + Math.sin(tm * 1.9) * 0.007; T.ch.rotation.z = Math.sin(tm * 0.65) * 0.014 * (P.sit > 0.5 ? 0.4 : 1); T.hd.rotation.z = Math.sin(tm * 0.5) * 0.02 + (c.bt < -0.1 ? 0.05 : 0) + (f.e === 'ask' || f.e === 'think' ? 0.1 : 0) * tk;
       if (tk > 0 && free > 0.1) { const b1 = Math.max(0, Math.sin(f.tt * 4.2)), b2 = Math.max(0, Math.sin(f.tt * 3.3 + 1.7)); T.elR.rotation.x += b1 * 0.55 * tk * free; T.shR.rotation.x += b1 * 0.3 * tk * free; T.elL.rotation.x += b2 * 0.4 * tk * free; T.shL.rotation.x += b2 * 0.2 * tk * free; T.shR.rotation.z += b1 * 0.08 * tk * free; }
     }
@@ -12709,10 +12798,13 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const standY = 0.82 * Math.cos((aR + aL) / 2) + 0.17 + P.hop;
       T.pv.position.y = fl ? 0.55 + P.hop * 0.5 - (lie ? 0.28 : 0) : standY + (0.95 - standY) * sm; T.pv.rotation.x = -P.flip; T.pv.rotation.z = -P.sw * 1.6;   // la cadera se carga sobre una pierna
       T.pv.position.x = Math.sin(performance.now() * 0.06) * 0.012 * P.tr + P.sw;
-      T.bd.rotation.y = P.spin + P.tw; T.ch.rotation.x = -P.lean;
+      if (T.bS) { T.bd.rotation.y = P.spin + P.tw * 0.45; T.ch.rotation.x = -P.lean * 0.55; T.bS.rotation.set(-P.lean * 0.45, P.tw * 0.55, 0); }   // la columna se dobla y gira en dos tramos (cintura y pecho)
+      else { T.bd.rotation.y = P.spin + P.tw; T.ch.rotation.x = -P.lean; }
       for (const s of ['R', 'L']) { const aa = s === 'R' ? aR : aL; T['hp' + s].rotation.x = aa * (1 - sm) + 1.45 * sm; T['kn' + s].rotation.x = -2 * aa * (1 - sm) + (-1.5 + (s === 'R' ? P.kr : P.kl) * 1.6) * sm; T['ft' + s].rotation.x = aa * (1 - sm) + 0.05 * sm; }
       T.shR.rotation.set(P.rp, 0, P.ra); T.elR.rotation.set(P.re, 0, P.rw); T.shL.rotation.set(P.lp, 0, -P.la); T.elL.rotation.set(P.le, 0, -P.lw);
-      T.hd.rotation.set(P.hx, P.hy - P.tw * 0.6, 0); applyFace(T, dt, P);   // la cabeza compensa el giro del torso
+      { const hy = P.hy - P.tw * 0.6; if (T.bN) { T.bN.rotation.set(P.hx * 0.35, hy * 0.35, 0); T.hd.rotation.set(P.hx * 0.65, hy * 0.65, 0); } else T.hd.rotation.set(P.hx, hy, 0); }   // el cuello toma un tercio del movimiento de la cabeza
+      if (T.bWr) for (const s of ['R', 'L']) { const w = T.bWr[s]; if (w) { const re = s === 'R' ? P.re : P.le, rw = s === 'R' ? P.rw : P.lw; w.rotation.set(-0.15 + (re > 1.2 ? 0.35 : 0) + Math.sin(performance.now() * 0.0021 + (s === 'R' ? 0 : 2)) * 0.05, 0, rw * 0.6); } }
+      applyFace(T, dt, P);
       const pv = P.poles > 0.5 && !fl; for (const o of T.poles) o.visible = pv; for (const o of T.skis) o.visible = !fl;
       { const cs = Math.cos(P.spin), sn = Math.sin(P.spin), off = -0.42 * sm; T.skis.forEach((o, i) => { const x = (i ? -1 : 1) * 0.13, z = -0.2; o.position.set(x * cs + (z + off) * sn, 0.015 + P.hop + 0.42 * sm, -x * sn + (z + off) * cs); o.rotation.y = P.spin; }); }   // los esquís giran y suben con él en el 360
     }
