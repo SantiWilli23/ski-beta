@@ -11,7 +11,7 @@ from mathutils import Vector, Matrix
 A = sys.argv[sys.argv.index('--') + 1:]
 SRC, OUT = os.path.abspath(A[0]), os.path.abspath(A[1])
 MODO = A[2] if len(A) > 2 else 'build'
-GOG_DZ = float(os.environ.get('GOG_DZ', 0.062)); GOG_DY = float(os.environ.get('GOG_DY', 0.03)); GOG_ROT = float(os.environ.get('GOG_ROT', 12))
+GOG_DZ = float(os.environ.get('GOG_DZ', 0.062)); GOG_DY = float(os.environ.get('GOG_DY', 0.045)); GOG_ROT = float(os.environ.get('GOG_ROT', 12))
 
 def srgb(h):
     c = [((h >> s) & 255) / 255 for s in (16, 8, 0)]
