@@ -11,13 +11,13 @@ from mathutils import Vector, Matrix
 A = sys.argv[sys.argv.index('--') + 1:]
 SRC, OUT = os.path.abspath(A[0]), os.path.abspath(A[1])
 MODO = A[2] if len(A) > 2 else 'build'
-GOG_DZ = float(os.environ.get('GOG_DZ', 0.066)); GOG_DY = float(os.environ.get('GOG_DY', -0.025)); GOG_ROT = float(os.environ.get('GOG_ROT', 16))
+GOG_DZ = float(os.environ.get('GOG_DZ', 0.062)); GOG_DY = float(os.environ.get('GOG_DY', 0.03)); GOG_ROT = float(os.environ.get('GOG_ROT', 12))
 
 def srgb(h):
     c = [((h >> s) & 255) / 255 for s in (16, 8, 0)]
     return tuple((x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4) for x in c) + (1.0,)
 
-COL = dict(Shirt=srgb(0xff5a14), JacketSeam=srgb(0xff5a14), Collar=srgb(0xff5a14), Helmet=srgb(0x153c8c), HelmetRidge=srgb(0x163a8a),
+COL = dict(Shirt=srgb(0xff5a14), JacketSeam=srgb(0xff5a14), Collar=srgb(0xff5a14), Helmet=srgb(0x153c8c), HelmetRidge=srgb(0x0c2a6a),
            Vent=srgb(0x0e2656), GoggleFrame=srgb(0x1a1a1c), Gloves=srgb(0xc4161c), GloveSeam=srgb(0x161616), Pants=srgb(0x0e1a3a),
            PantSeam=srgb(0x4aa8e8), PantCuff=srgb(0x0a1226), Zipper=srgb(0xf4f4f2), Strap=srgb(0x141414), Boots=srgb(0xe9ecef),
            BootSole=srgb(0x101012), BootStrap=srgb(0x141416), Metal=srgb(0x8a929c), Skin=srgb(0xe6b49a))
@@ -34,15 +34,12 @@ def co(me):
 def setco(me, a):
     me.vertices.foreach_set('co', a.astype(np.float32).ravel()); me.update()
 
-HEL_S = np.array([float(x) for x in os.environ.get('HEL_S', '1.20,1.14,1.10').split(',')])   # casco más grande (x, y, z) alrededor de la cabeza
-HEL_P = np.array([0.0, 0.12, 1.38]); HEL_DZ = float(os.environ.get('HEL_DZ', 0.012))
-def escalar_casco(p):
-    return (p - HEL_P) * HEL_S + HEL_P + np.array([0, 0, HEL_DZ])
-
+HEL_P = np.array([0.0, 0.12, 1.38])
+GOG_S = float(os.environ.get('GOG_S', 1.0)); GOG_SX = float(os.environ.get('GOG_SX', 0.86))   # las antiparras conservan su tamaño (antes crecían con el casco y quedaban más anchas que la cara)
 def mover_antiparras(M):
     piv = np.array([0, 0.14, 1.37]); r = math.radians(GOG_ROT)
     R = np.array([[1, 0, 0], [0, math.cos(r), -math.sin(r)], [0, math.sin(r), math.cos(r)]])
-    tg = lambda p: (escalar_casco(p) - piv) @ R.T + piv + np.array([0, GOG_DY, GOG_DZ])   # las antiparras crecen con el casco y se inclinan menos
+    tg = lambda p: ((p - HEL_P) * np.array([GOG_SX, 1.0, 1.0]) * GOG_S + HEL_P - piv) @ R.T + piv + np.array([0, GOG_DY, GOG_DZ])
     for nm in ('GoggleFrame', 'GoggleLens'):
         me = M[nm].data; p = co(me); setco(me, tg(p))
     # correa de las antiparras (vive dentro de Strap y Metal: vértices altos, de la cabeza)
@@ -50,8 +47,83 @@ def mover_antiparras(M):
     p[m] = tg(p[m]); setco(me, p)
     me = M['Strap'].data; p = co(me); m = p[:, 2] > 1.27
     p[m] = tg(p[m]); setco(me, p)
-    for nm in ('Helmet', 'HelmetRidge', 'Vent'):
-        me = M[nm].data; setco(me, escalar_casco(co(me)))
+    # los herrajes laterales de la correa quedaban sueltos fuera del casco nuevo (alitas negras junto a las sienes): se quitan
+    for nm in ('Strap', 'Metal'):
+        me = M[nm].data; bm = bmesh.new(); bm.from_mesh(me)
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().z > 1.34 and abs(f.calc_center_median().x) > 0.092 and f.calc_center_median().y > -0.02], context='FACES')
+        bm.to_mesh(me); bm.free()
+
+# ---------- casco nuevo: cúpula que sigue la cabeza (borde más alto en la frente y bajo en la nuca), con grosor y borde ----------
+HC = dict(ax=float(os.environ.get('HC_AX', 0.106)), byf=float(os.environ.get('HC_BYF', 0.128)), byb=float(os.environ.get('HC_BYB', 0.122)),
+          cy=0.135, zt=float(os.environ.get('HC_ZT', 1.522)), zs=float(os.environ.get('HC_ZS', 1.335)), zf=float(os.environ.get('HC_ZF', 1.412)), zb=float(os.environ.get('HC_ZB', 1.318)))
+def casco_pt(th, v, off=0.0):
+    """punto de la cúpula: th = ángulo (0 = frente, +x = lado), v = 0 borde .. 1 coronilla"""
+    c, s_ = math.cos(th), math.sin(th)
+    zr = HC['zs'] + (HC['zf'] - HC['zs']) * max(0, c) ** 1.6 + (HC['zb'] - HC['zs']) * max(0, -c) ** 1.6
+    ph = v * math.pi / 2; rho = math.cos(ph) ** 0.8
+    by = HC['byf'] if c >= 0 else HC['byb']
+    # superelipse: lados más rectos que una elipse
+    n = 2.5; k = (abs(c) ** n + abs(s_) ** n) ** (1 / n) if (abs(c) + abs(s_)) > 0 else 1
+    x = HC['ax'] * s_ / k * rho + off * s_; y = HC['cy'] + by * c / k * rho + off * c
+    z = zr + (HC['zt'] - zr) * math.sin(ph) ** 0.9 + off * math.sin(ph)
+    return (x, y, z)
+
+def rehacer_casco(M):
+    NU, NV = 48, 16
+    bm = bmesh.new(); T = 0.013
+    out = [[None] * NU for _ in range(NV + 1)]; inn = [[None] * NU for _ in range(NV + 1)]
+    for j in range(NV + 1):
+        v = j / NV
+        for i in range(NU):
+            th = 2 * math.pi * i / NU
+            if j == NV and i > 0: out[j][i] = out[j][0]; inn[j][i] = inn[j][0]; continue
+            po = casco_pt(th, v); out[j][i] = bm.verts.new(po)
+            pi_ = casco_pt(th, v, -T) if j < NV else (po[0], po[1], po[2] - T)
+            inn[j][i] = bm.verts.new((pi_[0] * 1.0, pi_[1], pi_[2]))
+    for j in range(NV):
+        for i in range(NU):
+            i2 = (i + 1) % NU
+            a, b, c, d = out[j][i], out[j][i2], out[j + 1][i2], out[j + 1][i]
+            try: bm.faces.new((a, b, c, d) if j < NV - 1 else (a, b, c))
+            except ValueError: pass
+            a, b, c, d = inn[j][i], inn[j][i2], inn[j + 1][i2], inn[j + 1][i]
+            try: bm.faces.new((d, c, b, a) if j < NV - 1 else (c, b, a))
+            except ValueError: pass
+    for i in range(NU):   # borde: une el borde exterior con el interior
+        i2 = (i + 1) % NU
+        try: bm.faces.new((out[0][i], inn[0][i], inn[0][i2], out[0][i2]))
+        except ValueError: pass
+    bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=1e-6)
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+    ob = M['Helmet']; me = ob.data
+    bm.to_mesh(me); bm.free()
+    for pl in me.polygons: pl.use_smooth = True
+    ob.vertex_groups.clear(); g = ob.vertex_groups.new(name='Head'); g.add(list(range(len(me.vertices))), 1.0, 'REPLACE')
+    if not me.color_attributes: me.color_attributes.new('Color', 'BYTE_COLOR', 'CORNER')
+    ca = me.color_attributes[0]; ca.data.foreach_set('color', np.full(len(ca.data) * 4, 0.9, dtype=np.float32)); me.update()
+    # cresta y vientos (HelmetRidge / Vent) sobre la cúpula nueva
+    def tira(th0, th1, v0, v1, off, nu=10, nv=8):
+        verts = [[bm2.verts.new(casco_pt(th0 + (th1 - th0) * i / nu, v0 + (v1 - v0) * j / nv, off)) for i in range(nu + 1)] for j in range(nv + 1)]
+        for j in range(nv):
+            for i in range(nu): bm2.faces.new((verts[j][i], verts[j][i + 1], verts[j + 1][i + 1], verts[j + 1][i]))
+    for nm in ('HelmetRidge', 'Vent'):
+        bm2 = bmesh.new()
+        if nm == 'HelmetRidge':
+            for sg in (0, math.pi):   # cresta de frente a nuca (dos mitades, tira angosta)
+                for k in range(-1, 2, 2): pass
+            th_w = 0.07
+            tira(-th_w, th_w, 0.30, 0.995, 0.0045, 3, 12); tira(math.pi - th_w, math.pi + th_w, 0.30, 0.995, 0.0045, 3, 12)
+            tira(0, 2 * math.pi - 1e-6, 0.0, 0.07, 0.0035, 48, 2)   # banda del borde
+        else:
+            for sd in (1, -1):
+                for t0 in (0.75, 1.05, 1.35, 1.65, 1.95):   # 5 ranuras por lado
+                    th = t0 if sd > 0 else 2 * math.pi - t0
+                    tira(th - 0.09, th + 0.09, 0.45, 0.78, 0.0035, 3, 4)
+        me2 = M[nm].data; bmesh.ops.recalc_face_normals(bm2, faces=list(bm2.faces)); bm2.to_mesh(me2); bm2.free()
+        o2 = M[nm]; o2.vertex_groups.clear(); g2 = o2.vertex_groups.new(name='Head'); g2.add(list(range(len(me2.vertices))), 1.0, 'REPLACE')
+        for pl in me2.polygons: pl.use_smooth = True
+        if not me2.color_attributes: me2.color_attributes.new('Color', 'BYTE_COLOR', 'CORNER')
+        ca2 = me2.color_attributes[0]; ca2.data.foreach_set('color', np.full(len(ca2.data) * 4, 0.9, dtype=np.float32)); me2.update()
 
 def pesos(o, nombres_w):
     for n in nombres_w:
@@ -148,21 +220,177 @@ def espalda_lisa(M, iters=int(os.environ.get('BACK_IT', 120))):
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if (f.calc_center_median().y < -0.02 and 0.80 < f.calc_center_median().z < 1.30 and abs(f.calc_center_median().x) < 0.55) or (f.calc_center_median().y < 0.10 and f.calc_center_median().z > 1.0)], context='FACES')   # costuras de la espalda baja
     bm.to_mesh(me); bm.free()
 
-HOOD_Z = float(os.environ.get('HOOD_Z', 1.15)); HOOD_W = float(os.environ.get('HOOD_W', 0.17)); HOOD_D = float(os.environ.get('HOOD_D', 0.05)); HOOD_H = float(os.environ.get('HOOD_H', 0.045))
+def hombros_suaves(M, iters=int(os.environ.get('SH_IT', 40))):
+    # los hombros tenían bultos y escalones (el casquete del hombro y la unión con la manga): se alisan en toda la zona, menos en el pecho
+    sm = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
+    def wf(P):
+        w = sm((P[:, 2] - 1.07) / 0.05) * (1 - sm((P[:, 2] - 1.30) / 0.03)) * sm((0.36 - np.abs(P[:, 0])) / 0.05)
+        w *= 1 - 0.6 * sm((P[:, 1] - 0.10) / 0.08)   # al frente (pecho, cierre y bolsillos) se toca menos
+        return w
+    for nm in ('Shirt', 'JacketSeam'): _lap(M[nm].data, wf, iters, f=0.5)
+
+def _union_bvh(M, nombres=('Shirt', 'JacketSeam', 'Collar')):
+    from mathutils.bvhtree import BVHTree
+    bmj = bmesh.new()
+    for nm in nombres: bmj.from_mesh(M[nm].data)
+    return BVHTree.FromBMesh(bmj), bmj
+
+def _pesos_de(M, o, src_nm='JacketSeam'):
+    from mathutils import kdtree
+    src = M[src_nm]; kd = kdtree.KDTree(len(src.data.vertices))
+    for i, v in enumerate(src.data.vertices): kd.insert(v.co, i)
+    kd.balance()
+    sgn = {g.index: g.name for g in src.vertex_groups}
+    for g in src.vertex_groups: o.vertex_groups.new(name=g.name)
+    for v in o.data.vertices:
+        _, idx, _ = kd.find(v.co)
+        for ge in src.data.vertices[idx].groups: o.vertex_groups[sgn[ge.group]].add([v.index], ge.weight, 'REPLACE')
+
+YC = Vector((0.0, 0.04, 1.10))
+YUGO_A = float(os.environ.get('YUGO_A', 148)); YUGO_B0 = float(os.environ.get('YUGO_B0', -3)); YUGO_B1 = float(os.environ.get('YUGO_B1', 60))
+def yugo(M):
+    """hombros y espalda alta: la chaqueta tenía capas rotas y escalones; se lanza una malla de rayos desde el centro del torso, se toma lo más exterior,
+    se cierra y se alisa, y se coloca una piel nueva y lisa sobre toda la zona (lo de abajo queda tapado)"""
+    from scipy import ndimage
+    Z0 = float(os.environ.get('YUGO_ZCUT', 1.12))
+    for nm in ('Shirt', 'JacketSeam', 'Collar'):   # fuera los pedazos sueltos de hombros y nuca: la piel nueva los reemplaza
+        me = M[nm].data; bm = bmesh.new(); bm.from_mesh(me)
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if (lambda c: c.z > Z0 and ((abs(c.x) > 0.09) or (c.y < 0.035)))(f.calc_center_median())], context='FACES')
+        bm.to_mesh(me); bm.free()
+    bvh, bmj = _union_bvh(M)
+    NA, NB = 72, 42
+    al = np.radians(np.linspace(-YUGO_A, YUGO_A, NA)); be = np.radians(np.linspace(YUGO_B0, YUGO_B1, NB))
+    R = np.full((NB, NA), np.nan); D = np.zeros((NB, NA, 3))
+    for j, b_ in enumerate(be):
+        for i, a_ in enumerate(al):
+            d = Vector((math.sin(a_) * math.cos(b_), -math.cos(a_) * math.cos(b_), math.sin(b_))); D[j, i] = d
+            h = bvh.ray_cast(YC + d * 0.9, -d, 0.9)
+            if h[0] is not None: R[j, i] = (h[0] - YC).length
+    bmj.free()
+    # huecos: se rellenan con el vecino más cercano
+    mk = np.isnan(R); mk0 = mk.copy()
+    if mk.any():   # la espalda alta de la chaqueta no tiene malla: se rellena con una membrana lisa (difusión desde los bordes con datos)
+        idx = ndimage.distance_transform_edt(mk, return_distances=False, return_indices=True); R = R[tuple(idx)]
+        R[NB - 1, mk[NB - 1]] = 0.115   # arriba del todo la superficie es el cuello: el hombro baja hacia él en vez de subir en 'orejas'
+        for _ in range(900):
+            Rn = (np.roll(R, 1, 0) + np.roll(R, -1, 0) + np.roll(R, 1, 1) + np.roll(R, -1, 1)) / 4
+            Rn[0] = R[0]; Rn[-1] = R[-1]; Rn[:, 0] = R[:, 0]; Rn[:, -1] = R[:, -1]
+            R = np.where(mk, Rn, R)
+    Rr = R.copy()
+    Rc = ndimage.grey_closing(R, size=(5, 5)); Rs = ndimage.gaussian_filter(Rc, sigma=2.2, mode='nearest')
+    Rs = np.maximum(Rs, ndimage.gaussian_filter(R, 1.2, mode='nearest'))   # nunca por dentro de la forma suavizada original
+    # borde: transición a la superficie real
+    yy, xx = np.mgrid[0:NB, 0:NA]; bd = np.minimum.reduce([yy, NB - 1 - yy, xx, NA - 1 - xx]).astype(float)
+    w = np.clip(bd / 6.0, 0, 1); w = w * w * (3 - 2 * w)
+    Rf = Rs * w + Rr * (1 - w) + 0.0035
+    bm = bmesh.new(); V = [[bm.verts.new(YC + Vector(D[j, i]) * Rf[j, i]) for i in range(NA)] for j in range(NB)]
+    for j in range(NB - 1):
+        for i in range(NA - 1):
+            if min(Rr[j, i], Rr[j, i + 1], Rr[j + 1, i], Rr[j + 1, i + 1]) < 0.0: continue   # cerca del cuello no se cubre
+            bm.faces.new((V[j][i], V[j][i + 1], V[j + 1][i + 1], V[j + 1][i]))
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+    # las normales deben mirar hacia afuera del torso
+    f0 = bm.faces[len(bm.faces) // 2]
+    if f0.normal.dot(f0.calc_center_median() - YC) < 0: bmesh.ops.reverse_faces(bm, faces=list(bm.faces))
+    me = bpy.data.meshes.new('yugo'); bm.to_mesh(me); bm.free()
+    o = bpy.data.objects.new('yugo', me); bpy.context.collection.objects.link(o)
+    for p_ in me.polygons: p_.use_smooth = True
+    _pesos_de(M, o)
+    return o
+
+HOOD_Z0 = float(os.environ.get('HOOD_Z0', 1.275)); HOOD_LEN = float(os.environ.get('HOOD_LEN', 0.15)); HOOD_WT = float(os.environ.get('HOOD_WT', 0.07)); HOOD_WB = float(os.environ.get('HOOD_WB', 0.12))
+HOOD_PUFF = float(os.environ.get('HOOD_PUFF', 0.018)); HOOD_ROLL = float(os.environ.get('HOOD_ROLL', 0.02))
 def capucha(M):
-    bm = bmesh.new()
-    bmesh.ops.create_uvsphere(bm, u_segments=36, v_segments=22, radius=1.0)
-    for v in bm.verts:
-        x, y, z = v.co
-        v.co = Vector((x * HOOD_W, y * HOOD_D - 0.02, z * HOOD_H + HOOD_Z))   # capucha caída: ancha y plana sobre la espalda alta, no un chorizo detrás del cuello
-        if v.co.y > 0.04: v.co.y = 0.04 + (v.co.y - 0.04) * 0.2   # la parte de delante queda pegada al cuello
+    """capucha caída: un rollo grueso alrededor de la nuca (como un cuello alto) y una bolsa con grosor que cuelga por la espalda; todo se apoya sobre la chaqueta"""
+    bvh, bmj = _union_bvh(M, ('Shirt', 'JacketSeam', 'Collar'))
+    bmj.free()
+    bm = bmesh.new(); NU, NT = 24, 14; grid = []
+    # --- bolsa
+    for j in range(NT + 1):
+        t = j / NT
+        w = HOOD_WT + (HOOD_WB - HOOD_WT) * math.sin(min(1, t * 1.2) * math.pi / 2)
+        if t > 0.7: w *= math.sqrt(max(0.0, 1 - ((t - 0.7) / 0.3) ** 2)) * 0.9 + 0.1
+        z = HOOD_Z0 - t * HOOD_LEN; row = []
+        for i in range(NU + 1):
+            u = -1 + 2 * i / NU; x = u * w
+            h = bvh.ray_cast(Vector((x, -0.7, z)), Vector((0, 1, 0)))
+            if h[0] is None: row.append(None); continue
+            edge = max(0.0, 1 - abs(u) ** 2.0)
+            off = 0.004 + HOOD_PUFF * math.sqrt(edge) * math.sin(math.pi * min(1, t * 0.85 + 0.12)) ** 0.8
+            row.append(bm.verts.new(h[0] + h[1] * off))
+        grid.append(row)
+    for j in range(NT):
+        for i in range(NU):
+            q = (grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i])
+            if all(q):
+                try: bm.faces.new(q)
+                except ValueError: pass
+    # --- rollo alrededor de la nuca: tubo que sigue la superficie (rayos hacia el eje del cuello)
+    NC, NR = 40, 10; NK = Vector((0.0, 0.075, 1.0)); rings = []
+    for i in range(NC):
+        ph = math.radians(-125 + 250 * i / (NC - 1)); d = Vector((math.sin(ph), -math.cos(ph), 0))   # 0 = atrás
+        zc = HOOD_Z0 + 0.004 + 0.012 * (1 - math.cos(ph)) / 2   # sube un poco hacia los lados
+        o_ = Vector((NK.x, NK.y, zc)) + d * 0.35
+        h = bvh.ray_cast(o_, -d, 0.35)
+        if h[0] is None: rings.append(None); continue
+        pc = h[0] + h[1] * 0.002; tk = HOOD_ROLL * math.sin(math.pi * i / (NC - 1)) ** 0.5
+        n = Vector((d.x, d.y, 0)); n.normalize(); up = Vector((0, 0, 1)); ring = []
+        for k in range(NR):
+            a_ = 2 * math.pi * k / NR
+            ring.append(bm.verts.new(pc + n * (tk * math.cos(a_)) + up * (tk * 0.9 * math.sin(a_))))
+        rings.append(ring)
+    for i in range(NC - 1):
+        if rings[i] and rings[i + 1]:
+            for k in range(NR):
+                try: bm.faces.new((rings[i][k], rings[i][(k + 1) % NR], rings[i + 1][(k + 1) % NR], rings[i + 1][k]))
+                except ValueError: pass
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
     me = bpy.data.meshes.new('hood'); bm.to_mesh(me); bm.free()
     o = bpy.data.objects.new('hood', me); bpy.context.collection.objects.link(o)
-    o.vertex_groups.new(name='Head'); o.vertex_groups.new(name='Chest')
-    for v in me.vertices:
-        w = min(1, max(0, (1.27 - v.co.z) / 0.12 + 0.5)); o.vertex_groups['Head'].add([v.index], 0.04, 'REPLACE'); o.vertex_groups['Chest'].add([v.index], 0.96, 'REPLACE')   # casi todo al pecho: con la cabeza el juego la agrandaba y salía como una oreja detrás
-    for p in me.polygons: p.use_smooth = True
+    _pesos_de(M, o)
+    for p_ in me.polygons: p_.use_smooth = True
     return o
+
+
+def cintas(M, bvh, trazos, ancho, off, nombre, src_nm):
+    """cintas finas pegadas a la superficie: cada trazo es una lista de puntos (x, z) vistos desde atrás; se proyectan sobre la malla con rayos"""
+    bm = bmesh.new()
+    for pts in trazos:
+        P = []
+        for k in range(len(pts) - 1):   # se densifica
+            (x0, z0), (x1, z1) = pts[k], pts[k + 1]; n = max(2, int(math.hypot(x1 - x0, z1 - z0) / 0.01))
+            for i in range(n): P.append((x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n))
+        P.append(pts[-1]); rows = []
+        for k, (x, z) in enumerate(P):
+            a, b = P[max(0, k - 1)], P[min(len(P) - 1, k + 1)]; tx, tz = b[0] - a[0], b[1] - a[1]; L = math.hypot(tx, tz) or 1
+            nx, nz = -tz / L, tx / L; pair = []
+            for sg in (-1, 1):
+                h = bvh.ray_cast(Vector((x + nx * ancho / 2 * sg, -0.7, z + nz * ancho / 2 * sg)), Vector((0, 1, 0)))
+                pair.append(bm.verts.new(h[0] + h[1] * off) if h[0] is not None else None)
+            rows.append(pair)
+        for k in range(len(rows) - 1):
+            q = (rows[k][0], rows[k][1], rows[k + 1][1], rows[k + 1][0])
+            if all(q):
+                try: bm.faces.new(q)
+                except ValueError: pass
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+    me = bpy.data.meshes.new(nombre); bm.to_mesh(me); bm.free()
+    o = bpy.data.objects.new(nombre, me); bpy.context.collection.objects.link(o)
+    _pesos_de(M, o, src_nm)
+    for p_ in me.polygons: p_.use_smooth = True
+    me.color_attributes.new('Color', 'BYTE_COLOR', 'CORNER'); ca = me.color_attributes[0]
+    ca.data.foreach_set('color', np.full(len(ca.data) * 4, 1.0, dtype=np.float32)); me.update()
+    return o
+
+def lineas_espalda(M):
+    """espalda de la chaqueta: banda tipo arco sobre los omóplatos y dos líneas verticales (distintas del frente); pantalón: costura central, línea de asiento y dos líneas en los muslos"""
+    bvh, bmj = _union_bvh(M, ('Shirt',)); bmj.free()
+    arco = [(-0.235, 1.045), (-0.17, 1.085), (-0.09, 1.108), (0.0, 1.113), (0.09, 1.108), (0.17, 1.085), (0.235, 1.045)]
+    ch = cintas(M, bvh, [arco, [(-0.105, 1.10), (-0.105, 0.985)], [(0.105, 1.10), (0.105, 0.985)]], 0.017, 0.0038, 'cinta_chaq', 'Shirt')
+    bp, bj = _union_bvh(M, ('Pants',)); bj.free()
+    asiento = [(-0.19, 0.60), (-0.10, 0.575), (0.0, 0.567), (0.10, 0.575), (0.19, 0.60)]
+    pa = cintas(M, bp, [[(0.0, 0.79), (0.0, 0.567)], asiento, [(-0.105, 0.575), (-0.112, 0.40)], [(0.105, 0.575), (0.112, 0.40)]], 0.0075, 0.0032, 'cinta_pant', 'Pants')
+    return ch, pa
 
 def igualar_grises(M, h):
     # el gris de detalle (color de vértice) marcaba una banda más oscura en hombros/espalda y la capucha sin gris salía más clara: todo arriba de la cintura queda parejo
@@ -216,14 +444,15 @@ def colorear(M):
 
 def construir():
     M = cargar()
-    mover_antiparras(M); quitar_aro(M); recortar_cintura(M); suavizar_asiento(M); espalda_lisa(M)
-    h = capucha(M)
+    mover_antiparras(M); rehacer_casco(M); recortar_cintura(M); suavizar_asiento(M); espalda_lisa(M)
+    yg = yugo(M); unir(M['Shirt'], [yg]); h = capucha(M)
     igualar_grises(M, h)
     fr = banda(M, 1.03, 1.047, 0.04, 0.2, 'franja')
     pe = banda(M, 0.79, 0.84, -9, 9, 'tmp_no')   # no se usa
     bpy.data.objects.remove(pe, do_unlink=True)
     bpy.context.view_layer.objects.active = M['Collar']
-    unir(M['Collar'], [h]); unir(M['Zipper'], [fr])
+    cj, cp = lineas_espalda(M)
+    unir(M['Collar'], [h]); unir(M['Zipper'], [fr, cj]); unir(M['PantSeam'], [cp])
     colorear(M)
     # reescribir: juntar quedó con el material del destino
     for o in bpy.data.objects:
