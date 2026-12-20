@@ -796,7 +796,10 @@
   .gm.on { border-color: var(--accent); background: linear-gradient(180deg, rgba(255,106,43,.24), rgba(255,106,43,.08)); box-shadow: inset 0 0 0 1px var(--accent); }
   .gm b { display: block; font: italic 800 20px/1 var(--num); text-transform: uppercase; }
   .gm small { display: block; margin-top: 4px; font: 500 12.5px/1.35 var(--ui); color: rgba(230,240,255,.75); }
-  .gm.soon { opacity: .55; border-style: dashed; }
+  .gm.soon { opacity: .55; border-style: dashed; } .gm[data-gm] { cursor: pointer; }
+  #psHud { position: fixed; right: 16px; top: 78px; z-index: 6; display: none; max-width: 270px; padding: 8px 12px; border-radius: 10px; background: rgba(8,22,44,.62); border: 1px solid rgba(255,255,255,.18); color: #fff; font: 700 13px/1.3 var(--ui); text-align: right; pointer-events: none; }
+  #psHud b { display: block; font: italic 800 15px/1.1 var(--num); letter-spacing: .06em; text-transform: uppercase; color: #ffd27d; } #psHud .ok { color: #7dffa0; } #psHud small { display: block; margin-top: 2px; font-weight: 600; opacity: .85; }
+  body.domain.psOn:not(.riding):not(.cut) #psHud { display: block; }
   .gm i { position: absolute; top: 10px; right: 12px; padding: 3px 7px; border-radius: 5px; background: rgba(255,255,255,.12); font: 700 10px/1 var(--ui); letter-spacing: .14em; text-transform: uppercase; font-style: normal; }
   #msg #mLearn { display: flex; flex-direction: column; gap: 8px; } #msg #mLearn .mLbl { margin-bottom: 2px; }
   #msg .cfgRow { flex-wrap: wrap; }
@@ -1583,7 +1586,7 @@
           <p class="advNote" data-adv="Modos de juego extra, 2 jugadores y online"></p>
           <div class="gmodes">
             <div class="gm on" data-gm="libre"><b>Montaña libre</b><small>Todo Valle Nevado: pistas, andariveles, saltos y el taller</small></div>
-            <div class="gm soon" data-gm="candonga"><b>Candonga · saltos</b><small>Pista con muchos saltos y puntos en el aire</small><i>Pronto</i></div>
+            <div class="gm" data-gm="candonga" role="button" tabindex="0"><b>Candonga · sesión de parque</b><small>5 bajadas por el Snow Park, un objetivo por bajada, puntaje y medalla. Empiezas arriba de Candonga.</small></div>
           </div>
         </section>
       </div>
@@ -11978,7 +11981,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const Ll = DOM.cpLast != null ? DOM.lifts[DOM.cpLast] : null;   // 2026-12-18: entras justo arriba del último andarivel que tomaste, listo para bajar (si nunca subiste a uno, sales en Bajo Zero)
       if (Ll) { const r = domPlaceAtTop(Ll, 0); lastTopRun = r.run && r.bd < 450 ? r.run.n || '' : ''; DOM.lastTop = Ll.l.n; }
     }
-    domHide(); applyTOD(); snapCam = true;
+    if (PSN.mode() && !restored) { const Lc = DOM.lifts.find(q => /Candonga/.test(q.l.n)); if (Lc) { domPlaceAtTop(Lc, 0); DOM.lastTop = Lc.l.n; } }   // modo parque: sales arriba de Candonga
+    domHide(); applyTOD(); snapCam = true; PSN.draw();
     domHint(document.body.classList.contains('touch') && !window.__phone ? 'Mantén ▲ para avanzar · SALTAR salta · Andarivel: párate en la marca' : 'Mantén W para avanzar · Espacio salta · Andarivel: párate en la marca', 10);
     if (restored) domHint(DOM.lastTop ? 'Arriba de ' + DOM.lastTop + (lastTopRun ? ' · listo para bajar ' + lastTopRun : ' · listo para bajar') : 'Partida recuperada · sigues donde lo dejaste', 7);
   }
@@ -12027,7 +12031,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   // varias pistas comparten nombre (p. ej. un tramo corto de «Cuando» y la pista larga): solo cuenta para el contador el tramo más largo de cada nombre
   const domCountable = ru => { const m = DOM._cnt || (DOM._cnt = new Map()); if (!m.size) for (const r of domImportant()) { runKey(r); const q = m.get(r.n); if (!q || r.cum[r.N] > q.cum[q.N]) m.set(r.n, r); } return m.get(ru.n) === ru; };
   const domImpNames = () => DOM._impN || (DOM._impN = [...new Set(domImportant().map(r => r.n))]);
-  const domRec = () => DOM.rec || (DOM.rec = { trick: 0, jump: 0, vmax: 0, line: 0 });
+  const domRec = () => DOM.rec || (DOM.rec = { trick: 0, jump: 0, vmax: 0, line: 0, lineE: 0, park: 0, parkE: 0 });
   function domSaveValid(j) {
     if (!j || typeof j !== 'object' || j.v !== 1 || !DG) return false;
     if (!(j.lv >= 2) && Array.isArray(j.cp)) { const mv = i => Number.isInteger(i) ? (i === 1 ? null : i > 1 ? i - 1 : i) : i;   // se quitó Telecuerda (índice 1 de los andariveles): los guardados viejos se corren un lugar
@@ -12052,7 +12056,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       let j = null; try { j = JSON.parse(raw); } catch (e) {}
       if (!domSaveValid(j)) { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} console.warn('guardado inválido: se descarta'); return; }
       const n = v => (Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
-      DOM.rec = { trick: n(j.rec.trick), jump: n(j.rec.jump), vmax: n(j.rec.vmax), line: n(j.rec.line) };
+      DOM.rec = { trick: n(j.rec.trick), jump: n(j.rec.jump), vmax: n(j.rec.vmax), line: n(j.rec.line), lineE: n(j.rec.lineE), park: n(j.rec.park), parkE: n(j.rec.parkE) };
       if (!j.fresh) { const names = new Set(domImpNames()); DOM.done = new Set(j.done.filter(q => names.has(q))); DOM.cp = new Set(j.cp); DOM.cpLast = j.cpLast == null ? null : j.cpLast; DOM.sv = { j, resume: true }; }
     } catch (e) { DOM.sv = null; }
   }
@@ -14266,7 +14270,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   function domRetry() { const T = DOM.trk, rr = DOM.runRes; const r = (T && T.run && (T.tm || T.fin)) ? T.run : DOM.lastRun; if (r && ((T && (T.tm || T.fin)) || rr || DOM.md)) { DOM.md = null; const ce = $('mdCard'); if (ce) ce.className = ''; domRepeat(r); } }
   const domStarsHtml = n => '<span class="rtS">' + '★'.repeat(n) + '<u>' + '★'.repeat(3 - n) + '</u></span>';
   function domRunFinish(ru, T, el) {
-    T.tm = false; T.fin = true; T.res = true; if (!T.fell) LGR.clean(ru.n); RP.runEnd(ru.n, el); if (window.__side) window.__side.run(ru, T);
+    T.tm = false; T.fin = true; T.res = true; PSN.end(ru, DOM.p || {}); if (!T.fell) LGR.clean(ru.n); RP.runEnd(ru.n, el); if (window.__side) window.__side.run(ru, T);
     const key = T.key, all = runTimes(), prev = all[key], rec = !prev || el < prev.t;
     const fellRun = !!T.fell, scX = scoreCalc(ru.cum[ru.N], el, ((DOM.p && DOM.p.trickScore) || 0) - (T.tr0 || 0)), stars = starCalc(scX, T.nf || 0).n;
     all[key] = { n: ru.n, t: rec ? +el.toFixed(2) : prev.t, c: ((prev && prev.c) || 0) + 1, s: Math.max(stars, (prev && prev.s) || 0) };
@@ -14301,7 +14305,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       T.cf = f; let n = 0; for (let k = 0; k < 20; k++) n += T.cov[k]; T.pc = n / 20; }
     // cronómetro: arranca al salir del primer 8 % (desde el último instante dentro de esa zona), termina al llegar al 97 %; irse de la pista, volver atrás o teletransportarse lo cancela
     if (f < 0.08) { if (T.tm) { T.tm = false; } T.arm = true; T.fin = false; T.fell = false; T.nf = 0; T.exits = 0; T.md = false; T.offC = 0; T.exF = false; repHide(); T.t0 = DOM.rc; T.lf = f; if (DOM.runRes) DOM.runRes = null; }
-    else if (T.arm && !T.tm && !T.fin) { T.tm = true; T.tr0 = p.trickScore || 0; T.lf = f; GH.startRec(); RP.runStart(); GH.push(DOM.rc - T.t0, p.x, p.z, p.h, f); }
+    else if (T.arm && !T.tm && !T.fin) { T.tm = true; T.tr0 = p.trickScore || 0; PSN.start(ru, p); T.lf = f; GH.startRec(); RP.runStart(); GH.push(DOM.rc - T.t0, p.x, p.z, p.h, f); }
     else if (T.tm) {
       if (f < T.lf - 0.12 || f > T.lf + 0.3) { T.tm = false; T.arm = false; }
       else {
@@ -15108,7 +15112,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         S.out = d > b.R + 3 ? S.out + dt : 0;
         if (Math.abs(S.acc) >= 2 * Math.PI * 0.94) {   // vuelta completa
           S.on = false; S.laps++; if (S.slowT <= 0.5) { const pts = Math.round(700 + 36 * Math.max(0, S.vmin * 3.6 - 54)); p.trickScore = (p.trickScore || 0) + pts; XPL.add(35, 'trick', 'Vuelta completa al anillo'); if (SND.ctx) SND.ding(4); domSave();
-            domHint('¡VUELTA COMPLETA AL ANILLO! +' + pts + ' pts · velocidad mínima ' + Math.round(S.vmin * 3.6) + ' km/h', 6); DOM.ringOk = (DOM.ringOk || 0) + 1; }
+            domHint('¡VUELTA COMPLETA AL ANILLO! +' + pts + ' pts · velocidad mínima ' + Math.round(S.vmin * 3.6) + ' km/h', 6); DOM.ringOk = (DOM.ringOk || 0) + 1; PSN.ring(); }
           else domHint('Vuelta completa, pero bajaste de 54 km/h (' + Math.round(S.vmin * 3.6) + ' km/h): sin puntos · el anillo premia la vuelta rápida', 6); }
         else if (S.out > 0.6 || (S.t > 2 && p.v < 4) || S.t > 16 || p.air && d > b.R + 8) {   // te saliste sin cerrarla
           S.on = false; if (Math.abs(S.acc) > 0.6) domHint(ringWhy(S, S.vmax), 9); }
@@ -15126,7 +15130,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     return { x: a[0] + (b[0] - a[0]) * f, z: a[1] + (b[1] - a[1]) * f, y: a[2] + (b[2] - a[2]) * f, ux, uz, dy: (b[2] - a[2]) / l }; }
   function railEnd(p, G, why) {   // termina el grind: puntos, combo y salida al aire
     const r = G.r, len = G.len, ck = (p.comboT > 0 ? p.combo : 0) + 1, pts = Math.round((100 + 55 * len + (G.sw ? 120 : 0)) * (1 + 0.5 * Math.max(0, ck - 1)));
-    if (len > 1.5) { p.combo = ck; p.comboT = 4.5; p.trickScore = (p.trickScore || 0) + pts; if (SND.ctx) SND.ding(p.combo); domSave();
+    if (len > 1.5) { PSN.rail(); p.combo = ck; p.comboT = 4.5; p.trickScore = (p.trickScore || 0) + pts; if (SND.ctx) SND.ding(p.combo); domSave();
       trickRes((G.sw ? 'SWITCH ' : '') + '50-50 ' + (r.t === 'box' ? 'EN CAJÓN' : 'EN RIEL'), (why === 'pop' ? 'sales con pop' : why === 'slow' ? 'te quedaste sin velocidad' : ''), '', { pts, chips: [['DESLIZADO ' + len.toFixed(1) + ' m', '+' + Math.round(100 + 55 * len).toLocaleString('es-CL')]].concat(G.sw ? [['SWITCH', '+120']] : [], ck > 1 ? [['COMBO x' + ck, '×' + (1 + 0.5 * (ck - 1)), 1]] : []) }); }
     const dyds = railAtS(r, G.s).dy * G.dir; p.grind = null; p.railCool = { r, t: 0.6 };
     trickStart(p); p.vy = why === 'pop' ? 3.6 + 2.2 * Math.min(1, (p.charge || 0) / 0.5) : why === 'slow' ? 0 : clamp(dyds * p.v * 0.6, -3, 0.6) + 0.7; p.jx = p.x; p.jz = p.z; p.jy = p.yy; p.maxY = p.yy; p.maxA = 0; p.kick = null; p.popT = why === 'pop' ? 0.25 : 0; }
@@ -15144,7 +15148,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const lr = DOM.lr, fx = Math.sin(p.h), fz = -Math.cos(p.h);
     if (!lr) {
       if (p.fallT <= 0 && p.v > 2 && Math.hypot(p.x - Ln.x0, p.z - Ln.z0) < 22 && fx * Ln.ux + fz * Ln.uz > 0.3 && !(DOM.lrCool > performance.now())) {
-        DOM.lr = { pts: 0, hit: new Set(), x: p.x, z: p.z }; LGR.enter(); const best = domRec().line || 0;
+        DOM.lr = { pts: 0, hit: new Set(), x: p.x, z: p.z }; LGR.enter(); const best = domRec()[XPL.std ? 'lineE' : 'line'] || 0;
         domHint(`Línea Candonga · ${Ln.kicks.length} saltos · Espacio en el labio = pop${best ? ' · récord ' + best.toLocaleString('es-CL') : ''}`, 5);
       }
       return;
@@ -15154,7 +15158,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     let near = 1e9; for (const k of Ln.kicks) near = Math.min(near, Math.hypot(p.x - k.x, p.z - k.z)); lr.x = p.x; lr.z = p.z;
     const done = !p.air && sL > last.T + last.D + 25, lost = near > 140 || jumpT;
     if (done || lost) {
-      const rec = domRec(), nb = done && lr.pts > (rec.line || 0); if (nb) rec.line = lr.pts; DOM.lr = null; DOM.lrCool = performance.now() + 4000;
+      const rec = domRec(), lk = XPL.std ? 'lineE' : 'line', nb = done && lr.pts > (rec[lk] || 0); if (nb) rec[lk] = lr.pts;   /* 2026-12-20: récord de la Línea por liga (Estándar aparte) */ DOM.lr = null; DOM.lrCool = performance.now() + 4000;
       if (!jumpT) trickRes('LÍNEA CANDONGA · ' + lr.hit.size + '/' + Ln.kicks.length + ' saltos', '+' + lr.pts.toLocaleString('es-CL') + ' puntos' + (nb ? ' · ¡RÉCORD!' : done ? '' : ' · te saliste de la línea'), done ? '' : 'bad');
       domSave();
     }
@@ -15339,6 +15343,34 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   }
   // ---------- EXPERIENCIA (2026-12-13): mientras juegas subes de nivel (0-20) y la física te ayuda más: giras más rápido a alta velocidad, más margen al aterrizar, mayor velocidad máxima ----------
   // Nivel 0 = física de siempre (los bancos de prueba arrancan ahí). Al nivel 20: giro x2, velocidad punta x1,35, margen de aterrizaje x1,6, bordes enganchados -40 %. XP: distancia, trucos, pistas terminadas (estrellas).
+  // ---------- SESIÓN DE PARQUE (2026-12-20): modo «Candonga» del menú. 5 bajadas por Snow Park / Snow Park 2, un objetivo por bajada, puntaje de trucos + 400 por objetivo, medalla y récord por liga. Umbrales sin calibrar con jugadores. ----------
+  const PSN = (() => {
+    const N = 5, GOALS = {
+      jump: { t: 'Un salto de 8 m o más', f: c => c.maxJ >= 8 }, spin: { t: 'Un giro de 360° limpio', f: c => c.maxSp >= 2 },
+      combo: { t: 'Un combo x3', f: c => c.maxCb >= 3 }, rail: { t: 'Un riel o cajón completo', f: c => c.rails >= 1 },
+      ring: { t: 'Una vuelta completa al anillo', f: c => c.ring >= 1 }, flip: { t: 'Un mortal limpio', f: c => c.flips >= 1 } };
+    const POOL = { 'Snow Park': ['jump', 'spin', 'combo', 'flip', 'jump'], 'Snow Park 2': ['rail', 'jump', 'ring', 'spin', 'rail'] };
+    const MED = [[4500, 'ORO', '#ffd23a'], [2500, 'PLATA', '#dfe6ee'], [1000, 'BRONCE', '#d9915a']];
+    const P = { on: false, lap: 0, act: false, goal: '', ok: 0, pts: 0, hist: [], c: null, el: null };
+    P.mode = () => { try { return localStorage.getItem('skiGM') === 'candonga'; } catch (e) { return false; } };
+    P.setMode = on => { try { localStorage.setItem('skiGM', on ? 'candonga' : 'libre'); } catch (e) {} document.querySelectorAll('.gm[data-gm]').forEach(b => b.classList.toggle('on', (b.dataset.gm === 'candonga') === !!on)); };
+    P.zero = () => ({ maxJ: 0, maxSp: 0, maxCb: 0, rails: 0, ring: 0, flips: 0 });
+    P.draw = () => { if (!P.el) { P.el = document.createElement('div'); P.el.id = 'psHud'; document.body.appendChild(P.el); } const on = P.mode(); document.body.classList.toggle('psOn', on);
+      const g = P.goal && GOALS[P.goal]; P.el.innerHTML = '<b>Sesión de parque · ' + Math.min(N, P.lap || 1) + '/' + N + '</b>' + (g ? '<span class="' + (P.cur && g.f(P.c) ? 'ok' : '') + '">' + (g.f(P.c) ? '✓ ' : '◇ ') + g.t + '</span>' : 'Baja Snow Park para empezar') + '<small>' + P.pts.toLocaleString('es-CL') + ' pts · objetivos ' + P.ok + '</small>'; };
+    P.start = (ru, p) => { if (!P.mode() || !POOL[ru.n]) return; if (P.lap >= N && !P.act) { P.lap = 0; P.ok = 0; P.pts = 0; P.hist = []; } if (!P.act) P.lap++; P.act = true; P.c = P.zero(); P.cur = true; const pl = POOL[ru.n]; P.goal = pl[(P.lap - 1) % pl.length]; P.t0 = p.trickScore || 0;
+      domHint('Parque ' + P.lap + '/' + N + ' · objetivo: ' + GOALS[P.goal].t, 6); P.draw(); };
+    P.land = (ks, kf, kr, dist, hgt, p) => { const c = P.c; if (!P.act || !c) return; c.maxJ = Math.max(c.maxJ, hgt); c.maxSp = Math.max(c.maxSp, Math.abs(ks)); c.maxCb = Math.max(c.maxCb, p.combo || 0); if (Math.abs(kf) >= 1) c.flips++; P.draw(); };
+    P.rail = () => { if (P.act && P.c) { P.c.rails++; P.draw(); } };
+    P.ring = () => { if (P.act && P.c) { P.c.ring++; P.draw(); } };
+    P.end = (ru, p) => { if (!P.act || !P.mode() || !POOL[ru.n]) return; P.act = false; const g = GOALS[P.goal], hit = !!(g && g.f(P.c)), gain = Math.max(0, Math.round((p.trickScore || 0) - (P.t0 || 0))); if (hit) P.ok++; P.pts += gain + (hit ? 400 : 0); P.hist.push({ g: P.goal, hit, gain });
+      if (P.lap < N) { trickRes('BAJADA ' + P.lap + '/' + N + (hit ? ' · OBJETIVO CUMPLIDO' : ' · SIN OBJETIVO'), g ? g.t : '', hit ? '' : 'bad', { pts: gain + (hit ? 400 : 0), chips: [['TRUCOS', '+' + gain.toLocaleString('es-CL')]].concat(hit ? [['OBJETIVO', '+400']] : []) }); }
+      else { const m = MED.find(q => P.pts >= q[0]), rec = domRec(), k = XPL.std ? 'parkE' : 'park', nb = P.pts > (rec[k] || 0); if (nb) rec[k] = P.pts; if (m) XPL.add(m[1] === 'ORO' ? 150 : m[1] === 'PLATA' ? 90 : 50, 'run', 'Sesión de parque');
+        trickRes('SESIÓN DE PARQUE · ' + (m ? 'MEDALLA ' + m[1] : 'SIN MEDALLA'), P.ok + '/' + N + ' objetivos' + (nb ? ' · ¡RÉCORD!' : ' · récord ' + (rec[k] || 0).toLocaleString('es-CL')), m ? '' : 'bad', { pts: P.pts, chips: [['OBJETIVOS', P.ok + '/' + N], ['BRONCE / PLATA / ORO', '1.000 / 2.500 / 4.500']] }); domSave(); }
+      P.draw(); };
+    document.querySelectorAll('.gm[data-gm]').forEach(b => { const go = () => { P.setMode(b.dataset.gm === 'candonga' && !(P.mode())); }; b.addEventListener('click', go); b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }); });
+    P.setMode(P.mode()); document.body.classList.toggle('psOn', P.mode());
+    window.__psn = P; window.__dom = DOM; return P;
+  })();
   const XPL = (() => {
     const KEY = 'skiXP', MAXL = 20, need = L => 200 + 80 * L, cum = L => 200 * L + 40 * L * (L - 1);   /* 2026-12-14: más lento (antes 150+60·L): nivel 1 a los 200 XP, nivel 20 a los 19.200 */
     const X = { xp: 0, lvl: 0, p: 0, k: 1, g: 1, turn: 1, omax: 1, tol: 1, edge: 1, dist: 0, ts0: null, sv: 0, boxT: 0, feed: [], by: {}, dirty: 1, dT: 0 };
@@ -15894,7 +15926,7 @@ body.photoOn #photoUI{display:block}
             chips.push(['ALTURA ' + hgtJ.toFixed(1) + ' m · ' + Math.round(dist) + ' m', '+' + f0(cAir)]);
             if (parts.length && qual > 1) chips.push([qn, '×' + qual, 1]); if (mult > 1) chips.push(['COMBO x' + p.combo, '×' + mult, 1]); if (zK !== 1) chips.push([ZN[zone] || 'ZONA', '×' + zK, 1]); if (popK > 1.04) chips.push(['POP', '×' + popK.toFixed(2), 1]); if (varK < 1) chips.push(['REPETIDO', '×' + varK.toFixed(2), 1]);
             trickRes(parts.length ? parts.join(' · ') + (Math.abs(ks) % 2 === 1 ? ' · switch' : '') : `SALTO ${Math.round(dist)} m`, parts.length ? '' : `${hgtJ.toFixed(1)} m de alto` + (Math.abs(ks) % 2 === 1 ? ' · switch' : ''), '', { pts, chips });
-            if (dist > p.best) p.best = dist; LGR.land(ks, Math.max(Math.abs(kf), Math.abs(kr)), p);
+            if (dist > p.best) p.best = dist; LGR.land(ks, Math.max(Math.abs(kf), Math.abs(kr)), p); PSN.land(ks, kf, kr, dist, hgtJ, p);
           }
         }
         p.spin = 0; p.flip = 0; p.roll = 0;
