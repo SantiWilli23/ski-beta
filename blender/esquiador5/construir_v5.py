@@ -26,7 +26,7 @@ WORK = os.path.abspath(WORK); SRC = os.path.abspath(SRC); OUT = os.path.abspath(
 os.makedirs(WORK, exist_ok=True)
 
 # triángulos objetivo por material (presupuesto del PDF: 25 a 40 mil)
-BUDGET = dict(Shirt=6500, JacketSeam=2400, Pants=5500, PantSeam=1800, PantCuff=700, Collar=1800, Strap=1400, Zipper=600,
+BUDGET = dict(Shirt=6500, JacketSeam=2400, Pants=5500, PantSeam=6500, PantCuff=700, Collar=1800, Strap=1400, Zipper=600,
               Skin=4200, Eye=260, Iris=160, Helmet=2600, HelmetRidge=700, Vent=400, GoggleFrame=1200, GoggleLens=500,
               Gloves=1800, GloveSeam=700, Boots=3000, BootSole=1400, BootStrap=1100, Metal=1400, SkiOrange=200)
 GROUPS = {
