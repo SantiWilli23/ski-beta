@@ -634,7 +634,7 @@ def pesos_espalda(M):
                 if w > 0.005:
                     gr = o.vertex_groups.get(n) or o.vertex_groups.new(name=n); gr.add([v.index], w / tot, 'REPLACE')
 
-def suavizar_pesos_hombros(M, iters=int(os.environ.get('PESOS_IT', 140)), a=float(os.environ.get('PESOS_A', 0.8))):
+def suavizar_pesos_hombros(M, iters=int(os.environ.get('PESOS_IT', 60)), a=float(os.environ.get('PESOS_A', 0.8))):
     """Pesos del hombro: promedio suave entre vecinos (también entre la tapa y el yugo, que son mallas separadas pero pegadas) para que no salgan puntas al subir el brazo."""
     from scipy.spatial import cKDTree
     import scipy.sparse as sp
@@ -707,10 +707,28 @@ def pesos_pecho(M):
             n_ += 1
     print('PESOS pecho', n_)
 
+def mover_huesos():
+    """los huesos del brazo siguen a la manga: si el hombro se acorta y baja en la malla y el hueso no, la manga gira alrededor de un eje que queda fuera de ella y se ve como una tela aplastada"""
+    sm = lambda t: float(np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1)))
+    def f(c):
+        x, y, z = c; k = sm((abs(x) - 0.05) / 0.12) * sm((z - 0.98) / 0.12)
+        z2 = z - SH_DROP * k; x2 = x * (1 - SH_X * k)
+        kk = sm((abs(x2) - 0.08) / 0.12) * sm((z2 - 0.85) / 0.15)
+        return Vector((x2 * (1 - SH_LEN * kk), y, z2))
+    rig = next(o for o in bpy.data.objects if o.type == 'ARMATURE')
+    bpy.context.view_layer.objects.active = rig; bpy.ops.object.mode_set(mode='EDIT'); eb = rig.data.edit_bones
+    arm = [b for b in eb if any(k in b.name for k in ('UpperArm', 'Forearm', 'Hand'))]
+    pos = {b.name: (f(b.head.copy()), f(b.tail.copy())) for b in arm}
+    for b in eb: b.use_connect = False
+    for b in arm: b.head, b.tail = pos[b.name]
+    for b in arm:
+        if 'UpperArm' in b.name: print('HUESO', b.name, [round(v, 3) for v in b.head])
+    bpy.ops.object.mode_set(mode='OBJECT')
+
 def construir():
     M = cargar()
     mover_antiparras(M); quitar_aro(M); recortar_cintura(M); suavizar_asiento(M); espalda_lisa(M)
-    suavizar_mangas(M); cilindrar_brazos(M); quitar_costuras_brazo(M); aplanar_hombros(M); quitar_cuello_viejo(M); quitar_lazos_cuello(M)
+    suavizar_mangas(M); cilindrar_brazos(M); quitar_costuras_brazo(M); aplanar_hombros(M); mover_huesos(); quitar_cuello_viejo(M); quitar_lazos_cuello(M)
     h = tapa_hombros(M)
     igualar_grises(M, h)
     fr = banda(M, 1.03, 1.047, 0.04, 0.2, 'franja')
@@ -723,7 +741,8 @@ def construir():
     pesos_espalda(M)
     suavizar_pesos_hombros(M)
     pesos_como_camisa(M); pesos_pecho(M)
-    if not os.environ.get('SIN_HUESOS'): huesos_extra(M)
+    # huesos extra (clavícula, codo, torsión, Torso2) APAGADOS: eran los que aplastaban la manga y levantaban la aleta al girar (probado en el banco de giro); CON_HUESOS=1 los vuelve a poner
+    if os.environ.get('CON_HUESOS'): huesos_extra(M)
     # reescribir: juntar quedó con el material del destino
     for o in bpy.data.objects:
         if o.type == 'MESH' and len(o.data.color_attributes) and 'Color' in o.data.color_attributes:
