@@ -241,7 +241,7 @@ def quitar_costuras_brazo(M):
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if abs(f.calc_center_median().x) > xl and f.calc_center_median().z < lim], context='FACES')
     bm.to_mesh(me); bm.free(); me.update()
 
-SH_DROP = float(os.environ.get('SH_DROP', 0.05)); SH_X = float(os.environ.get('SH_X', 0.04)); TAPER = float(os.environ.get('TAPER', 0.08))
+SH_DROP = float(os.environ.get('SH_DROP', 0.05)); SH_X = float(os.environ.get('SH_X', 0.04)); SH_LEN = float(os.environ.get('SH_LEN', 0.16)); TAPER = float(os.environ.get('TAPER', 0.08))
 def aplanar_hombros(M):
     """hombros casi planos: se baja la cresta del hombro (más abajo cuanto más lejos del cuello)"""
     sm = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
@@ -250,6 +250,9 @@ def aplanar_hombros(M):
         k = sm((np.abs(P[:, 0]) - 0.05) / 0.12) * sm((P[:, 2] - 0.98) / 0.12)
         if nm in ('Metal', 'Strap', 'Zipper'): k = k * (P[:, 2] < 1.2) * (np.abs(P[:, 0]) > 0.1)
         P[:, 2] -= SH_DROP * k; P[:, 0] *= 1 - SH_X * k
+        kk = sm((np.abs(P[:, 0]) - 0.08) / 0.12) * sm((P[:, 2] - 0.85) / 0.15)   # hombro menos largo hacia los lados (la espalda sigue ancha)
+        if nm in ('Metal', 'Strap', 'Zipper'): kk = kk * (P[:, 2] < 1.2) * (np.abs(P[:, 0]) > 0.1)
+        P[:, 0] *= 1 - SH_LEN * kk
         if nm in ('Shirt', 'JacketSeam', 'Collar'):   # silueta de hombre: cadera/cintura más angosta que la espalda alta y los hombros (V)
             tz = 1 - sm((P[:, 2] - 0.80) / 0.24); tx = sm((0.215 - np.abs(P[:, 0])) / 0.05)
             P[:, 0] *= 1 - TAPER * tz * tx
