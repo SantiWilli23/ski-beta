@@ -725,8 +725,8 @@ def mover_huesos():
         if 'UpperArm' in b.name: print('HUESO', b.name, [round(v, 3) for v in b.head])
     bpy.ops.object.mode_set(mode='OBJECT')
 
-HOM_X = [0.06, 0.10, 0.16, 0.19, 0.21, 0.23, 0.25, 0.27, 0.29]
-HOM_Z = [1.235, 1.222, 1.208, 1.198, 1.172, 1.118, 1.045, 0.975, 0.90]
+HOM_X = [0.06, 0.10, 0.15, 0.17, 0.185, 0.20, 0.215, 0.235, 0.26]
+HOM_Z = [1.235, 1.222, 1.207, 1.196, 1.170, 1.122, 1.085, 1.035, 0.96]   # plano hasta 0,17, punta redondeada, y el brazo sigue en recta con el mismo grosor de antes (sin bíceps)
 LEV = {}
 def hombro_recto(M):
     """la línea de Willy: del cuello sale casi horizontal hasta la punta del hombro, ahí una esquina y recién baja el brazo (antes caía en curva del cuello al codo). Levanta la parte de arriba de la chaqueta hasta esa línea; más abajo el brazo queda igual."""
@@ -747,6 +747,13 @@ def hombro_recto(M):
         lift = dz * w * (P[:, 2] < 1.27)
         P[:, 2] += lift; setco(me, P); LEV[n] = lift
     print('HOMBRO levantado max', max(float(v.max()) for v in LEV.values()))
+    # la punta de cada hombro quedaba en pico: se alisa solo esa esquina y las piezas pegadas siguen a la camisa
+    from scipy.spatial import cKDTree
+    sm = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
+    wf = lambda P: sm((np.abs(P[:, 0]) - 0.13) / 0.035) * (1 - sm((np.abs(P[:, 0]) - 0.215) / 0.035)) * sm((P[:, 2] - 1.10) / 0.04)
+    A0 = co(M['Shirt'].data); _lap(M['Shirt'].data, wf, int(os.environ.get('PUNTA_IT', 40))); D = co(M['Shirt'].data) - A0; tree = cKDTree(A0)
+    for n in nms[1:]:
+        Q = co(M[n].data); d, ix = tree.query(Q); setco(M[n].data, Q + D[ix] * (d < 0.03)[:, None])
 
 def pesos_hombrera(M):
     """la parte levantada es del torso: casi no sigue al brazo (si no, al moverlo se vuelve a levantar una aleta)"""
