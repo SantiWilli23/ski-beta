@@ -182,15 +182,19 @@ def suavizar_mangas(M, iters=int(os.environ.get('MANGA_IT', 160))):
     setco(M['JacketSeam'].data, B)
     C0 = co(M['Collar'].data); d2, i2 = cKDTree(A0).query(C0)
     setco(M['Collar'].data, C0 + D[i2] * (d2 < 0.03)[:, None])   # puños y bordes de mangas siguen a la camisa
+    for nm in ('Metal', 'Strap', 'Zipper'):   # la etiqueta del brazo y otros herrajes también siguen a la camisa (si no, quedan como pico)
+        Q = co(M[nm].data); dq, iq = cKDTree(A0).query(Q)
+        setco(M[nm].data, Q + D[iq] * ((dq < 0.03) & (Q[:, 2] < 1.2) & (np.abs(Q[:, 0]) > 0.1))[:, None])
 
-SH_DROP = float(os.environ.get('SH_DROP', 0.025))
+SH_DROP = float(os.environ.get('SH_DROP', 0.04)); SH_X = float(os.environ.get('SH_X', 0.08))
 def aplanar_hombros(M):
     """hombros casi planos: se baja la cresta del hombro (más abajo cuanto más lejos del cuello)"""
     sm = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
-    for nm in ('Shirt', 'JacketSeam', 'Collar'):
+    for nm in ('Shirt', 'JacketSeam', 'Collar', 'Metal', 'Strap', 'Zipper'):
         me = M[nm].data; P = co(me)
         k = sm((np.abs(P[:, 0]) - 0.05) / 0.12) * sm((P[:, 2] - 0.98) / 0.12)
-        P[:, 2] -= SH_DROP * k; P[:, 0] *= 1 - 0.04 * k; setco(me, P)
+        if nm in ('Metal', 'Strap', 'Zipper'): k = k * (P[:, 2] < 1.2) * (np.abs(P[:, 0]) > 0.1)
+        P[:, 2] -= SH_DROP * k; P[:, 0] *= 1 - SH_X * k; setco(me, P)
 
 def quitar_lazos_cuello(M):
     """sin cuello de chaqueta quedaban a la vista los lazos de la correa del casco alrededor del cuello: se borran (la correa del mentón se queda)"""
@@ -516,24 +520,25 @@ def huesos_extra(M):
                 if f > 0.001:
                     ch['Neck'] = w.get('Neck', 0) + f * T; ch['Chest'] = wC * (1 - f); ch['Head'] = wH * (1 - f); wC = ch['Chest']
             S = 'L' if x > 0 else 'R'
-            if wC > 0.05 and 0.05 < abs(x) < 0.22 and 1.0 < z < 1.27:
+            HX = os.environ.get('HX_ONLY', 'cef')
+            if 'c' in HX and wC > 0.05 and 0.05 < abs(x) < 0.22 and 1.0 < z < 1.27:
                 f = float(_suave((abs(x) - 0.05) / 0.12) * _suave((z - 1.0) / 0.12)) * 0.75
                 if f > 0.001:
                     ch['Clavicle' + S] = f * wC; ch['Chest'] = wC * (1 - f)
             for S2 in 'LR':
                 wF = w.get('Forearm' + S2, 0)
-                if wF > 0.02:
+                if 'f' in HX and wF > 0.02:
                     h, t_ = FA[S2]; ax = t_ - h; tt = float(np.dot(P[vi] - h, ax) / np.dot(ax, ax))
                     f = float(_suave((tt - 0.25) / 0.7)) * 0.9
                     if f > 0.001: ch['ForearmTw' + S2] = f * wF; ch['Forearm' + S2] = wF * (1 - f)
             wS, wC2 = w.get('Spine', 0), ch.get('Chest', w.get('Chest', 0))
-            if 1.02 < z < 1.16 and wS + wC2 > 0.3:   # banda del torso: parte del peso pasa al hueso intermedio
+            if 't' in HX and 1.02 < z < 1.16 and wS + wC2 > 0.3:   # banda del torso: parte del peso pasa al hueso intermedio
                 f = 0.8 * math.sin(math.pi * float(np.clip((z - 1.02) / 0.14, 0, 1)))
                 if f > 0.001: ch['Torso2'] = (wS + wC2) * f; ch['Spine'] = wS * (1 - f); ch['Chest'] = wC2 * (1 - f)
             for S2 in 'LR':   # codo: el hueso auxiliar toma parte del brazo y del antebrazo cerca de la articulación
                 h, t_ = FA[S2]; d = np.linalg.norm(P[vi] - h)
                 wU, wF = w.get('UpperArm' + S2, 0), ch.get('Forearm' + S2, w.get('Forearm' + S2, 0))
-                if d < 0.11 and wU + wF > 0.3:
+                if 'e' in HX and d < 0.11 and wU + wF > 0.3:
                     f = 0.75 * float(1 - _suave(d / 0.11))
                     ch['Elbow' + S2] = ch.get('Elbow' + S2, 0) + (wU + wF) * f; ch['UpperArm' + S2] = wU * (1 - f); ch['Forearm' + S2] = wF * (1 - f)
             for k, val in ch.items(): o.vertex_groups[k].add([int(vi)], float(val), 'REPLACE')
@@ -547,7 +552,7 @@ def pesos_espalda(M):
         o = M[nm]; me = o.data; vg = {g.index: g.name for g in o.vertex_groups}
         for v in me.vertices:
             if v.co.z < 0.78 or v.co.z > 1.3: continue
-            mx = sm((0.135 - abs(v.co.x)) / 0.05)
+            mx = sm((0.135 - abs(v.co.x)) / 0.05) if v.co.z < 1.06 else max(sm((0.135 - abs(v.co.x)) / 0.05), sm((0.20 - abs(v.co.x)) / 0.07) * sm((v.co.z - 1.06) / 0.05))
             if mx <= 0: continue
             ws = {vg[g.group]: g.weight for g in v.groups}
             mv = {}; dest = 'Chest' if v.co.z > 1.0 else 'Spine'
