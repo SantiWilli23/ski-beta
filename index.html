@@ -13387,7 +13387,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (onR && moving) { E.skiT = Math.min(8, E.skiT + dt); E.stopT = 0; } else if (onR && (p.v || 0) < 3.5) { E.stopT += dt; if (E.gs === 'ready' && onR) E.skiT = Math.max(E.skiT, 3); if (E.stopT > 40 && E.gs !== 'ready') E.skiT = Math.max(0, E.skiT - dt * 2); } else E.skiT = Math.max(0, E.skiT - dt * 1.5);
       if (!E.skiOn && E.skiT > 2.5) { E.skiOn = true; E.gs = 'lead'; E.has = false; E.post = null; hide(); E.dist = 0; E.fastT = 0; E.bt = 14 + Math.random() * 10; E.fell0 = false; E.sx = PROG.d.sx; E.spawnAhead = 26; E.join = true; }
       else if (!E.skiOn && E.stT > 1.8 && E.readyCool <= 0 && onR && !PROG.d.nb) { E.skiOn = true; E.gs = 'ready'; E.has = false; E.post = null; hide(); E.skiT = 3; E.dist = 0; E.fastT = 0; E.bt = 30; E.fell0 = false; E.sx = PROG.d.sx; E.spawnAhead = 0; E.readyT = 0; E.go = false; E.asked = 0; E.mv = 0; }
-      else if (E.skiOn && E.skiT <= 0) { E.skiOn = false; E.look = 3; E.cool = 6; E.readyCool = 45; hide(); }
+      // (2026-12-21) Tomás NO desaparece solo: antes skiT bajaba al salirte de la pista (~5 s) o al quedarte parado 40 s y apagaba el modo; ahora solo se apaga por escena, subida, Retos o fin de modo (tick)
+      if (E.skiOn) E.skiT = Math.max(E.skiT, 3);
     }
     // el guía va por la línea de la pista, un poco adelante de ti (s = metros desde la salida)
     function runAhead(p, d, side) {
@@ -13403,6 +13404,50 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       return { x: x0 + r.tz[lo] * lat, z: z0 - r.tx[lo] * lat, hx: tx, hz: tz, onRun: true };
     }
     addEventListener('keydown', e => { if (E.skiOn && E.gs === 'ready' && !e.repeat && (e.code === 'KeyZ' || e.code === 'Enter' || e.code === 'KeyY')) E.go = true; });
+    // Tomás esquía con rumbo y velocidad propios hacia su puesto (un poco delante de ti): solo corrige el rumbo cuando se aleja demasiado o se sale de la pista;
+    // si giras y tu nuevo rumbo no lo acerca ni lo aleja mucho, sigue recto. Tiene retraso de reacción (rate suavizado) y velocidad con inercia.
+    function steerLead(dt, p, A0, v) {
+      const hp = p.h || 0; if (E.sp == null) E.sp = v; if (E.hs == null) E.hs = hp;
+      E.hs += wrapA_(hp - E.hs) * (1 - Math.exp(-dt / 2.0));   // tu rumbo con filtro de 2 s: los zigzags y giros cortos no los copia, un giro sostenido lo va siguiendo de a poco
+      const on = A0.onRun && Math.abs(wrapA_(yawOf(A0.hx, A0.hz) - E.hs)) < 1.1, ty = on ? yawOf(A0.hx, A0.hz) : E.hs,   /* cruzando una pista de lado no sigue su dirección */  tfx = -Math.sin(ty), tfz = -Math.cos(ty), tlx = -Math.cos(ty), tlz = Math.sin(ty);   // marco: adelante y a la izquierda del tramo
+      const gd = Math.max(8, Math.min(16, 7 + v * 0.45)), sx = on ? A0.x : p.x + tfx * gd + tlx * E.side * 2.2, sz = on ? A0.z : p.z + tfz * gd + tlz * E.side * 2.2;   // su puesto
+      const rx = E.x - sx, rz = E.z - sz, d = Math.hypot(rx, rz);
+      if (d > 160) { E.x = sx; E.z = sz; E.yaw = ty; E.sp = v; E.rate = 0; return; }   // rebobinar / viaje por el mapa: reaparece junto a ti
+      const a = rx * tfx + rz * tfz, l = rx * tlx + rz * tlz;   // a > 0: va más adelante que su puesto · l > 0: está a la izquierda
+      const inside = !on || !DOM.onRun || DOM.onRun(E.x, E.z, -1.5);
+      const psi = Math.max(-0.6, Math.min(0.6, -l * (inside ? 0.022 : 0.05)));
+      let e = wrapA_(ty + psi - E.yaw); const db = inside ? 0.08 : 0.02; e = Math.abs(e) <= db ? 0 : e - Math.sign(e) * db;
+      const want = Math.max(-1.1, Math.min(1.1, e * 1.8));
+      E.rate = (E.rate || 0) + (want - (E.rate || 0)) * (1 - Math.exp(-dt * 4));
+      const tgt = Math.max(2.5, v * (1 - Math.max(-0.6, Math.min(0.4, a * 0.05))));
+      E.sp += (tgt - E.sp) * (1 - Math.exp(-dt * 1.3));
+      E.yaw += E.rate * dt; E.om = E.rate;
+      { const dy = wrapA_(E.yaw - ty); if (Math.abs(dy) > 1.45) { E.yaw = ty + Math.sign(dy) * 1.45; E.rate = 0; } }   // nunca mira hacia atrás respecto del rumbo general
+      E.x += -Math.sin(E.yaw) * E.sp * dt; E.z += -Math.cos(E.yaw) * E.sp * dt;
+    }
+    // fila del andarivel (2026-12-21): si Tomás va contigo, cuando entras a la fila se pone detrás de ti (un poco a un lado), avanza contigo y sube a tu lado
+    function queueTick(dt, p) {
+      const bd = DOM.bd, L = bd && bd.L, S = bd && bd.S;
+      const ok = !!(L && S && L.type !== 'percha' && L.type !== 'gondola' && L.l && L.l.seats >= 2);
+      const now = ok && bd.act, held = ok && !now && E.qOn && p.fallT > 0 && Math.hypot(p.x - L.A0.x, p.z - L.A0.z) < 34;
+      const st0 = STORY[PROG.d.sx], withYou = E.skiOn || E.qOn || (E.post && E.post.k === 'base') || (enabled() && st0 && st0.t);
+      if (!((now && withYou) || held)) { if (E.qOn) { E.qOn = false; E.qJoin = false; E.has = false; E.sp = null; } return false; }
+      build(); const T = E.T, dx = p.x - S.x, dz = p.z - S.z, al = dx * S.ux + dz * S.uz, la = dx * S.lx + dz * S.lz;
+      if (!E.qOn) { E.qOn = true; E.qJoin = true; E.skiOn = false; E.post = null; E.qSide = la >= 0 ? -1 : 1; if (!E.has || !T.g.visible) { E.x = p.x - S.ux * 3; E.z = p.z - S.uz * 3; E.has = true; E.yaw = yawOf(S.ux, S.uz); } if (E.qSaid !== L) { E.qSaid = L; say(pick(['Voy detrás de ti en la fila. Subimos juntos.', '¡Fila lista! Te sigo y nos sentamos juntos.', 'Yo me pongo atrás tuyo. Sube cuando llegue la silla.']), 3.6, 0, 'happy', 'wave'); } }
+      const alT = Math.min(al, 0) - 2.3, laT = Math.max(-BD_Q.mhw + 0.5, Math.min(BD_Q.mhw - 0.5, la + E.qSide * 1.0));
+      const tx = S.x + S.ux * alT + S.lx * laT, tz = S.z + S.uz * alT + S.lz * laT, rx = tx - E.x, rz = tz - E.z, d = Math.hypot(rx, rz);
+      if (d > 70) { E.x = tx; E.z = tz; } else if (d > 0.02) { const st = Math.min(d, Math.max(1.5, Math.min(10, d * 2.5 + (p.v || 0) * 0.9)) * dt); E.x += rx / d * st; E.z += rz / d * st; }
+      const mv = d > 0.25 ? 1 : 0, yT = mv && d > 1.2 ? yawOf(rx, rz) : yawOf(S.ux, S.uz);
+      E.yaw += wrapA_(yT - E.yaw) * (1 - Math.exp(-dt * 5));
+      const gy = dS(E.x, E.z); T.g.position.set(E.x, gy, E.z); T.g.rotation.order = 'YXZ'; T.g.rotation.set(0, E.yaw, 0);
+      const cam = camera.position, dc = Math.hypot(cam.x - E.x, cam.z - E.z, cam.y - gy - 1); T.g.visible = dc > 1.0 && dc < 450; if (T.bl) T.bl.visible = T.g.visible;
+      E.gT += dt; E.cool -= dt; { const lt = Math.max(-0.8, Math.min(0.8, wrapA_(yawOf(p.x - E.x, p.z - E.z) - E.yaw))) * 0.8; T.lk = (T.lk || 0) + (lt - (T.lk || 0)) * (1 - Math.exp(-dt * 6)); }
+      const g = E.gest && E.gT < E.gD ? E.gest : (d > 0.8 ? 'skate' : 'stand');
+      CUT.applyPose((CUT.GEST[g] || CUT.GEST.stand)(g === E.gest ? E.gT : performance.now() / 1000), dt, T, E.cur);
+      if (E.pT > 0) { E.pT -= dt; const q2 = new THREE.Vector3(E.x, gy + 2.3, E.z).project(camera); if (E.pT <= 0) el.style.display = 'none'; else if (q2.z > 1 || !T.g.visible) el.style.visibility = 'hidden'; else { el.style.visibility = 'visible'; el.style.left = Math.max(70, Math.min(innerWidth - 70, (q2.x * 0.5 + 0.5) * innerWidth)) + 'px'; el.style.top = Math.max(60, (-q2.y * 0.5 + 0.5) * innerHeight) + 'px'; } }
+      if (tag.style.display !== 'none') tag.style.display = 'none';
+      return true;
+    }
     function skiTick(dt, p) {
       build(); const T = E.T; E.cool -= dt; E.gT += dt; E.sayT += dt; E.bt -= dt;
       const h = p.h || 0, v = p.v || 0, fall = p.fallT > 0, bub = bubOn(), free = E.cool <= 0 && !bub && E.pT <= 0;
@@ -13410,20 +13455,21 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       // estados del guía: ready (te espera y pregunta «¿Listo?») → lead (va adelante) ⇄ hold (frenaste o caíste: se detiene y te espera)
       if (E.gs === 'ready') { E.readyT += dt; if (v > 3 && !fall) E.mv += dt; else E.mv = 0; if ((E.mv > 0.5 || E.go) && E.readyT > 1.2) { E.gs = 'lead'; E.join = false; E.spawnAhead = 0; say(pick(['¡Vamos! Yo te guío.', '¡Allá voy! Sígueme.', '¡Perfecto, partimos!']), 3.2, 0, 'happy', 'point'); E.bt = 18; } }
       else if (E.gs === 'lead') { E.stopS2 = (stopped || fall) ? (E.stopS2 || 0) + dt : 0; if (fall || E.stopS2 > 1.0) { E.gs = 'hold'; E.holdT = 0; E.fall = fall; E.saidH = false; } }
-      else if (E.gs === 'hold') { E.holdT += dt; const d2 = Math.hypot(p.x - E.x, p.z - E.z); if (!fall && v > 3.2 && d2 < 40) { E.gs = 'lead'; E.stopS2 = 0; if (E.holdT > 2 && free) say(pick(['¡Vamos otra vez!', '¡Así, sigue! Voy adelante.', 'Listo, retomamos.']), 3, 0, 'happy', 'point'); } }
+      else if (E.gs === 'hold') { E.holdT += dt; const d2 = Math.hypot(p.x - E.x, p.z - E.z); if (d2 > 120) { E.has = false; E.spawnAhead = 6; E.gs = 'lead'; E.stopS2 = 0; } else if (!fall && v > 3.2) { E.gs = 'lead'; E.stopS2 = 0; if (E.holdT > 2 && free) say(pick(['¡Vamos otra vez!', '¡Así, sigue! Voy adelante.', 'Listo, retomamos.']), 3, 0, 'happy', 'point'); } }
       const gd = E.gs === 'ready' ? 6 : E.gs === 'hold' ? 0 : Math.max(8, Math.min(16, 7 + v * 0.45));
       const A = runAhead(p, gd, E.side);
-      if (!E.has) { E.x = A.x + A.hx * (E.spawnAhead || 0); E.z = A.z + A.hz * (E.spawnAhead || 0); E.has = true; E.yaw = yawOf(A.hx, A.hz); E.ph = h; E.lk = 0; }
+      if (!E.has) { E.x = A.x + A.hx * (E.spawnAhead || 0); E.z = A.z + A.hz * (E.spawnAhead || 0); E.has = true; E.yaw = yawOf(A.hx, A.hz); E.ph = h; E.lk = 0; E.sp = v; E.rate = 0; E.hs = p.h || 0; }
       const px0 = E.x, pz0 = E.z;
-      if (E.gs !== 'hold') { const k = Math.exp(-dt * (E.gs === 'ready' ? 4 : 2.4)); E.x = A.x + (E.x - A.x) * k; E.z = A.z + (E.z - A.z) * k; }
+      if (E.gs === 'ready') { const k = Math.exp(-dt * 4); E.x = A.x + (E.x - A.x) * k; E.z = A.z + (E.z - A.z) * k; E.om = (E.om || 0) * Math.exp(-dt * 6); }
+      else if (E.gs === 'lead') steerLead(dt, p, A, v);   // 2026-12-21: esquía por su cuenta (rumbo y velocidad propios), ya no copia tu giro
+      else E.om = (E.om || 0) * Math.exp(-dt * 6);
       const mv = Math.hypot(E.x - px0, E.z - pz0) / (dt || 1e-3);
-      const om = wrapA_(h - E.ph) / (dt || 1e-3); E.ph = h; E.om = (E.om || 0) + (om - (E.om || 0)) * (1 - Math.exp(-dt * 6));
-      const faceYou = E.gs === 'ready' || E.gs === 'hold' || mv < 1, yawT = faceYou ? yawOf(p.x - E.x, p.z - E.z) : yawOf(E.x - px0, E.z - pz0);
-      E.yaw += wrapA_(yawT - E.yaw) * (1 - Math.exp(-dt * (faceYou ? 4 : 5)));
+      const faceYou = E.gs === 'ready' || E.gs === 'hold' || mv < 1;
+      if (E.gs !== 'lead' || mv < 1) { const yawT = faceYou ? yawOf(p.x - E.x, p.z - E.z) : yawOf(E.x - px0, E.z - pz0); E.yaw += wrapA_(yawT - E.yaw) * (1 - Math.exp(-dt * (faceYou ? 4 : 5))); }
       const gy = dS(E.x, E.z), y = gy, sy = -Math.sin(E.yaw), sz = -Math.cos(E.yaw), along = (dS(E.x + sy, E.z + sz) - dS(E.x - sy, E.z - sz)) / 2;
       E.roll = (E.roll || 0) + (((E.gs === 'lead' && mv > 1) ? -Math.max(-0.45, Math.min(0.45, E.om * 0.28)) : 0) - (E.roll || 0)) * (1 - Math.exp(-dt * 6));
       T.g.position.set(E.x, y, E.z); T.g.rotation.order = 'YXZ'; T.g.rotation.set(-Math.atan(along), E.yaw, E.roll);
-      const cam = camera.position, dc = Math.hypot(cam.x - E.x, cam.z - E.z, cam.y - y - 1); T.g.visible = dc > 1.8 && dc < 450; if (T.bl) T.bl.visible = T.g.visible;
+      const cam = camera.position, dc = Math.hypot(cam.x - E.x, cam.z - E.z, cam.y - y - 1); T.g.visible = dc > 1.0 && dc < 450; if (T.bl) T.bl.visible = T.g.visible;
       { const lt = Math.max(-0.8, Math.min(0.8, wrapA_(yawOf(p.x - E.x, p.z - E.z) - E.yaw))) * (faceYou ? 0.9 : 0.45); T.lk = (T.lk || 0) + (lt - (T.lk || 0)) * (1 - Math.exp(-dt * 6)); }
       let g = 'ride'; if (E.gs === 'ready') g = (E.readyT > 0.4 && E.readyT < 3 || E.gest) ? 'point' : 'stand'; else if (E.gs === 'hold') g = fall || E.fall ? 'shock' : 'stand'; else if (mv < 3) g = 'skate'; else if (v > 20) g = 'glide'; else if (Math.abs(E.om) > 0.3) g = 'carve';
       if (E.gs === 'hold' && E.holdT > 1.4) g = 'stand'; if (E.gest && E.gT < E.gD) g = E.gest;
@@ -13452,6 +13498,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (!DOM.ride) rideEnd();
       if (RD.exit && !DOM.ride) { rideExit(dt); return; }
       if (!enabled2() || !p || !Number.isFinite(p.x) || CUT.on || DOM.ride || DOM.big || DOM.shop) { if (E.skiOn) { E.skiOn = false; E.has = false; } hide(); return; }
+      if (queueTick(dt, p)) return;
       skiCheck(dt, p); if (E.skiOn) { skiTick(dt, p); return; } E.has = false; if (E.T && E.T.lk) E.T.lk = 0;
       if (!enabled()) { hide(); return; }
       build(); const T = E.T, st = STORY[PROG.d.sx];
@@ -13489,7 +13536,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const RD = { T: null, cur: null, t: 0, wave: 0, said: 0 };
     function ride(dt, x, y, z, rot, lat) {   // (x, y, z) = pies de tu esquiador, rot = su giro, lat = (sx, sz) hacia la derecha de la silla
       const st0 = STORY[PROG.d.sx];   // solo sube contigo si tiene un motivo: un objetivo de la historia que explicar
-      if (!enabled() || window.__noTomasRide || !(st0 && st0.t)) { rideEnd(); return; }
+      // (2026-12-21) una vez sentado no se baja de la silla porque cambie el paso de la historia; sube si venía contigo en la fila o hay objetivo
+      const lch = RD.t > 0.5 && !PROG.d.nb && PROG.d.cs && PROG.d.cs.intro && !(window.__split && window.__split.on);
+      if (window.__noTomasRide || !(lch || (enabled() && (E.qJoin || (st0 && st0.t))))) { rideEnd(); return; }
       if (!RD.T) { RD.T = CUT.mkTomas({}, true); RD.cur = Object.assign({}, CUT.P0); RD.T.g.rotation.order = 'YXZ'; DOM.group.add(RD.T.g); }
       RD.t += dt; const T = RD.T; T.g.visible = true; if (T.bl) T.bl.visible = false;
       // embarque: llega por el costado y por atrás con un saltito y se sienta a tu lado (0,9 s)
