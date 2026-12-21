@@ -1785,6 +1785,7 @@
     <div class="cfgRow"><span class="cfgLbl">Ayuda en Experta</span><div class="seg" id="pAsst" role="radiogroup" aria-label="Ayuda en Experta"><button data-as="1" role="radio" title="El cuerpo se inclina solo hacia la curva y los esquís se desvían la mitad">Asistida</button><button data-as="0" role="radio" title="Q/E y desvío completos">Sin ayuda</button></div></div>
     <div class="cfgRow"><span class="cfgLbl">Liga de tiempos</span><div class="seg" id="pLeague" role="radiogroup" aria-label="Liga de tiempos"><button data-lg="e" role="radio" title="Física igual para todos: tus récords, fantasma y puntajes no dependen de tu nivel">Estándar</button><button data-lg="l" role="radio" title="Con los bonos de tu nivel (giro, velocidad, aterrizaje)">Libre (con mi nivel)</button></div></div>
     <div class="cfgRow"><span class="cfgLbl">Hora y clima de la historia</span><div class="seg" id="pSEnv" role="radiogroup" aria-label="Hora y clima de la historia"><button data-senv="1" role="radio" title="Cada capítulo cambia la hora y el clima solo">Automático</button><button data-senv="0" role="radio" title="Usa solo lo que elegiste arriba">Mis ajustes</button></div></div>
+    <div class="cfgRow"><span class="cfgLbl">Señalización</span><div class="seg" id="pFlat" role="radiogroup" aria-label="Señalización"><button data-flat="1" role="radio" title="Sin postes ni pórticos: bordes de color y META pintada en el piso">Plana</button><button data-flat="0" role="radio" title="Pórticos, balizas, banderolas y carteles en 3D">En 3D</button></div></div>
     <div class="cfgRow"><span class="cfgLbl">Estaciones</span><div class="seg" id="pSt" role="radiogroup" aria-label="Estaciones"><button data-st="new" role="radio">Nuevas</button><button data-st="old" role="radio">Clásicas</button></div></div>
   </div>
   <div id="blk-rst">
@@ -4194,6 +4195,8 @@
   await vnYield("arcos de salida y meta: estr");
   // ---------- arcos de salida y meta: estructura de celosía (truss), pancartas, reloj ----------
   const V3 = THREE.Vector3;
+  // (señalización plana, 2026-12-21) sin postes, pórticos, balizas, banderolas ni carteles con mástil: la pista se marca con color en la nieve y la META es una bandera a cuadros pintada en el piso. Se cambia en Ajustes (recarga); ?flat=0 lo apaga
+  const FLAT = (() => { try { const q = new URLSearchParams(location.search).get('flat'); if (q === '0' || q === '1') localStorage.setItem('skiFlat', q); return localStorage.getItem('skiFlat') !== '0'; } catch (e) { return true; } })();
   const FONT = '"Barlow Condensed", "Segoe UI", Arial, sans-serif';
   function tubeGeo(a, b, r, seg = 6) {
     const d = new V3().subVectors(b, a), g = new THREE.CylinderGeometry(r, r, d.length(), seg, 1, true);
@@ -4323,11 +4326,11 @@
       d.rotation.set(0, trackHeading(z) - side * Math.PI / 2, 0); d.rotateX(-0.28);   // inclinada como una valla en A
       d.updateMatrix(); ims[k].setMatrixAt(cnt[k]++, d.matrix);
     };
-    for (let z = -LENGTH + 170; z > -LENGTH - 30; z -= 3.6) {
+    if (!FLAT) for (let z = -LENGTH + 170; z > -LENGTH - 30; z -= 3.6) {
       if (Math.abs(z + LENGTH) < 3) continue;
       for (const side of [-1, 1]) board(z, side);
     }
-    for (const f of FAN_ZONES) for (let z = -f.d + 16; z > -f.d - 16; z -= 3.6) board(z, f.side);
+    if (!FLAT) for (const f of FAN_ZONES) for (let z = -f.d + 16; z > -f.d - 16; z -= 3.6) board(z, f.side);
     ims.forEach((m, i) => { m.count = cnt[i]; m.castShadow = true; world.add(m); });
     // carteles 300 / 200 / 100 m
     for (const m of [300, 200, 100]) {
@@ -7897,6 +7900,7 @@
     const bg = new THREE.IcosahedronGeometry(0.5, 1), bm = new THREE.MeshLambertMaterial({ color: 0xb4c6dc });
     SPD.NB = 160; SPD.bumps = new THREE.InstancedMesh(bg, bm, SPD.NB);
     for (const m of [SPD.poles, SPD.bumps]) { m.frustumCulled = false; m.castShadow = false; m.receiveShadow = false; m.count = 0; m.matrixAutoUpdate = false; scene.add(m); }
+    if (FLAT) { SPD.poles.visible = false; SPD.NP = 0; }   // sin palitos de velocidad en modo plano
     SPD.q = new THREE.Quaternion(); SPD.e = new THREE.Euler(); SPD.m = new THREE.Matrix4(); SPD.s = new THREE.Vector3(); SPD.t = new THREE.Vector3(); SPD.up = new THREE.Vector3(0, 1, 0);
   }
   function speedProps(dt) {
@@ -9997,6 +10001,7 @@
   document.querySelectorAll('[data-diff]').forEach(el => el.onclick = () => { setDiff(el.dataset.diff, true); syncPauseUI(); });
   document.querySelectorAll('#pQual button').forEach(b => b.onclick = () => { setQualityMode(b.dataset.q); syncPauseUI(); });
   document.querySelectorAll('#pTod button').forEach(b => b.onclick = () => { window.__setTOD(b.dataset.tod); syncPauseUI(); });
+  document.querySelectorAll('#pFlat button').forEach(b => { b.classList.toggle('on', (b.dataset.flat === '1') === FLAT); b.onclick = () => { if ((b.dataset.flat === '1') === FLAT) return; try { localStorage.setItem('skiFlat', b.dataset.flat); } catch (e) {} location.reload(); }; });
   document.querySelectorAll('#pSt button').forEach(b => { b.classList.toggle('on', (b.dataset.st === 'new') === ST_NEW); b.onclick = () => { if ((b.dataset.st === 'new') === ST_NEW) return; try { localStorage.setItem('skiSt', b.dataset.st); } catch (e) {} location.reload(); }; });
   document.querySelectorAll('#pWx button').forEach(b => b.onclick = () => { setWeather(b.dataset.wx); syncPauseUI(); });
   $('pMus').onclick = () => { if (!SND.ctx) SND.init(); SND.musicSet(!SND.musicOn); syncPauseUI(); };
@@ -11391,7 +11396,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       // altura exacta de la malla fina (mismos triángulos que el terreno): la cinta nunca queda por debajo y no asoma el terreno entre cintas
       const meshH = (x, z) => { const fx = (x - gx0) / DCELL, fz = (z - gz0) / DCELL, q = Math.max(0, Math.min(nx - 2, Math.floor(fx))), j = Math.max(0, Math.min(nz - 2, Math.floor(fz))), u = fx - q, v = fz - j, a = j * nx + q, b = a + nx;
         return u + v <= 1 ? H[a] + (H[a + 1] - H[a]) * u + (H[b] - H[a]) * v : H[b + 1] + (H[a + 1] - H[b + 1]) * (1 - v) + (H[b] - H[b + 1]) * (1 - u); };
-      const A = 8, pos = [], uvs = [], idx = [], cols = [], cc = new THREE.Color(), ce = new THREE.Color(0xf1f4f9), cw = new THREE.Color(0xfafbfd), poleSpots = []; DOM.bannerSpots = []; let base = 0;
+      const A = 8, pos = [], uvs = [], idx = [], cols = [], cc = new THREE.Color(), ce = new THREE.Color(0xf1f4f9), cw = new THREE.Color(0xfafbfd), flatC = new THREE.Color(), poleSpots = []; DOM.bannerSpots = []; let base = 0;
       for (const ru of runs) {
         if (!ru.main) continue;                                  // solo las pistas principales llevan cinta pisada; secundarias, caminos y freeride quedan con nieve fuera de pista
         const rLift = (runs.indexOf(ru) % 12) * 0.005;           // cada pista a una altura un poco distinta: donde se cruzan o se juntan gana siempre una (antes se peleaban y salían parches)
@@ -11400,11 +11405,12 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
           for (let a = 0; a <= A; a++) { const f = a / A * 2 - 1, x = ru.xs[i] - ru.tz[i] * f * hwi, z = ru.zs[i] + ru.tx[i] * f * hwi;
             pos.push(x, dH(x, z) + 0.06 + rLift, z); uvs.push((f + 1) * hwi / 9, i * 4 / 9);
             cc.copy(cw).lerp(ce, smr(0.84, 1, Math.abs(f)));
+            if (FLAT && ru.d !== 'connection') cc.lerp(flatC.set(PC(ru.d)), 0.9 * smr(0.8, 1, Math.abs(f)));   // borde de la pista pintado del color de su dificultad (reemplaza a las balizas)
             const lit = DOM.shadowG(x, z), kS = (1 - lit) * 0.42; cc.r += (0.72 * cc.r - cc.r) * kS; cc.g += (0.8 * cc.g - cc.g) * kS; cc.b += (0.94 * cc.b - cc.b) * kS; cols.push(cc.r, cc.g, cc.b); }
           if (i < ru.N) for (let a = 0; a < A; a++) { const p0 = base + i * (A + 1) + a, p1 = p0 + A + 1; idx.push(p0, p0 + 1, p1, p1, p0 + 1, p1 + 1); }
-          if (i % 10 === 5 && ru.d !== 'connection') for (const sd of [-1, 1]) { const x = ru.xs[i] - ru.tz[i] * sd * (hwi + 0.8), z = ru.zs[i] + ru.tx[i] * sd * (hwi + 0.8); poleSpots.push([x, dH(x, z), z, ru.d, Math.atan2(ru.tx[i], ru.tz[i]), 1]); }   // (señalización v3.1) baliza discreta cada ~40 m a cada lado
+          if (!FLAT && i % 10 === 5 && ru.d !== 'connection') for (const sd of [-1, 1]) { const x = ru.xs[i] - ru.tz[i] * sd * (hwi + 0.8), z = ru.zs[i] + ru.tx[i] * sd * (hwi + 0.8); poleSpots.push([x, dH(x, z), z, ru.d, Math.atan2(ru.tx[i], ru.tz[i]), 1]); }   // (señalización v3.1) baliza discreta cada ~40 m a cada lado
           // banderola con el nombre y el color cada ~145 m, alternando los lados
-          if (ru.n && !ru.conn && i % 36 === 18 && i > 8 && i < ru.N - 8) { const sd = (i / 36 | 0) % 2 ? 1 : -1, x = ru.xs[i] - ru.tz[i] * sd * (hwi + 2.4), z = ru.zs[i] + ru.tx[i] * sd * (hwi + 2.4); DOM.bannerSpots.push({ x, y: dH(x, z), z, ru, sd, i }); }
+          if (!FLAT && ru.n && !ru.conn && i % 36 === 18 && i > 8 && i < ru.N - 8) { const sd = (i / 36 | 0) % 2 ? 1 : -1, x = ru.xs[i] - ru.tz[i] * sd * (hwi + 2.4), z = ru.zs[i] + ru.tx[i] * sd * (hwi + 2.4); DOM.bannerSpots.push({ x, y: dH(x, z), z, ru, sd, i }); }
         }
         base += (ru.N + 1) * (A + 1);
       }
@@ -11479,16 +11485,18 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         finL.push({ ru, i, cm, L: Lr, cx: ru.xs[i], cz: ru.zs[i], w: gW(ru, i) }); }
       for (let a = 0; a < finL.length; a++) { const A = finL[a]; if (A.dup) continue; for (let b = a + 1; b < finL.length; b++) { const B = finL[b]; if (B.dup) continue; const dx = B.cx - A.cx, dz = B.cz - A.cz;
         if (Math.hypot(dx, dz) < 32) { const r = A.ru, i = A.i, px = -r.tz[i], pz = r.tx[i]; B.dup = A; A.w = Math.min(26, Math.max(9, Math.abs(dx * px + dz * pz) / 2 + 8)); A.cx += dx / 2; A.cz += dz / 2; break; } } }
-      const placed = [], stripT = [];
+      const placed = [], stripT = [], flatQ = [];   // flatQ: casillas pintadas en el piso (modo plano): [x, z, tx, tz, a0, a1, d0, d1, color]
       // (señalización v3) tiras a cuadros bajo la viga (2 filas) y embudo de balizas pegado al pórtico; ru, i = nodo del pórtico; cA/cB = colores de las tiras
-      const gateDeco = (ru, i, cx, cz, w, gy, cA, cB, funnel) => { const tx = ru.tx[i], tz = ru.tz[i], q = a => [cx - tz * a, cz + tx * a], n = Math.max(6, Math.round(w * 2 / 1.5)), sg = w * 2 / n;
+      const gateDeco = (ru, i, cx, cz, w, gy, cA, cB, funnel) => { if (FLAT) return; const tx = ru.tx[i], tz = ru.tz[i], q = a => [cx - tz * a, cz + tx * a], n = Math.max(6, Math.round(w * 2 / 1.5)), sg = w * 2 / n;
         for (let r = 0; r < 2; r++) for (let k = 0; k < n; k++) stripT.push([q(-w + k * sg), q(-w + (k + 1) * sg), (k + r) % 2 ? cA : cB, r, gy]);
         for (let m = 3; m <= funnel; m += 3) for (const sd of [-1, 1]) { const j = Math.max(0, i - m), h = ru.hws[j] + 0.9, x = ru.xs[j] - ru.tz[j] * sd * h, z = ru.zs[j] + ru.tx[j] * sd * h; DOM.poleSpots.push([x, dH(x, z), z, ru.d, Math.atan2(ru.tx[j], ru.tz[j]), 1.15]); } };
       for (const F of finL) { const { ru, i, cm, cx, cz, w } = F, tx = ru.tx[i], tz = ru.tz[i], dup = F.dup;
         const pa = [cx - tz * w, cz + tx * w], pb = [cx + tz * w, cz - tx * w], gy = Math.min(dH(pa[0], pa[1]), dH(pb[0], pb[1]));
-        if (!dup) { archP.push([pa, 'fin'], [pb, 'fin']); archB.push([pa, pb, 'finb']); hitP.push(pa, pb); placed.push([cx, cz]); gateDeco(ru, i, cx, cz, w, gy, '#14171c', '#ffffff', 10);
+        if (!dup) { if (!FLAT) { archP.push([pa, 'fin'], [pb, 'fin']); archB.push([pa, pb, 'finb']); hitP.push(pa, pb); } placed.push([cx, cz]); gateDeco(ru, i, cx, cz, w, gy, '#14171c', '#ffffff', 10);
           const hl = Math.min(Math.max(ru.hws[i] - 1, w), 20), n = Math.max(4, Math.round(hl * 2 / 1.6)), sg = hl * 2 / n;
-          for (let r = 0; r < 2; r++) { const d = (r - 0.5) * 1.2; for (let k = 0; k < n; k++) { const q = a => [cx - tz * a + tx * d, cz + tx * a + tz * d]; finT.push([q(-hl + k * sg), q(-hl + (k + 1) * sg), (k + r) % 2 ? 0x15181d : 0xffffff]); } } }
+          if (FLAT) { const nr = 4, cw2 = 2.4, n2 = Math.max(6, Math.round(hl * 2 / cw2)), sg2 = hl * 2 / n2;   // META plana: bandera a cuadros grande pintada en el piso (4 filas)
+            for (let r = 0; r < nr; r++) for (let k = 0; k < n2; k++) flatQ.push([cx, cz, tx, tz, -hl + k * sg2, -hl + (k + 1) * sg2, (r - nr / 2) * cw2, (r - nr / 2 + 1) * cw2, (k + r) % 2 ? 0x050608 : 0xf8f9fb]); }
+          else for (let r = 0; r < 2; r++) { const d = (r - 0.5) * 1.2; for (let k = 0; k < n; k++) { const q = a => [cx - tz * a + tx * d, cz + tx * a + tz * d]; finT.push([q(-hl + k * sg), q(-hl + (k + 1) * sg), (k + r) % 2 ? 0x15181d : 0xffffff]); } } }
         DOM.finGates.push({ x: dup ? dup.cx : cx, z: dup ? dup.cz : cz, y: dup ? Math.min(dH(dup.cx, dup.cz), gy) : gy, ru, i, cm, L: F.L, dup: !!dup }); }
       // entradas
       const seenA = new Set(); DOM.gates = [];
@@ -11500,10 +11508,11 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
           for (const q of placed) oth = Math.min(oth, Math.hypot(q[0] - cx, q[1] - cz)); for (const q of stn) st = Math.min(st, Math.hypot(q.x - cx, q.z - cz));
           const sc = Math.min(1, cab / 16, oth / 45, st / 40) - cum / 2500; if (sc > bs) { bs = sc; bi = i; } }
         const i = bi, w = gW(ru, i), pa = [ru.xs[i] - ru.tz[i] * w, ru.zs[i] + ru.tx[i] * w], pb = [ru.xs[i] + ru.tz[i] * w, ru.zs[i] - ru.tx[i] * w];
-        placed.push([ru.xs[i], ru.zs[i]]); archP.push([pa, ru.d], [pb, ru.d]); archB.push([pa, pb, ru.d]); hitP.push(pa, pb);
+        placed.push([ru.xs[i], ru.zs[i]]); if (!FLAT) { archP.push([pa, ru.d], [pb, ru.d]); archB.push([pa, pb, ru.d]); hitP.push(pa, pb); }
         { const cx = ru.xs[i], cz = ru.zs[i], tx = ru.tx[i], tz = ru.tz[i], gy = Math.min(dH(pa[0], pa[1]), dH(pb[0], pb[1])); gateDeco(ru, i, cx, cz, w, gy, PC(ru.d), '#ffffff', 10);
           const hl = Math.min(Math.max(ru.hws[i] - 1, w), 20), n = Math.max(4, Math.round(hl * 2 / 1.6)), sg = hl * 2 / n;   // alfombra de color y blanco en la nieve (línea de salida)
-          for (let r = 0; r < 3; r++) { const d = (r - 1) * 1.2; for (let k = 0; k < n; k++) { const q = a => [cx - tz * a + tx * d, cz + tx * a + tz * d]; finT.push([q(-hl + k * sg), q(-hl + (k + 1) * sg), (k + r) % 2 ? 0xffffff : new THREE.Color(PC(ru.d)).getHex()]); } } } DOM.gates.push({ x: ru.xs[i], z: ru.zs[i], y: Math.min(dH(pa[0], pa[1]), dH(pb[0], pb[1])), ru }); }
+          if (FLAT) { const cc = new THREE.Color(PC(ru.d)).getHex(); for (let r = 0; r < 3; r++) for (let k = 0; k < n; k++) flatQ.push([cx, cz, tx, tz, -hl + k * sg, -hl + (k + 1) * sg, (r - 1.5) * 1.4, (r - 0.5) * 1.4, (k + r) % 2 ? 0xffffff : cc]); }   // línea de salida pintada: tres filas del color de la pista y blanco
+          else for (let r = 0; r < 3; r++) { const d = (r - 1) * 1.2; for (let k = 0; k < n; k++) { const q = a => [cx - tz * a + tx * d, cz + tx * a + tz * d]; finT.push([q(-hl + k * sg), q(-hl + (k + 1) * sg), (k + r) % 2 ? 0xffffff : new THREE.Color(PC(ru.d)).getHex()]); } } } DOM.gates.push({ x: ru.xs[i], z: ru.zs[i], y: Math.min(dH(pa[0], pa[1]), dH(pb[0], pb[1])), ru }); }
       DOM.finT = finT;
       // red naranja sobre estacas alrededor de la base de cada andarivel (foto de Ballicas): un arco detrás de la estación, la entrada queda libre
       const netRails = [];
@@ -11521,7 +11530,11 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (archP.length) { const im = mk(THREE.BufferGeometryUtils.mergeBufferGeometries([new THREE.CylinderGeometry(0.3, 0.38, 8.6, 12).translate(0, 4.3, 0), new THREE.SphereGeometry(0.55, 12, 8).translate(0, 9.0, 0)]), archP.length, 0xffffff); o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1);
         archP.forEach(([p, d], k) => { o.position.set(p[0], dH(p[0], p[1]), p[1]); o.updateMatrix(); im.setMatrixAt(k, o.matrix); im.setColorAt(k, new THREE.Color(PC(d))); }); im.instanceColor.needsUpdate = true; (DOM.archIM = DOM.archIM || []).push([im, archP.map(q => q[1])]);
         const bm = mk(new THREE.BoxGeometry(0.5, 0.85, 1), archB.length, 0xffffff); archB.forEach(([a, b, d], k) => { putRail(bm, k, a, b, 7.7, 1, true); bm.setColorAt(k, new THREE.Color(PC(d))); }); bm.instanceColor.needsUpdate = true; DOM.archIM.push([bm, archB.map(q => q[2])]); }
-      if (finT.length) { const ft = mk(new THREE.BoxGeometry(1.2, 0.07, 1), finT.length, 0xffffff); o.rotation.order = 'YXZ'; finT.forEach((t, k) => { putRail(ft, k, t[0], t[1], 0.1, 1, true); ft.setColorAt(k, new THREE.Color(t[2])); }); ft.instanceColor.needsUpdate = true; }
+      if (finT.length) { const ft = mk(new THREE.BoxGeometry(1.2, 0.07, 1), finT.length, 0xffffff); o.rotation.order = 'YXZ'; finT.forEach((t, k) => { putRail(ft, k, t[0], t[1], 0.1, t[3] || 1, true); ft.setColorAt(k, new THREE.Color(t[2])); }); ft.instanceColor.needsUpdate = true; }
+      if (flatQ.length) { const P3 = [], C3 = [], I3 = [], col = new THREE.Color(); let bs = 0;   // marcas del piso: una sola malla que sigue el terreno, con polygonOffset mayor que la cinta pisada
+        for (const [cx, cz, tx, tz, a0, a1, d0, d1, hex] of flatQ) { col.setHex(hex); for (const [a, d] of [[a0, d0], [a1, d0], [a1, d1], [a0, d1]]) { const x = cx - tz * a + tx * d, z = cz + tx * a + tz * d; P3.push(x, dH(x, z) + 0.13, z); C3.push(col.r, col.g, col.b); } I3.push(bs, bs + 2, bs + 1, bs, bs + 3, bs + 2); bs += 4; }
+        const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(P3, 3)); fg.setAttribute('color', new THREE.Float32BufferAttribute(C3, 3)); fg.setIndex(I3); fg.computeVertexNormals();
+        const fm = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -12, polygonOffsetUnits: -12 }), fmesh = new THREE.Mesh(fg, fm); fmesh.frustumCulled = false; DOM.group.add(fmesh); DOM.mats.push({ o: fmesh, styl: fm }); }
       if (stripT.length) { const sb = mk(new THREE.BoxGeometry(0.3, 0.55, 1), stripT.length, 0xffffff); o.rotation.order = 'YXZ';
         stripT.forEach(([a, b, c, r, gy], k) => { const dx = b[0] - a[0], dz = b[1] - a[1], hl = Math.hypot(dx, dz) || 1; o.position.set((a[0] + b[0]) / 2, gy + 6.95 - r * 0.58, (a[1] + b[1]) / 2); o.rotation.set(0, Math.atan2(dx, dz), 0); o.scale.set(1, 1, hl); o.updateMatrix(); sb.setMatrixAt(k, o.matrix); sb.setColorAt(k, new THREE.Color(c)); });
         sb.instanceColor.needsUpdate = true; (DOM.archIM = DOM.archIM || []).push([sb, stripT.map(q => typeof q[2] === 'string' ? q[2] : '#' + q[2].toString(16))]); }
@@ -11853,8 +11866,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         return bMat[k] = new THREE.SpriteMaterial({ map: tex, depthWrite: false, fog: true }); };
       // banderolas: todas las de una misma pista en UNA malla de instancias que mira siempre a la cámara (antes un sprite = una llamada de dibujo cada una)
       const bb = new Map(), bput = (ru, x, y, z, w, h) => { const mt = bannerMat(ru); (bb.get(mt) || bb.set(mt, []).get(mt)).push([x, y, z, w, h]); };
-      for (const G of DOM.gates || []) bput(G.ru, G.x, G.y + 10.7, G.z, 11, 2.75);   // entrada: nombre grande sobre el pórtico
-      { const FR = { n: 'META', d: 'fin', fin: 1 }; for (const G of DOM.finGates || []) { if (!G.dup) bput(FR, G.x, G.y + 11, G.z, 12, 3); } }   // META: banderola negra/roja sobre el pórtico
+      if (!FLAT) for (const G of DOM.gates || []) bput(G.ru, G.x, G.y + 10.7, G.z, 11, 2.75);   // entrada: nombre grande sobre el pórtico
+      if (!FLAT) { const FR = { n: 'META', d: 'fin', fin: 1 }; for (const G of DOM.finGates || []) { if (!G.dup) bput(FR, G.x, G.y + 11, G.z, 12, 3); } }   // META: banderola negra/roja sobre el pórtico
       for (const b of DOM.bannerSpots) { if (nb++ > 520) break; bput(b.ru, b.x, b.y + 3.3, b.z, 3.7, 0.925); }
       const bGeo = new THREE.PlaneGeometry(1, 1);
       for (const [sm, pts] of bb) {
@@ -11898,11 +11911,13 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         const lines = [...F.items.map(q => ({ t: (q.lat > 4 ? '→ ' : q.lat < -4 ? '← ' : '↑ ') + q.A.n, d: q.A.d })), { t: '↑ ' + B.n, d: B.d }].sort((a, b) => (a.t[0] === '←' ? 0 : a.t[0] === '↑' ? 1 : 2) - (b.t[0] === '←' ? 0 : b.t[0] === '↑' ? 1 : 2));
         const sp = sprite(lines, x, dH(x, z) + 3.6, z, 7.5); sp.visible = false; DOM.forkSigns.push(sp); } }
     // postes: los carteles ya no flotan; cada uno lleva un mástil fino (todos en una sola malla, una llamada de dibujo)
-    if (DOM.signPoles && DOM.signPoles.length) { const pg = []; for (const sp of DOM.signPoles) { const g0 = dH(sp.position.x, sp.position.z), hh = sp.position.y - g0 - sp.scale.y * 0.5 + 0.1; if (hh < 0.3 || hh > 7) continue;
+    if (FLAT && DOM.signPoles) { const out = new Set(); for (const sp of DOM.signPoles) { const hh = sp.position.y - dH(sp.position.x, sp.position.z) - sp.scale.y * 0.5 + 0.1; if (hh >= 0.3 && hh <= 7) out.add(sp); }   // carteles con mástil (nombre de pista, bifurcaciones, fin de pista): fuera; quedan los rótulos altos de estaciones
+      DOM.signs = DOM.signs.filter(q => !out.has(q)); DOM.sprites = DOM.sprites.filter(q => !out.has(q)); DOM.forkSigns = []; DOM.signPoles = null; }
+    if (!FLAT && DOM.signPoles && DOM.signPoles.length) { const pg = []; for (const sp of DOM.signPoles) { const g0 = dH(sp.position.x, sp.position.z), hh = sp.position.y - g0 - sp.scale.y * 0.5 + 0.1; if (hh < 0.3 || hh > 7) continue;
         pg.push(new THREE.CylinderGeometry(0.045, 0.06, hh + sp.scale.y * 0.5, 6).translate(sp.position.x, g0 + (hh + sp.scale.y * 0.5) / 2 - 0.1, sp.position.z)); }
       if (pg.length) { const pmM = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(pg), new THREE.MeshLambertMaterial({ color: 0x3b4452 })); pmM.frustumCulled = false; DOM.group.add(pmM); } DOM.signPoles = null; }
     signAtlas();
-    DOM.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 70, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd400, transparent: true, opacity: 0.5, fog: false, side: THREE.DoubleSide, depthWrite: false }));
+    DOM.beam = new THREE.Mesh(new THREE.CylinderGeometry(FLAT ? 0.35 : 0.9, FLAT ? 0.35 : 0.9, 70, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd400, transparent: true, opacity: 0.5, fog: false, side: THREE.DoubleSide, depthWrite: false }));
     DOM.beam.visible = false; DOM.group.add(DOM.beam);
     // ---- nieve blanca y con volumen: el terreno lejano sube lo mismo que la nieve virgen y usa el mismo color que la malla cercana (no se nota dónde acaba)
     {
@@ -15051,7 +15066,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       acc += L; }
     NARR.im.count = NARR.im2.count = n; NARR.im.instanceMatrix.needsUpdate = NARR.im2.instanceMatrix.needsUpdate = true;
   }
-  function navSignsVis() { const p = DOM.p; if (!p || !DOM.forkSigns) return; for (const sp of DOM.forkSigns) sp.visible = Math.abs(sp.position.x - p.x) < 220 && Math.abs(sp.position.z - p.z) < 220; }
+  function navSignsVis() { const p = DOM.p; if (FLAT || !p || !DOM.forkSigns) return; for (const sp of DOM.forkSigns) sp.visible = Math.abs(sp.position.x - p.x) < 220 && Math.abs(sp.position.z - p.z) < 220; }
   // (señalización) aviso al salirse sin querer de una pista principal: dice hacia qué lado volver (solo al cambiar de estado)
   function navOffWarn(run, run0, now) {
     const p = DOM.p; if (run && run.main) { NAV.lastMain = run; NAV.offW = false; return; } if (run0 && (run0.conn || run0.d === 'connection')) return;   // en un camino de enlace no se avisa
