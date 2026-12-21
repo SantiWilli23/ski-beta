@@ -6862,6 +6862,9 @@ vec3 dkPaint(vec3 c){
           }
           hand.y += 0.02 * airS; hand.x += s * 0.17 * airS; hand.z -= 0.04 * airS;     // en el aire los brazos se abren a los lados (antes quedaban pegados con los codos atrás)
           hand.z -= 0.12 * midA + 0.16 * preL + 0.2 * popS + 0.12 * rampS + 0.14 * lc; hand.x += s * 0.1 * preL; hand.y += 0.05 * preL + 0.14 * popS - 0.05 * rampS - 0.1 * lc;   // adelante: equilibrio
+          // salto normal (sin truco): manos adelante y abiertas a la altura de la cintura; no suben al despegar (2026-12-21, Willy: «sube las muñecas y no tiene sentido»)
+          const airN = 1 - clampN(grabS + poseS + flipS + Math.abs(spinS) + flail, 0, 1);
+          hand.y -= (0.05 * preL + 0.14 * popS + 0.04 * airS) * airN; hand.z -= 0.03 * airS * airN;
           if (Math.abs(spinS) > 0.01) t1.copy(hand).sub(restM.Chest).applyAxisAngle(Y, -0.75 * spinS).add(restM.Chest), hand.copy(t1);   // los brazos envuelven el giro
           if (flipS > 0.01) hand.lerp(t1.copy(footT[S]).add(t2.set(-s * 0.06, 0.4, -0.12)), flipS * 0.85 * (1 - grabS));   // mortal: manos a las canillas
           if (poseS > 0.01 && PF[poseK]) { const P_ = poseS * amp, d = PF[poseK](s); hand.x += (d.hx || 0) * P_; hand.y += (d.hy || 0) * P_; hand.z += (d.hz || 0) * P_;
@@ -6893,6 +6896,9 @@ vec3 dkPaint(vec3 c){
           for (const nm of ['UpperArm', 'Forearm']) limitBone(nm + S, b[nm + S], fallM ? 0.22 : 0.075);   // límite de velocidad angular: al despegar, aterrizar, cambiar de pose o caer el brazo no «salta» de golpe (antes hasta 80° en un fotograma)
           // el bastón se inclina con la mano: punta adelante al clavar, hacia atrás en posición de huevo, abajo al empujar
           setModelQ(b['Hand' + S], qa.setFromAxisAngle(X, 0.55 * plant - 0.2 * st.speedK - tuckS * 0.45 + W.start * 0.6 * pushC - pushUp * 0.5 - 0.45 * airS - 0.3 * rampS - 0.7 * sitS).multiply(restMQ['Hand' + S]));
+          const straight = clampN(airS * 1.3, 0, 1) * airN;   // en el salto la muñeca queda recta (la mano sigue al antebrazo) y el bastón apunta atrás y abajo
+          if (straight > 0.01) { model.getWorldQuaternion(qm); b['Forearm' + S].getWorldQuaternion(qb); qa.copy(qm).invert().multiply(qb).multiply(qc.copy(restMQ['Forearm' + S]).invert()).multiply(restMQ['Hand' + S]);
+            qb.setFromAxisAngle(X, -0.2); qa.premultiply(qb); const hq0 = b['Hand' + S].getWorldQuaternion(t4q).premultiply(qc.copy(qm).invert()); setModelQ(b['Hand' + S], hq0.slerp(qa, straight)); }
         }
         for (const S of 'LR') {   // torsión de la muñeca repartida a medias en el antebrazo (sin «caramelo» en el puño)
           const tw = b['ForearmTw' + S]; if (!tw) continue;
