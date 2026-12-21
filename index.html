@@ -11392,6 +11392,8 @@ vec3 dkPaint(vec3 c){
           for (const b2 of DOM.bowls) if (near(b2.x, b2.z, b2.R * 1.5 + cw)) return why('b');
           for (const r_ of DOM.rails) for (const p0 of r_.pts) if (near(p0[0], p0[1], 5 + cw)) return why('r');
           return true; };
+        // rampa de entrada (2026-12-21, pedido de Willy): cada riel/cajón arranca clavado en la nieve y sube en diagonal ~4,5 m hasta su altura; te subes esquiando en línea recta, sin saltar
+        const railRamp = pts => { const a = pts[0], b = pts[1], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, x = a[0] - (b[0] - a[0]) / l * 4.5, z = a[1] - (b[1] - a[1]) / l * 4.5; pts.unshift([x, z, dH(x, z) + 0.06]); return 4.5; };
         const addRail = (P, s0, len, kind) => { const c = chord(P, s0, len), a = c.a, b = { x: a.x + c.ux * len, z: a.z + c.uz * len }, gA = dH(a.x, a.z), gB = dH(b.x, b.z), box = kind === 'box' || kind === 'tunel'; let pts;
           if (kind === 'kink') { const m = { x: a.x + c.ux * len * 0.42, z: a.z + c.uz * len * 0.42 }; pts = [[a.x, a.z, gA + 0.95], [m.x, m.z, gA + 0.95], [b.x, b.z, gB + 0.62]]; }
           else if (kind === 'flat') pts = [[a.x, a.z, gA + 0.8], [b.x, b.z, gA + 0.8]];
@@ -11400,12 +11402,12 @@ vec3 dkPaint(vec3 c){
             for (let i = 0; i <= n; i++) { const f = i / n, lat = kind === 'curva' ? A * Math.sin(Math.PI * f) : A * Math.sin(2 * Math.PI * f), x = a.x + c.ux * len * f - c.uz * lat, z = a.z + c.uz * len * f + c.ux * lat;
               pts.push([x, z, Math.max(gA + (gB - gA) * f + (box ? 0.7 : 0.8), dH(x, z) + (box ? 0.6 : 0.65))]); } }
           else if (kind === 'doble') { pts = null; for (const sg of [-1, 1]) { const o2 = { x: -c.uz * 1.9 * sg, z: c.ux * 1.9 * sg };
-              const pp = [[a.x + o2.x, a.z + o2.z, dH(a.x + o2.x, a.z + o2.z) + 0.8], [b.x + o2.x, b.z + o2.z, dH(b.x + o2.x, b.z + o2.z) + 0.6]], cm = [0, len];
-              DOM.rails.push({ t: 'rail', kind, hw: 0.5, pts: pp, cum: cm, L: len, nm: 'EN RIEL DOBLE', hn: sg < 0 ? '🟥🟥 Riel doble' : null, bonus: 0 }); } return; }
+              const pp = [[a.x + o2.x, a.z + o2.z, dH(a.x + o2.x, a.z + o2.z) + 0.8], [b.x + o2.x, b.z + o2.z, dH(b.x + o2.x, b.z + o2.z) + 0.6]], rm = railRamp(pp), cm = [0, rm, rm + len];
+              DOM.rails.push({ t: 'rail', kind, hw: 0.5, pts: pp, cum: cm, ramp: rm, L: rm + len, nm: 'EN RIEL DOBLE', hn: sg < 0 ? '🟥🟥 Riel doble' : null, bonus: 0 }); } return; }
           else pts = [[a.x, a.z, gA + (box ? 0.7 : 0.8)], [b.x, b.z, gB + (box ? 0.55 : 0.6)]];
-          const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+          const rm = railRamp(pts), cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
           const NM = { curva: ['EN RIEL CURVO', '🟥 Riel curvo', 150], ese: ['EN RIEL EN S', '🟥 Riel en S', 220], tunel: ['EN EL TÚNEL', '🟦 Túnel de luz', 260] }[kind] || [];
-          DOM.rails.push({ t: box ? 'box' : 'rail', kind, hw: box ? 0.75 : 0.5, pts, cum, L: cum[cum.length - 1], nm: NM[0], hn: NM[1], bonus: NM[2] || 0, tun: kind === 'tunel' }); };
+          DOM.rails.push({ t: box ? 'box' : 'rail', kind, hw: box ? 0.75 : 0.5, pts, cum, ramp: rm, L: cum[cum.length - 1], nm: NM[0], hn: NM[1], bonus: NM[2] || 0, tun: kind === 'tunel' }); };
         const addKick = (P, s0, h, o) => { o = o || {}; const ang = Math.min(37, 24 + h * 1.5) * Math.PI / 180, L = 2 * h / Math.tan(ang), len0 = L + 3 + 1.4 * h + 4 * h + 6, c = chord(P, s0, len0), sl = Math.max(0, (dBase(c.a.x, c.a.z) - dBase(c.b.x, c.b.z)) / c.dl), T = 3 + 1.4 * h + 20 * Math.max(0, sl - 0.12), D = 4 * h + 16 * Math.max(0, sl - 0.12);
           addK(c.a.x + c.ux * L, c.a.z + c.uz * L, c.ux, c.uz, h, ang, o.w || Math.max(5, Math.min(10, 4 + h * 0.5)), o.T != null ? o.T : T, o.D != null ? o.D : D); const k = DOM.kick[DOM.kick.length - 1]; k.cv = 1; k.park2 = true; if (o.sk) k.sk = o.sk; if (o.nm) k.nm = o.nm; };
         const addBowl = (P, s0, R, dp) => { const c0 = chord(P, s0, R * 2.8), c = { x: c0.a.x + c0.ux * R * 1.4, z: c0.a.z + c0.uz * R * 1.4 }, y0 = dBase(c.x, c.z), rr = R * 2.1, ci = Math.round((c.x - gx0) / DCELL), cj = Math.round((c.z - gz0) / DCELL), rc = Math.ceil(rr / DCELL) + 1;
@@ -11655,7 +11657,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         for (let i = 0; i < r.pts.length - 1; i++) { const a = r.pts[i], b = r.pts[i + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(l / 3));
           for (let k = (i === 0 ? 0 : 1); k <= n; k++) { const f = k / n, x = a[0] + (b[0] - a[0]) * f, z = a[1] + (b[1] - a[1]) * f, y = a[2] + (b[2] - a[2]) * f, g0 = dH(x, z) - 0.1; if (y - g0 > 0.3) cyl([x, z, g0], [x, z, y - (r.t === 'box' ? 0.34 : 0)], r.t === 'box' ? 0.09 : 0.05, 0x14171a); } } }
       { const lt = [];   // túneles: aros de luz (cian y magenta, sin sombreado) cada 3 m sobre el cajón; solo se ven, no estorban
-        for (const r of DOM.rails) if (r.tun) for (let sm = 1.5, j = 0; sm < r.L - 1; sm += 3, j++) { const q = railAtS(r, sm), g = new THREE.TorusGeometry(1.75, 0.085, 6, 16, Math.PI), d = new THREE.Vector3(q.ux, q.dy, q.uz).normalize(), ct = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), d).normalize(), up = new THREE.Vector3().crossVectors(d, ct).normalize();
+        for (const r of DOM.rails) if (r.tun) for (let sm = (r.ramp || 0) + 1.5, j = 0; sm < r.L - 1; sm += 3, j++) { const q = railAtS(r, sm), g = new THREE.TorusGeometry(1.75, 0.085, 6, 16, Math.PI), d = new THREE.Vector3(q.ux, q.dy, q.uz).normalize(), ct = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), d).normalize(), up = new THREE.Vector3().crossVectors(d, ct).normalize();
           g.applyMatrix4(new THREE.Matrix4().makeBasis(ct, up, d).setPosition(q.x, q.y - 0.05, q.z)); const cc = new THREE.Color(j % 2 ? 0xff3fd0 : 0x2fe6ff), n = g.attributes.position.count, arr = new Float32Array(n * 3); for (let i = 0; i < n; i++) { arr[i * 3] = cc.r; arr[i * 3 + 1] = cc.g; arr[i * 3 + 2] = cc.b; } g.setAttribute('color', new THREE.BufferAttribute(arr, 3)); lt.push(g); }
         if (lt.length) { const lm = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(lt), new THREE.MeshBasicMaterial({ vertexColors: true })); lm.name = 'tunel'; lm.frustumCulled = false; DOM.group.add(lm); } }
       const geo = THREE.BufferGeometryUtils.mergeBufferGeometries(parts), mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.25, roughness: 0.5 }), mesh = new THREE.Mesh(geo, mat); mesh.name = 'rieles'; mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false; DOM.group.add(mesh); DOM.mats.push({ o: mesh, styl: mat });
@@ -16509,7 +16511,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const S = { told: new Set(), q: 0 };
     S.tick = p => { S.q -= 1; if (S.q > 0 || p.air || DOM.ride) return; S.q = 20; const dx = Math.sin(p.h), dz = -Math.cos(p.h), seen = (id, txt) => { if (S.told.has(id)) return; S.told.add(id); setTimeout(() => S.told.delete(id), 60000); domHint(txt, 5); };
       for (const k of DOM.kick) { if (!k.park2 && k.line == null) continue; const ax = k.x - k.ux * k.L - p.x, az = k.z - k.uz * k.L - p.z, d = Math.hypot(ax, az); if (d > 80 || d < 12 || (ax * dx + az * dz) / d < 0.7) continue; const sz = k.h < 5 ? 'S' : k.h < 8 ? 'M' : 'L', col = sz === 'S' ? '🟢' : sz === 'M' ? '🔵' : '⚫'; seen('k' + (k.x | 0) + (k.z | 0), col + ' Salto ' + sz + ' · ' + k.h.toFixed(1) + ' m de alto · ' + Math.round(d) + ' m' + (sz === 'L' ? ' · solo con velocidad' : '')); }
-      for (const r of DOM.rails || []) { const q = r.pts[0], ax = q[0] - p.x, az = q[1] - p.z, d = Math.hypot(ax, az); if (d > 70 || d < 10 || (ax * dx + az * dz) / d < 0.7) continue; if (r.hn === null) continue; seen('r' + (q[0] | 0) + (q[1] | 0), (r.hn || (r.t === 'box' ? '🟦 Cajón' : '🟥 Riel')) + ' · ' + Math.round(r.L) + ' m · salta encima paralelo y mantén el equilibrio · ' + Math.round(d) + ' m'); } };
+      for (const r of DOM.rails || []) { const q = r.pts[0], ax = q[0] - p.x, az = q[1] - p.z, d = Math.hypot(ax, az); if (d > 70 || d < 10 || (ax * dx + az * dz) / d < 0.7) continue; if (r.hn === null) continue; seen('r' + (q[0] | 0) + (q[1] | 0), (r.hn || (r.t === 'box' ? '🟦 Cajón' : '🟥 Riel')) + ' · ' + Math.round(r.L) + ' m · entra derecho por la rampa · ' + Math.round(d) + ' m'); } };
     return S;
   })();
   const XPL = (() => {
@@ -17294,10 +17296,14 @@ body.photoOn #photoUI{display:block}
             if (p.v > PH.ROCK_FALL_V) { p.fallT = 2.8; p.fallWhy = 'rock'; p.v *= 0.2; } else p.v *= 0.6; const ax = ix < iz ? Math.sign(lx || 1) * (ix + 0.01) : 0, az = ix < iz ? 0 : Math.sign(lz || 1) * (iz + 0.01); p.x += ax * q.cs + az * q.sn; p.z += -ax * q.sn + az * q.cs; continue; }
           const d = Math.hypot(p.x - q.x, p.z - q.z); if (d < q.s * 1.1 + 0.35) { if (p.v > PH.ROCK_FALL_V) { p.fallT = 2.8; p.fallWhy = 'rock'; p.v *= 0.2; } else p.v *= 0.6; const k = (q.s * 1.1 + 0.36) / Math.max(0.01, d); p.x = q.x + (p.x - q.x) * k; p.z = q.z + (p.z - q.z) * k; } } }
     }
-    if (DOM.rails && DOM.rails.length && p.fallT <= 0 && !p.air) {   // rieles y cajones: en el suelo son un obstáculo (hay que saltar para subirse)
-      const h = railNear(p.x, p.z);
-      if (h && Math.abs(h.t) < (h.r.t === 'box' ? h.r.hw + 0.15 : 0.3)) { if (p.v > 2.5) { p.fallT = 2.8; p.fallWhy = 'rock'; p.v *= 0.2; p.combo = 0; p.comboT = 0; DOM.trauma = 0.5; if (SND.ctx) { SND.buzz(); SND.thud(); } domHint('Para subirte al ' + (h.r.t === 'box' ? 'cajón' : 'riel') + ' salta con Espacio, en línea recta con él', 5); } else p.v *= 0.5; }
-      else if (!DOM.tips.r && domHintT <= 0) for (const r of DOM.rails) { const q = r.pts[0]; if (Math.hypot(q[0] - p.x, q[1] - p.z) < 22 && p.v > 4) { DOM.tips.r = 1; domHint('Rieles y cajones: salta con Espacio, esquís paralelos, y te deslizas · Espacio otra vez para bajar', 7); break; } } }
+    if (DOM.rails && DOM.rails.length && p.fallT <= 0 && !p.air && !p.grind) {   // rieles y cajones: en el suelo son un obstáculo, salvo por la rampa de entrada (se suben esquiando)
+      const h = railNear(p.x, p.z), onRamp = h && h.r.ramp && h.s < h.r.ramp, dot = h ? Math.sin(p.h) * h.ux - Math.cos(p.h) * h.uz : 0;
+      if (onRamp && dot >= 0.77 && p.v > 2 && !(p.railCool && p.railCool.r === h.r)) {   // entras derecho por la punta baja: quedas enganchado al riel
+        trickStart(p); p.air = true; p.vy = 0; p.yy = h.y; p.jx = p.x; p.jz = p.z; p.jy = p.yy; p.maxY = p.yy; p.maxA = 0; p.kick = null;
+        p.grind = { r: h.r, s: h.s, dir: 1, len: 0, tt: 0, lat: h.t, spin0: 0, sw: false, sp: K('Space') }; if (SND.ctx) SND.thud(); }
+      else if (onRamp && h.y - dH(p.x, p.z) < 0.35) {}   // la punta casi a ras de nieve no bota a nadie
+      else if (h && Math.abs(h.t) < (h.r.t === 'box' ? h.r.hw + 0.15 : 0.3)) { if (p.v > 2.5) { p.fallT = 2.8; p.fallWhy = 'rock'; p.v *= 0.2; p.combo = 0; p.comboT = 0; DOM.trauma = 0.5; if (SND.ctx) { SND.buzz(); SND.thud(); } domHint('Para subirte al ' + (h.r.t === 'box' ? 'cajón' : 'riel') + ' entra derecho por su rampa (la punta que sale de la nieve)', 5); } else p.v *= 0.5; }
+      else if (!DOM.tips.r && domHintT <= 0) for (const r of DOM.rails) { const q = r.pts[0]; if (Math.hypot(q[0] - p.x, q[1] - p.z) < 22 && p.v > 4) { DOM.tips.r = 1; domHint('Rieles y cajones: entra derecho por la rampa que sale de la nieve y te deslizas · Espacio para bajar con pop', 7); break; } } }
     const ground = dH(p.x, p.z);
     if (p.air) {   // p.air (no la copia "air" del inicio del fotograma): así el salto de Espacio, que activa p.air en este mismo fotograma, no pierde el impulso
       p.vy -= GRAV * (p.vy < 0 ? PH.GDOWN : 1) * dt; p.yy += p.vy * dt; p.airT += dt; p.maxY = Math.max(p.maxY, p.yy); p.maxA = Math.max(p.maxA, p.yy - ground);
