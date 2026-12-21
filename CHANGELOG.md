@@ -1,5 +1,9 @@
 # Cambios
 
+## 2026-12-21 · Simulación de jugadores nuevos (bots)
+- Tutorial paso 1: ya no se queda esperando si apretabas W antes de que apareciera el cartel (cuenta lo que ya tienes apretado y las repeticiones del teclado).
+- Tutorial paso 3: ahora dice que sueltes W, A y D antes de saltar (apretar W/A/D en el aire da vueltas y caes). Física sin tocar.
+
 ## 2026-12-21 · Embudo local y retos por link
 - Embudo anónimo (`window.__fun`, clave `skiFun1`): guarda en el navegador qué pasos del inicio se alcanzaron (abrir, perfil, modo, cargar, esquiar, META, tutorial, retos, volver otro día). No envía nada. Ver con `#embudo` en la dirección o `__fun.report()`; botón «Copiar JSON» para que un amigo te lo pegue.
 - Reto por link (`CH`, `window.__ch`): al terminar una pista aparece «Retar a un amigo» (copia `#reto=…`). El link lleva nombre, pista, tiempo y el fantasma (2 muestras/s, deflate; ~1,2 KB para 90 s). Quien lo abre ve «X te reta…», acepta, baja con el fantasma naranja y ve «le ganaste / te ganó por N s». Sin servidor.
