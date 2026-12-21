@@ -186,7 +186,55 @@ def suavizar_mangas(M, iters=int(os.environ.get('MANGA_IT', 160))):
         Q = co(M[nm].data); dq, iq = cKDTree(A0).query(Q)
         setco(M[nm].data, Q + D[iq] * ((dq < 0.03) & (Q[:, 2] < 1.2) & (np.abs(Q[:, 0]) > 0.1))[:, None])
 
-SH_DROP = float(os.environ.get('SH_DROP', 0.04)); SH_X = float(os.environ.get('SH_X', 0.08))
+CIL_K = float(os.environ.get('CIL_K', 0.9))
+def cilindrar_brazos(M):
+    """brazos largos y cilíndricos con codo marcado: cada manga se acerca a un cilindro alrededor del eje hombro-codo-muñeca (radio mediano por tramo, suavizado). Sin bultos ni arrugas del escaneo."""
+    from scipy.spatial import cKDTree
+    sm = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
+    rig = next(o for o in bpy.data.objects if o.type == 'ARMATURE'); mw = np.array(rig.matrix_world)
+    hd = lambda n: mw[:3, :3] @ np.array(rig.data.bones[n].head_local) + mw[:3, 3]
+    A0 = co(M['Shirt'].data); Dtot = np.zeros_like(A0); sel_any = np.zeros(len(A0), bool)
+    out = {}
+    for S in 'LR':
+        pts = np.array([hd('UpperArm' + S), hd('Forearm' + S), hd('Hand' + S)])
+        sgn = 1 if pts[0][0] > 0 else -1
+        seg = [(pts[0], pts[1]), (pts[1], pts[2])]; ln = [np.linalg.norm(b - a) for a, b in seg]; L = sum(ln)
+        def proj(P):
+            best = None
+            for si, (a, b) in enumerate(seg):
+                d = b - a; t = np.clip(((P - a) @ d) / (d @ d), 0, 1); q = a + t[:, None] * d; r = P - q; dist = np.linalg.norm(r, axis=1)
+                u = (sum(ln[:si]) + t * ln[si]) / L
+                cand = (dist, u, r, q)
+                if best is None: best = [np.array(c) for c in cand]
+                else:
+                    m = dist < best[0]
+                    for k_, c in enumerate(cand): best[k_] = np.where(m[:, None] if c.ndim == 2 else m, c, best[k_])
+            return best
+        dist, u, r, q = proj(A0)
+        sel = (sgn * A0[:, 0] > 0.17) & (dist < 0.16) & (A0[:, 2] < 1.15) & (u > 0.05)
+        if sel.sum() < 50: continue
+        bins = np.linspace(0.05, 1.0, 19); rad = np.zeros(18)
+        for i in range(18):
+            mm = sel & (u >= bins[i]) & (u < bins[i + 1])
+            rad[i] = np.median(dist[mm]) if mm.sum() > 5 else np.nan
+        ok = ~np.isnan(rad); rad = np.interp(np.arange(18), np.where(ok)[0], rad[ok])
+        for _ in range(3): rad[1:-1] = 0.25 * rad[:-2] + 0.5 * rad[1:-1] + 0.25 * rad[2:]
+        ub = (bins[:-1] + bins[1:]) / 2
+        R = np.interp(u, ub, rad)
+        el = 1 + 0.05 * np.exp(-((u - ln[0] / L) / 0.05) ** 2)   # codo marcado: un poco más ancho justo en la articulación
+        m = sm((sgn * A0[:, 0] - 0.17) / 0.05) * sm((1.15 - A0[:, 2]) / 0.03) * (dist < 0.16) * sm((u - 0.04) / 0.08)
+        newr = r / np.maximum(dist, 1e-6)[:, None] * (R * el)[:, None]
+        Dtot += (newr - r) * (CIL_K * m)[:, None] * (sel | (m > 0))[:, None]
+    P1 = A0 + Dtot
+    setco(M['Shirt'].data, P1)
+    kd = cKDTree(A0)
+    for nm in ('JacketSeam', 'Collar', 'Metal', 'Strap', 'Zipper'):
+        Q = co(M[nm].data); dq, iq = kd.query(Q)
+        ok = (dq < 0.03) & (np.abs(Q[:, 0]) > 0.17) & (Q[:, 2] < 1.15)
+        setco(M[nm].data, Q + Dtot[iq] * ok[:, None])
+    print('BRAZOS cilindrados', int((np.abs(Dtot).sum(1) > 0).sum()))
+
+SH_DROP = float(os.environ.get('SH_DROP', 0.02)); SH_X = float(os.environ.get('SH_X', -0.10)); TAPER = float(os.environ.get('TAPER', 0.08))
 def aplanar_hombros(M):
     """hombros casi planos: se baja la cresta del hombro (más abajo cuanto más lejos del cuello)"""
     sm = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
@@ -194,7 +242,11 @@ def aplanar_hombros(M):
         me = M[nm].data; P = co(me)
         k = sm((np.abs(P[:, 0]) - 0.05) / 0.12) * sm((P[:, 2] - 0.98) / 0.12)
         if nm in ('Metal', 'Strap', 'Zipper'): k = k * (P[:, 2] < 1.2) * (np.abs(P[:, 0]) > 0.1)
-        P[:, 2] -= SH_DROP * k; P[:, 0] *= 1 - SH_X * k; setco(me, P)
+        P[:, 2] -= SH_DROP * k; P[:, 0] *= 1 - SH_X * k
+        if nm in ('Shirt', 'JacketSeam', 'Collar'):   # silueta de hombre: cadera/cintura más angosta que la espalda alta y los hombros (V)
+            tz = 1 - sm((P[:, 2] - 0.80) / 0.24); tx = sm((0.215 - np.abs(P[:, 0])) / 0.05)
+            P[:, 0] *= 1 - TAPER * tz * tx
+        setco(me, P)
 
 def quitar_lazos_cuello(M):
     """sin cuello de chaqueta quedaban a la vista los lazos de la correa del casco alrededor del cuello: se borran (la correa del mentón se queda)"""
@@ -603,10 +655,29 @@ def suavizar_pesos_hombros(M, iters=int(os.environ.get('PESOS_IT', 45)), a=float
                 if Wk[vi, t] > 0.01 and names[t] in gmap: gmap[names[t]].add([int(vi)], float(Wk[vi, t] / tw), 'REPLACE')
     print('PESOS suavizados', int(m.sum()))
 
+def pesos_como_camisa(M):
+    """la banda blanca, el cierre y los herrajes del pecho/brazo tenían pesos distintos a la chaqueta de abajo (uno con el brazo, otro con la pelvis): al girar se quedaban atrás o iban de más. Aquí copian los pesos de la camisa más cercana."""
+    from scipy.spatial import cKDTree
+    sh = M['Shirt']; P = co(sh.data); names = {g.index: g.name for g in sh.vertex_groups}
+    W = [{names[g.group]: g.weight for g in v.groups} for v in sh.data.vertices]
+    kd = cKDTree(P); n_ = 0
+    for nm in ('Zipper', 'Metal'):
+        o = M[nm]; Q = co(o.data)
+        for v in o.data.vertices:
+            q = Q[v.index]
+            if not (0.78 < q[2] < 1.30 and abs(q[0]) < 0.32): continue
+            d, i = kd.query(q)
+            if d > 0.03: continue
+            for g in list(v.groups): o.vertex_groups[g.group].remove([v.index])
+            for k, w in W[i].items():
+                gr = o.vertex_groups.get(k) or o.vertex_groups.new(name=k); gr.add([v.index], w, 'REPLACE')
+            n_ += 1
+    print('PESOS como camisa', n_)
+
 def construir():
     M = cargar()
     mover_antiparras(M); quitar_aro(M); recortar_cintura(M); suavizar_asiento(M); espalda_lisa(M)
-    suavizar_mangas(M); aplanar_hombros(M); quitar_cuello_viejo(M); quitar_lazos_cuello(M)
+    suavizar_mangas(M); cilindrar_brazos(M); aplanar_hombros(M); quitar_cuello_viejo(M); quitar_lazos_cuello(M)
     h = tapa_hombros(M)
     igualar_grises(M, h)
     fr = banda(M, 1.03, 1.047, 0.04, 0.2, 'franja')
@@ -618,6 +689,7 @@ def construir():
     colorear(M)
     pesos_espalda(M)
     suavizar_pesos_hombros(M)
+    pesos_como_camisa(M)
     if not os.environ.get('SIN_HUESOS'): huesos_extra(M)
     # reescribir: juntar quedó con el material del destino
     for o in bpy.data.objects:
