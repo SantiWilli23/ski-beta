@@ -1,5 +1,12 @@
 # Cambios
 
+## 2026-12-21 · Entrar a esquiar en segundos (parte A del informe de retención)
+- Sin pantallas antes de jugar: un visitante nuevo entra solo como perfil temporal «Invitado» (`tmp:1` en `skiProfiles`; historia y candados normales, progreso guardado). Quien eligió «Jugar libre» sigue en libre; con un solo perfil sin PIN se entra directo; con varios o con PIN sale el selector. `?login=1` o «Cambiar de perfil» (`skiPick`) fuerzan el selector.
+- Se quitó la pantalla «¿Cómo vas a jugar?» (`styleGate` queda sin uso): Normal por defecto, Experto aparece al detectar un control (`syncOpts`).
+- Nombre después de la primera bajada: `nameAsk` (tarjeta `#nameCard`, 10 s tras completar la primera pista, «Luego» la repite una vez más) renombra el perfil temporal con `__who.rename` (mismo id, no se pierde nada).
+- Jugador nuevo: el tutorial arranca de inmediato (1,5 s) y la escena de llegada de Tomás espera a que pruebes empujar y girar (pasos 1-2 del tutorial, o 45 s); sigue siendo saltable.
+- Rebobinar visible: botón `#rwBtn` y aviso tras las 3 primeras caídas, aviso una vez al empezar el cronómetro de la primera pista; `domRewind()`.
+
 ## 2026-12-13 · Modo foto, hora/clima por capítulo y encargos de Tomás
 - Modo foto (tecla K, solo mapa completo): congela con `__skiFreeze`, cámara orbital (arrastrar, rueda, flechas), 6 filtros (1-6), marco instantánea (B), foto con Espacio o el botón; la última foto sale como polaroid para guardar (7 s tras salir). Fuera del modo solo cuesta un `if` por cuadro.
 - Hora y clima de la historia (`ENVX`): Cap. 1 mañana despejada, Cap. 2 mediodía, Cap. 3 ocaso, Cap. 4 hora dorada con nevada y ventisca en Momia, epílogo mañana. No se guarda (los ajustes del jugador quedan); solo cambia al cambiar de paso; se apaga en Ajustes («Hora y clima de la historia» → Mis ajustes) y en «Jugar libre». Cambiar de hora recompila materiales: tirón corto.
