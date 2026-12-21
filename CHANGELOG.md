@@ -1,5 +1,10 @@
 # Cambios
 
+## 2026-12-21 · Embudo local y retos por link
+- Embudo anónimo (`window.__fun`, clave `skiFun1`): guarda en el navegador qué pasos del inicio se alcanzaron (abrir, perfil, modo, cargar, esquiar, META, tutorial, retos, volver otro día). No envía nada. Ver con `#embudo` en la dirección o `__fun.report()`; botón «Copiar JSON» para que un amigo te lo pegue.
+- Reto por link (`CH`, `window.__ch`): al terminar una pista aparece «Retar a un amigo» (copia `#reto=…`). El link lleva nombre, pista, tiempo y el fantasma (2 muestras/s, deflate; ~1,2 KB para 90 s). Quien lo abre ve «X te reta…», acepta, baja con el fantasma naranja y ve «le ganaste / te ganó por N s». Sin servidor.
+- Arreglo: la tarjeta de META fallaba con `xpG is not defined` y no salía.
+
 ## 2026-12-21 · Entrar a esquiar en segundos (parte A del informe de retención)
 - Sin pantallas antes de jugar: un visitante nuevo entra solo como perfil temporal «Invitado» (`tmp:1` en `skiProfiles`; historia y candados normales, progreso guardado). Quien eligió «Jugar libre» sigue en libre; con un solo perfil sin PIN se entra directo; con varios o con PIN sale el selector. `?login=1` o «Cambiar de perfil» (`skiPick`) fuerzan el selector.
 - Se quitó la pantalla «¿Cómo vas a jugar?» (`styleGate` queda sin uso): Normal por defecto, Experto aparece al detectar un control (`syncOpts`).
