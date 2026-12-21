@@ -6465,6 +6465,7 @@
     const LEG = { L: [len('ThighL', 'ShinL'), len('ShinL', 'FootL')], R: [len('ThighR', 'ShinR'), len('ShinR', 'FootR')] };
     const ARM = { L: [len('UpperArmL', 'ForearmL'), len('ForearmL', 'HandL')], R: [len('UpperArmR', 'ForearmR'), len('ForearmR', 'HandR')] };
     const armPrev = {}; let fallM = false, curDt = 1 / 60;
+    const fVec = v(), fUp = v(), fR = v(), fNeg = v(), fMat = new THREE.Matrix4(), qBas = qq(), qInv = qq(), qM0 = modelQ0.clone().invert(), hPlant = { L: null, R: null };   // pie plano y manos plantadas (caída/levantarse con IK)
     function limitBone(key, bn, mx) {   // limita cuánto puede girar un hueso (local) de un fotograma al siguiente; mx en rad a 60 fps
       const pr = armPrev[key]; mx *= curDt * 60;
       if (pr && curDt < 0.1) { const ang = 2 * Math.acos(Math.min(1, Math.abs(pr.dot(bn.quaternion)))); if (ang > mx) { bn.quaternion.copy(qa.copy(pr).slerp(bn.quaternion, mx / ang)); bn.updateMatrixWorld(true); } }
@@ -6605,7 +6606,7 @@
         let gx_ = 0, gy_ = 0, gz_ = 0, ragK = 0;
         if (RAG_ON && (W.down > 0.01 || W.lose > 0.01)) { model.updateWorldMatrix(true, false); model.getWorldQuaternion(qRag).invert(); vRag.set(0, -1, 0).applyQuaternion(qRag);
           gx_ = damp('rgx', vRag.x, 6, dt); gy_ = damp('rgy', vRag.y, 6, dt); gz_ = damp('rgz', vRag.z, 6, dt); ragK = Math.max(W.down, W.lose * 0.5); }
-        const FT = {};
+        const FT = {}, fkW = st.up && st.gy ? clampN(W.down + W.getup * (1 - sm01(Math.max(0, pt) / 1.6)), 0, 1) : 0;   // peso de «esquí acostado»
         for (const S of ['L', 'R']) {
           const s = S === 'L' ? 1 : -1;                     // L está en +x del modelo = esquí DERECHO del jugador
           const a = hasSki ? (s > 0 ? st.skiR : st.skiL) : (st.brake ? -s * 0.22 : 0);   // + = punta a la derecha
@@ -6691,7 +6692,12 @@
           if (poseS > 0.01 && PF[poseK]) { const dp = PF[poseK](s).p; if (dp) qa.multiply(qc.setFromAxisAngle(X, dp * poseS * amp)); }   // puntas arriba/abajo según la pose
           qa.multiply(qb);
           if (sitS > 0.001) qa.premultiply(t4q.setFromAxisAngle(X, sitS * (-0.28 + Math.sin(sitP * 2.1 + (s > 0 ? 0 : 1.7)) * 0.05)));   // sentado: los esquís cuelgan con la punta algo abajo
-          setModelQ(b['Foot' + S], qa.multiply(restMQ['Foot' + S]));
+          qa.multiply(restMQ['Foot' + S]);
+          // 2026-12-21: caído, los esquís no quedan clavados: el pie se gira hasta que el esquí quede ACOSTADO sobre la nieve (paralelo a la pendiente, en el sentido de la bajada con una pequeña apertura)
+          if (fkW > 0.01) { const hd = st.hdg || 0, up_ = fUp.set(st.up[0], st.up[1], st.up[2]).normalize(), f_ = fVec.set(Math.sin(hd), 0, -Math.cos(hd)); f_.addScaledVector(up_, -f_.dot(up_)).normalize();
+            fR.crossVectors(f_, up_); fNeg.copy(f_).negate(); fMat.makeBasis(fR, up_, fNeg); qBas.setFromRotationMatrix(fMat).multiply(qM0).multiply(qc.setFromAxisAngle(Y, s * 0.16 * fkW)).multiply(restMQ['Foot' + S]);
+            model.getWorldQuaternion(qInv).invert(); qBas.premultiply(qInv); qa.slerp(qBas, fkW); }
+          setModelQ(b['Foot' + S], qa);
         }
 
         // ---- brazos
@@ -6754,7 +6760,14 @@
             rotModel(b['Clavicle' + S], Z, ang * (0.32 * up));
             rotModel(b['Clavicle' + S], Y, ang * Math.max(-0.1, Math.min(0.2, (restM['UpperArm' + S].z - hand.z) / reach * 0.25)));
           }
-          ik(b['UpperArm' + S], b['Forearm' + S], b['Hand' + S], toWorld(hand), modelDir(v().set(s * 0.45, -0.75, 0.55)), ARM[S][0], ARM[S][1]);   // codos hacia abajo y atrás, no abiertos ni levantados
+          const hW = toWorld(hand);
+          // 2026-12-21: caído, la mano que queda cerca se apoya en la nieve a la altura REAL del terreno (según la pendiente); al levantarse las dos manos quedan clavadas en la nieve mientras el cuerpo sube empujando
+          if (st.gy && (W.down > 0.02 || W.getup > 0.02)) { const gnd = st.gy(hW.x, hW.z) + 0.055, dh_ = hW.y - gnd;
+            if (W.down > 0.02) { hW.y = Math.max(hW.y, gnd - 0.01); const kk = W.down * clampN((0.5 - dh_) / 0.35, 0, 1) * (0.55 + 0.25 * Math.sin(pt * 3 + s)); hW.y += (gnd - hW.y) * kk; }
+            if (W.getup > 0.02 && pt < 1.25) { if (!hPlant[S]) hPlant[S] = v().set(hW.x, gnd, hW.z); else hPlant[S].y = st.gy(hPlant[S].x, hPlant[S].z) + 0.055; const kp = W.getup * (pt < 0.95 ? 1 : Math.max(0, 1 - (pt - 0.95) / 0.3)); hW.lerp(hPlant[S], kp); } }
+          else if (W.getup < 0.02 && W.down < 0.02) hPlant[S] = null;
+          if (W.getup > 0.02 && pt >= 1.25) hPlant[S] = null;
+          ik(b['UpperArm' + S], b['Forearm' + S], b['Hand' + S], hW, modelDir(v().set(s * 0.45, -0.75, 0.55)), ARM[S][0], ARM[S][1]);   // codos hacia abajo y atrás, no abiertos ni levantados
           for (const nm of ['UpperArm', 'Forearm']) limitBone(nm + S, b[nm + S], fallM ? 0.22 : 0.075);   // límite de velocidad angular: al despegar, aterrizar, cambiar de pose o caer el brazo no «salta» de golpe (antes hasta 80° en un fotograma)
           // el bastón se inclina con la mano: punta adelante al clavar, hacia atrás en posición de huevo, abajo al empujar
           setModelQ(b['Hand' + S], qa.setFromAxisAngle(X, 0.55 * plant - 0.2 * st.speedK - tuckS * 0.45 + W.start * 0.6 * pushC - pushUp * 0.5 - 0.45 * airS - 0.3 * rampS - 0.7 * sitS).multiply(restMQ['Hand' + S]));
@@ -15174,6 +15187,102 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     S.side.forEach((s, k) => { for (const q of ['a', 'b', 'c']) { const o = skPt[k][q].set(0, 0, 0); for (const i of s[q]) { S.me.boneTransform(i, skV); o.add(skV.applyMatrix4(S.me.matrixWorld)); } o.multiplyScalar(0.5); } });
     return skPt;
   }
+  // ---- 2026-12-21: esquís sueltos en las caídas medias y fuertes. Los esquís de cada pie (mallas Body_Ski*/Binding) se copian por lado en mallas aparte:
+  // una copia sigue el esqueleto (esquí puesto) y otra va con un hueso suelto en el mundo (esquí tirado). Solo se crean la primera vez que se necesitan y solo se dibujan
+  // mientras hay un esquí suelto (el resto del tiempo siguen las 5 mallas de siempre). Física propia: vuelo, rebote, deslizar poco rato y acostarse sobre la nieve; al levantarte vuelan a tus pies (0,55 s).
+  const LSK = { grp: null, key: '', P: [], on: [false, false], S: [null, null], any: false, bone: [null, null], fi: [0, 0], fb: [null, null], cb: [null, null], aL: [null, null], uL: [null, null], hl: [0.85, 0.85], busy: false };
+  const LSK_RE = /^Body_(SkiNavy|SkiBase|SkiEdge|SkiOrange|Binding)$/, lsQ = new THREE.Quaternion(), lsQ2 = new THREE.Quaternion(), lsV = new THREE.Vector3(), lsV2 = new THREE.Vector3(), lsV3 = new THREE.Vector3(), lsV4 = new THREE.Vector3(), lsM = new THREE.Matrix4();
+  LSK.sub = function (ref, s) {
+    const g = ref.geometry, P_ = g.attributes.position, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight, ix = g.index, fi = LSK.fi[s], own = new Uint8Array(P_.count);
+    for (let i = 0; i < P_.count; i++) own[i] = SI.getX(i) === fi ? 1 : 0;
+    const map = new Int32Array(P_.count).fill(-1), list = [], tri = [], T = ix ? ix.count : P_.count;
+    for (let t = 0; t < T; t += 3) { const a = ix ? ix.getX(t) : t, b = ix ? ix.getX(t + 1) : t + 1, c = ix ? ix.getX(t + 2) : t + 2;
+      if (own[a] && own[b] && own[c]) for (const v of [a, b, c]) { if (map[v] < 0) { map[v] = list.length; list.push(v); } tri.push(map[v]); } }
+    if (!tri.length) return null;
+    const mk = loose => { const G = new THREE.BufferGeometry();
+      for (const name in g.attributes) { if (name === 'skinIndex' || name === 'skinWeight') continue; const A = g.attributes[name], n = A.itemSize, arr = new Float32Array(list.length * n);
+        for (let i = 0; i < list.length; i++) { arr[i * n] = A.getX(list[i]); if (n > 1) arr[i * n + 1] = A.getY(list[i]); if (n > 2) arr[i * n + 2] = A.getZ(list[i]); if (n > 3) arr[i * n + 3] = A.getW(list[i]); }
+        G.setAttribute(name, new THREE.BufferAttribute(arr, n)); }
+      const si = new Uint16Array(list.length * 4), sw = new Float32Array(list.length * 4);
+      for (let i = 0; i < list.length; i++) { if (loose) { sw[i * 4] = 1; } else { si[i * 4] = SI.getX(list[i]); si[i * 4 + 1] = SI.getY(list[i]); si[i * 4 + 2] = SI.getZ(list[i]); si[i * 4 + 3] = SI.getW(list[i]); sw[i * 4] = SW.getX(list[i]); sw[i * 4 + 1] = SW.getY(list[i]); sw[i * 4 + 2] = SW.getZ(list[i]); sw[i * 4 + 3] = SW.getW(list[i]); } }
+      G.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); G.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); G.setIndex(tri); return G; };
+    return { A: mk(false), B: mk(true), list };
+  };
+  LSK.clear = function () {
+    if (LSK.grp) { LSK.grp.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.skeleton && o.userData.ls) o.skeleton.dispose(); }); if (LSK.grp.parent) LSK.grp.parent.remove(LSK.grp); }
+    for (const q of LSK.P) q.ref.visible = true;
+    LSK.grp = null; LSK.key = ''; LSK.P = []; LSK.on = [false, false]; LSK.S = [null, null]; LSK.any = false;
+  };
+  LSK.build = function () {
+    const m = MODE === 'real' && skierReal ? skierReal : null; if (!m || SPLIT.on) return false;
+    const refs = []; m.traverse(o => { if (o.isSkinnedMesh && !o.userData.outlineOf && LSK_RE.test(o.name) && (o.visible || LSK.P.some(q => q.ref === o))) refs.push(o); });
+    const key = refs.map(o => o.uuid).join() + '|' + SKI.len + SKI.design + SKI.type + (SKIN && SKIN.skiW);
+    if (LSK.key === key && LSK.grp) return true;
+    LSK.clear(); if (refs.length < 3) return false;
+    const bones = refs[0].skeleton.bones, fi = ['FootL', 'FootR'].map(n => bones.findIndex(b => b.name === n)); if (fi[0] < 0 || fi[1] < 0) return false;
+    LSK.fi = fi; LSK.fb = fi.map(i => bones[i]);
+    const grp = new THREE.Group(); grp.name = 'LooseSkis'; world.add(grp);
+    LSK.bone = [0, 1].map(() => { const b = new THREE.Bone(); b.matrixAutoUpdate = false; grp.add(b); return b; });
+    const P = [];
+    for (const ref of refs) {
+      const row = { ref, A: [], B: [] };
+      for (const s of [0, 1]) { const r = LSK.sub(ref, s); if (!r) { row.A.push(null); row.B.push(null); continue; }
+        const a = new THREE.SkinnedMesh(r.A, ref.material), b = new THREE.SkinnedMesh(r.B, ref.material);
+        a.bind(ref.skeleton, ref.bindMatrix);
+        const sk = new THREE.Skeleton([LSK.bone[s]], [ref.skeleton.boneInverses[fi[s]].clone()]); b.bind(sk, ref.bindMatrix); b.userData.ls = 1;
+        for (const o of [a, b]) { o.castShadow = ref.castShadow; o.receiveShadow = ref.receiveShadow; o.frustumCulled = false; o.visible = false; o.renderOrder = ref.renderOrder; o.name = 'LS_' + ref.name + '_' + s; grp.add(o); }
+        row.A.push(a); row.B.push(b);
+        if (/SkiBase$/.test(ref.name)) { const bi = ref.skeleton.boneInverses[fi[s]], pb = r.A.attributes.position, mn = new THREE.Vector3(1e9, 1e9, 1e9), mx = new THREE.Vector3(-1e9, -1e9, -1e9), c = new THREE.Vector3();   // forma del esquí en el espacio del hueso del pie
+          lsM.multiplyMatrices(bi, ref.bindMatrix); for (let i = 0; i < pb.count; i++) { lsV.fromBufferAttribute(pb, i).applyMatrix4(lsM); mn.min(lsV); mx.max(lsV); c.add(lsV); }
+          c.multiplyScalar(1 / pb.count); const ex = [mx.x - mn.x, mx.y - mn.y, mx.z - mn.z], ax = ex.indexOf(Math.max(...ex)), th = ex.indexOf(Math.min(...ex));
+          LSK.cb[s] = c.clone(); LSK.aL[s] = new THREE.Vector3().setComponent(ax, 1); LSK.uL[s] = new THREE.Vector3().setComponent(th, 1); LSK.hl[s] = ex[ax] / 2; row.base = c.getComponent(th); } }
+      P.push(row);
+    }
+    // la cara de arriba del esquí es hacia donde está la fijación
+    for (const row of P) if (/Binding$/.test(row.ref.name)) for (const s of [0, 1]) { const b = row.B[s]; if (!b || !LSK.uL[s]) continue; const pb = b.geometry.attributes.position, bi = row.ref.skeleton.boneInverses[fi[s]]; lsM.multiplyMatrices(bi, row.ref.bindMatrix);
+      let sum = 0; const th = LSK.uL[s].x ? 'x' : LSK.uL[s].y ? 'y' : 'z'; for (let i = 0; i < pb.count; i++) sum += lsV.fromBufferAttribute(pb, i).applyMatrix4(lsM)[th]; sum /= pb.count; const base = P.find(q => /SkiBase$/.test(q.ref.name)); if (base && sum < base.base) LSK.uL[s].multiplyScalar(-1); }
+    LSK.grp = grp; LSK.key = key; LSK.P = P; return LSK.cb[0] && LSK.cb[1];
+  };
+  LSK.vis = function () {
+    LSK.any = LSK.on[0] || LSK.on[1];
+    for (const row of LSK.P) { row.ref.visible = !LSK.any; for (const s of [0, 1]) { if (row.A[s]) row.A[s].visible = LSK.any && !LSK.on[s]; if (row.B[s]) row.B[s].visible = LSK.any && LSK.on[s]; } }
+  };
+  LSK.detach = function (s, p, hard) {   // s: 0 = hueso FootL, 1 = FootR
+    if (!LSK.build()) return false; if (LSK.on[s]) return true;
+    skier.updateMatrixWorld(true); const fb = LSK.fb[s], st = { O: new THREE.Vector3(), Q: new THREE.Quaternion(), sc: new THREE.Vector3(), vel: new THREE.Vector3(), w: new THREE.Vector3(), g: false, t: 0, rt: -1, O0: new THREE.Vector3(), Q0: new THREE.Quaternion(), slide: 0 };
+    fb.matrixWorld.decompose(st.O, st.Q, st.sc); const hh = Math.sin(p.h), hz = -Math.cos(p.h), k = 0.7 + 0.3 * Math.random();
+    st.vel.set(hh * p.v * 0.55 + (Math.random() - 0.5) * 2 + hz * (s ? 1 : -1) * 1.8, Math.max(0, p.vy || 0) + 1.8 + (hard ? 2.2 : 0.6) * k, hz * p.v * 0.55 + (Math.random() - 0.5) * 2 - hh * (s ? 1 : -1) * 1.8);
+    st.w.set((Math.random() - 0.5) * 12, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 12);
+    LSK.S[s] = st; LSK.on[s] = true; LSK.vis(); LSK.upd(s); return true;
+  };
+  LSK.upd = function (s) { const st = LSK.S[s]; if (!st) return; LSK.bone[s].matrix.compose(st.O, st.Q, st.sc); LSK.bone[s].matrixWorldNeedsUpdate = true; };
+  LSK.ret = function () { for (const s of [0, 1]) { const st = LSK.S[s]; if (LSK.on[s] && st && st.rt < 0) { st.rt = 0; st.O0.copy(st.O); st.Q0.copy(st.Q); } } };
+  LSK.end = function () { if (!LSK.any && !LSK.on[0] && !LSK.on[1]) return; LSK.on = [false, false]; LSK.S = [null, null]; LSK.vis(); };
+  LSK.tick = function (dt) {
+    if (!LSK.any) return; skier.updateMatrixWorld(true);
+    for (const s of [0, 1]) { const st = LSK.S[s]; if (!st || !LSK.on[s]) continue;
+      if (st.rt >= 0) {   // vuelve a los pies: vuela con un arco corto y se acuesta con la bota
+        st.rt += dt; const e0 = Math.min(1, st.rt / 0.55), e = e0 * e0 * (3 - 2 * e0); LSK.fb[s].matrixWorld.decompose(lsV, lsQ, lsV2);
+        st.O.lerpVectors(st.O0, lsV, e); st.O.y += Math.sin(Math.PI * e) * 0.5; st.Q.copy(st.Q0).slerp(lsQ, e); st.sc.copy(lsV2); LSK.upd(s);
+        if (st.rt >= 0.55) { LSK.on[s] = false; LSK.S[s] = null; LSK.vis(); if (SND.ctx) { try { SND.ui('hit'); } catch (_) {} } }
+        continue; }
+      st.t += dt;
+      const sc = st.sc.y, cb = lsV.copy(LSK.cb[s]).multiplyScalar(sc).applyQuaternion(st.Q), Lh = LSK.hl[s] * sc;
+      if (!st.g) { st.vel.y -= 9.8 * dt; st.O.addScaledVector(st.vel, dt); const wl = st.w.length(); if (wl > 1e-4) { lsQ.setFromAxisAngle(lsV2.copy(st.w).divideScalar(wl), wl * dt); st.Q.premultiply(lsQ); } }
+      else { const sp = Math.hypot(st.vel.x, st.vel.z); if (sp > 0.05) { const f = (6.5 + (st.t > 1.3 ? 12 : 0)) * dt, n = Math.max(0, sp - f) / sp; st.vel.x *= n; st.vel.z *= n; } else { st.vel.x = st.vel.z = 0; }
+        st.O.x += st.vel.x * dt; st.O.z += st.vel.z * dt; }
+      // contacto: punta, centro y cola contra la nieve
+      const ax = lsV3.copy(LSK.aL[s]).applyQuaternion(st.Q), c0 = lsV.copy(LSK.cb[s]).multiplyScalar(sc).applyQuaternion(st.Q).add(st.O); let pen = -1e9, hit = false;
+      for (const k of [-1, 0, 1]) { const q = lsV4.copy(c0).addScaledVector(ax, k * Lh), gy = dS(q.x, q.z) + 0.02; pen = Math.max(pen, gy - q.y); }
+      if (pen > 0) { st.O.y += pen; hit = true; if (!st.g) { if (st.vel.y < -1.5) { st.vel.y *= -0.22; st.vel.x *= 0.75; st.vel.z *= 0.75; st.w.multiplyScalar(0.45); st.bn = (st.bn || 0) + 1; if (SND.ctx && st.bn < 3) { try { SND.land(0.35); } catch (_) {} } emitSpray(c0.x, c0.z, st.vel.x * 0.2, st.vel.z * 0.2, 10, 0.7); } else { st.g = true; st.vel.y = 0; st.w.set(0, 0, 0); st.t = 0.6; } } }
+      else if (st.g && pen < -0.05) st.g = false;   // sobre un borde: vuelve a caer
+      if (st.g) {   // se acuesta paralelo a la nieve (cara de abajo o de arriba, la que le toque)
+        const gx0 = dS(c0.x + 0.4, c0.z) - dS(c0.x - 0.4, c0.z), gz0 = dS(c0.x, c0.z + 0.4) - dS(c0.x, c0.z - 0.4), nn = lsV2.set(-gx0 / 0.8, 1, -gz0 / 0.8).normalize(), uW = lsV4.copy(LSK.uL[s]).applyQuaternion(st.Q), upT = uW.dot(nn) >= 0 ? nn : nn.clone().negate();
+        lsQ.setFromUnitVectors(uW.clone().normalize(), upT); const a1 = ax.clone().applyQuaternion(lsQ), aT = ax.clone().addScaledVector(upT, -ax.dot(upT)).normalize(); lsQ2.setFromUnitVectors(a1.normalize(), aT);
+        const qT = lsQ2.multiply(lsQ).multiply(st.Q.clone()); st.Q.slerp(qT, 1 - Math.exp(-dt * 9));
+        const ax2 = lsV3.copy(LSK.aL[s]).applyQuaternion(st.Q), c1 = lsV.copy(LSK.cb[s]).multiplyScalar(sc).applyQuaternion(st.Q).add(st.O); let pen2 = -1e9; for (const k of [-1, 0, 1]) { const q = lsV4.copy(c1).addScaledVector(ax2, k * Lh); pen2 = Math.max(pen2, dS(q.x, q.z) + 0.02 - q.y); } st.O.y += pen2; }
+      LSK.upd(s); }
+  };
   // topF: altura de la nieve sin pisar; soft: nieve honda; fall: además marca el cuerpo
   const bodyLast = {};
   const IKS = { on: /[?&]ikski=1/.test(location.search), w: 0.35, L: 0, R: 0, eL: 0, eR: 0 };   // IK por esquí: ver domainStep
@@ -15208,7 +15317,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       for (const k in CL_CH) ik += clLimb(bn, CL_CH[k], k) > 0 ? 1 : 0;
       skier.updateMatrixWorld(true);
       // 2026-12-19: caído, los esquís (punta y cola) tampoco atraviesan la nieve: antes solo se medían los pies y, al rodar, las puntas se hundían
-      if (DOM.p.fallT > 0 && !DOM.p.air) { const pt = skiPts(); if (pt) { let worst = 0; for (const q of pt) for (const k of ['a', 'b', 'c']) { const v = q[k]; worst = Math.max(worst, clNeed('Foot', v, 0.035) - v.y); } if (worst > 0.002) { skier.position.y += worst; skier.updateMatrixWorld(true); } } }
+      if (DOM.p.fallT > 0 && !DOM.p.air && !LSK.any) { const pt = skiPts(); if (pt) { let worst = 0; for (const q of pt) for (const k of ['a', 'b', 'c']) { const v = q[k]; worst = Math.max(worst, clNeed('Foot', v, 0.035) - v.y); } if (worst > 0.002) { skier.position.y += worst; skier.updateMatrixWorld(true); } } }
     }
     const all1 = clGroup(bn, Object.keys(CL_R), CL_SEG.concat(Object.values(CL_CH).flatMap(c => [[c[0], c[1]], [c[1], c[2]]])));
     return { lift: Math.max(0, -all1.min), min: all0.min, who: all0.who, after: all1.min, whoAfter: all1.who, ik };
@@ -15810,7 +15919,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     WEDGE_B: 1.0, WEDGE_BV: 0.10,   // cuña: freno = WEDGE_B + WEDGE_BV * v (en pendiente empinada acelera más de lo que frena)
     WEDGE_TURN: 0.25,        // frenado extra de la cuña al girar: * |giro| * v (no necesita cuerpo)
     EDGE_V0: 14, EDGE_V1: 22, EDGE_R0: 0.3, EDGE_T: 0.35,   // borde enganchado: desde 54 km/h, a 86 km/h a tope; r > EDGE_R0 sostenido tira (~1 s)
-    FALL_DEC: 2.6, ROLL_V: 2.2, ROLL_MAX: 5, ROLL_W: 6, ROLL_ALIGN: 2.2,   // 2026-12-14 caídas con física: frenado del cuerpo en la nieve (m/s²), vel. bajo la cual dejas de rodar, máx. segundos rodando, giro hacia la línea de caída (rad/s)
+    FALL_DEC: 7.5, ROLL_V: 3.2, ROLL_MAX: 1.6, ROLL_W: 4, ROLL_ALIGN: 1.2, ROLL_TURN: Math.PI, ALIGN_MAX: 0.9, FS_V1: 9, FS_V2: 17, FS_I1: 7, FS_I2: 12, FS_H1: 2.5, FS_H2: 5.5,   // 2026-12-14 caídas con física: frenado del cuerpo en la nieve (m/s²), vel. bajo la cual dejas de rodar, máx. segundos rodando, giro hacia la línea de caída (rad/s)
     ROCK_FALL_V: 8,          // m/s: bajo esto (29 km/h) chocar con una roca no te tira
     WEDGE_ANG: 0.18,         // ángulo visual/geométrico de cada esquí en la cuña de Normal (rad)
     OFF_TURN: 0.45,          // fuera de pista: el giro vale este factor (los caminos "connection" NO son fuera de pista)
@@ -16564,7 +16673,7 @@ body.photoOn #photoUI{display:block}
         { const ik = Math.min(1, nImp / 14); DOM.trauma = Math.max(DOM.trauma || 0, 0.12 + 0.55 * ik + (hard || bad ? 0.3 : 0)); DOM.hitStop = hard || bad ? 0.1 : nImp > 7 ? 0.04 : 0; p.squash = Math.max(p.squash || 0, 0.3 + 0.7 * ik);
           if (!(hard || bad) && p.jumpBuf > 0) { p.jumpReq = 0.2; p.jc = 0; p.jumpBuf = 0; } }
         if (hard || bad) {
-          p.fallT = 2.8; p.fallWhy = 'land'; p.v *= 0.25; p.combo = 0; p.comboT = 0; p.sw = 0; p.flipR = 0; p.rollR = 0;
+          p.fallT = 2.8; p.fallWhy = 'land'; p.v *= 0.25; p.combo = 0; p.comboT = 0; p.sw = 0; p.flipR = 0; p.rollR = 0; p.fallImp = nImp; p.fallHgt = hgtJ; p.vPre = Math.max(p.vPre || 0, Math.hypot(Vx, Vz));
           if (dist > 3 || tricky) trickRes(hard ? 'ATERRIZAJE DURO' : 'MAL ATERRIZAJE', tricky ? 'pierdes el combo' : '', 'bad');
           if (SND.ctx) SND.buzz();
         } else {
@@ -16622,7 +16731,10 @@ body.photoOn #photoUI{display:block}
           : why === 'land' ? (v0 > 16 ? 'tumble' : v0 > 8 ? 'forward' : 'back') : why === 'rock' ? (v0 > 16 ? 'tumble' : 'forward')
           : v0 > 22 ? 'cartwheel' : p.wedge > 0.5 && v0 > 6 ? 'split' : v0 > 8 ? 'side' : 'back';
         { const R = DOM.sring || []; let q = null; for (let i = R.length - 1; i >= 0 && !q; i--) if (R[i].t < DOM.rc - 2 && R[i].on) q = R[i]; for (let i = R.length - 1; i >= 0 && !q; i--) if (R[i].t < DOM.rc - 2) q = R[i]; if (!q && R.length) q = R[0]; DOM.safePt = q ? { x: q.x, z: q.z, h: q.h, at: DOM.rc } : null; if (q) domHint('Caíste · T: volver al último punto seguro', 5); }
-        p.fs = { sty, sd: sdn, lose: { spinback: 0.45, tumble: 0.2, cartwheel: 0.25, split: 0.3, forward: 0.2 }[sty] || 0.3 };
+        const imp_ = p.fallImp || 0, hg_ = p.fallHgt || 0; p.fallImp = 0; p.fallHgt = 0;
+        const sev = v0 >= PH.FS_V2 || imp_ >= PH.FS_I2 || hg_ >= PH.FS_H2 ? 2 : v0 >= PH.FS_V1 || imp_ >= PH.FS_I1 || hg_ >= PH.FS_H1 ? 1 : 0;   /* 2026-12-21: leve (esquís puestos, acostados) / media (un esquí se suelta) / fuerte (los dos) según la rapidez que traías, el golpe al aterrizar y la altura del salto */
+        p.fs = { sty, sd: sdn, sev, dh: 0, lose: { spinback: 0.45, tumble: 0.2, cartwheel: 0.25, split: 0.3, forward: 0.2 }[sty] || 0.3 };
+        p.v *= [0.8, 0.62, 0.5][sev];   /* el golpe inicial frena de una */
         if (sty === 'tumble' || sty === 'cartwheel') p.v = Math.max(p.v, Math.min(v0 * 0.5, 9));   // la voltereta sigue deslizando un trecho
       }
       p.fallT -= dt; p.v = Math.max(0, p.v - PH.FALL_DEC * (0.4 + 0.6 * smr(0, 4, p.v)) * dt);   // el cuerpo roza la nieve: la gravedad (arriba) sigue tirando cuesta abajo
@@ -16630,14 +16742,15 @@ body.photoOn #photoUI{display:block}
         p.fallT = 1.6; p.fs.rollT = (p.fs.rollT || 0) + dt; p.v = Math.max(0, p.v - 6 * smr(1.5, 5, p.fs.rollT) * dt);   // al final el cuerpo se va frenando en la nieve aunque la ladera siga
         if (!p.fs.rolling) { p.fs.rolling = 1; p.fs.axis = Math.max(p.vPre || 0, p.v) > 13 ? 'x' : 'z'; }
         const gl2 = Math.hypot(gx, gz);   // el cuerpo se va alineando con la línea de máxima pendiente
-        if (gl2 > 0.03) { let dh = Math.atan2(-gx, gz) - p.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); p.h += dh * Math.min(1, PH.ROLL_ALIGN * Math.min(1, gl2 * 4) * dt); }
-        p.fs.ra = Math.min((p.fs.sty === 'tumble' || p.fs.sty === 'cartwheel') ? 0 : Math.PI * 2, (p.fs.ra || 0) + Math.min(PH.ROLL_W, p.v / 1.1) * dt);   // 2026-12-20: como mucho UNA vuelta rodando (las volteretas ya dieron la suya): después sigues tendido deslizando y frenando poco a poco   // 2026-12-19: antes hasta 14 rad/s (2 vueltas por segundo): ahora una vuelta por segundo como mucho
+        if (gl2 > 0.03) { let dh = Math.atan2(-gx, gz) - p.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); const st_ = dh * Math.min(1, PH.ROLL_ALIGN * Math.min(1, gl2 * 4) * dt), room = Math.max(0, PH.ALIGN_MAX - p.fs.dh); const stc = Math.max(-room, Math.min(room, st_)); p.h += stc; p.fs.dh += Math.abs(stc); }   // 2026-12-21: como mucho ~50° de giro en total (antes quedabas girando)
+        p.fs.ra = Math.min((p.fs.sty === 'tumble' || p.fs.sty === 'cartwheel') ? 0 : PH.ROLL_TURN, (p.fs.ra || 0) + Math.min(PH.ROLL_W, p.v / 1.1) * dt);   // 2026-12-20: como mucho UNA vuelta rodando (las volteretas ya dieron la suya): después sigues tendido deslizando y frenando poco a poco   // 2026-12-19: antes hasta 14 rad/s (2 vueltas por segundo): ahora una vuelta por segundo como mucho
         p.fs.sw = Math.sin(p.fs.ra * 0.5) * 0.35;
       } else if (p.fs.rolling) { p.fs.rolling = 0; p.fs.settle = 1; }
       if (!p.fs.rolling && p.fs.ra) { const w = Math.atan2(Math.sin(p.fs.ra), Math.cos(p.fs.ra)); p.fs.ra = w * Math.exp(-dt * 6); if (Math.abs(p.fs.ra) < 0.01) p.fs.ra = 0; }
       const ft = 2.8 - p.fallT, lose = p.fs.lose, upAt = 1.2, sty = p.fs.sty, sd = p.fs.sd;
+      if (LSK.any) { if (ft > upAt + 0.12) LSK.ret(); LSK.tick(dt); }   // esquís sueltos: ruedan, se acuestan y al levantarte vuelan a tus pies
       fallSty = sty; fallSide = sd; fallRotOn = true;
-      if (!p.fs.hit && ft >= lose) { p.fs.hit = 1; const v_ = p.v; p.v *= v_ > 14 ? 0.35 : v_ > 8 ? 0.55 : 0.8;   /* choque fuerte: a mucha velocidad pierdes casi la mitad de golpe */ const nn_ = Math.min(140, Math.round(v_ * 6)); if (nn_ > 8) emitSpray(p.x, p.z, Math.sin(p.h) * v_ * 0.25, -Math.cos(p.h) * v_ * 0.25, nn_, 1.3); }   // 2026-12-19: el cuerpo golpea la nieve: nube de nieve y pierdes velocidad en el impacto
+      if (!p.fs.hit && ft >= lose) { p.fs.hit = 1; if (p.fs.sev >= 1) { const s0 = p.fs.sd > 0 ? 0 : 1; try { LSK.detach(s0, p, p.fs.sev > 1); if (p.fs.sev > 1) LSK.detach(1 - s0, p, true); } catch (e) { console.error(e); } } const v_ = p.v; p.v *= v_ > 14 ? 0.3 : v_ > 8 ? 0.45 : 0.7;   /* choque fuerte: a mucha velocidad pierdes casi la mitad de golpe */ const nn_ = Math.min(140, Math.round(v_ * 6)); if (nn_ > 8) emitSpray(p.x, p.z, Math.sin(p.h) * v_ * 0.25, -Math.cos(p.h) * v_ * 0.25, nn_, 1.3); }   // 2026-12-19: el cuerpo golpea la nieve: nube de nieve y pierdes velocidad en el impacto
       let roll = 0;
       if (ft < lose) { downK = (ft / lose) * 0.35; fallPhase = 'lose'; fallPt = ft; }
       else if (ft < upAt) { downK = 0.35 + 0.65 * sm01((ft - lose) / 0.3); fallPhase = 'down'; fallPt = ft - lose; }
@@ -16655,7 +16768,8 @@ body.photoOn #photoUI{display:block}
       flipG.position.y = 0.85 - (sty === 'back' || sty === 'spinback' ? 0.6 : 0.5) * downK + (p.fs.rolling ? 0.12 * Math.abs(Math.sin(p.fs.ra)) : 0);
       if (p.fs.rolling) { fallPhase = 'down'; fallPt = 1 + (p.fs.rollT || 0); }
       if ((fallPhase === 'down') && p.v > 2.5) { p.fsAcc = (p.fsAcc || 0) + dt * Math.min(40, p.v * 3); const nn = Math.floor(p.fsAcc); if (nn > 0) { p.fsAcc -= nn; emitSpray(p.x, p.z, Math.sin(p.h) * p.v * 0.3 + (Math.random() - 0.5) * 2, -Math.cos(p.h) * p.v * 0.3 + (Math.random() - 0.5) * 2, nn, 0.9); } }   // se desliza levantando nieve
-    } else if (p.fs) { p.fs = null; p.fellBy = null; p.fallWhy = null; flipG.rotation.order = 'XYZ'; }
+    } else if (p.fs) { p.fs = null; p.fellBy = null; p.fallWhy = null; flipG.rotation.order = 'XYZ'; LSK.end(); }
+    else if (LSK.any) LSK.end();
     if (p.chg) squat = Math.max(squat, sm01(Math.min(1, (p.charge || 0) / 0.5)) * 0.85);   // agachado cargando el salto
     // altura visible: los esquís apoyados en la nieve (no la atraviesan) menos lo que se hunden en el polvo
     // los esquís van SIEMPRE sobre la nieve: en pista la cinta pisada queda ~0,12 m sobre el terreno, así que el esquiador sube lo mismo; fuera de pista, 3 cm
@@ -16673,7 +16787,7 @@ body.photoOn #photoUI{display:block}
     if (!fallRotOn) { flipG.rotation.set(-0.3 * downK - (p.air ? (p.flip || 0) : (p.flipR || 0)), 0, 1.45 * downK - (p.air ? (p.roll || 0) : (p.rollR || 0))); flipG.position.y = 0.85 - 0.5 * downK; }
     const speedK = Math.min(1, p.v / VREF), chat = sf.kind === 'crust' ? Math.min(1, p.v / 14) : 0;
     if (p.grind) squat = Math.max(squat, 0.5);   // sobre el riel: agachado
-    domAnim(dt, { ikL: IKS.L, ikR: IKS.R, turn, speedK, v: p.v, brake: p.skid > 0.3 || p.wedge > 0.3, fall: downK, hrel: p.skid * 0.9, squat, fallPhase, phase: p.fallT > 0 ? (fallPhase === 'getup' ? 'getup' : 'fall') : 'ski',
+    domAnim(dt, { hdg: p.h, up: [-gx, 1, -gz], gy: dS, ikL: IKS.L, ikR: IKS.R, turn, speedK, v: p.v, brake: p.skid > 0.3 || p.wedge > 0.3, fall: downK, hrel: p.skid * 0.9, squat, fallPhase, phase: p.fallT > 0 ? (fallPhase === 'getup' ? 'getup' : 'fall') : 'ski',
       pt: p.fallT > 0 ? fallPt : 2.8 - p.fallT, fallStyle: fallSty === 'split' ? 'split' : p.fallT > 0 ? 'side' : '', bal: p.bal, skiL: DIFF === 'real' ? p.aL : PH.WEDGE_ANG * p.wedge, skiR: DIFF === 'real' ? p.aR : -PH.WEDGE_ANG * p.wedge, lean: p.lean, om, body: DIFF === 'real' ? p.body : 0, dL: DIFF === 'real' ? p.dL : 0, dR: DIFF === 'real' ? p.dR : 0, wedgeK: p.wedge, vy: p.vy, real: DIFF === 'real', tuck: p.air ? 0.4 * p.tuck : p.tuck, slope: along, ramp: p.ramp || 0, pop: p.popT > 0 ? p.popT / 0.3 : 0, landHit: p.landHit || 0, tLand: p.air && !p.grind ? p.tLand : 9, airT: p.air && !p.grind ? p.airT : 0,
       spinV: p.air ? (p.spinV || 0) / 8.4 : 0, flipV: p.air ? (p.flipV || 0) / 7.4 : 0, airErr: p.air ? Math.min(Math.abs(p.spin - Math.round(p.spin / Math.PI) * Math.PI), 2) : 0, skate: p.poling ? 1 + 0.5 * p.effort : 0, effort: p.effort, deep: pw, bump: chat * Math.sin(time * 38) * 0.35, air: p.air && !p.grind ? 1 : 0, grab: p.air ? (p.grab || 0) : 0, grabK: p.grabK || '', pose: p.air ? (p.pose || 0) : 0, poseK: p.poseK || '' });
     p.landHit = 0; domLine(p); SLM.tick(p); FRE.tick(p); ESC.tick(p, Math.min(0.1, (performance.now() - (ESC.l || performance.now())) / 1000)); ESC.l = performance.now(); SIG.tick(p); trickLive(p);
@@ -16898,7 +17012,7 @@ body.photoOn #photoUI{display:block}
     mb.onclick = () => more(!mm.classList.contains('more')); window.__menuMore = more; }
   // defineProperties (no Object.assign): así los getters siguen vivos y devuelven el valor actual
   Object.defineProperties(window.__ski, Object.getOwnPropertyDescriptors({ setDiff, SK, FALL, RUN, GATES, hit, obstacles, cam, gY, cx, lineX, hw, slopeAt, bank,
-    camBlocked, TREE_DIM, COLL, CAMC, DOM, dailyPick, dailyDone, dailyHtml, dailyGo, dayStr, runKey, bigToggle, bigDraw, navSetDest, navPlan, navArrows, drawMini, navDestXZ, NAV, PIST, domClear, skiPts, clNeed, dS, dH, dV, get clOn() { return clOn; }, set clOn(v) { clOn = v; }, skier, flipG, startDomain, domainStep, domBoard, dH, rideStep, startRide, get ride() { return RIDE; }, bg: { mountains, mountainsReal, clouds, cloudsReal, sky, get skyReal() { return skyReal; } },
+    camBlocked, TREE_DIM, COLL, CAMC, DOM, dailyPick, dailyDone, dailyHtml, dailyGo, dayStr, runKey, bigToggle, bigDraw, navSetDest, navPlan, navArrows, drawMini, navDestXZ, NAV, PIST, domClear, skiPts, clNeed, dS, LSK, dH, dV, get clOn() { return clOn; }, set clOn(v) { clOn = v; }, skier, flipG, startDomain, domainStep, domBoard, dH, rideStep, startRide, get ride() { return RIDE; }, bg: { mountains, mountainsReal, clouds, cloudsReal, sky, get skyReal() { return skyReal; } },
     get quality() { return quality; }, get gfx() { return { composer, bloom, grade, syncOut, composerU, ultraPass }; }, get qMode() { return qMode; }, AQ, setQuality: setQualityMode, domRespawn, SND, sndSync, get errN() { return errN; }, get slowN() { return slowN; },
     get diff() { return DIFF; }, get balance() { return balance; }, set balance(b) { balance = b; }, get dangerT() { return dangerT; },
     get touched() { return touched; }, set touched(b) { touched = b; }, get t() { return t; },
