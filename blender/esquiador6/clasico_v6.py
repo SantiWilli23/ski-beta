@@ -133,6 +133,7 @@ def _lap(me, wfun, iters, f=0.6, borde=True):
             if n == 1: w[k[0]] = 0; w[k[1]] = 0
         for _ in range(3):   # y un par de anillos más, con rampa
             pass
+    deg = np.bincount(np.concatenate([a, b]), minlength=m); w = w * (deg > 0)   # un vértice suelto (sin aristas) no se promedia: se iba al origen y arrastraba piezas pegadas
     for _ in range(iters):
         s_ = np.zeros((m, 3)); c = np.zeros(m)
         np.add.at(s_, a, pos[b]); np.add.at(c, a, 1); np.add.at(s_, b, pos[a]); np.add.at(c, b, 1)
