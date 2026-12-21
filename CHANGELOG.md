@@ -1,5 +1,10 @@
 # Cambios
 
+## 2026-12-21 · Retos de Zorro rediseñados
+- Reto 1 (paso 10 de la historia, Línea Candonga): ya no es superar un récord guardado. La escena `rv` muestra el intento de Zorro en vivo (salto en arco con mortal) y después haces UNA bajada completa de la Línea. ≥1.500 pts = ganas (`ri.rv = 1`, escena `rvW`); terminar la Línea con menos = pierdes (`ri.rv = -1`, escena `rvL`, Zorro llega al epílogo con un brillo de ventaja). Salirte de la línea no cuenta. Ambas ramas siguen con `c3` y dejan la historia válida. `DEC.rv` (won/lost) entra al diario y al cálculo del final.
+- Reto final (tras el epílogo, antes de tu camino de final): escena `zf0` con el salto enorme de Zorro y la promesa del traje. Salto limpio de 40 m en el aire (baja 3 m cada 3 intentos fallidos de ≥15 m, mínimo 31). Al lograrlo: escena `zfw` y traje Zorro (logro a19 ahora depende de este reto, `ri.zfd`).
+- Escenas pueden usar `arc: [desde, hasta, altura, vueltas]` en un actor para saltar en arco; un paso de STORY puede tener `cut` como función/lista.
+
 ## 2026-12-21 · Simulación de jugadores nuevos (bots)
 - Tutorial paso 1: ya no se queda esperando si apretabas W antes de que apareciera el cartel (cuenta lo que ya tienes apretado y las repeticiones del teclado).
 - Tutorial paso 3: ahora dice que sueltes W, A y D antes de saltar (apretar W/A/D en el aire da vueltas y caes). Física sin tocar.
