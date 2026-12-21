@@ -234,7 +234,14 @@ def cilindrar_brazos(M):
         setco(M[nm].data, Q + Dtot[iq] * ok[:, None])
     print('BRAZOS cilindrados', int((np.abs(Dtot).sum(1) > 0).sum()))
 
-SH_DROP = float(os.environ.get('SH_DROP', 0.02)); SH_X = float(os.environ.get('SH_X', -0.10)); TAPER = float(os.environ.get('TAPER', 0.08))
+def quitar_costuras_brazo(M):
+    """en el brazo la capa de costuras (JacketSeam) levantaba un borde y se veía como otra pieza: se borra del brazo hacia abajo; queda solo la manga lisa de la camisa"""
+    me = M['JacketSeam'].data; bm = bmesh.new(); bm.from_mesh(me)
+    lim = float(os.environ.get('COS_Z', 1.12)); xl = float(os.environ.get('COS_X', 0.16))
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if abs(f.calc_center_median().x) > xl and f.calc_center_median().z < lim], context='FACES')
+    bm.to_mesh(me); bm.free(); me.update()
+
+SH_DROP = float(os.environ.get('SH_DROP', 0.03)); SH_X = float(os.environ.get('SH_X', 0.0)); TAPER = float(os.environ.get('TAPER', 0.08))
 def aplanar_hombros(M):
     """hombros casi planos: se baja la cresta del hombro (más abajo cuanto más lejos del cuello)"""
     sm = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
@@ -677,7 +684,7 @@ def pesos_como_camisa(M):
 def construir():
     M = cargar()
     mover_antiparras(M); quitar_aro(M); recortar_cintura(M); suavizar_asiento(M); espalda_lisa(M)
-    suavizar_mangas(M); cilindrar_brazos(M); aplanar_hombros(M); quitar_cuello_viejo(M); quitar_lazos_cuello(M)
+    suavizar_mangas(M); cilindrar_brazos(M); quitar_costuras_brazo(M); aplanar_hombros(M); quitar_cuello_viejo(M); quitar_lazos_cuello(M)
     h = tapa_hombros(M)
     igualar_grises(M, h)
     fr = banda(M, 1.03, 1.047, 0.04, 0.2, 'franja')
