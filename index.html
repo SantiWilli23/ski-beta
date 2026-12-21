@@ -11909,7 +11909,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         const f = forks.find(q => q.B === B && Math.abs(q.j - j) < 12); const it = { A, lat }; if (f) f.items.push(it); else forks.push({ B, j, items: [it] }); }
       for (const F of forks.slice(0, 70)) { const B = F.B, jj = Math.max(1, F.j - 14), side = F.items[0].lat >= 0 ? 1 : -1, off = B.hws[jj] + 3.2, x = B.xs[jj] - B.tz[jj] * side * off, z = B.zs[jj] + B.tx[jj] * side * off;
         const lines = [...F.items.map(q => ({ t: (q.lat > 4 ? '→ ' : q.lat < -4 ? '← ' : '↑ ') + q.A.n, d: q.A.d })), { t: '↑ ' + B.n, d: B.d }].sort((a, b) => (a.t[0] === '←' ? 0 : a.t[0] === '↑' ? 1 : 2) - (b.t[0] === '←' ? 0 : b.t[0] === '↑' ? 1 : 2));
-        const sp = sprite(lines, x, dH(x, z) + 3.6, z, 7.5); sp.visible = false; DOM.forkSigns.push(sp); } }
+        const sp = sprite(lines, x, dH(x, z) + 3.6, z, 7.5); sp.visible = false; DOM.forkSigns.push(sp); (DOM.forkPts = DOM.forkPts || []).push({ x, z, lines }); } }
     // postes: los carteles ya no flotan; cada uno lleva un mástil fino (todos en una sola malla, una llamada de dibujo)
     if (FLAT && DOM.signPoles) { const out = new Set(); for (const sp of DOM.signPoles) { const hh = sp.position.y - dH(sp.position.x, sp.position.z) - sp.scale.y * 0.5 + 0.1; if (hh >= 0.3 && hh <= 7) out.add(sp); }   // carteles con mástil (nombre de pista, bifurcaciones, fin de pista): fuera; quedan los rótulos altos de estaciones
       DOM.signs = DOM.signs.filter(q => !out.has(q)); DOM.sprites = DOM.sprites.filter(q => !out.has(q)); DOM.forkSigns = []; DOM.signPoles = null; }
@@ -15038,6 +15038,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   // (señalización) flechas amarillas sobre la nieve, ~150 m de la ruta por delante y 5 m a su derecha (la cámara mira justo a la línea: en el centro las tapaba el esquiador): una sola malla instanciada, sin luz ni sombra
   const NARR = { im: null, im2: null, n: 40, at: null, route: null };
   function navArrows(force) {
+    if (FLAT) { if (NARR.im) NARR.im.count = NARR.im2.count = 0; return; }   // modo plano: la ruta va en el HUD (flecha grande + tarjeta), no en flechas sobre la nieve
     const p = DOM.p; if (!p || !DOM.group) return;
     if (!NARR.im) {
       // flecha tipo chevron «>» pintada en la nieve: relleno amarillo con contorno azul oscuro (el amarillo solo se pierde sobre nieve blanca); acostada sobre el terreno y siguiendo su pendiente
@@ -15133,6 +15134,22 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     } else { let ob = null; try { ob = LGR.objective(); } catch (e) {}
       h += '<small>' + (ob ? '★ Objetivo: ' + ob.lab : domNextTxt(p)) + '</small><small>Pulsa M: elige un destino en el mapa</small>'; }
     if (h !== NAV.html) { NAV.html = h; $('navTxt').innerHTML = h; }
+    if (FLAT) flatHud(p, run, now);
+  }
+  // (señalización plana) en vez de carteles 3D: nombre de la pista al entrar, bifurcaciones y flecha de ruta como elementos 2D chicos
+  const FH = { run: null, tShow: 0, fk: -1, fkT: 0, el: null, ar: null };
+  function flatHud(p, run, now) {
+    if (!FH.el) { const st = document.createElement('style'); st.textContent = '#flatName{position:fixed;left:50%;top:13%;transform:translateX(-50%);z-index:6;pointer-events:none;background:rgba(14,22,38,.62);color:#fff;font:700 15px/1.2 "Barlow Condensed","Segoe UI",Arial,sans-serif;letter-spacing:.04em;padding:5px 12px;border-radius:14px;opacity:0;transition:opacity .35s;white-space:nowrap}#flatName.on{opacity:1}#flatName i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;vertical-align:-1px}#flatName small{font-weight:500;opacity:.8;margin-left:8px}#flatArr{position:fixed;left:50%;top:5%;transform:translateX(-50%);z-index:6;pointer-events:none;color:#ffd21a;font:800 13px/1 "Barlow Condensed",Arial,sans-serif;text-align:center;text-shadow:0 0 3px #10243f,0 0 3px #10243f;display:none}#flatArr b{display:block;font-size:30px;line-height:1;transition:transform .15s}body.psOn #flatName,body.psOn #flatArr{display:none}';
+      document.head.appendChild(st); FH.el = document.createElement('div'); FH.el.id = 'flatName'; document.body.appendChild(FH.el); FH.ar = document.createElement('div'); FH.ar.id = 'flatArr'; FH.ar.innerHTML = '<b>▲</b><span></span>'; document.body.appendChild(FH.ar); }
+    const show = (html, ms) => { FH.el.innerHTML = html; FH.el.classList.add('on'); FH.tShow = now + ms; };
+    if (run && run !== FH.run && !run.conn && run.d !== 'connection' && run.n) { FH.run = run; show(`<i style="background:${PC(run.d)}"></i>${run.n}<small>${PIST[run.d] ? PIST[run.d].n : ''}</small>`, 2800); }
+    else if (!run) FH.run = null;
+    if (DOM.forkPts && now > FH.fkT) { let bi = -1, bd = 45; DOM.forkPts.forEach((f, k) => { const d = Math.hypot(f.x - p.x, f.z - p.z); if (d < bd) { bd = d; bi = k; } });
+      if (bi >= 0 && bi !== FH.fk) { FH.fk = bi; FH.fkT = now + 12000; show('Bifurcación: ' + DOM.forkPts[bi].lines.map(q => q.t).join('  ·  '), 3800); } else if (bi < 0) FH.fk = -1; }
+    if (now > FH.tShow) FH.el.classList.remove('on');
+    if (NAV.dest != null && NAV.wp && !DOM.ride) { const dx = NAV.wp.x - p.x, dz = NAV.wp.z - p.z, dist = Math.hypot(dx, dz), rel = wrapA(Math.atan2(dx, -dz) - p.h);
+      FH.ar.style.display = 'block'; FH.ar.firstChild.style.transform = 'rotate(' + Math.round(rel * 180 / Math.PI) + 'deg)'; FH.ar.lastChild.textContent = dist > 1000 ? (dist / 1000).toFixed(1) + ' km' : Math.round(dist) + ' m'; }
+    else FH.ar.style.display = 'none';
   }
   // Indicador de esquís (vista desde arriba): separación, ángulo real de cada esquí (mandado + desvío), cuña y cercanía de puntas/colas al toque.
   const SKI_IND = {};
