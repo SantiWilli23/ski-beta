@@ -133,6 +133,7 @@ def _lap(me, wfun, iters, f=0.6, borde=True):
             if n == 1: w[k[0]] = 0; w[k[1]] = 0
         for _ in range(3):   # y un par de anillos más, con rampa
             pass
+    deg = np.bincount(np.concatenate([a, b]), minlength=m); w = w * (deg > 0)   # un vértice suelto (sin aristas) no se promedia: se iba al origen y arrastraba piezas pegadas
     for _ in range(iters):
         s_ = np.zeros((m, 3)); c = np.zeros(m)
         np.add.at(s_, a, pos[b]); np.add.at(c, a, 1); np.add.at(s_, b, pos[a]); np.add.at(c, b, 1)
@@ -725,6 +726,54 @@ def mover_huesos():
         if 'UpperArm' in b.name: print('HUESO', b.name, [round(v, 3) for v in b.head])
     bpy.ops.object.mode_set(mode='OBJECT')
 
+HOM_X = [0.06, 0.10, 0.15, 0.17, 0.185, 0.20, 0.215, 0.235, 0.26]
+HOM_Z = [1.235, 1.222, 1.207, 1.196, 1.170, 1.122, 1.085, 1.035, 0.96]   # plano hasta 0,17, punta redondeada, y el brazo sigue en recta con el mismo grosor de antes (sin bíceps)
+LEV = {}
+def hombro_recto(M):
+    """la línea de Willy: del cuello sale casi horizontal hasta la punta del hombro, ahí una esquina y recién baja el brazo (antes caía en curva del cuello al codo). Levanta la parte de arriba de la chaqueta hasta esa línea; más abajo el brazo queda igual."""
+    nms = ('Shirt', 'JacketSeam', 'Collar', 'Zipper', 'Metal', 'Strap')
+    J = np.vstack([co(M[n].data) for n in ('Shirt', 'JacketSeam')]); ax = np.abs(J[:, 0])
+    xs = np.arange(0.05, 0.305, 0.01); zt = np.full(len(xs), np.nan)
+    for i, x0 in enumerate(xs):
+        m = (np.abs(ax - x0) < 0.008) & (J[:, 2] < 1.27)
+        if m.any(): zt[i] = J[m, 2].max()
+    ok = ~np.isnan(zt); zt = np.interp(xs, xs[ok], zt[ok])
+    for _ in range(2): zt[1:-1] = 0.25 * zt[:-2] + 0.5 * zt[1:-1] + 0.25 * zt[2:]
+    k = float(os.environ.get('HOM_K', 1.0))
+    for n in nms:
+        me = M[n].data; P = co(me); a = np.abs(P[:, 0])
+        top = np.interp(a, xs, zt); tgt = np.interp(a, HOM_X, HOM_Z)
+        dz = np.clip(tgt - top, 0, None) * np.clip((a - 0.06) / 0.03, 0, 1) * np.clip((0.30 - a) / 0.03, 0, 1) * k
+        w = np.clip((P[:, 2] - (top - 0.17)) / 0.17, 0, 1); w = w * w * (3 - 2 * w)
+        lift = dz * w * (P[:, 2] < 1.27)
+        P[:, 2] += lift; setco(me, P); LEV[n] = lift
+    print('HOMBRO levantado max', max(float(v.max()) for v in LEV.values()))
+    # la punta de cada hombro quedaba en pico: se alisa solo esa esquina y las piezas pegadas siguen a la camisa
+    from scipy.spatial import cKDTree
+    sm = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
+    wf = lambda P: sm((np.abs(P[:, 0]) - 0.13) / 0.035) * (1 - sm((np.abs(P[:, 0]) - 0.215) / 0.035)) * sm((P[:, 2] - 1.10) / 0.04)
+    A0 = co(M['Shirt'].data); _lap(M['Shirt'].data, wf, int(os.environ.get('PUNTA_IT', 40))); D = co(M['Shirt'].data) - A0; tree = cKDTree(A0)
+    for n in nms[1:]:
+        Q = co(M[n].data); d, ix = tree.query(Q); setco(M[n].data, Q + D[ix] * (d < 0.03)[:, None])
+
+def pesos_hombrera(M):
+    """la parte levantada es del torso: casi no sigue al brazo (si no, al moverlo se vuelve a levantar una aleta)"""
+    for n, lift in LEV.items():
+        o = M[n]; vg = {g.index: g.name for g in o.vertex_groups}
+        for i in np.where(lift > 0.008)[0]:
+            v = o.data.vertices[int(i)]; ws = {vg[g.group]: g.weight for g in v.groups}
+            f = 0.85 * min(1.0, float(lift[i]) / 0.06)
+            mv = sum(w * f for k, w in ws.items() if k.startswith(('UpperArm', 'Forearm')))
+            if mv < 1e-3: continue
+            for k in list(ws):
+                if k.startswith(('UpperArm', 'Forearm')): ws[k] *= 1 - f
+            ws['Chest'] = ws.get('Chest', 0) + mv
+            for g in list(v.groups): o.vertex_groups[g.group].remove([v.index])
+            for k, w in ws.items():
+                if w > 0.004:
+                    gr = o.vertex_groups.get(k) or o.vertex_groups.new(name=k); gr.add([v.index], w, 'REPLACE')
+            vg = {g.index: g.name for g in o.vertex_groups}
+
 def construir():
     M = cargar()
     mover_antiparras(M); quitar_aro(M); recortar_cintura(M); suavizar_asiento(M); espalda_lisa(M)
@@ -737,10 +786,12 @@ def construir():
     bpy.context.view_layer.objects.active = M['Collar']
     cp = lineas_espalda(M)   # único cambio al modelo restaurado: líneas finas del pantalón por detrás
     unir(M['Shirt'], [h]); soldar_tapa(M); unir(M['Zipper'], [fr]); unir(M['PantSeam'], [cp])
+    hombro_recto(M)
     colorear(M)
     pesos_espalda(M)
     suavizar_pesos_hombros(M)
     pesos_como_camisa(M); pesos_pecho(M)
+    pesos_hombrera(M)
     # huesos extra (clavícula, codo, torsión, Torso2) APAGADOS: eran los que aplastaban la manga y levantaban la aleta al girar (probado en el banco de giro); CON_HUESOS=1 los vuelve a poner
     if os.environ.get('CON_HUESOS'): huesos_extra(M)
     # reescribir: juntar quedó con el material del destino
