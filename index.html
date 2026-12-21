@@ -11012,6 +11012,13 @@
           let ys = xs.map((x, i) => demH(x, zs[i])); for (let pass = 0; pass < 3; pass++) { const ay = ys.slice(); for (let i = 0; i <= n; i++) { let q = 0, c = 0; for (let d = -12; d <= 12; d++) { const k = i + d; if (k >= 0 && k <= n) { q += ay[k]; c++; } } ys[i] = q / c; } }
           const off = V.ys[0] - ys[n]; ys = ys.map((y, i) => y + off * i / n); for (let i = 1; i <= n; i++) ys[i] = Math.min(ys[i], ys[i - 1] - 0.024);
           raw.push({ n: 'Vals', d: V.d, hw: V.hw, xs, zs, ys }); } } }
+    // ---- Cerro Amarillo y El Plomo (2026-12-21, pedido de Willy, mapa oficial): no vienen en OpenStreetMap. Salen de la parte baja de Vals hacia Valle del Inca; Cerro Amarillo baja por la quebrada y El Plomo sigue hasta la base.
+    { const spline = C => { const P = [], at = i => C[Math.max(0, Math.min(C.length - 1, i))]; for (let i = 0; i < C.length - 1; i++) { const p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2), n = Math.max(2, Math.round(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / 4));
+          for (let k = 0; k < n; k++) { const t = k / n, t2 = t * t, t3 = t2 * t, f = j => 0.5 * (2 * p1[j] + (p2[j] - p0[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t2 + (3 * p1[j] - p0[j] - 3 * p2[j] + p3[j]) * t3); P.push([f(0), f(1)]); } } P.push(C[C.length - 1]); return P; };
+      const add = (nm, C, y0, y1) => { const P = spline(C), n = P.length - 1, xs = P.map(q => q[0]), zs = P.map(q => q[1]), ys = P.map((q, i) => { const f = i / n; return y0 + (y1 - y0) * (f + 0.045 * Math.sin(f * Math.PI * 6)); }); raw.push({ n: nm, d: 'advanced', hw: 13, xs, zs, ys }); };
+      const yA = demH(995, -3313), yB = demH(752, -2900), yC = demH(250, -2610);
+      add('Cerro Amarillo', [[995, -3313], [925, -3285], [855, -3200], [775, -3090], [795, -2990], [752, -2900]], yA, yB);
+      add('El Plomo', [[752, -2900], [712, -2820], [750, -2730], [690, -2635], [590, -2580], [500, -2625], [400, -2580], [320, -2630], [250, -2610]], yB, yC); }
     // ---- unir tramos que terminan donde empieza otro (mismo nombre o sin nombre), quitar fragmentos de menos de 60 m
     for (let guard = 0, merged = true; merged && guard < 500; guard++) { merged = false;
       for (let ai = 0; ai < raw.length && !merged; ai++) for (let bi = 0; bi < raw.length && !merged; bi++) {
@@ -11350,6 +11357,18 @@
               const sl = Math.max(0, (dBase(x, z) - dBase(ex, ez)) / len), T = 3 + 1.4 * h + 20 * Math.max(0, sl - 0.12), D = 4 * h + 16 * Math.max(0, sl - 0.12);
               addK(x + ux * L, z + uz * L, ux, uz, h, ang, Math.max(5, Math.min(10, 4 + h * 0.5)), T, D); const k = DOM.kick[DOM.kick.length - 1]; k.cv = 1; k.park2 = true; if (h === 8) { k.sk = 0.55; k.nm = 'esquinero grande'; } placed = true; (DOM.pk2log || (DOM.pk2log = [])).push('suelto ' + h + ' en ' + Math.round(x) + ',' + Math.round(z)); }
             if (!placed) (DOM.pk2log || (DOM.pk2log = [])).push('no cabe suelto ' + h); } }
+        // ---- Cerro Amarillo y El Plomo: rampas, paredes laterales (giras, subes y sales) y curvas peraltadas
+        { const ra = runs.find(q => q.n === 'Cerro Amarillo'), rb = runs.find(q => q.n === 'El Plomo');
+          if (ra && rb) { const route = [];
+            const put = (rr, list) => { const P = mk(rr); for (const [fr, kind, v] of list) { const s0 = fr * P.tot;
+              if (kind === 'ramp') { const h = v, ang = Math.min(36, 24 + h * 1.5) * Math.PI / 180, L = 2 * h / Math.tan(ang), c = chord(P, Math.max(2, s0 - L), L + 20), sl = Math.max(0, (dBase(c.a.x, c.a.z) - dBase(c.b.x, c.b.z)) / c.dl), T = 3 + 1.2 * h, D = 4 * h + 16 * Math.max(0, sl - 0.12);
+                addK(c.a.x + c.ux * L, c.a.z + c.uz * L, c.ux, c.uz, h, ang, 7, T, D); const k = DOM.kick[DOM.kick.length - 1]; k.cv = 1; k.park2 = true; route.push(k); }
+              else if (kind === 'wall') addQuarter(P, s0, 40, v, 3.6);
+              else if (kind === 'tube') { addQuarter(P, s0, 46, 1, 3.4); addQuarter(P, s0, 46, -1, 3.4); } }
+              let lastB = -99; for (let s_ = 20; s_ < P.tot - 70; s_ += 8) { if (s_ < lastB + 90) continue; const q = P.at(s_), e = P.at(s_ + 50); if (Math.abs(Math.atan2(q.tx * e.tz - q.tz * e.tx, q.tx * e.tx + q.tz * e.tz)) > 0.55) { addBerm(P, s_, s_ + 56, 3, 13); lastB = s_; } } };
+            put(ra, [[0.14, 'wall', 1], [0.30, 'ramp', 3.6], [0.55, 'tube'], [0.74, 'ramp', 5.2], [0.90, 'wall', -1]]);
+            put(rb, [[0.08, 'wall', -1], [0.18, 'ramp', 4.6], [0.33, 'wall', 1], [0.47, 'ramp', 6.4], [0.63, 'tube'], [0.76, 'ramp', 7.6], [0.90, 'wall', 1]]);
+            route.forEach((k, i) => { k.vals = 2 + (i % 3); }); DOM.routeK = route; } }
         DOM.rails.forEach(r_ => { r_.minX = Math.min(...r_.pts.map(q => q[0])) - 2; r_.maxX = Math.max(...r_.pts.map(q => q[0])) + 2; r_.minZ = Math.min(...r_.pts.map(q => q[1])) - 2; r_.maxZ = Math.max(...r_.pts.map(q => q[1])) + 2; }); }
       const stationPts = lifts.flatMap(L => [L.T[0], L.T[L.T.length - 1]]);
       for (let tries = 0; tries < 20000 && DOM.kick.length < 70; tries++) {
@@ -16713,13 +16732,29 @@ body.photoOn #photoUI{display:block}
     // trucos por rampa: giro (rad, D positivo), mortal (rad, W positivo), agarre (Q) y pose (tecla)
     const PLAN = [{ flip: PI2 }, { spin: PI2, grab: 1 }, { flip: -PI2, pose: 'KeyX' }, { spin: PI2, flip: PI2, grab: 1 }, { flip: PI2, spin: -PI2, pose: 'KeyC' }];
     const css = document.createElement('style');
-    css.textContent = '#prolHud{position:fixed;left:50%;bottom:11%;transform:translateX(-50%);z-index:60;display:none;text-align:center;font:600 15px system-ui,sans-serif;color:#fff;text-shadow:0 1px 4px #000;pointer-events:none}#prolHud.on{display:block}#prolHud .kk{display:inline-block;min-width:34px;margin:0 4px;padding:6px 10px;border-radius:7px;background:rgba(255,255,255,.92);color:#123;font-weight:800;box-shadow:0 3px 0 #8aa;border:1px solid #fff}#prolHud .lb{display:block;margin-top:8px;font-size:17px}#prolFade{position:fixed;inset:0;z-index:99;background:#000;opacity:0;pointer-events:none;transition:opacity 1.2s;display:flex;align-items:center;justify-content:center;flex-direction:column;color:#fff;font:700 28px system-ui,sans-serif;letter-spacing:.12em;text-align:center}#prolFade small{font-size:15px;letter-spacing:.2em;opacity:.75;margin-top:10px;font-weight:500}';
+    css.textContent = 'body.prol #lgBox,body.prol #lgGoal,body.prol #lgMark,body.prol #lgToast,body.prol #nav,body.prol #hint,body.prol #budTag,body.prol #achFx{display:none!important}body.prol #trickRes{transform:scale(.55);transform-origin:top right}#prolHud{position:fixed;left:50%;top:22%;transform:translateX(-50%);z-index:60;display:none;text-align:center;font:600 15px system-ui,sans-serif;color:#fff;text-shadow:0 1px 4px #000;pointer-events:none}#prolHud.on{display:block}#prolHud .kk{display:inline-block;min-width:34px;margin:0 4px;padding:6px 10px;border-radius:7px;background:rgba(255,255,255,.92);color:#123;font-weight:800;box-shadow:0 3px 0 #8aa;border:1px solid #fff}#prolHud .lb{display:block;margin-top:8px;font-size:17px}#prolFade{position:fixed;inset:0;z-index:99;background:#000;opacity:0;pointer-events:none;transition:opacity 1.2s;display:flex;align-items:center;justify-content:center;flex-direction:column;color:#fff;font:700 28px system-ui,sans-serif;letter-spacing:.12em;text-align:center}#prolFade small{font-size:15px;letter-spacing:.2em;opacity:.75;margin-top:10px;font-weight:500}';
     document.head.appendChild(css);
     const hud = document.createElement('div'); hud.id = 'prolHud'; document.body.appendChild(hud);
     const fade = document.createElement('div'); fade.id = 'prolFade'; document.body.appendChild(fade);
     const setHint = (keys, label) => { const k = keys.join('|') + label; if (S.hint === k) return; S.hint = k; hud.innerHTML = keys.map(x => '<span class="kk">' + x + '</span>').join('') + (label ? '<span class="lb">' + label + '</span>' : ''); hud.classList.toggle('on', !!(keys.length || label)); };
     const say = (id, t) => { if (S.said[id]) return; S.said[id] = 1; try { VZ.say('RAFA', t, { now: 1 }); } catch (e) {} };
-    const vals = () => DOM.valsK && DOM.valsK.run && DOM.valsK;
+    const vals = () => DOM.valsK && DOM.valsK.run && DOM.routeK && DOM.runs.some(q => q.n === 'Cerro Amarillo') && DOM.runs.some(q => q.n === 'El Plomo') && DOM.valsK;
+    // la ruta: Vals (desde el 17 %) hasta el desvío, Cerro Amarillo y El Plomo, como una sola línea guía
+    function mkRoute() {
+      const V = vals(), vr = V.run, ca = DOM.runs.find(q => q.n === 'Cerro Amarillo'), ep = DOM.runs.find(q => q.n === 'El Plomo');
+      let i0 = 3; while (i0 < vr.N - 2 && V.cum[i0] < V.tot * 0.17) i0++; const i1 = nearIdx(vr, ca.xs[0], ca.zs[0], 0);
+      const xs = [], zs = [], ys = [], hws = [], seg = (r, a, b) => { for (let i = a; i <= b; i++) { const n = xs.length; if (n && Math.hypot(r.xs[i] - xs[n - 1], r.zs[i] - zs[n - 1]) < 1) continue; xs.push(r.xs[i]); zs.push(r.zs[i]); ys.push(r.ys[i]); hws.push(r.hws[i]); } };
+      seg(vr, i0, i1); const iCA = xs.length; seg(ca, 0, ca.N); const iEP = xs.length; seg(ep, 0, ep.N);
+      const N = xs.length - 1, tx = [], tz = [], cum = [0]; for (let i = 0; i <= N; i++) { const a = Math.max(0, i - 2), b = Math.min(N, i + 2), dx = xs[b] - xs[a], dz = zs[b] - zs[a], l = Math.hypot(dx, dz) || 1; tx.push(dx / l); tz.push(dz / l); if (i) cum.push(cum[i - 1] + Math.hypot(xs[i] - xs[i - 1], zs[i] - zs[i - 1])); }
+      return { xs, zs, ys, hws, tx, tz, N, cum, tot: cum[N], sCA: cum[iCA], sEP: cum[iEP] };
+    }
+    // flechas naranjas que marcan el camino (solo durante el prólogo)
+    function arrows(on) {
+      if (S.arr) { DOM.group.remove(S.arr); S.arr = null; }
+      if (!on) return; const R = S.R, g = new THREE.Group(), geo = new THREE.ConeGeometry(1.5, 3.8, 3), mat = new THREE.MeshBasicMaterial({ color: 0xff7a18, transparent: true, opacity: 0.9 }), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3();
+      for (let d = 30, i = 0; d < R.tot; d += 36) { while (i < R.N - 1 && R.cum[i] < d) i++; const m = new THREE.Mesh(geo, mat); m.position.set(R.xs[i], dH(R.xs[i], R.zs[i]) + 4.6, R.zs[i]); m.quaternion.setFromUnitVectors(up, v.set(R.tx[i], -0.25, R.tz[i]).normalize()); g.add(m); }
+      DOM.group.add(g); S.arr = g;
+    }
     function ok() {
       let want = false; try { want = /[?&]prol=1/.test(location.search); } catch (e) {}
       let off = false; try { off = /[?&]prol=0/.test(location.search); } catch (e) {}
@@ -16730,14 +16765,15 @@ body.photoOn #photoUI{display:block}
       let st = null; try { st = stats(); } catch (e) {} return !!st && PROG.d.sx === 0 && st.lifts === 0 && st.runs === 0 && !!(window.WHO && WHO.auto);
     }
     function begin() {
-      const V = vals(); if (!V || S.on) return false; const vr = V.run, p = DOM.p; let i0 = 3; while (i0 < vr.N - 2 && V.cum[i0] < V.tot * 0.17) i0++;   // se entra a la pista en el tramo del 17 % (es un prólogo corto)
-      S.on = true; window.__prolOn = true; S.t = 0; S.i = i0; S.said = {}; S.crash = 0; S.end = 0; S.wasAir = false; S.jk = null; S.kn = 0; S.hint = '';
-      S.ks = V.on.concat(V.side).filter(k => k.vals < 4).sort((a, b) => V.cum[nearIdx(vr, a.x, a.z, 0)] - V.cum[nearIdx(vr, b.x, b.z, 0)]);
+      const V = vals(); if (!V || S.on) return false; const p = DOM.p, vr = S.R = mkRoute(), i0 = 0;
+      S.on = true; window.__prolOn = true; document.body.classList.add('prol'); S.t = 0; S.i = i0; S.said = {}; S.crash = 0; S.end = 0; S.wasAir = false; S.jk = null; S.kn = 0; S.hint = '';
+      const sOf = k => vr.cum[nearIdx(vr, k.x, k.z, 0)];
+      S.ks = V.on.concat(V.side).filter(k => k.vals < 2).concat(DOM.routeK).filter(k => sOf(k) > 90 && sOf(k) < vr.tot - 90).sort((a, b) => sOf(a) - sOf(b));
       try { WHO.tutDone = true; } catch (e) {} try { if (TUT.on) TUT.stop(true); } catch (e) {}
       XPL.boost(true);
       if (DOM.ride) domEndRide(); if (DOM.shop) shopClose();
       Object.assign(p, { x: vr.xs[i0], z: vr.zs[i0], h: Math.atan2(vr.tx[i0], -vr.tz[i0]), v: 14, lean: 0, pivot: 0, wedge: 0, skid: 0, tuck: 0, fallT: 0, cam: null, air: false, vy: 0, yy: dH(vr.xs[i0], vr.zs[i0]), spin: 0, flip: 0, jumpReq: 0, airT: 0 });
-      DOM.trk = null; snapCam = true; p.trickScore = 0;
+      DOM.trk = null; snapCam = true; p.trickScore = 0; arrows(true);
       fade.style.transition = 'none'; fade.style.opacity = '1'; fade.innerHTML = 'TRES PUNTAS<small>EL ÚLTIMO DÍA DE LA TEMPORADA</small>'; void fade.offsetWidth; setTimeout(() => { fade.style.transition = 'opacity 1.6s'; fade.style.opacity = '0'; }, 1400);
       return true;
     }
@@ -16750,16 +16786,16 @@ body.photoOn #photoUI{display:block}
       }
     }
     function end() {
-      S.on = false; window.__prolOn = false; hud.classList.remove('on'); S.vk = {}; pushKeys();
-      XPL.boost(false); const cs = PROG.d.cs || (PROG.d.cs = {}); cs.prol = 1; try { PROG.save(); } catch (e) {}
+      S.on = false; window.__prolOn = false; document.body.classList.remove('prol'); hud.classList.remove('on'); S.vk = {}; pushKeys();
+      XPL.boost(false); arrows(false); const cs = PROG.d.cs || (PROG.d.cs = {}); cs.prol = 1; try { PROG.save(); } catch (e) {}
       const p = DOM.p; p.trickScore = 0; p.fallT = 0; p.air = false; p.v = 0; DOM.cpLast = null; DOM.trk = null;
       domRespawn(); setTimeout(() => { fade.style.transition = 'opacity 1.6s'; fade.style.opacity = '0'; }, 400);
     }
     function pre(dt) {
       if (!S.on) return false; const p = DOM.p, V = vals(); if (!p || !V) { end(); return false; }
       if (DOM.ride || DOM.big || DOM.shop || CUT.on || paused) return true;
-      const vr = V.run; S.t += dt; S.vk = {};
-      S.i = nearIdx(vr, p.x, p.z, S.i); const i = S.i, s = V.cum[i], f = s / V.tot, tx = vr.tx[i], tz = vr.tz[i], e = (p.x - vr.xs[i]) * -tz + (p.z - vr.zs[i]) * tx, hw = vr.hws[i];
+      const vr = S.R; S.t += dt; S.vk = {};
+      S.i = nearIdx(vr, p.x, p.z, S.i); const i = S.i, s = vr.cum[i], f = s / vr.tot, tx = vr.tx[i], tz = vr.tz[i], e = (p.x - vr.xs[i]) * -tz + (p.z - vr.zs[i]) * tx, hw = vr.hws[i];
       if (S.crash) {   // ya te caíste: nada de ayudas, la pantalla se apaga
         S.crash += dt; p.v = Math.max(0, p.v - 18 * dt); if (S.crash > 2.3 && !S.end) { S.end = 1; fade.style.transition = 'opacity 1.3s'; fade.innerHTML = 'UN AÑO DESPUÉS<small>Y nadie sabe qué pasó</small>'; fade.style.opacity = '1'; setTimeout(end, 3600); }
         pushKeys(); setHint([], ''); return true;
@@ -16785,7 +16821,7 @@ body.photoOn #photoUI{display:block}
       if (!p.air) {
         let ax2, az2, force = false;
         if (auto && K) { const look = Math.min(48, Math.max(12, Math.abs(ax) * 0.45) + Math.abs(lat) * 1.2); force = Math.abs(lat) > 1.5 || ax > -50; const t0 = ax + look; ax2 = K.x + K.ux * (t0 > K.L ? t0 : t0) - (-K.uz) * 0 * 0; az2 = K.z + K.uz * t0; if (ax > -2) { ax2 = K.x + K.ux * (ax + 12); az2 = K.z + K.uz * (ax + 12); } }
-        else { let j = i; const t = s + 26; while (j < vr.N && V.cum[j] < t) j++; ax2 = vr.xs[j]; az2 = vr.zs[j]; const dh0 = Math.abs(wrap(Math.atan2(vr.tx[i], -vr.tz[i]) - p.h)); force = Math.abs(e) > hw * 0.7 || dh0 > 0.9; }
+        else { let j = i; const t = s + 26; while (j < vr.N && vr.cum[j] < t) j++; ax2 = vr.xs[j]; az2 = vr.zs[j]; const dh0 = Math.abs(wrap(Math.atan2(vr.tx[i], -vr.tz[i]) - p.h)); force = Math.abs(e) > hw * 1.5 || dh0 > 1.1; /* margen ancho: deja subirte a las paredes */ }
         if (force || (!S.ext.KeyA && !S.ext.KeyD && Math.abs(e) > hw * 0.35)) { const dh = wrap(Math.atan2(ax2 - p.x, -(az2 - p.z)) - p.h); if (dh > 0.08) S.vk.KeyD = 1; else if (dh < -0.08) S.vk.KeyA = 1; if (force) { S.ext.KeyA = S.ext.KeyD = false; } }
         if (auto && K && ax > -2) { /* sobre la rampa: Rafa va tendida */ }
         // velocidad: Rafa va rápida; si el jugador no se agacha (W), igual mantiene el ritmo
@@ -16796,12 +16832,14 @@ body.photoOn #photoUI{display:block}
       // ---- guion: textos y teclas según el avance
       const tt = S.t;
       if (tt > 2.2) say('go', 'Última bajada de la temporada. Vamos.');
-      if (f < 0.205) setHint(['W'], 'Mantén W: te agachas y aceleras'); else if (f < 0.245) setHint(['A', 'D'], 'A / D: doblar'); else if (f < 0.275) setHint(['S'], 'S: frenar · suelta para soltar los esquís');
-      else if (auto && K && ax > -95 && K.vals < 5 && !S.jk) setHint([], 'Rampa: yo la salto · en el aire A/D giras, W/S mortales');
-      else if (f > 0.46 && f < 0.53) setHint(['ESPACIO'], 'Espacio: saltito (mantén para saltar más alto)'); else if (!S.jk) setHint([], '');
-      if (f > 0.185) say('f1', 'Cuerpo bajo y sin freno: así se gana velocidad.'); if (f > 0.27) say('f2', 'Rampa a la vista… ¡a volar!'); if (f > 0.58) say('f3', '¿Viste ese giro? Falta poquito para la meta.');
-      if (f > 0.73) say('f4', 'Ya casi llego a… ¿qué…?');
-      if (f >= 0.775 && !S.jk && !p.air) { S.crash = 0.001; p.fallT = 2.8; p.fallWhy = 'rock'; p.v = Math.max(p.v, 16); DOM.trauma = 1; DOM.hitStop = 0.1; setHint([], ''); hud.classList.remove('on'); say('x', '¡Ahh—!'); pushKeys(); return true; }
+      if (s < 130) setHint(['W'], 'Mantén W: te agachas y aceleras'); else if (s < 260) setHint(['A', 'D'], 'A / D: doblar'); else if (s < 380) setHint(['S'], 'S: frenar · suelta para soltar los esquís');
+      else if (s > vr.sCA - 170 && s < vr.sCA + 40) setHint(['➜'], 'CERRO AMARILLO · sigue las flechas naranjas'); else if (s > vr.sEP - 130 && s < vr.sEP + 40) setHint(['➜'], 'EL PLOMO · sigue las flechas naranjas');
+      else if (s > vr.sCA + 40 && s < vr.sCA + 190) setHint(['A', 'D'], 'Súbete a las paredes: gira hacia ellas y sal'); else if (s > 620 && s < 700) setHint(['ESPACIO'], 'Espacio: saltito (mantén para saltar más alto)');
+      else if (auto && K && ax > -95 && !S.jk) setHint([], 'Rampa: yo la salto · en el aire A/D giras, W/S mortales'); else if (!S.jk) setHint([], '');
+      if (s > 150) say('f1', 'Cuerpo bajo y sin freno: así se gana velocidad.'); if (s > 300) say('f2', 'Rampa a la vista… ¡a volar!');
+      if (s > vr.sCA - 100) say('ca', 'Aquí me desvío: Cerro Amarillo. Doble diamante.'); if (s > vr.sEP - 80) say('ep', 'Y ahora El Plomo. La parte que nadie se atreve.');
+      if (f > 0.88) say('f4', 'Ya casi llego a… ¿qué…?');
+      if (f >= 0.93 && !S.jk && !p.air) { S.crash = 0.001; p.fallT = 2.8; p.fallWhy = 'rock'; p.v = Math.max(p.v, 16); DOM.trauma = 1; DOM.hitStop = 0.1; setHint([], ''); hud.classList.remove('on'); say('x', '¡Ahh—!'); pushKeys(); return true; }
       pushKeys(); return true;
     }
     return { S, pre, begin, end, ok, maybe(restored) { if (!restored && ok()) setTimeout(begin, 600); } };
