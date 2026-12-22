@@ -2203,7 +2203,10 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
       } catch (e) { console.warn('modelo 3D no cargado, se usa la forma de reserva:', n, e && e.message); }
       finally { clearInterval(to); }
     })();
-    for (const n of all) loadNew(n);
+    // carga diferida (nota 56): los respaldos solo se bajan si falla el modelo que de verdad se usa (antes se bajaban siempre, unos 8 MB de más)
+    const spare = { car_gondola_roja: 'lift_v2_veh', car_silla: 'lift_v2_veh', car_arrastre: 'lift_v2_veh', tomas_v2: 'tomas_v3l', zorro_v2: 'zorro_v3l' };
+    for (const n of all) if (!spare[n]) loadNew(n);
+    for (const n of all) if (spare[n]) NEWP[n] = NEWP[spare[n]].then(() => NEW[spare[n]] ? undefined : loadNew(n));
     NEWLOAD = loadNew;
   }
   // Tomás y Zorro completos (v3, Ultra): se descargan solo cuando la calidad llega a Ultra (o si ya estaba guardada)
@@ -2230,8 +2233,9 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   const OLD_KEYS = ["skier","skier_real","pine","pine_small","spruce","fir","pine_tall","pine_wide","pine_heavy","pine_bare","pine_lo","pine_small_lo","spruce_lo","fir_lo","pine_tall_lo","pine_wide_lo","pine_heavy_lo","pine_bare_lo","q_pine","q_birch","q_dead","rock","q_rock","rock_flat","rock_tall","rock_group","bush","q_bush","bush_snow","shrub","chalet","aframe","hut","lift_station","spectator","real_spruce","real_spruce_lo","real_spruce_snow","real_spruce_snow_lo","real_pine","real_pine_lo","real_young","real_young_lo","real_boulder","real_outcrop","real_slab","real_shrub"];
   const oldBytes = (async () => {
     if (THREE.GLTFLoader && /^https?:/.test(location.protocol)) {
-      const got = await Promise.all(OLD_KEYS.map(k => fetch("models/old/" + k + ".wasm").then(r => r.ok ? r.arrayBuffer() : null).catch(() => null)));
-      if (got.every(Boolean)) return got;
+      // el esquiador antiguo (2 MB) es solo el respaldo del actual (skier_real): se pide aparte, más abajo, si este no carga
+      const got = await Promise.all(OLD_KEYS.map(k => k === "skier" ? false : fetch("models/old/" + k + ".wasm").then(r => r.ok ? r.arrayBuffer() : null).catch(() => null)));
+      if (got.every((g, i) => g || OLD_KEYS[i] === "skier")) return got;
     }
     if (!window.MODELS) await new Promise(res => { const sc = document.createElement("script"); sc.src = "models/models.js"; sc.onload = res; sc.onerror = res; document.head.appendChild(sc); });
     const out = [];
@@ -2252,6 +2256,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
       if (!bufs[i]) return res();
       try { loader.parse(bufs[i], "", g => { M[k] = g; res(); }, () => res()); } catch (e) { res(); }
     })));
+    if (!M.skier_real && !M.skier && /^https?:/.test(location.protocol)) { try { const r = await fetch('models/old/skier.wasm'), b = await r.arrayBuffer(); await new Promise(res => loader.parse(b, '', g => { M.skier = g; res(); }, () => res())); } catch (e) {} }
   }
 
   // Pasa los materiales del GLB a Lambert (mismo look que el resto) y corrige el color a sRGB.
@@ -12293,17 +12298,19 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
     }
     const H0 = H.slice();
     for (const ru of runs) ru.plana = ru.n === 'Vals' ? 'corta' : ru.conn || ru.d === 'connection' || /^(Retorno Bajo|Sol|Sol 1|Cuando)$/.test(ru.n);   // (2026-12-22, pedido de Willy) estas pistas y los caminos van planos de lado a lado: sin peralte
-    const carve = (d, w, by, bt, bc, h0, pk, pl) => {
+    const carve = (d, w, by, bt, bc, h0, pk, pl, lq) => {
       if (pk) { const aa = d - w; return aa <= 0 ? by : by + smr(0, 30, aa) * (h0 - by); }   // Snow Park: base plana de lado a lado (sin peralte ni bordes abultados) y talud largo y suave
-      const aa = d - w, tl = pl ? 0 : Math.max(-0.4, Math.min(0.4, bc * 0.8)) * Math.max(-w, Math.min(w, bt));   // peralte
+      const aa = d - w, tl = (pl ? lq || 0 : 1) * Math.max(-0.4, Math.min(0.4, bc * 0.8)) * Math.max(-w, Math.min(w, bt));   // peralte
       if (aa <= 0) return by + tl + Math.exp(-(((d - w * 0.9) / 3) ** 2)) * 0.25;
       const tt = smr(0, pl === true ? 30 : Math.min(28, 12 + Math.abs(h0 - by) * 0.45), aa), dd = h0 - by; /* plana: corta y rellena más, así que el talud es más largo (Vals, 'corta', lo deja como estaba: ahí van los saltos laterales del prólogo) */ return by + tl * (1 - smr(0, 8, aa)) + Math.exp(-(((aa - 1.3) / 1.3) ** 2)) * 0.5 + tt * dd;   // el talud se une con el terreno sin escalón
     };
+    // Vals conserva su peralte donde pasa pegada a una explanada que está mucho más arriba o abajo (final de Vals, 18 m sobre Tres Puntas): sin él quedaba más ladeada que antes
+    const junto = (ri, k, by) => { if (runs[ri].plana !== 'corta') return 0; const x = gx0 + (k % nx) * DCELL, z = gz0 + Math.floor(k / nx) * DCELL; let q = 0; for (const P of PLAT) { const dy = Math.abs(P.y - by); if (dy > 8) q = Math.max(q, smr(8, 14, dy) * (1 - smr(P.r + P.b * 0.5, P.r + P.b + 40, Math.hypot(x - P.x, z - P.z)))); } return q; };
     for (let k = 0; k < N; k++) if (DG.bestR[k] >= 0) {
-      const h0 = H0[k]; let h = carve(DG.bestD[k], DG.bestW[k], DG.bestY[k], DG.bestT[k], DG.bestC[k], h0, runs[DG.bestR[k]].park, runs[DG.bestR[k]].plana);
+      const h0 = H0[k]; let h = carve(DG.bestD[k], DG.bestW[k], DG.bestY[k], DG.bestT[k], DG.bestC[k], h0, runs[DG.bestR[k]].park, runs[DG.bestR[k]].plana, junto(DG.bestR[k], k, DG.bestY[k]));
       // unión de dos pistas: en vez de elegir una (dos planos cruzados con un escalón), se funden las dos alturas según cuánto "dentro" está cada una; y el cruce se ondula un poco
       if (S2.r[k] >= 0 && Math.abs(S2.y[k] - DG.bestY[k]) < 14 && S2.d[k] - S2.w[k] < 10) {
-        const a1 = DG.bestD[k] - DG.bestW[k], a2 = S2.d[k] - S2.w[k], t = smr(-8, 8, a1 - a2), h2 = carve(S2.d[k], S2.w[k], S2.y[k], S2.t[k], S2.c[k], h0, runs[S2.r[k]].park, runs[S2.r[k]].plana);
+        const a1 = DG.bestD[k] - DG.bestW[k], a2 = S2.d[k] - S2.w[k], t = smr(-8, 8, a1 - a2), h2 = carve(S2.d[k], S2.w[k], S2.y[k], S2.t[k], S2.c[k], h0, runs[S2.r[k]].park, runs[S2.r[k]].plana, junto(S2.r[k], k, S2.y[k]));
         h = h * (1 - t) + h2 * t;
         const nn = Math.min(1, Math.max(0, 1 - Math.abs(a1 - a2) / 14)) * Math.min(1, Math.max(0, (14 - Math.min(a1, a2)) / 14));   // más fuerte donde las dos pistas se cruzan
         if (nn > 0) { const x = gx0 + (k % nx) * DCELL, z = gz0 + Math.floor(k / nx) * DCELL; h += (fbm(x * 0.045 + 11, z * 0.045, 2) - 0.5) * 0.9 * nn; }
@@ -12322,6 +12329,7 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
     for (let k = 0; k < N; k++) { const ri = DG.bestR[k]; if (ri < 0 || !runs[ri].plana) continue; const aa = DG.bestD[k] - DG.bestW[k]; if (aa > 8) continue;
       let f = 1 - smr(0, 8, aa); const x = gx0 + (k % nx) * DCELL, z = gz0 + Math.floor(k / nx) * DCELL;
       for (const P of PLAT) f *= smr(P.r * 0.6, P.r + P.b * 0.6, Math.hypot(x - P.x, z - P.z));
+      f *= 1 - junto(ri, k, DG.bestY[k]);
       if (f > 0) H[k] -= Math.max(-4, Math.min(4, H[k] - Hpistas[k])) * f; }   /* tope de 4 m: donde la explanada está mucho más arriba o abajo se deja la rampa, sin escalón */
     // ---- (pedido del usuario) arranque de los andariveles: el suelo bajo la línea, en sus primeros ~110 m, no puede tener un muro (la explanada plana y luego 25-30°):
     //      se suaviza el perfil de la ladera bajo la línea y se reparte a los lados con caída gradual. Las estaciones y de 40 m en adelante quedan como estaban.
