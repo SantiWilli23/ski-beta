@@ -6559,7 +6559,7 @@ vec3 dkPaint(vec3 c){
       const n = h.face.normal.clone(); if (n.dot(ray.ray.direction) > 0) n.negate(); return { p: h.point.clone(), n, i: h.face.a, g: h.object.geometry }; };
     const wOf = h => { const si = h.g.attributes.skinIndex, sw = h.g.attributes.skinWeight; return { i: [si.getX(h.i), si.getY(h.i), si.getZ(h.i), si.getW(h.i)], w: [sw.getX(h.i), sw.getY(h.i), sw.getZ(h.i), sw.getW(h.i)] }; };
     const only = name => ({ i: [Math.max(0, bones.indexOf(name)), 0, 0, 0], w: [1, 0, 0, 0] });
-    const pos = [], col = [], sin = [], swe = [], idx = [];
+    const pos = [], col = [], sin = [], swe = [], idx = [], lisas = [];   // lisas: vértices con la normal de la superficie (pelo de Bruno)
     const lin = hex => new THREE.Color(hex).convertSRGBToLinear();
     const vert = (p, c, sk) => { pos.push(p.x, p.y, p.z); col.push(c.r, c.g, c.b); sin.push(...sk.i); swe.push(...sk.w); return pos.length / 3 - 1; };
     const grid = (rows, sk) => {   // filas de [puntos, colores] -> caras
@@ -6792,26 +6792,42 @@ vec3 dkPaint(vec3 c){
           E(mix(SH, FT, 0.68), V(0.092, 0.088, 0.105), [['Shin' + S, 1]]));
       }
       const faceZone = p => p.z < -0.165 && p.y > 1.228 && p.y < 1.398 && Math.abs(p.x) < 0.088 - Math.max(0, p.y - 1.37) * 0.8;
-      const onStrap = p => { const f = p.z > -0.03 ? 0.175 : -0.175, ax = f, ay = 1.235, bx = -0.8 * f, by = 0.9, dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / (dx * dx + dy * dy)));
-        return Math.hypot(p.x - ax - dx * t, p.y - ay - dy * t) < 0.042; };
+      const distStrap = (p, f) => { const ax = f, ay = 1.235, bx = -0.8 * f, by = 0.9, dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / (dx * dx + dy * dy)));
+        return Math.hypot(p.x - ax - dx * t, p.y - ay - dy * t); };
+      const onStrap = p => p.z > -0.03 ? distStrap(p, 0.175) < 0.04 || distStrap(p, -0.175) < 0.04 || Math.hypot(p.x, p.y - 1.049) < 0.078 || Math.abs(p.y - 0.862) < 0.024 : distStrap(p, -0.175) < 0.04;
       const tone = (p, n, k) => { const t = Math.max(0, Math.min(1, (p.y - 0.3) / 0.95)); return lin(0x4f5d77).lerp(lin(0xb3bfd1), Math.max(0, Math.min(1, t * 0.6 + n.y * 0.45 + 0.08 + (k || 0)))); };
       const skin = surface(body_, 0.016, 0.045, (p, n) => tone(p, n), skinBody(body_));
       // ---- pelo: mechones triangulares repartidos por la superficie, peinados hacia abajo (en los antebrazos, hacia la mano)
       { const { pts, nrm, tris, sks } = skin, areas = [], A = V(), B = V(); let tot = 0;
         for (let t = 0; t < tris.length; t += 3) { tot += A.subVectors(pts[tris[t + 1]], pts[tris[t]]).cross(B.subVectors(pts[tris[t + 2]], pts[tris[t]])).length(); areas.push(tot); }
-        const N = 9000; let t = 0;
+        const N = 12500; let t = 0; const UP = V(0, 1, 0);
+        const onda = p => V(Math.sin(p.y * 31 + p.z * 17) + Math.sin(p.z * 43), 0, Math.sin(p.x * 29 + p.y * 23) + Math.sin(p.x * 47)).multiplyScalar(0.16);
+        const mechon = (p, n, dir, len, wid, c0, c1, sk) => {   // cinta de dos tramos que cae; la normal es la del cuerpo
+          const side = V().crossVectors(n, dir).normalize().multiplyScalar(wid), root = p.clone().addScaledVector(n, -0.004);
+          const mid = root.clone().addScaledVector(dir, len * 0.55).addScaledVector(n, 0.006), tip = root.clone().addScaledVector(dir, len).addScaledVector(UP, -len * 0.28).addScaledVector(n, 0.002);
+          const cm = c0.clone().lerp(c1, 0.5), i0 = vert(root.clone().add(side), c0, sk); vert(root.clone().sub(side), c0, sk); vert(mid.clone().addScaledVector(side, 0.75), cm, sk); vert(mid.clone().addScaledVector(side, -0.75), cm, sk); vert(tip, c1, sk);
+          idx.push(i0, i0 + 1, i0 + 2, i0 + 2, i0 + 1, i0 + 3, i0 + 2, i0 + 3, i0 + 4); for (let k = 0; k < 5; k++) lisas.push([i0 + k, n]);
+        };
         for (let i = 0; i < N; i++) {
           const at = (i + rnd(i, 1)) / N * tot; while (areas[t] < at) t++;
           const a = tris[t * 3], b = tris[t * 3 + 1], c = tris[t * 3 + 2]; let u = rnd(i, 2), v = rnd(i, 3); if (u + v > 1) { u = 1 - u; v = 1 - v; }
           const p = pts[a].clone().multiplyScalar(1 - u - v).addScaledVector(pts[b], u).addScaledVector(pts[c], v); if (faceZone(p) || Math.hypot(Math.abs(p.x) - 0.208, p.y - 0.882, p.z + 0.205) < 0.085 || onStrap(p)) continue;
           const n = nrm[a].clone().multiplyScalar(1 - u - v).addScaledVector(nrm[b], u).addScaledVector(nrm[c], v).normalize(), sk = sks[u + v < 0.5 ? a : u > v ? b : c];
           let flow = V(0, -1, 0); const arm = Math.abs(p.x) > 0.19 && p.y < 1.08 && p.y > 0.8; if (arm) { const S = p.x > 0 ? 'L' : 'R'; flow = J['Hand' + S].clone().sub(J['Forearm' + S]).normalize().add(V(0, -0.5, 0.35)); }
-          flow.addScaledVector(n, -flow.dot(n)); if (flow.lengthSq() < 0.01) flow.set(rnd(i, 4) - 0.5, -0.2, 1).addScaledVector(n, -n.z); flow.normalize();
-          const crown = p.y > 1.37, len = (crown ? 0.04 : arm ? 0.085 : p.y > 1.1 ? 0.07 : 0.062) * (0.6 + rnd(i, 5) * 0.8), wid = 0.006 + rnd(i, 6) * 0.006;
-          const dir = flow.multiplyScalar(0.92).addScaledVector(n, 0.2 + rnd(i, 7) * 0.24).add(V((rnd(i, 8) - 0.5) * 0.45, 0, (rnd(i, 9) - 0.5) * 0.45)).normalize();
-          const side = V().crossVectors(dir, n).normalize().multiplyScalar(wid), root = p.clone().addScaledVector(n, -0.004), tip = p.clone().addScaledVector(dir, len);
-          const k = rnd(i, 10), base = tone(p, n, (k - 0.5) * 0.45), i0 = vert(root.clone().add(side), base, sk), i1 = vert(root.clone().sub(side), base, sk); vert(tip, base.clone().lerp(lin(0xf2f6fc), 0.25 + k * 0.6), sk); idx.push(i0, i1, i0 + 2);
-        } }
+          flow.add(onda(p)); flow.addScaledVector(n, -flow.dot(n)); if (flow.lengthSq() < 0.01) flow.set(rnd(i, 4) - 0.5, -0.2, 1).addScaledVector(n, -n.z); flow.normalize();
+          const crown = p.y > 1.37, len = (crown ? 0.04 : arm ? 0.08 : p.y > 1.1 ? 0.064 : 0.058) * (0.75 + rnd(i, 5) * 0.5), wid = 0.0065 + rnd(i, 6) * 0.004;
+          const dir = flow.addScaledVector(n, 0.1 + rnd(i, 7) * 0.12).add(V((rnd(i, 8) - 0.5) * 0.16, 0, (rnd(i, 9) - 0.5) * 0.16)).normalize();
+          const k = rnd(i, 10), base = tone(p, n, (k - 0.5) * 0.16);
+          mechon(p, n, dir, len, wid, base, base.clone().lerp(lin(0xe8eef8), 0.12 + k * 0.22), sk);
+        }
+        // crin del lomo: mechones largos color pizarra desde la coronilla hasta la cintura
+        { const sb = skinBody(body_), tg = [new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pts.reduce((a, p) => (a.push(p.x, p.y, p.z), a), []), 3)).setIndex(tris), dbl)];
+          for (let i = 0; i < 420; i++) {
+            const q = rnd(i, 20), y = 1.19 + q * 0.23, ancho = 0.012 + 0.024 * Math.sin(Math.PI * Math.min(1, q * 1.1)), x = (rnd(i, 21) - 0.5) * 2 * ancho;
+            const h = cast(V(x, y, 0.8), V(x, y, -0.07), tg); if (!h || Math.hypot(x, y - 1.049) < 0.078) continue;
+            const n = h.n, c0 = lin(0x52698f), dir = V(x * 5 + (rnd(i, 24) - 0.5) * 0.6, -1, 0); dir.addScaledVector(n, -dir.dot(n)).normalize().addScaledVector(n, 0.75).normalize();
+            mechon(h.p, n, dir, 0.05 + rnd(i, 22) * 0.035, 0.0065, c0, c0.clone().lerp(lin(0xdbe6f8), 0.35 + rnd(i, 23) * 0.5), sb(h.p));
+          } } }
       // ---- cara de piel oscura: ceño pesado, hocico, nariz ancha, ojos ámbar, boca y colmillos
       const HD = only('Head'), DK = (p, n) => lin(0x221d24).lerp(lin(0x4e444b), Math.max(0, Math.min(1, n.y * 0.8 + 0.15)));
       const face = [E(V(0, 1.315, -0.178), V(0.084, 0.095, 0.045), []), K(V(-0.062, 1.362, -0.208), V(-0.012, 1.352, -0.236), 0.021, 0.025, []), K(V(0.062, 1.362, -0.208), V(0.012, 1.352, -0.236), 0.021, 0.025, []),
@@ -6844,30 +6860,59 @@ vec3 dkPaint(vec3 c){
         surface(hand, 0.008, 0.012, hide, () => H);
         for (let f = 0; f < 4; f++) { const y = 0.917 - f * 0.029; tube_([V(s * 0.182, y, -0.258), V(s * 0.162, y - 0.008, -0.248), V(s * 0.155, y - 0.026, -0.232)], 0.0085, 0.0006, 0x14100f, H); }
         const F = J['Foot' + S], FK = only('Foot' + S);
-        for (let t = -1; t <= 1; t++) tube_([V(F.x + t * 0.034, 0.175, -0.14), V(F.x + t * 0.04, 0.14, -0.2), V(F.x + t * 0.043, 0.112, -0.222)], 0.012, 0.001, 0x1a1412, FK);
+        for (let t = -1; t <= 1; t++) tube_([V(F.x + t * 0.034, 0.17, -0.14), V(F.x + t * 0.038, 0.15, -0.182), V(F.x + t * 0.04, 0.132, -0.194)], 0.011, 0.001, 0x1a1412, FK);
       }
       // ---- arnés de cuero en diagonal, delante y detrás, con argolla dorada
       { const g0 = new THREE.BufferGeometry(); g0.setAttribute('position', new THREE.Float32BufferAttribute(skin.pts.reduce((a, p) => (a.push(p.x, p.y, p.z), a), []), 3)); g0.setIndex(skin.tris);
         const tg = [new THREE.Mesh(g0, dbl)], sb = skinBody(body_);
-        const strap = (from, dirZ) => { const rows = [], ax = from, ay = 1.235, dx = -1.8 * from, dy = -0.335, L = Math.hypot(dx, dy), ux = -dy / L, uy = dx / L;
+        const strap = (from, dirZ, ring) => { const rows = [], ax = from, ay = 1.235, dx = -1.8 * from, dy = -0.335, L = Math.hypot(dx, dy), ux = -dy / L, uy = dx / L;
           for (let k = 0; k <= 30; k++) { const t = k / 30, row = [];
             for (const [w, c, up] of [[-0.036, 0x2c1a0e, 0.012], [-0.026, 0x7a4c2a, 0.03], [0.026, 0x7a4c2a, 0.03], [0.036, 0x2c1a0e, 0.012]]) {
               const x = ax + dx * t + ux * w, y = ay + dy * t + uy * w, h = cast(V(x, y, dirZ * 0.8), V(x, y, -0.03), tg); if (h) row.push([h.p.clone().add(V(0, 0, dirZ * up)), c]); }
             if (row.length === 4) rows.push(row); }
           const ids = rows.map(r => r.map(([p, c]) => vert(p, lin(c), sb(p))));
           for (let a = 0; a + 1 < ids.length; a++) for (let b = 0; b < 3; b++) idx.push(ids[a][b], ids[a + 1][b], ids[a][b + 1], ids[a][b + 1], ids[a + 1][b], ids[a + 1][b + 1]);
-          const m = rows[Math.floor(rows.length * 0.38)]; if (!m) return; const cen = m[1][0].clone().lerp(m[2][0], 0.5).add(V(0, 0, dirZ * 0.012)), sk = sb(cen);
+          const m = rows[Math.floor(rows.length * 0.38)]; if (!m || !ring) return; const cen = m[1][0].clone().lerp(m[2][0], 0.5).add(V(0, 0, dirZ * 0.012)), sk = sb(cen);
           for (let k = 0; k < 16; k++) { const a0 = k / 16 * Math.PI * 2, a1 = (k + 1) / 16 * Math.PI * 2; tube_([cen.clone().add(V(Math.cos(a0) * 0.038, Math.sin(a0) * 0.038, 0)), cen.clone().add(V(Math.cos(a1) * 0.038, Math.sin(a1) * 0.038, 0))], 0.0085, 0.0085, 0xe0ac3c, sk); } };
-        strap(-0.175, -1); strap(0.175, 1); }
+        strap(-0.175, -1, true); strap(0.175, 1, false); strap(-0.175, 1, false);
+        const HUESO = sb, atras = (x, y) => cast(V(x, y, 0.8), V(x, y, -0.03), tg);
+        // medallón de madera con aro dorado y copo de nieve, donde se cruzan las correas
+        const hm = atras(0, 1.049);
+        if (hm) { const cen = V(0, 1.049, hm.p.z + 0.05), sk = HUESO(cen), R = 0.074, disco = [];
+          for (const [r, dz, col] of [[0.001, 0.008, 0x8a5a32], [R * 0.6, 0.006, 0x6a4022], [R * 0.92, 0.002, 0x533019], [R, -0.022, 0x2c1a0e]]) {
+            const ring = []; for (let j = 0; j <= 28; j++) { const a = j / 28 * Math.PI * 2; ring.push([cen.clone().add(V(Math.cos(a) * r, Math.sin(a) * r, dz)), lin(col)]); } disco.push(ring); }
+          grid(disco, sk);
+          const aro = []; for (let j = 0; j <= 40; j++) { const a = j / 40 * Math.PI * 2; aro.push(cen.clone().add(V(Math.cos(a) * R, Math.sin(a) * R, 0.004))); }
+          for (let j = 0; j < 40; j++) tube_([aro[j], aro[j + 1]], 0.0075, 0.0075, 0xe0ac3c, sk);
+          const P = (a, r) => cen.clone().add(V(Math.cos(a) * r, Math.sin(a) * r, 0.014));
+          for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2 + Math.PI / 2; tube_([P(a, 0), P(a, 0.053)], 0.0048, 0.003, 0xdff0ff, sk);
+            for (const l of [-1, 1]) tube_([P(a, 0.031), P(a + l * 0.33, 0.048)], 0.0032, 0.002, 0xdff0ff, sk); } }
+        // cinturón de cuero en la cintura, con cencerro colgando atrás
+        { const rows = [], N = 48;
+          for (let k = 0; k <= N; k++) { const a = k / N * Math.PI * 2, row = [];
+            for (const [dy, col, up] of [[-0.022, 0x2c1a0e, 0.012], [-0.014, 0x6b3f22, 0.026], [0.014, 0x6b3f22, 0.026], [0.022, 0x2c1a0e, 0.012]]) {
+              const c = V(0, 0.862 + dy, 0), d = V(Math.sin(a), 0, Math.cos(a)), h = cast(c.clone().addScaledVector(d, 0.19), c, tg); if (h) row.push([h.p.clone().addScaledVector(d, up), col]); }
+            if (row.length === 4) rows.push(row); }
+          const ids = rows.map(r => r.map(([p, c]) => vert(p, lin(c), sb(p))));
+          for (let a = 0; a + 1 < ids.length; a++) for (let b = 0; b < 3; b++) idx.push(ids[a][b], ids[a + 1][b], ids[a][b + 1], ids[a][b + 1], ids[a + 1][b], ids[a + 1][b + 1]);
+          const hc = atras(0, 0.85);
+          if (hc) { const top = V(0, 0.842, hc.p.z + 0.045), sk = only('Pelvis'), bell = [];
+            for (const [dy, r, col] of [[0, 0.001, 0x7a5a1c], [-0.008, 0.02, 0xe0ac3c], [-0.05, 0.027, 0xc8932c], [-0.068, 0.037, 0xf0c050], [-0.07, 0.001, 0x3a2a10]]) {
+              const ring = []; for (let j = 0; j <= 16; j++) { const a = j / 16 * Math.PI * 2; ring.push([top.clone().add(V(Math.cos(a) * r, dy, Math.sin(a) * r * 0.75)), lin(col)]); } bell.push(ring); }
+            grid(bell, sk); tube_([top.clone().add(V(0, 0.022, -0.012)), top.clone()], 0.007, 0.007, 0x2c1a0e, sk); } } }
     }
     dbl.dispose();
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(sin, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(swe, 4));
     g.setIndex(idx); g.computeVertexNormals();
+    if (kind === 'gorila') { const N = g.attributes.normal; for (const [i, n] of lisas) N.setXYZ(i, n.x, n.y, n.z);
+      const de = new Map(lisas), I = g.index.array, A = V(), B = V(), C = V(), P = g.attributes.position;
+      for (let t = 0; t < I.length; t += 3) { const n = de.get(I[t]); if (!n) continue; A.fromBufferAttribute(P, I[t]); B.fromBufferAttribute(P, I[t + 1]).sub(A); C.fromBufferAttribute(P, I[t + 2]).sub(A);
+        if (B.cross(C).dot(n) < 0) { const x = I[t + 1]; I[t + 1] = I[t + 2]; I[t + 2] = x; } } }
     const hard = kind === 'carrera';
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: hard ? 0.38 : kind === 'gorila' ? 0.95 : 0.75, metalness: hard ? 0.2 : 0, side: THREE.DoubleSide, skinning: true }); mat.name = 'Kit'; mat.envMapIntensity = hard ? 0.7 : 0.35;
-    if (kind === 'gorila') mat.color.setRGB(0.74, 0.76, 0.8); else rimLight(mat, [0.55, 0.65, 0.8], 3.0, 0.22);   // el pelo blanco se quemaba con el sol
+    if (kind === 'gorila') mat.color.setRGB(0.54, 0.57, 0.65); else rimLight(mat, [0.55, 0.65, 0.8], 3.0, 0.22);   // el pelo blanco se quemaba con el sol
     const sm = new THREE.SkinnedMesh(g, mat); sm.name = 'Kit_' + kind; sm.bind(ref.skeleton, ref.bindMatrix);
     sm.castShadow = true; sm.frustumCulled = false; sm.visible = false; sm.userData.v3 = true; sm.userData.noSlim = true; body.add(sm); kits[kind] = sm;
   }
@@ -10674,7 +10719,7 @@ vec3 dkPaint(vec3 c){
     requestAnimationFrame(loop);
     if (ctxLost) return;
     try {
-      const ms = now - last, dt = Math.min(0.2, ms / 1000); last = now; perfFrame(ms); slimTick(); MOCHI.frame();
+      const ms = now - last, dt = Math.min(0.2, ms / 1000); last = now; perfFrame(ms); slimTick(); MOCHI.frame(); MEDP.frame();
       if (window.__split && window.__split.on) { window.__split.frame(dt); errN = 0; if (++okN > 90) { okN = 90; hideCrash(); } return; }   // pantalla dividida: dos mundos de cámara, un solo bucle
       if (quality === 0 && ++outlN >= 120) { outlN = 0; syncOutlines(); }   // contornos creados después (cambio de traje o de estilo) también se apagan en Baja
       if (!paused && !window.__skiFreeze) { if (ms <= 250 && !document.hidden) adapt(ms); if (RP.on) RP.tick(dt); else { const nSub = Math.max(1, Math.ceil(dt / 0.05)), dts = dt / nSub; if (DOM.on) { if (CUT.on) CUT.tick(dt); else for (let i = 0; i < nSub; i++) { if (DOM.hold) { const q = DOM.p, sv = { x: q.x, z: q.z, h: q.h, yy: q.yy }; domainStep(dts); Object.assign(q, sv, { v: 0, vy: 0, air: false, fallT: 0 }); } else domainStep(dts); } } else if (state === 'ride') rideStep(dt); else for (let i = 0; i < nSub; i++) step(dts); RP.rec(dt); } }   // pasos de física de <=50 ms: bajo 20 fps ya no hay cámara lenta   // __skiFreeze: congela la imagen para pruebas desde la consola
@@ -13350,7 +13395,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       e.style.display = 'block'; e.querySelector('#ncIn').focus();
     }
     window.__nameAsk = nameAsk;
-    setTimeout(() => { window.__lg = { RAFAM, MOCHI, LGR, PROG, ACH, STORY, XPS, SKINS, CUT, SCENES, BUD, COACH, PACER, ENC, get AVAL() { return AVAL; }, DOM, CHAT, DEC, ZT, RAFA, RC, VZ, TALK, get PROL() { return PROL; }, get RBAJ() { return RBAJ; }, get ENDG() { return ENDG; }, get EVX() { return EVX; } }; });   // para pruebas
+    setTimeout(() => { window.__lg = { MEDP, RAFAM, MOCHI, LGR, PROG, ACH, STORY, XPS, SKINS, CUT, SCENES, BUD, COACH, PACER, ENC, get AVAL() { return AVAL; }, DOM, CHAT, DEC, ZT, RAFA, RC, VZ, TALK, get PROL() { return PROL; }, get RBAJ() { return RBAJ; }, get ENDG() { return ENDG; }, get EVX() { return EVX; } }; });   // para pruebas
     return {
       stats, check, GD, fill, goalRefresh, toast, objective, mark, hook, get secs() { return secs; },
       tick(dt, p) {
@@ -14097,6 +14142,37 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     function use(key, e, c) { S.rec.push(key); if (S.rec.length > 14) S.rec.shift(); const st = ST(); st.c[key] = (st.c[key] || 0) + 1; PROG.save();
       return { t: e[0].replace(/\{(\w+)\}/g, (m, k) => c[k] != null ? c[k] : (k === 'jump' ? c.jump : '')), x: e[1] || 'n', g: e[2] || null }; }
     return { pick, ctx, S, POOL, who };
+  })();
+  // ---------- MEDP (2026-12-22): los pedazos de la medalla del Cóndor cuelgan de tu chaqueta a medida que los juntas (0-8)
+  const MEDP = (() => {
+    const E = { g: null, sec: [], n: -1, bone: null, t: 0, skel: null };
+    function build() {
+      const g = new THREE.Group(), gold = new THREE.MeshStandardMaterial({ color: 0xffc43a, roughness: 0.3, metalness: 0.75, emissive: 0x2a1a00 }), rib = new THREE.MeshStandardMaterial({ color: 0xc8202c, roughness: 0.8 });
+      for (let i = 0; i < 8; i++) { const m = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.3, 6, 1, false, i * Math.PI / 4 + 0.05, Math.PI / 4 - 0.1), gold); m.rotation.x = Math.PI / 2; m.position.set(Math.sin((i + 0.5) * Math.PI / 4) * 0.1, -Math.cos((i + 0.5) * Math.PI / 4) * 0.1, 0); g.add(m); E.sec.push(m); }
+      for (const sd of [-1, 1]) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.9, 0.1), rib); b.position.set(sd * 0.5, 1.75, 0.05); b.rotation.z = -sd * 0.55; g.add(b); }
+      return g;
+    }
+    // punto del pecho en el espacio de enlace del esqueleto (frente = -z): la tela de más adelante a la altura del esternón
+    function attach() {
+      const body = skierReal && skierReal.getObjectByName('SkierBody'); if (!body) return false;
+      let ref = null; body.children.forEach(m => { if (m.isSkinnedMesh && !ref) ref = m; }); if (!ref) return false;
+      if (E.skel === ref.skeleton) return true;
+      const sk = ref.skeleton, ic = sk.bones.findIndex(b => b.name === 'Chest'), ih = sk.bones.findIndex(b => b.name === 'Head'); if (ic < 0 || ih < 0) return false;
+      const at = i => new THREE.Vector3().setFromMatrixPosition(sk.boneInverses[i].clone().invert()), C = at(ic), d = at(ih).distanceTo(C), v = new THREE.Vector3();
+      let z = 1e9; body.children.forEach(o => { if (!o.isSkinnedMesh) return; const a = o.geometry.attributes.position; for (let k = 0; k < a.count; k++) { v.fromBufferAttribute(a, k).applyMatrix4(o.bindMatrix); if (Math.abs(v.x - C.x) < d * 0.18 && v.y > C.y + d * 0.12 && v.y < C.y + d * 0.42) z = Math.min(z, v.z); } });
+      if (z > 1e8) z = C.z - d * 0.5;
+      if (!E.g) E.g = build(); const R = d * 0.42, M = new THREE.Matrix4().compose(new THREE.Vector3(C.x, C.y + d * 0.22, z - R * 0.3), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI), new THREE.Vector3(R, R, R));
+      M.premultiply(sk.boneInverses[ic]); if (E.g.parent) E.g.parent.remove(E.g); M.decompose(E.g.position, E.g.quaternion, E.g.scale); sk.bones[ic].add(E.g); E.skel = sk; return true;
+    }
+    function frame() {
+      if (--E.t > 0) return; E.t = 20;
+      try {
+        const n = window.__prolOn ? 0 : Math.min(8, Object.keys((PROG.d && PROG.d.sec) || {}).length);
+        if (!n) { if (E.g) E.g.visible = false; return; }
+        if (!attach()) return; E.g.visible = true; for (let i = 0; i < 8; i++) E.sec[i].visible = i < n;
+      } catch (e) {}
+    }
+    return { E, frame };
   })();
   // ---------- MOCHI (2026-12-21): traje Tomás = chaqueta del instructor + Tomás en una mochila portaniños. Mientras va contigo, el Tomás acompañante no se dibuja
   // (su voz y sus avisos siguen). Se baja si hay otro Tomás a la vista (escena, guía, andarivel) y cuando te caes (queda de pie a tu lado).
