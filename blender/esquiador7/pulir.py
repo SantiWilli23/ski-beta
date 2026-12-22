@@ -230,8 +230,8 @@ def main(alta, bajaf, out, nivel):
 def cintura(p, sh, n=48):
     """la pretina sigue hacia arriba por dentro de la chaqueta: al agacharse se veía el interior vacío del pantalón"""
     P = p['P']; c = np.array([0, 0, -.02]); th = np.linspace(0, 2 * np.pi, n, endpoint=False); d = np.stack([np.sin(th), 0 * th, np.cos(th)], 1); k = (P[:, 1] > .715) & (P[:, 1] < .765); q = P[k] - c; an = np.arctan2(q[:, 0], q[:, 2]); r = np.hypot(q[:, 0], q[:, 2])
-    dif = np.abs((an[None] - th[:, None] + np.pi) % (2 * np.pi) - np.pi); R0 = np.array([np.percentile(r[f], 60) if (f := e < .12).any() else np.nan for e in dif]); R0 = np.interp(np.arange(n), np.where(np.isfinite(R0))[0], R0[np.isfinite(R0)]); R0 = (R0 + np.roll(R0[::-1], 1)) / 2; R0 = ndi.gaussian_filter1d(R0, 1.5, mode='wrap')
-    ys = [.715, .745, .775, .805, .835, .840]; ks = [.93, .94, .93, .91, .88, .02]; P2, F = loft(np.array([c + d * (R0 * k_)[:, None] + [0, y, 0] for y, k_ in zip(ys, ks)]))
+    dif = np.abs((an[None] - th[:, None] + np.pi) % (2 * np.pi) - np.pi); R0 = np.array([np.percentile(r[f], 15) if (f := e < .12).any() else np.nan for e in dif]); R0 = np.interp(np.arange(n), np.where(np.isfinite(R0))[0], R0[np.isfinite(R0)]); R0 = (R0 + np.roll(R0[::-1], 1)) / 2; R0 = ndi.gaussian_filter1d(R0, 1.5, mode='wrap')
+    ys = [.715, .745, .775, .805, .835, .840]; ks = [.80, .90, .94, .93, .90, .02]; P2, F = loft(np.array([c + d * (R0 * k_)[:, None] + [0, y, 0] for y, k_ in zip(ys, ks)]))
     wa = p['W'][cKDTree(P).query(P2)[1]]; wb = sh['W'][cKDTree(sh['P']).query(P2)[1]]; t = ss((P2[:, 1] - .745) / .07)[:, None]; W = wa * (1 - t) + wb * t
     return dict(P=P2, N=ch.normales(P2, F), F=F, UV=np.tile(p['UV'][np.argmin(np.abs(P[:, 1] - .73) + np.abs(P[:, 0]) + (P[:, 2] < 0))], (len(P2), 1)), W=W / W.sum(1, keepdims=True))
 
