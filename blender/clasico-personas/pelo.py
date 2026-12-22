@@ -19,7 +19,7 @@ def hacer(ID, C, rng, sobre, mechones, PP, D, bh):
             tt = np.linspace(0, vu * 6.28, 13); L.append((np.array([c + (u * np.cos(ph + t) + v * np.sin(ph + t)) * R + ax * (t / 6.28 - vu / 2) * .003 for t in tt]), rng.uniform(.0011, .0017), rng.uniform(.8, 1.6)))
     for sg in (-1, 1):  # patillas
         for _ in range(170):
-            z = rng.uniform(-.178, -.100); y = ey + rng.uniform(.012, .055); mecha((sg * .09, y, z), lambda t, k=rng.normal(.25, .25): (0, -1, k), rng.uniform(.020, .040) if z > -.150 else rng.uniform(.012, .022), rng.uniform(.0012, .0024), .002, {'a': .009, 'b': .004, 'c': .006, 'd': .008, 'e': .006}[ID] * rng.uniform(.5, 1), 6)
+            z = rng.uniform(-.178, -.100) if ID != 'b' else rng.uniform(-.130, -.100); y = ey + rng.uniform(.012, .055); mecha((sg * .09, y, z), lambda t, k=rng.normal(.25, .25): (0, -1, k), rng.uniform(.020, .040) if z > -.150 else rng.uniform(.012, .022), rng.uniform(.0012, .0024), .002, {'a': .009, 'b': .004, 'c': .006, 'd': .008, 'e': .006}[ID] * rng.uniform(.5, 1), 6)
     if ID == 'e':     # chasquilla lisa, larga, partida a un lado
         for _ in range(240):
             x = rng.uniform(-.080, .072); y = ey + .052 + rng.uniform(0, .010) - .16 * max(0, abs(x) - .05); sg = 1 if x > -.030 else -1; la = rng.uniform(.024, .040) * (1.35 if abs(x) > .045 else 1)
