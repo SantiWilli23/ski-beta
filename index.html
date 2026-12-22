@@ -6444,14 +6444,48 @@ vec3 dkPaint(vec3 c){
         return me;
       });
     }
+    // traje de heredera (2026-12-22, pedido de Willy): parecido al Rey de Cumbres, porque tú eres quien hereda de Rafa. Negro con dorado, corona, V y líneas en la
+    // espalda; conserva trenzas, medallas y dorado animado, y guarda su rojo en las cintas y el cuello. Los colores se cambian aquí (el modelo no se toca).
+    const HEIR = { Jacket: 0x15161c, Pants: 0x0e0f14, Patch: 0x1d1f27, Gaiter: 0xd8232a, MedalRib: 0xd8232a, Lens: 0xf0c860 };
+    function crest(m) {   // corona en la capucha, V doble bajo las medallas y líneas a los costados, en el mismo dorado que brilla
+      const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
+      m.onBeforeCompile = function (sh, r) {
+        if (prev) prev.call(this, sh, r);
+        sh.uniforms.uGT = GT;
+        sh.vertexShader = 'attribute vec3 gpos;\nvarying vec3 vGp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vGp = gpos;');
+        sh.fragmentShader = `uniform float uGT;
+varying vec3 vGp;
+float rfK = 0.0;
+float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.0018, abs(v - c)); }
+` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        if (vGp.z > 0.02 && abs(vGp.x) < 0.17) { float ax = abs(vGp.x), y = vGp.y;
+          float sp = max(max(1.0 - abs(vGp.x + 0.029) / 0.017, 1.0 - abs(vGp.x) / 0.017), 1.0 - abs(vGp.x - 0.029) / 0.017);
+          rfK = step(ax, 0.043) * step(1.140, y) * step(y, 1.155 + 0.030 * max(sp, 0.0));
+          rfK = max(rfK, rfB(y, 1.130, 0.0042) * step(ax, 0.043));
+          float dv = y - ax * 0.55;
+          rfK = max(rfK, min(1.0, rfB(dv, 0.897, 0.0058) + rfB(dv, 0.874, 0.0032)) * step(ax, 0.128));
+          rfK = max(rfK, rfB(ax, 0.128, 0.0038) * step(0.853, y) * step(y, 1.045));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.791, 0.381, 0.0232), rfK); }`)
+          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.42, rfK);')
+          .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = mix(metalnessFactor, 0.3, rfK);')
+          .replace(OUT, `
+        { float ph = fract(uGT / 2.4) * 2.6 - 0.35, d = vGp.y + vGp.x * 0.45 - ph;
+          outgoingLight = mix(outgoingLight, mix(outgoingLight * 0.9, vec3(1.9, 1.45, 0.5), exp(-d * d / 0.004) * 0.75), rfK); }
+        ${OUT}`);
+      };
+      m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + 'heredera'; };
+      m.needsUpdate = true;
+    }
     function mat(m0) {
       const nm = m0.name.replace(/^R_/, ''), shiny = /^(Helmet|Ridge|GFrame|Boots|BootStrap|Binding|Gold|MedalGold|Strap)$/.test(nm), lens = nm === 'Lens', eye = /^(EyeW|Iris|Pupil)$/.test(nm);
       const m = new THREE.MeshPhysicalMaterial({ color: m0.color.clone(), roughness: m0.roughness, metalness: m0.metalness, skinning: true, side: THREE.DoubleSide });
+      if (HEIR[nm] != null) m.color.setHex(HEIR[nm]).convertSRGBToLinear();
       m.name = 'RF_' + nm; m.envMapIntensity = shiny ? 0.8 : eye ? 0.6 : lens ? 0.9 : 0.35;
       if (shiny) { m.clearcoat = 0.4; m.clearcoatRoughness = 0.25; }
       if (lens) { m.clearcoat = 1; m.clearcoatRoughness = 0.04; }
       if (!lens && !eye) rimLight(m, [0.55, 0.65, 0.8], 3.0, nm === 'Skin' ? 0.1 : 0.22);
       if (GOLD_RE.test(nm)) shine(m);
+      if (nm === 'Jacket') crest(m);
       if (MOUTH_RE.test(nm)) m.morphTargets = true;
       return m;
     }
@@ -6488,7 +6522,7 @@ vec3 dkPaint(vec3 c){
       if (med.length) S.pieces = S.pieces.filter(m => !/Medal/.test(m.name)).concat(pendulum(med, ref.skeleton, ref.bindMatrix));
       return S.pieces;
     }
-    const SKI_HEX = { SkiNavy: 0x17181f, SkiOrange: 0xf6b824, Skis: 0x17181f, Grip: 0x17181f, Poles: 0x2b2e38, Binding: 0x17181f };
+    const SKI_HEX = { SkiNavy: 0x17181f, SkiOrange: 0xf6b824, Skis: 0x17181f, Grip: 0x17181f, Poles: 0xe2b43c, Binding: 0x17181f };
     function paint() {   // después de cada applySkin mientras la llevas puesta: su malla visible y la del traje oculta
       if (!S.on || !attach()) return;
       for (const m of skierReal.userData.v3 || []) { m.userData.on = false; m.visible = false; }
@@ -6518,7 +6552,7 @@ vec3 dkPaint(vec3 c){
       { const med = []; model.traverse(o => { if (o.isSkinnedMesh && /Medal/.test(o.name)) med.push(o); }); if (med.length) pendulum(med, med[0].skeleton, med[0].bindMatrix); }
       // bastones y esquís (mismas piezas sueltas que usan los gestos de Tomás)
       const lm = (c, r) => new THREE.MeshStandardMaterial({ color: new THREE.Color(c).convertSRGBToLinear(), roughness: r || 0.5 });
-      const black = lm(0x17181f, 0.3), gold = lm(0xf6b824, 0.3), dark = lm(0x2b2e38, 0.6), metal = lm(0x8a93a3, 0.35);
+      const black = lm(0x17181f, 0.3), gold = lm(0xf6b824, 0.3), dark = lm(0x2b2e38, 0.6), metal = lm(0xe2b43c, 0.3);
       const box = (par, m, x, y, z, sx, sy, sz, rx) => { const o = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m); o.position.set(x, y, z); if (rx) o.rotation.x = rx; par.add(o); return o; };
       for (const sd of [1, -1]) {
         const sk = new THREE.Group(); box(sk, black, 0, 0, 0, 0.09, 0.022, 1.5); box(sk, gold, 0, 0.002, 0.05, 0.035, 0.022, 1.2); box(sk, black, 0, 0.016, -0.78, 0.09, 0.02, 0.14, 0.4); box(sk, dark, 0, 0.03, 0.12, 0.065, 0.03, 0.17);
