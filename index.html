@@ -15004,7 +15004,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const m = E.im; m.visible = a > 0.01; if (!m.visible) return; m.material.opacity = 0.92 * Math.min(1, a * 1.5);
       const pn = !!(E.cf && E.cf.k === 'pn');   // pisanieves: solo una estela de nieve que sale de la rastra, no una pared
       for (let i = 0; i < N; i++) { const q = E.ph[i], s = Math.max(0, E.sf - (pn ? 4 + q.d * 0.5 : q.d)), k = at(r, s), hw = (r.hws ? r.hws[k] : 14) + 5, lat = pn ? (E.lat || 0) + q.u * 3.2 + Math.sin(E.t * 2.2 + q.w) * 0.6 : q.u * hw + Math.sin(E.t * 2.2 + q.w) * 1.2;
-        const x = r.xs[k] + r.tz[k] * lat, z = r.zs[k] - r.tx[k] * lat, y = dH(x, z) + (pn ? 0.8 : 1.4) + q.y * (pn ? 0.35 : 0.5) + Math.sin(E.t * 3 + q.w) * 0.4, sc = q.s * (1.3 - q.d / 90) * a * (pn ? 0.42 : 1);
+        const x = r.xs[k] + r.tz[k] * lat, z = r.zs[k] - r.tx[k] * lat, y = dH(x, z) + (pn ? 0.8 : 1.4) + q.y * (pn ? 0.35 : 0.5) + Math.sin(E.t * 3 + q.w) * 0.4, sc = q.s * (1.3 - q.d / 90) * a * (pn ? 0.24 : 1);
         dm.position.set(x, y, z); dm.scale.set(sc * 1.15, sc * 0.85, sc * 1.15); dm.updateMatrix(); m.setMatrixAt(i, dm.matrix); }
       m.instanceMatrix.needsUpdate = true;
     }
@@ -15017,11 +15017,18 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const bc = c.userData.beacon; if (bc) bc.visible = ((performance.now() / 260) | 0) % 2 === 0; animCat(c, dt, E.cf ? E.cf.v0 + 4 : 12);
       if (E.zor) { CUT.applyPose(CUT.GEST.sit(performance.now() / 1000), dt, E.zor, E.zcur); for (const o of E.zor.skis) o.visible = false; if (E.zor.bl) E.zor.bl.visible = false; if (!E.zl || E.zl <= 0) { E.zl = 2.5 + Math.random() * 2; CUT.face(E.zor, Math.random() < 0.7 ? 'cheeky' : 'happy', 1.8); } E.zl -= dt; }
     }
-    function camFx(dt, p) {   // plano hacia atrás: la cámara se pone delante de ti y mira cuesta arriba, para que veas venir el pisanieves
-      const c = E.cm; if (!c) return; c.k += ((c.act ? 1 : 0) - c.k) * (1 - Math.exp(-dt * 3)); if (c.k < 0.004) { c.k = 0; return; }
-      const h = p.h || 0, fx = Math.sin(h), fz = -Math.cos(h), rx = Math.cos(h), rz = Math.sin(h), X = p.x + fx * 7 + rx * 4, Z = p.z + fz * 7 + rz * 4, Y = Math.max(dH(X, Z) + 3.4, dS(X, Z) + 3.0), lb = E.lb, cp = E.cat && E.cat.visible ? E.cat.position : null, lx = cp ? p.x + (cp.x - p.x) * 0.7 : p.x - fx * 14, lz = cp ? p.z + (cp.z - p.z) * 0.7 : p.z - fz * 14;
-      lb.position.set(X, Y, Z); lb.up.set(0, 1, 0); lb.lookAt(lx, dH(lx, lz) + 2.6, lz); lb.updateMatrixWorld();
-      const k = c.k * c.k * (3 - 2 * c.k); camera.position.lerp(lb.position, k); camQ.copy(camera.quaternion).slerp(lb.quaternion, k); camera.quaternion.copy(camQ); camera.fov += (56 - camera.fov) * k; camera.updateProjectionMatrix();
+    // 2026-12-22 (pedido de Willy): en la persecución del pisanieves la cámara se aleja hacia atrás y arriba. Sigue mirando cuesta abajo (ves por dónde esquías),
+    // la máquina entra por abajo del plano cuando se te acerca, y si vas muy rápido se va quedando atrás hasta salir de cuadro.
+    function camFx(dt, p) {
+      const c = E.cm; if (!c) return; c.k += ((c.act ? 1 : 0) - c.k) * (1 - Math.exp(-dt * 1.8)); if (c.k < 0.004) { c.k = 0; c.d = 0; return; }
+      const r = E.ru; if (!r) return; const n = near(r, p), tx = r.tx[n.bi], tz = r.tz[n.bi], h = p.h || 0;
+      let fx = tx * 0.65 + Math.sin(h) * 0.35, fz = tz * 0.65 - Math.cos(h) * 0.35; const fl = Math.hypot(fx, fz) || 1; fx /= fl; fz /= fl;   // dirección suave: pista + tu rumbo
+      if (c.d === 0 || c.d === undefined) { c.d = 9; c.fx = fx; c.fz = fz; }
+      const gap = Math.max(0, n.s - E.sf), want = Math.min(23, Math.max(14, gap + 8)), a = 1 - Math.exp(-dt * 2); c.d += (want - c.d) * a; c.fx += (fx - c.fx) * a; c.fz += (fz - c.fz) * a;
+      const L = Math.hypot(c.fx, c.fz) || 1, ux = c.fx / L, uz = c.fz / L, side = 9, X = p.x - ux * c.d - uz * side, Z = p.z - uz * c.d + ux * side;
+      const py = dH(p.x, p.z), Y = Math.max(dH(X, Z) + 9, dS(X, Z) + 3, py + 10 + c.d * 0.42), lx = p.x + ux * 7, lz = p.z + uz * 7, lb = E.lb;
+      lb.position.set(X, Y, Z); lb.up.set(0, 1, 0); lb.lookAt(lx, dH(lx, lz) + 0.5, lz); lb.updateMatrixWorld();
+      const k = c.k * c.k * (3 - 2 * c.k); camera.position.lerp(lb.position, k); camQ.copy(camera.quaternion).slerp(lb.quaternion, k); camera.quaternion.copy(camQ); camera.fov += (58 - camera.fov) * k; camera.updateProjectionMatrix();
     }
     function tick(dt, p) {
       const sx = PROG.d.sx, okP = p && Number.isFinite(p.x), cf = CFG[sx];
@@ -15043,7 +15050,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       }
       E.t += dt;
       if (E.st === 'warn') {   // 1) retumba y se ve la nieve/máquina lejos, arriba  2) Tomás lo nota y lo señala  3) «hay que escapar» y recién ahí empieza la persecución
-        E.sf += (E.pn ? Math.max(11, (p.v || 0) * 0.98) : 5) * dt; E.rumT -= dt; E.lat += (((p.x - r.xs[n.bi]) * r.tz[n.bi] - (p.z - r.zs[n.bi]) * r.tx[n.bi]) - E.lat) * (1 - Math.exp(-dt * 0.8)); draw(r, E.pn ? Math.min(1, E.t / 1.6) * 0.8 : Math.min(1, E.t / 1.6)); if (E.pn) placeCat(r, dt, true); DOM.trauma = Math.max(DOM.trauma || 0, 0.1 + Math.min(0.25, E.t * 0.05));
+        E.sf += (E.pn ? Math.max(11, (p.v || 0) * 0.98) : 5) * dt; E.rumT -= dt; E.lat += (((p.x - r.xs[n.bi]) * r.tz[n.bi] - (p.z - r.zs[n.bi]) * r.tx[n.bi]) - E.lat) * (1 - Math.exp(-dt * 0.8)); draw(r, E.pn ? Math.min(1, E.t / 1.6) * 0.8 : Math.min(1, E.t / 1.6)); if (E.pn) { placeCat(r, dt, true); E.cm.act = true; } DOM.trauma = Math.max(DOM.trauma || 0, 0.1 + Math.min(0.25, E.t * 0.05));
         if (E.rumT <= 0) { E.rumT = E.pn ? 0.45 : 0.9; try { SND.thud(); } catch (_) {} }
         if (E.w === 0 && E.t > 1.2) { E.w = 1; try { COACH.show(cf.w1, COACH.AN.none, 4, '', cf.who); } catch (_) {} try { BUD.say(cf.w1, 4.2, 0, 'ask', 'point'); } catch (_) {} }
         else if (E.w === 1 && E.t > 4.4) { E.w = 2; try { COACH.show(cf.w2, COACH.AN.none, 5, '', cf.who); } catch (_) {} try { BUD.say(cf.w2, 5, 0, 'wow', 'shock'); } catch (_) {} DOM.trauma = Math.max(DOM.trauma || 0, 0.6); try { SND.thud(); } catch (_) {} }
@@ -15055,7 +15062,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         E.sf += (cf.v0 + (E.pn ? 4 : 0) + Math.min(cf.v1 - cf.v0, E.t * 0.5)) * dt; E.rumT -= dt;
         const gap = n.s - E.sf, poff = (p.x - r.xs[n.bi]) * r.tz[n.bi] - (p.z - r.zs[n.bi]) * r.tx[n.bi]; draw(r, 1);
         if (E.pn) {   // Zorro te busca por el costado: puedes esquivarlo; si te pasa rozando, no pasa nada
-          E.sd = E.sd || (Math.random() < 0.5 ? 1 : -1); E.lat += ((poff + (gap > 16 ? E.sd * 5.5 : 0)) - E.lat) * (1 - Math.exp(-dt * (gap > 0 ? 1.1 : 0.2)));   // viene por un costado; a menos de 16 m apunta a ti: se esquiva cambiando de lado, y entonces pasa a tu lado placeCat(r, dt, true); E.cm.act = false;   // la cámara ya no se va a mirar el pisanieves: siempre ves hacia dónde vas
+          E.sd = E.sd || (Math.random() < 0.5 ? 1 : -1); E.lat += ((poff + (gap > 16 ? E.sd * 5.5 : 0)) - E.lat) * (1 - Math.exp(-dt * (gap > 0 ? 1.1 : 0.2)));   // viene por un costado; a menos de 16 m apunta a ti: se esquiva cambiando de lado, y entonces pasa a tu lado
+          placeCat(r, dt, true); E.gap = gap; E.cm.act = true;
           if (E.hud) { if (gap > 2 && gap < 75) { E.hud.style.display = 'block'; E.hud.textContent = '⚠ PISANIEVES · ' + Math.round(gap) + ' m'; E.hud.style.background = gap < 25 ? 'rgba(220,20,15,.95)' : 'rgba(190,90,20,.9)'; } else E.hud.style.display = 'none'; }
           if (gap < -8 && !E.passed) { E.passed = 1; try { BUD.say('¡Uf! Zorro pasó rozando. ¡Sigue sin parar!', 4, 0, 'wow', 'shock'); } catch (_) {} } }
         if (E.rumT <= 0) { E.rumT = 0.7; try { SND.thud(); } catch (_) {} }
@@ -15066,8 +15074,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
           try { COACH.show(R[KN] >= 3 ? cf.give : cf.hit, COACH.AN.none, 6, '', 'TOMÁS'); } catch (_) {}
         } else if (n.s >= E.sEnd) { E.st = 'out'; E.t = 0; R[K] = 1; PROG.save(); E.passed = 0; if (E.hud) E.hud.style.display = 'none';
           try { COACH.show(cf.ok, COACH.AN.ok, 7, 'ok', 'TOMÁS'); } catch (_) {} }
-      } else if (E.st === 'hit') { E.sf += 16 * dt; draw(r, Math.max(0, 1 - E.t / 3.5)); if (E.pn) placeCat(r, dt, true); if (E.t > (E.pn ? 6 : 3.5)) hide(); }
-      else if (E.st === 'out') { E.sf += 14 * dt; draw(r, Math.max(0, 1 - E.t / 3)); if (E.pn) placeCat(r, dt, true); if (E.t > (E.pn ? 6 : 3)) hide(); }
+      } else if (E.st === 'hit') { E.sf += 16 * dt; draw(r, Math.max(0, 1 - E.t / 3.5)); if (E.pn) { placeCat(r, dt, true); E.cm.act = E.t < 3; } if (E.t > (E.pn ? 6 : 3.5)) hide(); }
+      else if (E.st === 'out') { E.sf += 14 * dt; draw(r, Math.max(0, 1 - E.t / 3)); if (E.pn) { placeCat(r, dt, true); E.cm.act = E.t < 4; } if (E.t > (E.pn ? 6 : 3)) hide(); }
     }
     // 2026-12-21: las escenas (CUT) pueden mostrar el pisanieves con Zorro en la cabina (sh.cat = {from:[x,y], at:[x,y]} en coordenadas de la escena): cutCat(x, z, dirX, dirZ, dt) o cutCat(null) para esconderlo
     function cutCat(x, z, dx, dz, dt, sp_) {
