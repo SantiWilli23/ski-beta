@@ -15285,7 +15285,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   const MD_NAME = ['', 'Bronce', 'Plata', 'Oro'], MD_DI = { novice: 0, easy: 1, intermediate: 2, advanced: 3, freeride: 2.5, connection: 0 };
   function mdScore(ru, T, f, len) {
     const di = MD_DI[ru.d] != null ? MD_DI[ru.d] : 1, jt = DOM.line && DOM.line.run === ru ? 1 : 0, el = Math.max(1, (DOM.rc - T.t0) / Math.max(0.5, f)), ex = T.exits || 0;
-    const tm = Math.round(550 * Math.min(1, len / el / (9 + 2 * di))), cl = Math.round(Math.max(0, 300 - 100 * Math.max(0.6, Math.min(1.6, 1000 / Math.max(len, 500))) * ex));
+    const tm = Math.round(550 * Math.min(1, len / el / ((9 + 2 * di) * (ru.free ? 0.92 : 1)))), cl = Math.round(Math.max(0, 300 - 100 * Math.max(0.6, Math.min(1.6, 1000 / Math.max(len, 500))) * ex));
     const tp = Math.max(0, ((DOM.p && DOM.p.trickScore) || 0) - (T.tr0 || 0)), jp = Math.round(150 * Math.min(1, tp / (jt ? 1800 : 500)));
     const gold = Math.round(520 + 50 * di + 100 * jt + Math.min(40, len / 50)), silver = gold - 190;
     return { tm, cl, jp, total: tm + cl + jp, gold, silver, ex, jt };
@@ -16632,7 +16632,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   // velocidad realista (medidas: principiante ~20 km/h, intermedio ~32, avanzado ~44 de media): la velocidad máxima sube con la dificultad de la pista (verde ~45 km/h, azul ~55, negra ~75)
   // ---------- FÍSICA DEL DOMINIO: todas las constantes juntas (PH) ----------
   // Avance: en plano no avanza solo; en pendiente avanza por gravedad (bajo ~2,5° la fricción estática lo deja quieto). W/↑ = agacharse (tuck): menos arrastre y algo más de gravedad efectiva.
-  // Fuera de pista: misma aceleración y misma velocidad punta que en pista (la superficie ya no cambia fricción, gravedad ni arrastre); solo cuesta más girar.
+  // Fuera de pista: cuesta más girar y, en nieve polvo, frena un poco (POW_FR, POW_DRAG). La costra y los caminos corren como la pisada.
   const PH = {
     asst: (() => { try { return localStorage.getItem('skiAsst') === '1'; } catch (e) { return false; } })(),   // Experta asistida (Pausa → Partida): cuerpo automático y esquís con la mitad del desvío
     G_TUCK: 0.15,            // gravedad efectiva extra con W (agachado): 1 + G_TUCK
@@ -16662,6 +16662,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     FALL_DEC: 7.5, ROLL_V: 3.2, ROLL_MAX: 1.6, ROLL_W: 4, ROLL_ALIGN: 1.2, ROLL_TURN: Math.PI, VST0: 0.1, VST1: 0.55, BST: 1.6, IMP_V: 20, ALIGN_MAX: 0.9, FS_V1: 9, FS_V2: 17, FS_I1: 7, FS_I2: 12, FS_H1: 2.5, FS_H2: 5.5,   // 2026-12-14 caídas con física: frenado del cuerpo en la nieve (m/s²), vel. bajo la cual dejas de rodar, máx. segundos rodando, giro hacia la línea de caída (rad/s)
     ROCK_FALL_V: 8,          // m/s: bajo esto (29 km/h) chocar con una roca no te tira
     WEDGE_ANG: 0.18,         // ángulo visual/geométrico de cada esquí en la cuña de Normal (rad)
+    POW_FR: 0.12, POW_DRAG: 0.35,   // 2026-12-21 «que la nieve se sienta»: el polvo frena un poco (rozamiento extra m/s² y arrastre ×1,35 a máxima hondura, ~12 % menos de punta); la pisada es la rápida
     OFF_TURN: 0.45,          // fuera de pista: el giro vale este factor (los caminos "connection" NO son fuera de pista)
     OFF_BODY_MIN: 0.6,       // Experta fuera de pista sin cuerpo: factor extra mínimo (con cuerpo = 1)
     // ----- Experta -----
@@ -16836,10 +16837,17 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   const FRE = (() => {
     const F = { acc: 0, last: 0, t: 0, best: 0, off: false, told: false };
     F.mode = () => { try { return localStorage.getItem('skiGM') === 'freeride'; } catch (e) { return false; } };
-    F.tick = p => { if (!F.mode()) return; const now = performance.now(), dt = Math.min(0.1, (now - (F.t || now)) / 1000); F.t = now; if (p.fallT > 0) { if (F.acc > 50) trickRes('FREERIDE · CAÍDA', 'pierdes ' + Math.round(F.acc) + ' puntos', 'bad'); F.acc = 0; F.off = false; return; }
-      if (DOM.ride || DOM.cut || p.air) return; F.q = (F.q || 0) - dt; if (F.q > 0) { if (F.off) F.acc += p.v * dt * 1.2 * F.k; return; } F.q = 0.2; const nr = domNearRun(p.x, p.z), off = !nr || !nr.any; if (off && p.v > 4) { const g = slopeXZ(p.x, p.z); F.k = 0.6 + Math.min(1.5, g * 5); if (!F.off) { F.off = true; if (!F.told) { F.told = true; domHint('Freeride: puntos por metro fuera de pista, más en pendiente; no te caigas y vuelve a una pista para cobrarlos', 6); } } }
-      else if (!off && F.off) { F.off = false; if (F.acc > 150) { const pts = Math.round(F.acc), k = XPL.std ? 'freeE' : 'free', rc = domRec(), nb = pts > (rc[k] || 0); if (nb) rc[k] = pts; XPL.add(Math.min(120, Math.round(pts / 40)), 'run', 'Freeride'); trickRes('FREERIDE · COBRADO', nb ? '¡RÉCORD!' : 'récord ' + (rc[k] || 0).toLocaleString('es-CL'), '', { pts, chips: [['FUERA DE PISTA', pts.toLocaleString('es-CL')]] }); domSave(); } F.acc = 0; }
-      const e = document.getElementById('psHud'); if (e && F.off) { document.body.classList.add('psOn'); e.innerHTML = '<b>Freeride</b><small>' + Math.round(F.acc).toLocaleString('es-CL') + ' pts sin cobrar · vuelve a una pista</small>'; } };
+    // 2026-12-21: el polvo da puntos de freeride siempre (no solo en el modo Freeride); se cobran al volver a nieve pisada
+    const hud = () => { const g = (() => { try { return localStorage.getItem('skiGM') || 'libre'; } catch (e) { return 'libre'; } })(); return (g === 'libre' || g === 'freeride') && !(window.__esc && window.__esc.on) ? document.getElementById('psHud') : null; };
+    const hide = () => { if (F.shown) { F.shown = false; document.body.classList.remove('psOn'); } };
+    F.tick = p => { const m = F.mode(), now = performance.now(), dt = Math.min(0.1, (now - (F.t || now)) / 1000); F.t = now; if (window.__prolOn) { F.acc = 0; F.off = false; hide(); return; }
+      if (p.fallT > 0) { if (F.acc > (m ? 50 : 150)) trickRes('FREERIDE · CAÍDA', 'pierdes ' + Math.round(F.acc) + ' puntos', 'bad'); F.acc = 0; F.off = false; hide(); return; }
+      if (DOM.ride) { F.acc = 0; F.off = false; hide(); return; }
+      if (DOM.cut || p.air) return; const gain = F.off && (m || p.pow > 0) ? p.v * dt * 1.2 * F.k : 0; F.acc += gain; F.q = (F.q || 0) - dt; if (F.q > 0) return; F.q = 0.2;
+      const nr = domNearRun(p.x, p.z), soft = p.pow > 0, off = soft || (m && (!nr || !nr.any)), back = !soft && !!nr && nr.any;
+      if (off && p.v > 4) { const g = slopeXZ(p.x, p.z); F.k = 0.6 + Math.min(1.5, g * 5); if (!F.off) { F.off = true; if (!F.told) { F.told = true; domHint('Nieve polvo: frena un poco, pero da puntos de freeride. No te caigas y vuelve a la pisada para cobrarlos', 6); } } }
+      else if (back && F.off) { F.off = false; hide(); if (F.acc > 150) { const pts = Math.round(F.acc), k = XPL.std ? 'freeE' : 'free', rc = domRec(), nb = pts > (rc[k] || 0); if (nb) rc[k] = pts; XPL.add(Math.min(120, Math.round(pts / 40)), 'run', 'Freeride'); trickRes('FREERIDE · COBRADO', nb ? '¡RÉCORD!' : 'récord ' + (rc[k] || 0).toLocaleString('es-CL'), '', { pts, chips: [['EN EL POLVO', pts.toLocaleString('es-CL')]] }); domSave(); } F.acc = 0; }
+      const e = F.off && (m || F.acc > 60) ? hud() : null; if (e) { F.shown = true; document.body.classList.add('psOn'); e.innerHTML = '<b>Freeride</b><small>' + Math.round(F.acc).toLocaleString('es-CL') + ' pts sin cobrar · vuelve a la pisada</small>'; } };
     window.__fre = F; window.__nearRun = (x, z) => domNearRun(x, z); return F;
   })();
   const slopeXZ = (x, z) => { const k = dCell(x, z); if (k < 1) return 0; const a = dH(x + 6, z), b = dH(x - 6, z), c = dH(x, z + 6), d = dH(x, z - 6); return Math.hypot(a - b, c - d) / 12; };
@@ -16862,8 +16870,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       E.t = 0; E.gap = 45; E.hT = 0; E.lost = 0; E.on = true; E.c.visible = true; DOM.lastTop = L.l.n;
       domHint('ESCAPE: alguien te persigue por la ruta. Llega a la base de «Góndola Bajo Zero» o escóndete parando en una estación (' + E.hide.length + ' en el camino)', 9); };
     E.tick = (p, dt) => { if (!E.on) return; E.t += dt; const sp = Math.min(23, 12 + E.t * 0.06);
-      if (E.t > 5) { if (E.pts && E.cum) { E.s = Math.min(E.cum[E.cum.length - 1], E.s + sp * dt); let i = 0; while (i < E.cum.length - 2 && E.cum[i + 1] < E.s) i++; const f = (E.s - E.cum[i]) / Math.max(1e-6, E.cum[i + 1] - E.cum[i]); E.cx = E.pts[i][0] + (E.pts[i + 1][0] - E.pts[i][0]) * f; E.cz = E.pts[i][1] + (E.pts[i + 1][1] - E.pts[i][1]) * f; }
-        else { const dx = p.x - E.cx, dz = p.z - E.cz, d = Math.hypot(dx, dz) || 1; E.cx += dx / d * sp * dt; E.cz += dz / d * sp * dt; } }
+      if (E.t > 5) { const nE = domNearRun(E.cx, E.cz), sp2 = nE && nE.on && nE.run.free ? sp * 0.92 : sp; if (E.pts && E.cum) { E.s = Math.min(E.cum[E.cum.length - 1], E.s + sp2 * dt); let i = 0; while (i < E.cum.length - 2 && E.cum[i + 1] < E.s) i++; const f = (E.s - E.cum[i]) / Math.max(1e-6, E.cum[i + 1] - E.cum[i]); E.cx = E.pts[i][0] + (E.pts[i + 1][0] - E.pts[i][0]) * f; E.cz = E.pts[i][1] + (E.pts[i + 1][1] - E.pts[i][1]) * f; }
+        else { const dx = p.x - E.cx, dz = p.z - E.cz, d = Math.hypot(dx, dz) || 1; E.cx += dx / d * sp2 * dt; E.cz += dz / d * sp2 * dt; } }
       const dx = p.x - E.cx, dz = p.z - E.cz; E.gap = Math.hypot(dx, dz); E.c.position.set(E.cx, dH(E.cx, E.cz), E.cz); E.c.rotation.y = Math.atan2(dx, dz);
       let nh = null, nd = 1e9; for (const h of E.hide) { const d = Math.hypot(h.x - p.x, h.z - p.z); if (!h.used && d < nd) { nd = d; nh = h; } }
       if (nh && nd < 14 && p.v < 1.5 && E.gap > 20 && E.t > 5) { E.hT += dt; if (E.hT >= 3) { nh.used = true; E.hT = 0; E.lost++; if (E.cum) E.s = Math.max(0, E.s - 90); else { E.cx -= (p.x - E.cx) * 0.0; } domHint('¡Lo despistaste en ' + nh.n + '! Lleva 90 m de retraso', 5); if (SND.ctx) SND.ding(3); } } else E.hT = 0;
@@ -17106,7 +17114,7 @@ body.photoOn #photoUI{display:block}
     }
     function cancel() { const d = D(); d.a = ''; X.pend = false; PROG.save(); try { LGR.fill(); LGR.goalRefresh(); ENVX.sync(); } catch (_) {} }
     return {
-      zt: ru => sdRunLen(ru) / ({ novice: 11, easy: 14, intermediate: 17, advanced: 20, expert: 21 }[ru.d] || 16), L, act: () => (PROG.d.sd && PROG.d.sd.a) || '', accept, cancel, finish,
+      zt: ru => sdRunLen(ru) / ({ novice: 11, easy: 14, intermediate: 17, advanced: 20, expert: 21 }[ru.d] || 16) * (ru.free ? 1.08 : 1), L, act: () => (PROG.d.sd && PROG.d.sd.a) || '', accept, cancel, finish,
       photo(c) { const a = this.act(); if ((a === 'fa' && c.air) || (a === 'fp' && c.park) || (a === 'ft' && c.tomas)) finish(a); else if (a && a[0] === 'f') domHint('Esa foto no cuenta: ' + get(a).t.toLowerCase(), 4); },
       run(ru, T) { const a = this.act(); if (a === 'dz' && !T.fell && T.elT && sdRunLen(ru) >= 250 && T.elT < SIDE.zt(ru)) finish('dz'); else if (a === 'dz' && T.elT && sdRunLen(ru) >= 250) domHint('Zorro marcó ' + SIDE.zt(ru).toFixed(1) + ' s y tú ' + T.elT.toFixed(1) + ' s: inténtalo otra vez', 5); if (a === 'pm' && ru.n === 'Snow Park 2' && !T.fell) finish('pm'); if (a === 'nb' && !T.fell && !T.brk && sdRunLen(ru) >= 250) finish('nb'); else if (a === 'nb' && T.brk) domHint('Frenaste: esa bajada no cuenta, prueba otra', 4);
         else if (a === 'ni' && wxName === 'niebla') finish('ni'); },
@@ -17597,6 +17605,8 @@ body.photoOn #photoUI{display:block}
       else if (!T_.j && DOM.tipT > 55 && p.v > 10 && domHintT <= 0) { T_.j = 1; domHint('Espacio: saltar (mantén para más altura) · en el aire A/D giran, ↑/↓ mortal · WASD + flechas a la vez = formas con los esquís', 9); } }
     // ---- tipo de nieve bajo los esquís
     const kk0 = kickAt(p.x, p.z), kc = dCell(p.x, p.z), nr = domNearRun(p.x, p.z), inPark = (DOM.park && Math.hypot(p.x - DOM.park.x, p.z - DOM.park.z) < DOM.park.r) || !!(nr && nr.on && nr.run && nr.run.n === 'Snow Park'), DB = PH.dbg, onP = DB.surf ? DB.surf === 'groomed' : (nr && nr.on && (!SNOWP.ok || dSdf(p.x, p.z) < 0.4 || !nr.run.main)) || inPark || kk0 > 0.04, sf = DB.surf ? { kind: DB.surf, depth: DB.depth || 0 } : domSurface(p, onP, kc), pw = sf.kind === 'powder' ? sf.depth : 0; p.surf = sf.kind;
+    // polvo que se siente: fuera de pista y también en las pistas freeride (sin pisar); no en caminos, parque ni rampas
+    const fsf = sf.kind === 'powder' ? sf : (nr && nr.on && nr.run && nr.run.free && !DB.surf ? domSurface(p, false, kc) : null); p.pow = fsf && fsf.kind === 'powder' && !inPark && kk0 <= 0.04 && !(nr && nr.conn && nr.on) ? fsf.depth : 0;
     if (!window.__prolOn) { domTrack(dt, p, nr); domGhostFrame(); LGR.tick(dt, p); PACER.tick(dt, p); RAFA.tick(dt, p); ENC.tick(dt, p); AVAL.tick(dt, p); BUD.tick(dt, p); COACH.tick(dt, p); CHAT.tick(dt, p); EVX.tick(dt, p); } MOCHI.tick(dt, p); uiAvoid();
     if (ctl && p.v > 2.5 && (p.edgeT || 0) < 0.05) { const R = DOM.sring || (DOM.sring = []); if (!R.length || DOM.rc - R[R.length - 1].t >= 0.5) { R.push({ x: p.x, z: p.z, h: p.h, t: DOM.rc, on: !!(nr && nr.on) }); if (R.length > 24) R.shift(); } }
     if (p.fallT > 0.3 && (K('KeyW') || K('Space') || K('KeyA') || K('KeyD') || K('ArrowUp')) && 2.8 - p.fallT > 0.9) p.fallT -= dt * 0.8;   // levantarse más rápido: con cualquier tecla de avance la caída dura ~la mitad
@@ -17647,7 +17657,7 @@ body.photoOn #photoUI{display:block}
       p.slide = app(p.slide || 0, Math.max(hock, slideB / PH.SLIDE_B), 6);
       const poling = ctl && go && along < PH.POLE_ALONG && p.v < PH.POLE_V && p.skid < 0.2;
       const alongG = along < 0 ? along * (inPark ? PH.PARK_UP : PH.UP_K) : along;   /* Snowpark: las subidas (rampas) frenan menos; en el resto del mapa sigue la subida real */    /* la rampa de un salto frena como una subida real: g·senθ (antes se rebajaba a 30 %) */
-      let a = GRAV * LVG * PH.SPD * PH.SPD * gm * alongG / Math.sqrt(1 + alongG * alongG) - GRAV * PH.FR * (1 - 0.7 * ice) * Math.min(1, p.v / 0.6) - (p.tuck > 0.5 || p.chg ? PH.DRAG_TUCK : PH.DRAG_UP) * (DIFF === 'real' ? 0.88 : 1) * LEN_DRAG() * (inPark && !DB.d ? PH.PARK_DRAG : DRAGK[DB.d || (nr && nr.run && nr.run.d) || 'freeride'] || 22) * (1 - (1 - PH.STRAIGHT_DRAG) * (1 - smr(0.1, 0.5, Math.abs(turn)))) * p.v * p.v
+      let a = GRAV * LVG * PH.SPD * PH.SPD * gm * alongG / Math.sqrt(1 + alongG * alongG) - (GRAV * PH.FR * (1 - 0.7 * ice) + PH.POW_FR * p.pow) * Math.min(1, p.v / 0.6) - (p.tuck > 0.5 || p.chg ? PH.DRAG_TUCK : PH.DRAG_UP) * (DIFF === 'real' ? 0.88 : 1) * LEN_DRAG() * (1 + PH.POW_DRAG * p.pow) * (inPark && !DB.d ? PH.PARK_DRAG : DRAGK[DB.d || (nr && nr.run && nr.run.d) || 'freeride'] || 22) * (1 - (1 - PH.STRAIGHT_DRAG) * (1 - smr(0.1, 0.5, Math.abs(turn)))) * p.v * p.v
         - p.skid * smr(0.2, 0.7, Math.abs(turn)) * PH.SKID_TURN * PH.SKID_B * (1 + PH.HOCK_B * hock) * (1 - 0.6 * ice) * Math.min(1, p.v / 0.6) * (1 - PH.SKID_FAST * smr(12, 25, p.v) * (1 - 0.8 * hock))   // S: frena fuerte despacio; rápido cuesta mucho más frenar
         - (p.wB || 0) * (1 - 0.5 * ice) * (PH.WEDGE_B + PH.WEDGE_BV * p.v) * (PH.WEDGE_STRAIGHT + (1 - PH.WEDGE_STRAIGHT) * smr(0.2, 0.7, Math.abs(turn))) - p.wedge * PH.WEDGE_TURN * Math.abs(p.lean + p.pivot * 0.5) * p.v;   // cuña: frena siempre (también despacio), pero en lo empinado la gravedad gana
       if (a > 0) a *= XPL.acc;   /* 2026-12-21 Aceleración: acelerar (bajada, plano, subida con bastones) rinde más; la velocidad máxima no cambia porque a = 0 sigue en el mismo punto */
