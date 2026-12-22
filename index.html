@@ -2167,7 +2167,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   NEW_LIFT.push('lift_v2_torres');   // torres de andarivel hechas en Blender (módulos con LOD); si no carga se usan las torres de siempre
   const NEW_EST = ['lift_v2_est'];   // módulos de estación hechos en Blender (rueda, andén, columna, caseta, barandas, postes, pórtico, nieve); solo con las estaciones Nuevas. Si no cargan, stNew usa sus formas de siempre
   const PJ2 = new URLSearchParams(location.search).get('pj') !== '0';   // Tomás niño y Zorro v2 (?pj=0 vuelve a los de antes)
-  const NEW_PJ = PJ2 ? ['tomas_v3l', 'zorro_v3l', 'tomas_v2', 'zorro_v2'] : [];   // v3 liviana (~9 mil triángulos, Baja/Media) + v2 de respaldo. La v3 completa (~100 mil triángulos, Ultra) se baja aparte, solo en Ultra: pjFull()
+  const NEW_PJ = (PJ2 ? ['tomas_v3l', 'zorro_v3l', 'tomas_v2', 'zorro_v2'] : []).concat('rafa_v1');   // v3 liviana (~9 mil triángulos, Baja/Media) + v2 de respaldo. La v3 completa (~100 mil triángulos, Ultra) se baja aparte, solo en Ultra: pjFull()
   const NEW_ENV = ['env_v2'];   // rocas, pinos y cornisas de nieve hechos en Blender (Draco, con LOD cercano); si no carga se queda lo de siempre
   const NEW_ST = ['st_gondola_base', 'st_gondola_llegada', 'st_desemb_base', 'st_desemb_llegada', 'st_silla_fija_base', 'st_silla_fija_llegada', 'st_arrastre_base', 'st_arrastre_llegada'];
   if (THREE.GLTFLoader && /^https?:/.test(location.protocol)) {
@@ -6322,6 +6322,182 @@ vec3 dkPaint(vec3 c){
     }));
   }
   if (skierReal) { if (V5) { attachV3(skierReal, 'skier_v5', 'b'); attachV3(skierReal, 'skier_v5u', 'u'); } else attachV3(skierReal, ESQ); }
+  // ---------- RAFA, MODELO PROPIO (2026-12-21): hecho en blender/personajes4/rafa.py (MakeHuman + Blender) sobre el mismo esqueleto del esquiador.
+  // wear(true) la pone como esquiadora (prólogo: usa todas las animaciones del esquiador). actor() la arma como personaje para el fantasma y las escenas: recibe los mismos gestos que Tomás (CUT.applyPose).
+  const RAFAM = (() => {
+    const S = { on: false, pieces: null, prev: null };
+    const src = () => NEW.rafa_v1 || null;
+    const SKINNED = root => { const l = []; root.traverse(o => { if (o.isSkinnedMesh) l.push(o); }); return l; };
+    // destello que recorre el dorado (franjas, medallas, casco): un brillo que sube por el cuerpo cada 2,4 s. Va en el shader de los materiales que ya existen: no suma llamadas de dibujo.
+    const GT = { value: 0 }, GOLD_RE = /^(Gold|MedalGold|Zip|Ridge|GFrame|BootStrap|Strap|Tie|GloveSeam)$/;
+    const tickGold = () => { GT.value = window.__goldT != null ? window.__goldT : performance.now() / 1000; };
+    const OUT = 'gl_FragColor = vec4( outgoingLight, diffuseColor.a );';   // r128 no tiene el chunk output_fragment
+    function shine(m) {
+      const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
+      m.onBeforeCompile = function (sh, r) {
+        if (prev) prev.call(this, sh, r);
+        sh.uniforms.uGT = GT;
+        sh.vertexShader = 'attribute vec3 gpos;\nvarying vec3 vGp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vGp = gpos;');
+        sh.fragmentShader = 'uniform float uGT;\nvarying vec3 vGp;\n' + sh.fragmentShader.replace(OUT, `
+        { float ph = fract(uGT / 2.4) * 2.6 - 0.35, d = vGp.y + vGp.x * 0.45 - ph;
+          float tw = pow(max(0.0, sin(vGp.x * 190.0 + uGT * 3.0) * sin(vGp.y * 170.0 - uGT * 2.3)), 12.0);
+          outgoingLight = mix(outgoingLight * 0.9, vec3(1.9, 1.45, 0.5), exp(-d * d / 0.004) * 0.75) + vec3(1.0, 0.82, 0.35) * tw * 0.25; }
+        ${OUT}`);
+      };
+      m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + 'oro'; };
+      m.needsUpdate = true;
+    }
+    // medallas del pecho: cuelgan del hueso del pecho como un péndulo que solo puede irse hacia afuera (nunca entra en la chaqueta) y un poco a los lados
+    function pendulum(meshes, skel, bindMatrix) {
+      const i = skel.bones.findIndex(b => b.name === 'Chest'); if (i < 0 || !meshes.length) return meshes;
+      const bone = skel.bones[i], M = new THREE.Matrix4().multiplyMatrices(skel.boneInverses[i], bindMatrix), v = new THREE.Vector3();
+      let top = -1e9, z = 0, n = 0;
+      for (const o of meshes) { const P = o.geometry.attributes.position; for (let k = 0; k < P.count; k++) top = Math.max(top, P.getY(k)); }
+      for (const o of meshes) { const P = o.geometry.attributes.position; for (let k = 0; k < P.count; k++) if (P.getY(k) > top - 0.006) { z += P.getZ(k); n++; } }
+      const pivot = new THREE.Group(), at = new THREE.Vector3(0, top, z / n).applyMatrix4(M); pivot.position.copy(at); bone.add(pivot);
+      const d0 = new THREE.Vector3(0, -1, 0).transformDirection(M), f = new THREE.Vector3(0, 0, -1).transformDirection(M), side = f.clone().cross(d0).normalize(), axis = d0.clone().cross(f).normalize();
+      const local = new THREE.Matrix4().makeTranslation(-at.x, -at.y, -at.z).multiply(M);
+      const st = { a: 0, va: 0, b: 0, vb: 0, t: 0, p: new THREE.Vector3(), vel: new THREE.Vector3(), acc: new THREE.Vector3(), g: new THREE.Vector3(), q: new THREE.Quaternion(), qb: new THREE.Quaternion(), rm: new THREE.Matrix4() };
+      const step = () => {
+        const now = window.__goldT != null ? window.__goldT : performance.now() / 1000, dt = now - st.t; if (dt > 0 && dt < 0.004) return; st.t = now;
+        const h = Math.max(0, Math.min(dt, 0.1)), ns = Math.max(1, Math.ceil(h * 60)); v.setFromMatrixPosition(bone.matrixWorld);
+        if (dt > 0.25 || v.distanceTo(st.p) > 3) { st.vel.set(0, 0, 0); st.acc.set(0, 0, 0); }   // recién aparecida o teletransportada
+        else if (dt > 0) { const nv = v.clone().sub(st.p).divideScalar(dt), na = nv.clone().sub(st.vel).divideScalar(dt); if (na.length() > 18) na.setLength(18); st.acc.lerp(na, 0.25); st.vel.copy(nv); }
+        st.p.copy(v);
+        st.g.set(0, -9.8, 0).sub(st.acc).normalize().applyQuaternion(st.q.setFromRotationMatrix(st.rm.extractRotation(bone.matrixWorld)).invert());
+        const c = st.g.dot(d0), ta = Math.max(0, Math.min(1.0, Math.atan2(st.g.dot(f), c))), tb = Math.max(-0.35, Math.min(0.35, Math.atan2(st.g.dot(side), c)));
+        for (let k = 0, q = h / ns; k < ns; k++) {
+          st.va += ((ta - st.a) * 90 - st.va * 8) * q; st.a += st.va * q; if (st.a < 0) { st.a = 0; st.va = 0; }
+          st.vb += ((tb - st.b) * 90 - st.vb * 8) * q; st.b = Math.max(-0.35, Math.min(0.35, st.b + st.vb * q));
+        }
+        pivot.quaternion.setFromAxisAngle(f, -st.b).multiply(st.qb.setFromAxisAngle(axis, st.a));
+        pivot.updateMatrixWorld(true);
+      };
+      return meshes.map(o => {
+        const geo = o.geometry.clone(); geo.deleteAttribute('skinIndex'); geo.deleteAttribute('skinWeight'); geo.applyMatrix4(local);
+        const m = o.material; m.skinning = false; m.needsUpdate = true;
+        const me = new THREE.Mesh(geo, m); me.name = o.name; me.userData = Object.assign({}, o.userData); me.visible = o.visible; me.frustumCulled = false; me.castShadow = false; pivot.add(me);
+        me.onBeforeRender = () => { tickGold(); step(); };
+        if (o.parent) o.parent.remove(o);
+        return me;
+      });
+    }
+    function mat(m0) {
+      const nm = m0.name.replace(/^R_/, ''), shiny = /^(Helmet|Ridge|GFrame|Boots|BootStrap|Binding|Gold|MedalGold|Strap)$/.test(nm), lens = nm === 'Lens', eye = /^(EyeW|Iris|Pupil)$/.test(nm);
+      const m = new THREE.MeshPhysicalMaterial({ color: m0.color.clone(), roughness: m0.roughness, metalness: m0.metalness, skinning: true, side: THREE.DoubleSide });
+      m.name = 'RF_' + nm; m.envMapIntensity = shiny ? 0.8 : eye ? 0.6 : lens ? 0.9 : 0.35;
+      if (shiny) { m.clearcoat = 0.4; m.clearcoatRoughness = 0.25; }
+      if (lens) { m.clearcoat = 1; m.clearcoatRoughness = 0.04; }
+      if (!lens && !eye) rimLight(m, [0.55, 0.65, 0.8], 3.0, nm === 'Skin' ? 0.1 : 0.22);
+      if (GOLD_RE.test(nm)) shine(m);
+      return m;
+    }
+    const prep = s => { s.traverse(o => { if (o.isSkinnedMesh && !o.geometry.attributes.gpos) o.geometry.setAttribute('gpos', o.geometry.attributes.position.clone()); }); };
+    function attach() {   // cuelga las mallas del esqueleto del esquiador del jugador (ocultas)
+      if (S.pieces) return S.pieces; const s = src(), body = skierReal && skierReal.getObjectByName('SkierBody'); if (!s || !body) return null;
+      let ref = null; body.children.forEach(m => { if (m.isSkinnedMesh && !ref) ref = m; }); if (!ref) return null;
+      const BI = {}; ref.skeleton.bones.forEach((b, i) => BI[b.name] = i);
+      s.updateMatrixWorld(true); prep(s);
+      S.pieces = SKINNED(s).map(o => {
+        const geo = o.geometry.clone(), SI = geo.attributes.skinIndex, jn = o.skeleton.bones.map(b => b.name);
+        for (let i = 0; i < SI.array.length; i++) { const j = BI[jn[SI.array[i]]]; SI.array[i] = j == null ? 0 : j; }
+        const sm = new THREE.SkinnedMesh(geo, mat(o.material)); sm.name = 'RF_' + o.material.name; sm.bind(ref.skeleton, ref.bindMatrix);
+        sm.castShadow = /(Jacket|Side|Pants|Skin|Helmet|Boots|Gloves|Hair)$/.test(o.material.name); sm.receiveShadow = true; sm.frustumCulled = false; sm.visible = false; sm.userData.rafa = true; sm.userData.v3 = true; if (GOLD_RE.test(o.material.name.replace(/^R_/, ''))) sm.onBeforeRender = tickGold; body.add(sm); return sm;
+      });
+      const med = S.pieces.filter(m => /Medal/.test(m.name));
+      if (med.length) S.pieces = S.pieces.filter(m => !/Medal/.test(m.name)).concat(pendulum(med, ref.skeleton, ref.bindMatrix));
+      return S.pieces;
+    }
+    const SKI_HEX = { SkiNavy: 0x17181f, SkiOrange: 0xf6b824, Skis: 0x17181f, Grip: 0x17181f, Poles: 0x2b2e38, Binding: 0x17181f };
+    function paint() {   // después de cada applySkin mientras la llevas puesta: su malla visible y la del traje oculta
+      if (!S.on || !attach()) return;
+      for (const m of skierReal.userData.v3 || []) { m.userData.on = false; m.visible = false; }
+      skierReal.traverse(o => { if (o.userData.logo) o.visible = false; });
+      for (const m of S.pieces) m.visible = true;
+      // esquís, fijaciones y bastones negros con dorado (applySkin los vuelve a su color al quitarla)
+      skierReal.traverse(o => { if (!o.isMesh || o.userData.v3) return; for (const k of [].concat(o.material)) { const h = SKI_HEX[k.name]; if (h != null && k.color) k.color.setHex(h).convertSRGBToLinear(); } });
+    }
+    function wear(flag) {
+      if (flag) { if (S.on || !attach()) return S.on; S.prev = SKIN.id; S.on = true; applySkin('finrafa', false, true); return true; }   // 'finrafa' = sus colores en los esquís y bastones
+      if (!S.on) return false; S.on = false; for (const m of S.pieces) m.visible = false; applySkin(S.prev || 'clasico', false, true); return false;
+    }
+    // ---- personaje aparte (fantasma y escenas)
+    const V = () => new THREE.Vector3(), Q = () => new THREE.Quaternion();
+    function actor() {
+      const s = src(); if (!s || !THREE.SkeletonUtils) return null; prep(s);
+      const g = new THREE.Group(), grp = (x, y, z, par) => { const o = new THREE.Group(); o.position.set(x, y, z); par.add(o); return o; };
+      const T = { g, pv: grp(0, 0.92, 0, g), skis: [], poles: [], rafa: true };
+      T.bd = grp(0, 0, 0, T.pv); T.ch = grp(0, 0.02, 0, T.bd); T.hd = grp(0, 0.6, 0, T.ch);
+      for (const sd of [1, -1]) { const k = sd > 0 ? 'R' : 'L', sh = grp(sd * 0.245, 0.5, 0, T.ch), hip = grp(sd * 0.1, -0.08, 0, T.pv);
+        T['sh' + k] = sh; T['el' + k] = grp(0, -0.26, 0, sh); T['hp' + k] = hip; T['kn' + k] = grp(0, -0.42, 0, hip); T['ft' + k] = grp(0, -0.4, 0, T['kn' + k]); }
+      T.ey = new THREE.Object3D(); T.mo = new THREE.Object3D();
+      const model = THREE.SkeletonUtils.clone(s); g.add(model);
+      const mats = new Map();
+      model.traverse(o => { if (!o.isMesh) return; let m = mats.get(o.material); if (!m) mats.set(o.material, m = mat(o.material)); if (GOLD_RE.test(o.material.name.replace(/^R_/, ''))) o.onBeforeRender = tickGold; o.material = m; o.frustumCulled = false; o.castShadow = false; });
+      model.updateMatrixWorld(true);
+      { const med = []; model.traverse(o => { if (o.isSkinnedMesh && /Medal/.test(o.name)) med.push(o); }); if (med.length) pendulum(med, med[0].skeleton, med[0].bindMatrix); }
+      // bastones y esquís (mismas piezas sueltas que usan los gestos de Tomás)
+      const lm = (c, r) => new THREE.MeshStandardMaterial({ color: new THREE.Color(c).convertSRGBToLinear(), roughness: r || 0.5 });
+      const black = lm(0x17181f, 0.3), gold = lm(0xf6b824, 0.3), dark = lm(0x2b2e38, 0.6), metal = lm(0x8a93a3, 0.35);
+      const box = (par, m, x, y, z, sx, sy, sz, rx) => { const o = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m); o.position.set(x, y, z); if (rx) o.rotation.x = rx; par.add(o); return o; };
+      for (const sd of [1, -1]) {
+        const sk = new THREE.Group(); box(sk, black, 0, 0, 0, 0.09, 0.022, 1.5); box(sk, gold, 0, 0.002, 0.05, 0.035, 0.022, 1.2); box(sk, black, 0, 0.016, -0.78, 0.09, 0.02, 0.14, 0.4); box(sk, dark, 0, 0.03, 0.12, 0.065, 0.03, 0.17);
+        sk.position.set(sd * 0.13, 0.015, -0.2); g.add(sk); T.skis.push(sk);
+        const po = new THREE.Group(), sh = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 1.0, 6), metal); sh.position.y = -0.36; po.add(sh);
+        const gr = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.14, 8), dark); gr.position.y = 0.06; po.add(gr);
+        const bk = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.008, 10), dark); bk.position.y = -0.8; po.add(bk);
+        g.add(po); T.poles.push(po);
+      }
+      // ---- huesos: a cada uno se le guarda su giro de reposo y el ajuste que lo deja como el muñeco de gestos (brazos y piernas rectos hacia abajo)
+      model.updateMatrixWorld(true);
+      const bone = {}; model.traverse(o => { if (o.isBone) bone[o.name] = o; });
+      const R0 = {}, P0 = {}; for (const n in bone) { R0[n] = bone[n].getWorldQuaternion(Q()); P0[n] = bone[n].getWorldPosition(V()); }
+      const DOWN = new THREE.Vector3(0, -1, 0), align = (a, b, out) => { const d = V().subVectors(P0[b], P0[a]).normalize(); return Q().setFromUnitVectors(d, DOWN.clone().add(V().set(out || 0, 0, 0)).normalize()); };
+      // el muñeco 'R' está en x+, igual que los huesos «L» del esqueleto
+      const MAP = [['Pelvis', T.pv, null], ['Spine', T.pv, null, T.ch, 0.5], ['Chest', T.ch, null], ['Head', T.hd, null]];
+      for (const [t, k] of [['R', 'L'], ['L', 'R']]) {
+        const sx = t === 'R' ? 1 : -1, ua = align('UpperArm' + k, 'Forearm' + k, sx * 0.1), fa = align('Forearm' + k, 'Hand' + k, sx * 0.04), th = align('Thigh' + k, 'Shin' + k, sx * 0.05), shn = align('Shin' + k, 'Foot' + k, sx * 0.05);
+        MAP.push(['UpperArm' + k, T['sh' + t], ua], ['Forearm' + k, T['el' + t], fa], ['Hand' + k, T['el' + t], fa], ['Thigh' + k, T['hp' + t], th], ['Shin' + k, T['kn' + t], shn], ['Foot' + k, T['ft' + t], null]);
+      }
+      const inG = o => { const q = Q(); for (let n = o; n && n !== g; n = n.parent) q.premultiply(n.quaternion); return q; };
+      const rootInv = Q(), qd = Q(), qp = Q(), pelvis = bone.Pelvis, parent = pelvis.parent;
+      const pelvisLocal0 = pelvis.position.clone(), hand = [V(), V()];
+      const toG = (o, out) => { out.copy(o.getWorldPosition(out)); return g.worldToLocal(out); };
+      T.sync = P => {
+        const order = [];
+        for (const [n, G, A, G2, k] of MAP) {
+          const b = bone[n]; if (!b) continue;
+          qd.copy(inG(G)); if (G2) qd.slerp(inG(G2), k);
+          if (A) qd.multiply(A);
+          qd.multiply(R0[n]);   // giro deseado en el espacio del personaje
+          order.push([b, qd.clone()]);
+        }
+        const want = new Map(order);
+        const worldIn = o => { if (!o || o === model.parent) return Q(); const w = want.get(o); if (w) return w.clone(); return worldIn(o.parent).multiply(o.quaternion); };
+        for (const [b, w] of order) b.quaternion.copy(worldIn(b.parent).invert().multiply(w));
+        // cadera: a la altura del muñeco; de pie, los pies quedan apoyados en los esquís
+        const hipY = T.pv.position.y - 0.086;
+        g.updateMatrixWorld(true);
+        const target = V().set(T.pv.position.x, hipY, T.pv.position.z);
+        const place = t => { const v = g.localToWorld(t.clone()); pelvis.parent.worldToLocal(v); pelvis.position.copy(v); pelvis.updateMatrixWorld(true); };
+        place(target);
+        if (P.sit < 0.5 && !(P.flip > 0.02)) {
+          const low = Math.min(toG(bone.FootL, hand[0]).y, toG(bone.FootR, hand[1]).y);
+          target.y += 0.14 + P.hop - low; place(target);
+        }
+        [['HandL', 0, T.elR, 1], ['HandR', 1, T.elL, -1]].forEach(([n, i, el, sx]) => { const po = T.poles[i]; toG(bone[n], po.position); po.position.x += sx * 0.01; po.position.z -= 0.03; po.quaternion.copy(inG(el)).slerp(Q(), 0.6); });
+      };
+      const bl = new THREE.Mesh(new THREE.CircleGeometry(1, 16), new THREE.MeshBasicMaterial({ color: 0x0a1020, transparent: true, opacity: 0.3, depthWrite: false })); bl.rotation.x = -Math.PI / 2; bl.position.y = 0.03; bl.scale.set(0.55, 1.1, 1); bl.renderOrder = 2; g.add(bl); T.bl = bl;
+      g.scale.setScalar(1.3); g.visible = false; return T;
+    }
+    // recuerdo de Rafa (El Plomo y «La bajada de Rafa»): ella misma, translúcida y en posición de bajada
+    function ghost(op) {
+      const T = actor(); if (!T) return null; const cur = Object.assign({}, CUT.P0); T.g.rotation.order = 'YXZ';
+      T.g.traverse(o => { const m = o.material; if (m && o !== T.bl) { m.transparent = true; m.opacity = op; } });
+      T.glide = (t, dt) => CUT.applyPose(CUT.GEST.glide(t), dt || 0.016, T, cur); T.glide(0, 1); return T;
+    }
+    return { S, wear, paint, actor, ghost, get on() { return S.on; }, ready: () => !!src() };
+  })();
   // ---------- PIEZAS PROPIAS DE CADA ESQUIADOR (Cóndor: plumas; Clásico Pro: protecciones) sobre el esquiador moderno ----------
   // Una sola malla por traje (1 llamada de dibujo) unida al mismo esqueleto. Las posiciones están en el espacio de reposo del cuerpo
   // (y arriba, el frente es -z) y cada pieza toma los pesos del punto del traje donde nace.
@@ -6785,7 +6961,7 @@ vec3 dkPaint(vec3 c){
     document.querySelectorAll('.skinBtn').forEach(b => b.classList.toggle('on', b.dataset.skin === SKIN.id));
     document.querySelectorAll('.skinDesc').forEach(e => { e.innerHTML = '<b>' + SKIN.name + '</b> · ' + SKIN.desc; });
     if (save) { try { localStorage.setItem('skiSkin', SKIN.id); } catch (e) {} }
-    applySkis(); slimSkier();
+    applySkis(); slimSkier(); if (RAFAM.on) RAFAM.paint();
   }
 
   await vnYield("animación procedural del esq");
@@ -13076,7 +13252,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       e.style.display = 'block'; e.querySelector('#ncIn').focus();
     }
     window.__nameAsk = nameAsk;
-    setTimeout(() => { window.__lg = { MOCHI, LGR, PROG, ACH, STORY, XPS, SKINS, CUT, SCENES, BUD, COACH, PACER, ENC, get AVAL() { return AVAL; }, DOM, CHAT, DEC, ZT, RAFA, RC, VZ, TALK, get PROL() { return PROL; }, get RBAJ() { return RBAJ; }, get ENDG() { return ENDG; }, get EVX() { return EVX; } }; });   // para pruebas
+    setTimeout(() => { window.__lg = { RAFAM, MOCHI, LGR, PROG, ACH, STORY, XPS, SKINS, CUT, SCENES, BUD, COACH, PACER, ENC, get AVAL() { return AVAL; }, DOM, CHAT, DEC, ZT, RAFA, RC, VZ, TALK, get PROL() { return PROL; }, get RBAJ() { return RBAJ; }, get ENDG() { return ENDG; }, get EVX() { return EVX; } }; });   // para pruebas
     return {
       stats, check, GD, fill, goalRefresh, toast, objective, mark, hook, get secs() { return secs; },
       tick(dt, p) {
@@ -13524,6 +13700,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       applyFace(T, dt, P);
       const pv = P.poles > 0.5 && !fl; for (const o of T.poles) o.visible = pv; for (const o of T.skis) o.visible = !fl;
       { const cs = Math.cos(P.spin), sn = Math.sin(P.spin), off = -0.42 * sm; T.skis.forEach((o, i) => { const x = (i ? -1 : 1) * 0.13, z = -0.2; o.position.set(x * cs + (z + off) * sn, 0.015 + P.hop + 0.42 * sm, -x * sn + (z + off) * cs); o.rotation.y = P.spin; }); }   // los esquís giran y suben con él en el 360
+      if (T.sync) T.sync(P);   // Rafa: copia el gesto a su esqueleto
     }
     // ----- ciclo de la escena -----
     function show(on) { document.body.classList.toggle('cut', on); }
@@ -13574,6 +13751,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       { let cd = document.getElementById('cutCard'); if (!cd) { cd = document.createElement('div'); cd.id = 'cutCard'; document.body.appendChild(cd); } if (sh.card) { cd.innerHTML = '<b></b><i></i><span></span><em></em>'; cd.children[0].textContent = sh.card[0]; cd.children[1].textContent = sh.card[1]; cd.children[2].textContent = sh.card[2]; cd.classList.add('on'); } else cd.classList.remove('on'); }
       medH.style.display = sh.medHud ? 'block' : 'none'; if (sh.medHud) medH.innerHTML = medalSVG(sh.medHud === 'all' ? 8 : Object.keys(PROG.d.sec).length, 64) + '<b>' + (sh.medHud === 'all' ? 8 : Object.keys(PROG.d.sec).length) + ' / ' + (LGR.secs ? LGR.secs.length : 8) + '</b>';
       actorStart('t', S.tom, sh.tom); actorStart('r', S.riv, sh.riv);
+      if (sh.rafa && !S.raf) { const R = RAFAM.actor(); if (R) { S.raf = R; S.curF = Object.assign({}, P0); DOM.group.add(R.g); } }
+      actorStart('f', S.raf, sh.rafa);
       if (sh.bea && S.T) { S.bea.material.color.setHex(sh.bea === 'red' ? 0xff4b3a : 0xffd25a); S.bea.position.set(S.T.x, dS(S.T.x, S.T.z) + 78, S.T.z); }
       S.bea.visible = !!(sh.bea && S.T);
       if (sh.med) { S.med.w.visible = true; }
@@ -13627,7 +13806,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         skier.visible = true; skier.position.set(A.x, gy, A.z); skier.rotation.order = 'YXZ'; skier.rotation.set(-Math.atan(along), S.you.yaw, 0); skier.scale.set(1, 1, 1);
         domAnim(dt, { phase: ph, pt: S.t, v: 0, speedK: 0 }); }
       // Tomás y el rival
-      actorTick('t', S.tom, S.cur, sh.tom, dt, d2, ts); actorTick('r', S.riv, S.curR, sh.riv, dt, d2, ts);
+      actorTick('t', S.tom, S.cur, sh.tom, dt, d2, ts); actorTick('r', S.riv, S.curR, sh.riv, dt, d2, ts); if (S.raf) actorTick('f', S.raf, S.curF, sh.rafa, dt, d2, ts);
       try { if (sh.cat) { const a = sh.cat.from || sh.cat.at, b = sh.cat.at, k = sh.cat.from ? ease(S.st / sh.d) : 1, qa = loc(A, a[0], a[1]), qb = loc(A, b[0], b[1]); AVAL.cutCat(qa.x + (qb.x - qa.x) * k, qa.z + (qb.z - qa.z) * k, qb.x - qa.x || 0.001, qb.z - qa.z || 0.001, dt, sh.cat.from ? 12 : 4); } else AVAL.cutCat(null); } catch (e) {}
       const T = S.tom;
       // medalla
@@ -13659,7 +13838,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     }
     function begin(id, replay) {
       const sc = SCENES[id]; if (!sc || S.on) return false; build();
-      const p = DOM.p; S.sc = sc; S.id = id; S.on = true; S.t = 0; S.si = 0; S.replay = !!replay; S.tp0 = null; S.tpos = null; S.tyaw = null; S.rp0 = null; S.rpos = null; S.ryaw = null; S.shk = 0; S.curR = Object.assign({}, P0);
+      const p = DOM.p; S.sc = sc; S.id = id; S.on = true; S.t = 0; S.si = 0; S.replay = !!replay; S.tp0 = null; S.tpos = null; S.tyaw = null; S.rp0 = null; S.rpos = null; S.ryaw = null; S.fp0 = null; S.fpos = null; S.fyaw = null; S.shk = 0; S.curR = Object.assign({}, P0);
       const h = p.h; S.A = { x: p.x, z: p.z, h, fx: Math.sin(h), fz: -Math.cos(h), rx: Math.cos(h), rz: Math.sin(h) }; S.you.yaw = -h;
       S.T = sc.tgt ? sc.tgt() : null;
       S.cur = Object.assign({}, P0); S.cam0 = { fov: camera.fov };
@@ -13672,7 +13851,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (!S.on) return; S.on = false; const sc = S.sc; VOX.stop();
       fade.style.transition = 'none'; fade.style.background = '#000'; fade.style.opacity = 1; void fade.offsetWidth; fade.style.transition = 'opacity .6s'; fade.style.opacity = 0;
       show(false); askHide(); skip.style.display = 'none'; sub.style.display = 'none'; title.style.display = 'none'; sep.style.display = 'none'; medH.style.display = 'none'; try { AVAL.cutCat(null); } catch (e) {} { const cd = document.getElementById('cutCard'); if (cd) cd.classList.remove('on'); }
-      if (S.tom) S.tom.g.visible = false; if (S.riv) S.riv.g.visible = false; if (S.med) S.med.w.visible = false; if (S.bea) S.bea.visible = false; S.tpos = null;
+      if (S.tom) S.tom.g.visible = false; if (S.riv) S.riv.g.visible = false; if (S.raf) S.raf.g.visible = false; if (S.med) S.med.w.visible = false; if (S.bea) S.bea.visible = false; S.tpos = null;
       snapCam = true; if (DOM.p) { DOM.p.cam = null; DOM.p.jumpTap = false; DOM.p.jumpReq = 0; }
       S.gap = 2.2; if (!S.replay) setTimeout(() => { if (typeof LGR !== 'undefined') LGR.check(); }, 900);
       if (!S.replay) { seen()[S.id] = 1; if (sc.after) sc.after(); PROG.save(); if (window.__chapterFx) { const id_ = S.id; setTimeout(() => window.__chapterFx(id_), 500); } }
@@ -14593,10 +14772,11 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const el = (() => { const e = document.createElement('div'); e.id = 'rfSay'; document.body.appendChild(e); return e; })();
     const ri = () => PROG.d.ri || (PROG.d.ri = {}), yawOf = (dx, dz) => Math.atan2(-dx, -dz);
     function build() {
-      if (E.T) return; const T = CUT.mkTomas(C, true); T.g.rotation.order = 'YXZ'; T.g.visible = false; DOM.group.add(T.g); E.T = T; E.cur = Object.assign({}, CUT.P0);
-      const seen = new Set(); T.g.traverse(o => { const m = o.material; if (m && !seen.has(m)) { seen.add(m); m.transparent = true; m.depthWrite = false; E.mats.push(m); } });
+      if (E.T) return; const T = RAFAM.actor() || CUT.mkTomas(C, true); T.g.rotation.order = 'YXZ'; T.g.visible = false; DOM.group.add(T.g); E.T = T; E.cur = Object.assign({}, CUT.P0);
+      const seen = new Set(); T.g.traverse(o => { const m = o.material; if (m && !seen.has(m)) { seen.add(m); m.transparent = true; m.depthWrite = !!T.rafa; if (T.rafa && m.emissive) m.emissive.setHex(0x3a1a04); E.mats.push(m); } });
     }
-    function setOp(v) { if (Math.abs(v - E.op) < 0.01) return; E.op = v; for (const m of E.mats) m.opacity = v; if (E.T) E.T.g.visible = v > 0.03 && E.vis !== false; }
+    function setOp(v) { if (Math.abs(v - E.op) < 0.001) return;   // 0.001: a 60 fps cada cuadro suma 0,008 y con 0.01 nunca aparecía
+      E.op = v; for (const m of E.mats) m.opacity = v; if (E.T) E.T.g.visible = v > 0.03 && E.vis !== false; }
     function hide() { if (E.T && E.T.g.visible) E.T.g.visible = false; if (el.style.display !== 'none') el.style.display = 'none'; E.pT = 0; E.st = 'idle'; E.act = false; E.run = null; setOp(0); }
     function say(t, d) { el.innerHTML = '<small>RAFA</small>' + t; el.style.display = 'block'; el.style.visibility = 'visible'; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); E.pT = d || 4.5; }
     function posAt(r, s, o) {   // su línea: vaivén suave y amplio, que se cierra al final (mejor línea = más limpia)
@@ -15080,7 +15260,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         { d: 3.4, cam: [[7.6, 2.0, 1.75], [6.6, 1.0, 1.72]], look: [[5.5, -2.4, 1.55]], fov: [40, 34], you: { g: 'idle', face: 'tom' }, tom: { at: [5.5, -2.4], g: 'stand', face: 'you' }, who: 'TÚ', say: ['😳', '¿Tú eres mi instructor? ¿Cuántos años tienes?'] },
         { d: 3.4, cam: [[-0.6, 5.0, 1.0], [0.3, 4.2, 1.05]], look: [[5.5, -2.4, 0.6], [5.5, -2.4, 1.0]], fov: [46, 40], you: { g: 'idle', face: 'tom' }, tom: { at: [5.5, -2.4], g: 'shrug', face: 'you' }, say: ['😎', 'Cinco. Pero llevo más tiempo esquiando que tú'] },
         { d: 3.4, cam: [[7.6, 2.0, 1.75], [6.6, 1.0, 1.72]], look: [[5.5, -2.4, 1.55]], fov: [40, 34], you: { g: 'idle', face: 'tom' }, tom: { at: [5.5, -2.4], g: 'stand', face: 'you' }, who: 'TÚ', say: ['😩', 'Un niño de cinco años me va a enseñar a esquiar. Qué humillación'] },
-        { d: 4.6, cam: [[3.2, -4.6, 2.1], [4.0, -4.4, 2.2]], look: [[5.5, -2.4, 1.6]], fov: [52, 44], card: ['LEYENDA', 'RAFA', 'Campeona Copa Cóndor ×3'], you: { g: 'idle', face: 'fwd' }, tom: { at: [5.5, -2.4], g: 'stand', face: 'you' }, who: 'TÚ', say: ['🏆', 'Vine por mi hermana Rafa, la Leyenda de Valle Nevado. Hace tres años dejó de esquiar y desapareció'] },
+        { d: 4.6, fade: 'w', wide: true, cam: [[2.6, 3.4, 1.9], [3.4, 3.0, 1.95]], look: [[6.2, 0.8, 1.35]], fov: [44, 38], card: ['LEYENDA', 'RAFA', 'Campeona Copa Cóndor ×3'], you: { g: 'idle', face: 'fwd' }, rafa: { at: [6.2, 0.8], g: 'cheer', g2: 'stand', g2t: 2.2, face: 'cam' }, who: 'TÚ', say: ['🏆', 'Vine por mi hermana Rafa, la Leyenda de Valle Nevado. Hace tres años dejó de esquiar y desapareció'] },
         { d: 3.4, cam: [[3.2, -4.6, 2.1], [4.0, -4.4, 2.2]], look: [[5.5, -2.4, 1.6]], fov: [52, 44], you: { g: 'idle', face: 'fwd' }, tom: { at: [5.5, -2.4], g: 'think', face: 'you' }, who: 'TÚ', say: ['🧭', 'Voy a averiguar por qué'] },
         { d: 3.4, cam: [[-0.6, 5.0, 1.0], [0.3, 4.2, 1.05]], look: [[5.5, -2.4, 0.6], [5.5, -2.4, 1.0]], fov: [46, 40], you: { g: 'idle', face: 'tom' }, tom: { at: [5.5, -2.4], g: 'think', face: 'you' }, say: ['🤔', '¿Rafa es tu hermana? …Primero veamos cómo esquías'] },
         { d: 3.4, cam: [[2.4, 1.6, 1.5], [2.6, 1.7, 1.5]], look: [[5.0, 1.0, 1.4]], fov: [48, 40], roll: [0, -5], you: { g: 'idle', face: 'riv' }, tom: { at: [5.5, -2.4], g: 'shock', face: 'riv' },
@@ -15337,14 +15517,14 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     fin_rafa: { tgt: null, title: ['FINAL', 'AURORA'],
       shots: [
         { d: 3.4, fade: 'w', title: true, cam: [[-1.2, 0.2, 1.9], [0.2, 0.1, 1.9]], look: [[3.4, 0, 1.9]], fov: [44, 40], you: { g: 'idle', face: 'fwd' }, med: { pos: [3.4, 0, 1.9], lit: 'all', sc: 1.9 }, who: 'RAFA', say: ['📱', 'Estoy en la base. ¿Bajamos juntos?'], ev: [[0.2, 'whoosh'], [2.4, 'ding']] },
-        { d: 3.2, cam: [[-0.6, 5.0, 1.0], [0.3, 4.2, 1.05]], look: [[3.6, -2.0, 1.2]], fov: [46, 40], you: { g: 'idle', face: 'tom' }, tom: { from: [-30, 6], at: [3.6, -2.0], mv: 2.2, g: 'glide', g2: 'cheer', g2t: 0.85, face: 'move' }, say: ['🧣', 'Sabía que volvería'] },
-        { d: 3.6, cam: [[0.6, 5.2, 1.7], [1.4, 4.2, 1.7]], look: [[2.6, -0.8, 1.4]], fov: [50, 44], you: { g: 'cheer', face: 'tom' }, tom: { at: [3.6, -2.0], g: 'clap', face: 'you' }, who: 'RAFA', say: ['😔', 'Zorro se me cruzó. Me caí, me dio miedo y me escondí'], ev: [[0.2, 'ding']] },
-        { d: 3.2, cam: [[0.6, 5.2, 1.7], [1.4, 4.2, 1.7]], look: [[2.6, -0.8, 1.4]], fov: [50, 44], you: { g: 'cheer', face: 'tom' }, tom: { at: [3.6, -2.0], g: 'clap', face: 'you' }, who: 'RAFA', say: ['🌅', 'Gracias por buscarme'], ev: [[0.2, 'ding']] },
-        { d: 3.2, cam: [[8.4, -0.4, 1.7], [7.0, 0.2, 1.7]], look: [[5.6, 2.0, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'riv' }, tom: { at: [3.2, -2.2], g: 'stand', face: 'riv' }, riv: { at: [5.6, 2.0], g: 'sigh', face: 'you' }, who: 'RAFA', when: () => DEC.is('rafa', 'search'), say: ['🔎', 'Seguiste mis huellas. Nadie lo había hecho'] },
-        { d: 3.2, cam: [[8.4, -0.4, 1.7], [7.0, 0.2, 1.7]], look: [[5.6, 2.0, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'riv' }, tom: { at: [3.2, -2.2], g: 'stand', face: 'riv' }, riv: { at: [5.6, 2.0], g: 'sigh', face: 'you' }, who: 'RAFA', when: () => DEC.is('rafa', 'trust'), say: ['🕊️', 'Confiaste en que volvería. Eso me trajo'] },
-        { d: 3.2, cam: [[8.4, -0.4, 1.7], [7.0, 0.2, 1.7]], look: [[5.6, 2.0, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'riv' }, tom: { at: [3.2, -2.2], g: 'stand', face: 'riv' }, riv: { at: [5.6, 2.0], g: 'sigh', face: 'cam' }, who: 'ZORRO', when: () => true, say: ['🦊', 'Rafa… en El Plomo fui yo. Perdóname'] },
-        { d: 3.2, cam: [[8.4, -0.4, 1.7], [7.0, 0.2, 1.7]], look: [[5.6, 2.0, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'riv' }, tom: { at: [3.2, -2.2], g: 'stand', face: 'riv' }, riv: { at: [5.6, 2.0], g: 'thumbs', face: 'riv' }, who: 'RAFA', when: () => true, say: ['💙', 'Ya pasó, Zorro. Bajemos'] },
-        { d: 4.8, cam: [[-3.5, -6.5, 1.0], [-7, 6.5, 8.0]], look: [[1.6, -0.8, 1.4]], fov: [60, 48], you: { g: 'cheer', face: 'cam' }, tom: { at: [3.2, -1.6], g: 'dance', face: 'cam' }, med: { pos: [1.2, 1.6, 2.6], lit: 'all', sc: 2.0 }, say: ['🌅', 'Aurora'], ev: [[0.1, 'burstY'], [0.1, 'big']] },
+        { d: 3.2, cam: [[-0.6, 5.0, 1.0], [0.3, 4.2, 1.05]], look: [[3.6, -2.0, 1.2]], fov: [46, 40], you: { g: 'idle', face: 'tom' }, rafa: { from: [-26, 1], at: [3.0, 0.8], mv: 2.2, g: 'glide', g2: 'wave', g2t: 0.85, face: 'move' }, tom: { from: [-30, 6], at: [3.6, -2.0], mv: 2.2, g: 'glide', g2: 'cheer', g2t: 0.85, face: 'move' }, say: ['🧣', 'Sabía que volvería'] },
+        { d: 3.6, cam: [[0.6, 5.2, 1.7], [1.4, 4.2, 1.7]], look: [[2.6, -0.8, 1.4]], fov: [50, 44], you: { g: 'cheer', face: 'tom' }, rafa: { at: [3.0, 0.8], g: 'sigh', face: 'you' }, tom: { at: [3.6, -2.0], g: 'clap', face: 'you' }, who: 'RAFA', say: ['😔', 'Zorro se me cruzó. Me caí, me dio miedo y me escondí'], ev: [[0.2, 'ding']] },
+        { d: 3.2, cam: [[0.6, 5.2, 1.7], [1.4, 4.2, 1.7]], look: [[2.6, -0.8, 1.4]], fov: [50, 44], you: { g: 'cheer', face: 'tom' }, rafa: { at: [3.0, 0.8], g: 'wave', face: 'you' }, tom: { at: [3.6, -2.0], g: 'clap', face: 'you' }, who: 'RAFA', say: ['🌅', 'Gracias por buscarme'], ev: [[0.2, 'ding']] },
+        { d: 3.2, cam: [[8.4, -0.4, 1.7], [7.0, 0.2, 1.7]], look: [[5.6, 2.0, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'riv' }, rafa: { at: [4.3, 2.2], g: 'stand', face: 'cam' }, tom: { at: [3.2, -2.2], g: 'stand', face: 'riv' }, riv: { at: [5.6, 2.0], g: 'sigh', face: 'you' }, who: 'RAFA', when: () => DEC.is('rafa', 'search'), say: ['🔎', 'Seguiste mis huellas. Nadie lo había hecho'] },
+        { d: 3.2, cam: [[8.4, -0.4, 1.7], [7.0, 0.2, 1.7]], look: [[5.6, 2.0, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'riv' }, rafa: { at: [4.3, 2.2], g: 'nod', face: 'cam' }, tom: { at: [3.2, -2.2], g: 'stand', face: 'riv' }, riv: { at: [5.6, 2.0], g: 'sigh', face: 'you' }, who: 'RAFA', when: () => DEC.is('rafa', 'trust'), say: ['🕊️', 'Confiaste en que volvería. Eso me trajo'] },
+        { d: 3.2, cam: [[8.4, -0.4, 1.7], [7.0, 0.2, 1.7]], look: [[5.6, 2.0, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'riv' }, rafa: { at: [4.3, 2.2], g: 'stand', face: 'riv' }, tom: { at: [3.2, -2.2], g: 'stand', face: 'riv' }, riv: { at: [5.6, 2.0], g: 'sigh', face: 'cam' }, who: 'ZORRO', when: () => true, say: ['🦊', 'Rafa… en El Plomo fui yo. Perdóname'] },
+        { d: 3.2, cam: [[8.4, -0.4, 1.7], [7.0, 0.2, 1.7]], look: [[5.6, 2.0, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'riv' }, rafa: { at: [4.3, 2.2], g: 'thumbs', face: 'riv' }, tom: { at: [3.2, -2.2], g: 'stand', face: 'riv' }, riv: { at: [5.6, 2.0], g: 'thumbs', face: 'riv' }, who: 'RAFA', when: () => true, say: ['💙', 'Ya pasó, Zorro. Bajemos'] },
+        { d: 4.8, cam: [[-3.5, -6.5, 1.0], [-7, 6.5, 8.0]], look: [[1.6, -0.8, 1.4]], fov: [60, 48], you: { g: 'cheer', face: 'cam' }, rafa: { at: [2.6, 1.3], g: 'dance', face: 'cam' }, tom: { at: [3.2, -1.6], g: 'dance', face: 'cam' }, med: { pos: [1.2, 1.6, 3.5], lit: 'all', sc: 2.0 }, say: ['🌅', 'Aurora'], ev: [[0.1, 'burstY'], [0.1, 'big']] },
       ],
       after: () => { setTimeout(() => { if (typeof LGR !== 'undefined') LGR.check(); }, 700); } },
   };
@@ -17905,7 +18085,7 @@ body.photoOn #photoUI{display:block}
     function begin(mode) {
       const V = vals(), tom = mode === 'tom', pl = mode === 'pl'; if (S.on || (!tom && !V)) return false; const p = DOM.p, vr = mkRoute(mode), i0 = 0; if (!vr) return false; S.R = vr; S.mode = tom ? 'tom' : pl ? 'pl' : 'rafa'; if (S.G) S.G.g.visible = false;
       try { EVX.clear(); EVX.S.ev = null; } catch (e) {}
-      S.back = { x: p.x, z: p.z, h: p.h, best: p.best || 0, tr: p.trickScore || 0, skin: SKIN.id, sc: skier.scale.x }; if (tom) { applySkin('tomas', false, true); skier.scale.setScalar(S.back.sc * 0.62); }
+      S.back = { x: p.x, z: p.z, h: p.h, best: p.best || 0, tr: p.trickScore || 0, skin: SKIN.id, sc: skier.scale.x }; if (tom) { applySkin('tomas', false, true); skier.scale.setScalar(S.back.sc * 0.62); } else if (!pl) RAFAM.wear(true);
       S.on = true; window.__prolOn = true; document.body.classList.add('prol'); S.t = 0; S.i = i0; S.said = {}; S.crash = 0; S.end = 0; S.wasAir = false; S.jk = null; S.kn = 0; S.hint = '';
       const sOf = k => vr.cum[nearIdx(vr, k.x, k.z, 0)];
       S.ks = tom ? [] : V.on.concat(V.side).filter(k => k.vals < 2).concat(DOM.routeK).filter(k => sOf(k) > 90 && sOf(k) < vr.tot - 90).sort((a, b) => sOf(a) - sOf(b));
@@ -17928,7 +18108,7 @@ body.photoOn #photoUI{display:block}
     function end() {
       if (!S.on) return; clearTimeout(S.endT); const tom = S.mode === 'tom', pl = S.mode === 'pl', B = S.back || {};
       S.on = false; window.__prolOn = false; document.body.classList.remove('prol'); hud.classList.remove('on'); skipEl.style.display = 'none'; S.vk = {}; pushKeys(); if (S.Z) S.Z.g.visible = false; if (S.G) S.G.g.visible = false;
-      XPL.boost(false); arrows(false); const cs = PROG.d.cs || (PROG.d.cs = {}); if (pl) (PROG.d.ri || (PROG.d.ri = {})).pl = 1; else cs[tom ? 'tom' : 'prol'] = 1; try { PROG.save(); } catch (e) {}
+      XPL.boost(false); arrows(false); RAFAM.wear(false); const cs = PROG.d.cs || (PROG.d.cs = {}); if (pl) (PROG.d.ri || (PROG.d.ri = {})).pl = 1; else cs[tom ? 'tom' : 'prol'] = 1; try { PROG.save(); } catch (e) {}
       const p = DOM.p; p.fallT = 0; p.air = false; p.v = 0; p.spin = 0; p.flip = 0; DOM.trk = null; p.best = B.best || 0; p.trickScore = B.tr || 0;
       if (tom) { applySkin(B.skin, false); skier.scale.setScalar(B.sc); Object.assign(p, { x: B.x, z: B.z, h: B.h, yy: dH(B.x, B.z), cam: null }); snapCam = true; setTimeout(() => { try { VZ.say('TÚ', 'Así que eso fue… Zorro te cerró el paso. Ahora la bajo por los dos.', { now: 1 }); } catch (e) {} }, 1800); }
       else if (pl) { Object.assign(p, { x: B.x, z: B.z, h: B.h, yy: dH(B.x, B.z), cam: null }); snapCam = true; CUT.queue('pl1'); }
@@ -17937,6 +18117,7 @@ body.photoOn #photoUI{display:block}
     }
     function pre(dt) {
       if (!S.on) return false; const p = DOM.p, V = vals(); if (!p || !V) { end(); return false; }
+      if (S.mode === 'rafa' && !RAFAM.on) RAFAM.wear(true);   // por si su modelo llegó después de empezar
       if (DOM.ride || DOM.big || DOM.shop || CUT.on || paused) return true;
       const vr = S.R; S.t += dt; S.vk = {};
       S.i = nearIdx(vr, p.x, p.z, S.i); const i = S.i, s = vr.cum[i], f = s / vr.tot, tx = vr.tx[i], tz = vr.tz[i], e = (p.x - vr.xs[i]) * -tz + (p.z - vr.zs[i]) * tx, hw = vr.hws[i];
@@ -17987,8 +18168,10 @@ body.photoOn #photoUI{display:block}
         const at = (m, side) => { let j = i; while (j < vr.N && vr.cum[j] < m) j++; return { x: vr.xs[j] - vr.tz[j] * side, z: vr.zs[j] + vr.tx[j] * side, h: Math.atan2(vr.tx[j], -vr.tz[j]) }; };
         const mk = C => { const T = CUT.mkTomas(C, true); T.g.rotation.order = 'YXZ'; DOM.group.add(T.g); return T; };
         const put = (T, q, roll) => { T.g.visible = true; T.g.position.set(q.x, dH(q.x, q.z), q.z); T.g.rotation.set(0, -q.h, roll || 0); };
+        if (!S.G && (S.G = RAFAM.ghost(0.6))) DOM.group.add(S.G.g);
         if (!S.G) { S.G = mk({ j: 0xff8a2a, p: 0x2b2438, h: 0xffe3b8, gl: 0xffd7a8, sc: 0xff8a2a }); S.G.g.scale.multiplyScalar(1.35); S.G.g.traverse(o => { if (o.material) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.6; } }); }
         if (!S.fell) S.fall = null;
+        if (S.G.glide) S.G.glide(S.t);
         if (f < 0.84) { S.fell = 0; put(S.G, at(s + 16, 0)); }
         else { if (!S.fell) { S.fell = 1; S.fall = at(s + 16, 0); } put(S.G, S.fall, 1.45); }
         if (f > 0.72) { if (!S.Z) S.Z = mk({ j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 }); const u = clamp((f - 0.72) / 0.12, 0, 1); put(S.Z, S.fell ? at(vr.cum[i] + 30, -11) : at(s + 16, 12 * (1 - u))); }
@@ -18008,7 +18191,7 @@ body.photoOn #photoUI{display:block}
       if (f >= 0.93 && !S.jk && !p.air) { S.crash = 0.001; p.fallT = 2.8; p.fallWhy = 'rock'; p.v = Math.max(p.v, 16); DOM.trauma = 1; DOM.hitStop = 0.1; setHint([], ''); hud.classList.remove('on'); say('x', '¡Ahh—!'); pushKeys(); return true; }
       pushKeys(); return true;
     }
-    return { S, pre, begin, end, ok, mkRoute, arrows, vals, maybe(restored) { if (restored) return; let n = 0; const go = () => { if (S.on) return; if (DOM.on && vals() && !CUT.on && !window.__loading) { if (ok()) begin(); return; } if (++n < 120) setTimeout(go, 500); }; setTimeout(go, 600); } };
+    return { S, pre, begin, end, ok, mkRoute, arrows, vals, maybe(restored) { if (restored) return; let n = 0; const go = () => { if (S.on) return; if (DOM.on && vals() && !CUT.on && !window.__loading && (RAFAM.ready() || n > 20)) { if (ok()) begin(); return; } if (++n < 120) setTimeout(go, 500); }; setTimeout(go, 600); } };
   })();
   // ---- RBAJ (2026-12-21): «La bajada de Rafa», la ruta del prólogo como desafío: sin ayudas, con cronómetro, puntos y el fantasma de Rafa (su marca: 17 m/s de media)
   const RBAJ = (() => {
@@ -18022,6 +18205,7 @@ body.photoOn #photoUI{display:block}
       const p = DOM.p; if (!p || window.__prolOn || !PROL.vals()) { domHint('La bajada de Rafa se juega en el mapa completo', 4); return false; }
       stop(); const R = PROL.mkRoute(); if (DOM.ride) domEndRide(); if (DOM.shop) shopClose(); E.R = PROL.S.R = R;
       Object.assign(p, { x: R.xs[0], z: R.zs[0], h: Math.atan2(R.tx[0], -R.tz[0]), v: 0, fallT: 0, air: false, vy: 0, yy: dH(R.xs[0], R.zs[0]), spin: 0, flip: 0, lean: 0, cam: null }); snapCam = true; DOM.trk = null;
+      if (!E.G && (E.G = RAFAM.ghost(0.55))) DOM.group.add(E.G.g);
       if (!E.G) { const T = CUT.mkTomas({ j: 0xff8a2a, p: 0x2b2438, h: 0xffe3b8, gl: 0xffd7a8, sc: 0xff8a2a }, true); T.g.rotation.order = 'YXZ'; T.g.scale.multiplyScalar(1.35); T.g.traverse(o => { if (o.material) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.55; } }); DOM.group.add(T.g); E.G = T; }
       Object.assign(E, { on: true, i: 0, t: 0, wait: 3, tr0: p.trickScore || 0, far: 0 }); PROL.arrows(true); document.body.classList.add('rbaj'); hud.style.display = out.style.display = 'block'; return true;
     }
@@ -18031,6 +18215,7 @@ body.photoOn #photoUI{display:block}
       E.t += dt; let bd = 1e9, bi = E.i; for (let i = Math.max(0, E.i - 30), e = Math.min(R.N, E.i + 60); i <= e; i++) { const d = Math.hypot(R.xs[i] - p.x, R.zs[i] - p.z); if (d < bd) { bd = d; bi = i; } }
       E.i = bi; E.far = bd > 160 ? E.far + dt : 0; if (E.far > 2) { domHint('Saliste de la ruta de Rafa: desafío cancelado', 5); stop(); return; }
       const gs = Math.min(R.tot, E.t * PAR); let j = 0; while (j < R.N && R.cum[j] < gs) j++;
+      if (E.G.glide) E.G.glide(E.t, dt);
       E.G.g.visible = gs < R.tot - 1; E.G.g.position.set(R.xs[j], dH(R.xs[j], R.zs[j]), R.zs[j]); E.G.g.rotation.set(0, -Math.atan2(R.tx[j], -R.tz[j]), 0);
       const lead = (R.cum[bi] - gs) / PAR, pts = Math.max(0, Math.round((p.trickScore || 0) - E.tr0));
       hud.innerHTML = E.t.toFixed(1) + ' s · ' + pts + ' pts<br><small>' + (lead >= 0 ? '+' + lead.toFixed(1) + ' s delante de Rafa' : (-lead).toFixed(1) + ' s detrás de Rafa') + '</small>';

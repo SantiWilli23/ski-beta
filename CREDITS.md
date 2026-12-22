@@ -31,6 +31,10 @@ La licencia MIT de `LICENSE` cubre solo el código propio. No cubre:
 
    Mientras no se aclare cuál se usó y bajo qué licencia, esto es un **riesgo** para uso comercial y para la redistribución de `models/old/skier*.wasm` si contienen la misma cara. Atribución provisional: *Infinite, 3D Head Scan* by Lee Perry-Smith, CC BY 3.0, https://www.triplegangers.com.
 
+## Rafa (models/rafa_v1.wasm, 2026-12-21)
+
+Cuerpo y cara: malla base, expresiones y pesos de **MakeHuman** (https://github.com/makehumancommunity/makehuman), recursos con licencia **CC0**. Ropa y pelo generados con `blender/personajes4/rafa.py`. Casco, antiparras, guantes y botas se copian del esquiador propio (`models/skier_v5u.wasm`).
+
 ## Notas del proyecto sobre los modelos de Tripo
 
 Las estaciones se generaron con Tripo a partir de una descripción basada en el reportaje fotográfico de remontees-mecaniques.net (julio de 2013) sobre la góndola de Valle Nevado; la descripción buscaba parecerse a la estación real (edificio de dos pisos, techo a dos aguas, cabinas rojas y azules). Eso es solo inspiración: las fotos no se incluyen en este repositorio. Ajustes usados en Tripo: textura 2K, sin iluminación horneada, PBR apagado, 20.000 a 30.000 polígonos.
