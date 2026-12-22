@@ -31,18 +31,18 @@ RENDER = os.path.abspath(ARGS[3]) if len(ARGS) > 3 else None
 MH_DATA = os.environ['MH_DATA']
 MH_TARGETS = os.environ['MH_TARGETS']
 
-# ---------------------------------------------------------------- colores (paleta «Aurora»)
-COL = dict(Jacket=0x1fa9a4, Panel=0xf3ead9, Side=0x17324a, Pink=0xff6f8e, Gold=0xe0b445, Zip=0xf7f4ee,
-           Pants=0x17263d, PantStripe=0xff6f8e, Skin=0xd9a183, Lip=0xb65f63, Brow=0x3a2216, Lash=0x1c100b,
-           EyeW=0xe9e4df, Iris=0x4f7a5a, Pupil=0x0d0a09, Hair=0x4a2414, HairHi=0x6e3a1c, Tie=0xff6f8e,
-           Helmet=0xf1e7d6, Ridge=0xff6f8e, Vent=0x26364a, GFrame=0x17263d, Lens=0xff9a78, Strap=0x17263d,
-           Gloves=0x17263d, GloveSeam=0xff6f8e, Boots=0xe9e4da, BootSole=0x141418, BootStrap=0xff6f8e, Metal=0xb4bac2,
-           Binding=0x17263d)
-ROUGH = dict(Jacket=0.78, Panel=0.78, Side=0.8, Pink=0.7, Gold=0.35, Zip=0.45, Pants=0.86, PantStripe=0.75, Skin=0.58,
-             Lip=0.4, Brow=0.7, Lash=0.6, EyeW=0.18, Iris=0.2, Pupil=0.1, Hair=0.5, HairHi=0.45, Tie=0.6, Helmet=0.62,
-             Ridge=0.45, Vent=0.8, GFrame=0.38, Lens=0.08, Strap=0.75, Gloves=0.56, GloveSeam=0.5, Boots=0.3,
-             BootSole=0.85, BootStrap=0.45, Metal=0.3, Binding=0.4)
-METAL = dict(Gold=0.85, Lens=0.85, Metal=0.92, Zip=0.4)
+# ---------------------------------------------------------------- colores: freeride rojo con dorado (boceto elegido por Willy, 2026-12-21)
+COL = dict(Jacket=0xd8232a, Gold=0xe6a616, Zip=0xe6a616, Gaiter=0x25365a, RibW=0xf2f2f2, Star=0xa86f0a,
+           Pants=0xe9e1cd, Patch=0x3b3d45, Skin=0xd9a183, Lip=0xb65f63, Brow=0x3a2216, Lash=0x1c100b,
+           EyeW=0xe9e4df, Iris=0x4f7a5a, Pupil=0x0d0a09, Hair=0x4a2414, HairHi=0x6e3a1c, Tie=0xf6b824,
+           Helmet=0x18191f, Ridge=0xf6b824, Vent=0x3a404c, GFrame=0xf6b824, Lens=0x2a8fe8, Strap=0xf6b824,
+           Gloves=0x18191f, GloveSeam=0xf6b824, Boots=0x1d1e25, BootSole=0x101014, BootStrap=0xf6b824, Metal=0xb4bac2,
+           Binding=0x18191f, MedalGold=0xe6a616, MedalStar=0xa86f0a, MedalRib=0x25365a, MedalRibW=0xf2f2f2)
+ROUGH = dict(Jacket=0.72, Gold=0.42, Zip=0.4, Gaiter=0.85, RibW=0.6, Star=0.35, Pants=0.84, Patch=0.8, Skin=0.58,
+             Lip=0.4, Brow=0.7, Lash=0.6, EyeW=0.18, Iris=0.2, Pupil=0.1, Hair=0.5, HairHi=0.45, Tie=0.45, Helmet=0.42,
+             Ridge=0.4, Vent=0.8, GFrame=0.35, Lens=0.08, Strap=0.55, Gloves=0.56, GloveSeam=0.5, Boots=0.34,
+             BootSole=0.85, BootStrap=0.45, Metal=0.3, Binding=0.4, MedalGold=0.28, MedalStar=0.35, MedalRib=0.6, MedalRibW=0.6)
+METAL = dict(Gold=0.3, Lens=0.85, Metal=0.92, Zip=0.4, MedalGold=0.65, MedalStar=0.55, Star=0.4, Ridge=0.3, GFrame=0.35)
 
 
 def lin(h):
@@ -454,6 +454,27 @@ def offset_layer(m, off, smooth_it, keep=0.75, w=None):
     return m
 
 
+def fill_back(m, y0, y1, half):
+    """lleva la espalda baja / cola hasta su envolvente convexa en cada corte horizontal: la tela puentea el surco"""
+    P = m.P
+    sel = np.nonzero((P[:, 2] > 0) & (P[:, 1] > y0 - 0.03) & (P[:, 1] < y1 + 0.03) & (np.abs(P[:, 0]) < half))[0]
+    z = P[:, 2].copy()
+    for i in sel:
+        band = sel[np.abs(P[sel, 1] - P[i, 1]) < 0.014]
+        hull = []
+        for x, zz in sorted(zip(P[band, 0], P[band, 2])):
+            while len(hull) > 1 and (hull[-1][0] - hull[-2][0]) * (zz - hull[-2][1]) - (hull[-1][1] - hull[-2][1]) * (x - hull[-2][0]) >= 0:
+                hull.pop()
+            hull.append((x, zz))
+        h = np.array(hull)
+        fade = min(1.0, max(0.0, (P[i, 1] - y0 + 0.03) / 0.03)) * min(1.0, max(0.0, (y1 + 0.03 - P[i, 1]) / 0.03))
+        z[i] += max(0.0, np.interp(P[i, 0], h[:, 0], h[:, 1]) - P[i, 2]) * fade
+    P[:, 2] = z
+    # deshace los pliegues que quedan al juntar las dos caras del surco (se veían manchas grises)
+    w = np.clip((0.085 - np.abs(P[:, 0])) / 0.035, 0, 1) * np.clip((P[:, 2] + 0.0) / 0.03, 0, 1) * np.clip((P[:, 1] - y0 + 0.02) / 0.03, 0, 1) * np.clip((y1 + 0.02 - P[:, 1]) / 0.03, 0, 1)
+    m.smooth(60, 0.5, w)
+
+
 def wrinkles(m, centers, amp, freq):
     n = m.normals()
     a = np.zeros(len(m.P))
@@ -469,6 +490,13 @@ def wrinkles(m, centers, amp, freq):
 
 # ----- chaqueta
 full = Mesh(body.P.copy(), body.T.copy(), body.W.copy())
+# en el medio del cuerpo los dos muslos pesan parejo: si no, agachada se abre un surco por detrás
+tl_, tr_ = BONES.index('ThighL'), BONES.index('ThighR')
+sh_ = full.W[:, tl_] + full.W[:, tr_]
+k_ = np.clip(full.P[:, 0] * (1 if JT['ThighL'][0] > 0 else -1) / 0.07, -1, 1) * 0.5 + 0.5
+c_ = np.abs(full.P[:, 0]) < 0.07
+full.W[c_, tl_] = (sh_ * k_)[c_]
+full.W[c_, tr_] = (sh_ * (1 - k_))[c_]
 jk, _ = full.clip(lambda P, W: neck_line(P) - P[:, 1])
 
 
@@ -481,17 +509,19 @@ def torso_hem(P, W):   # el bajo: solo corta donde no es brazo; baja un poco atr
 jk, _ = jk.clip(torso_hem)
 jk, _ = jk.clip(under_glove)
 arm = wsum(jk.W, ARMS)
-off = np.full(len(jk.P), 0.017)
-off = np.where(jk.P[:, 1] < 0.93, 0.0165 - np.clip((0.93 - jk.P[:, 1]) / 0.08, 0, 1) * 0.0025, off)
-off = np.where(arm > 0.5, 0.013, off)
+off = np.full(len(jk.P), 0.023)
+off = np.where(jk.P[:, 1] < 0.93, 0.023 - np.clip((0.93 - jk.P[:, 1]) / 0.08, 0, 1) * 0.003, off)
+off = np.where(arm > 0.5, 0.019, off)
 # el pecho y la espalda se alisan más (tela, no piel)
 sw = np.where(arm > 0.5, 0.35, 1.0)
-offset_layer(jk, off, 9, 0.85, sw)
+offset_layer(jk, off, 10, 0.88, sw)
+fill_back(jk, 0.76, 1.05, 0.13)
+jk.smooth(2, 0.4)
 wrinkles(jk, [(JT['Forearm' + s], 0.085, JT['Hand' + s] - JT['UpperArm' + s]) for s in 'LR'] +
          [(np.array([0, 0.90, -0.02]), 0.14, np.array([0, 1.0, 0.25]))], 0.0028, 190)
 
 
-# ----- diseño de la chaqueta: franja clara en el pecho, ribetes rosados, costados oscuros, cierre, 3 galones dorados (tri-campeona)
+# ----- diseño de la chaqueta: canesú dorado (una franja ancha y una fina), puños, bajo, cierre y bolsillo dorados
 def concat(ms):
     ms = [m for m in ms if m is not None and len(m.T)]
     if not ms:
@@ -538,21 +568,12 @@ def band(lo, hi):
     return [lambda P, W: P[:, 1] - lo(P), lambda P, W: hi(P) - P[:, 1]]
 
 
-def chevrons(k):   # anillos en la manga derecha (lado -x del modelo = su derecha)
-    a, b = JT['UpperArmR'], JT['ForearmR']
-    u = b - a
-    c = 0.36 + k * 0.17
-    t = lambda P: (P - a) @ u / (u @ u)
-    return [lambda P, W: wsum(W, ['UpperArmR']) - 0.6, lambda P, W: t(P) - (c - 0.04), lambda P, W: (c + 0.04) - t(P)]
-
-
-zipf = [lambda P, W: P[:, 0] + 0.0042, lambda P, W: 0.0042 - P[:, 0], lambda P, W: -P[:, 2] - 0.02, not_arm]
-side_panel = [lambda P, W: np.abs(P[:, 0]) - (0.098 - np.clip(1.0 - P[:, 1], 0, 0.2) * 0.2), lambda P, W: 1.0605 - P[:, 1], not_arm]
-cuff = AND(is_arm, lambda P, W: np.maximum.reduce([np.minimum(arm_t(P, s) - 0.70, wsum(W, ['Forearm' + s, 'ForearmTw' + s, 'Hand' + s]) - 0.5) for s in 'LR']))
-hem_band = [not_arm, lambda P, W: 0.848 - np.clip(P[:, 2] / 0.08, 0, 1) * 0.012 - P[:, 1]]
-paint(jk, 'Jacket', [('Zip', zipf), ('Gold', chevrons(0)), ('Gold', chevrons(1)), ('Gold', chevrons(2)),
-                     ('Pink', band(yline(1.060, 0.12), yline(1.0725, 0.12))), ('Pink', band(yline(1.1275, 0.12), yline(1.140, 0.12))),
-                     ('Panel', band(yline(1.0725, 0.12), yline(1.1275, 0.12))), ('Side', side_panel), ('Side', cuff), ('Side', hem_band)])
+zipf = [lambda P, W: P[:, 0] + 0.0045, lambda P, W: 0.0045 - P[:, 0], lambda P, W: -P[:, 2] - 0.02, not_arm]
+pocket = [lambda P, W: P[:, 0] - 0.044, lambda P, W: 0.0515 - P[:, 0], lambda P, W: P[:, 1] - 0.975, lambda P, W: 1.04 - P[:, 1], lambda P, W: -P[:, 2] - 0.03, not_arm]
+cuff = [lambda P, W: np.maximum.reduce([np.minimum(np.minimum(arm_t(P, s) - 0.70, 0.81 - arm_t(P, s)), wsum(W, ['Forearm' + s, 'ForearmTw' + s, 'Hand' + s]) - 0.5) for s in 'LR'])]
+hem_band = [not_arm, lambda P, W: 0.853 - np.clip(P[:, 2] / 0.08, 0, 1) * 0.012 - P[:, 1]]
+paint(jk, 'Jacket', [('Zip', zipf), ('Gold', pocket), ('Gold', band(yline(1.070, 0.12), yline(1.100, 0.12))),
+                     ('Gold', band(yline(1.052, 0.12), yline(1.061, 0.12))), ('Gold', cuff), ('Gold', hem_band)])
 
 # ----- cuello alto de la chaqueta
 def ring_tube(path, rad, ns=8, closed=False, taper=None):
@@ -622,7 +643,7 @@ def neck_ring(y_of_z, grow, nseg=40):
 yz = lambda z: float(neck_line(np.array([[0, 0, z]]))[0])
 r0 = neck_ring(yz, 0.012)
 r1 = neck_ring(lambda z: yz(z) + 0.022, 0.011)
-for name, mat, ring, rad in (('collar_lo', 'Jacket', r0, 0.016), ('collar_hi', 'Side', r1, 0.011), ('collar_pipe', 'Pink', r1 + [0, 0.01, 0], 0.0035)):
+for name, mat, ring, rad in (('collar_lo', 'Jacket', r0, 0.018), ('collar_hi', 'Gaiter', r1, 0.017), ('collar_top', 'Gaiter', r1 + [0, 0.012, 0], 0.011)):
     vv, ff = ring_tube(ring, rad, 10, closed=True)
     add_mesh(name, mat, Mesh(vv, ff, weights_of(len(vv), Chest=0.8, Head=0.2)))
 
@@ -644,10 +665,13 @@ for a_, b_ in edges_:
 add_mesh('collar_band', 'Jacket', Mesh(np.array(vv), np.array(ff), weights_of(len(vv), Chest=0.9, Head=0.1)))
 
 # ----- pantalón
-pn, _ = full.clip(lambda P, W: np.where(wsum(W, ARMS) > 0.3, -1.0, 0.875 - P[:, 1]))
+pn, _ = full.clip(lambda P, W: np.where(wsum(W, ARMS) > 0.3, -1.0, 0.858 - P[:, 1]))
 pn, _ = pn.clip(lambda P, W: P[:, 1] - 0.262)
-off = 0.011 + np.clip((0.46 - pn.P[:, 1]) / 0.14, 0, 1) * 0.015
-offset_layer(pn, off, 8, 0.85)
+off = 0.009 + np.clip((0.82 - pn.P[:, 1]) / 0.08, 0, 1) * 0.018 + np.clip((0.56 - pn.P[:, 1]) / 0.22, 0, 1) * 0.022
+offset_layer(pn, off, 11, 0.9)
+# pantalón de freeride, no calza: atrás cae liso de cadera a cadera (sin marcar el surco)
+fill_back(pn, 0.69, 0.875, 0.15)
+pn.smooth(3, 0.45)
 wrinkles(pn, [(JT['Shin' + s], 0.09, JT['Foot' + s] - JT['Thigh' + s]) for s in 'LR'] +
          [(JT['Foot' + s] + np.array([0, 0.19, -0.03]), 0.1, np.array([0, 1.0, 0])) for s in 'LR'], 0.003, 170)
 
@@ -661,7 +685,7 @@ def leg_side(P, W, which):
         m = (wsum(W, ['Pelvis', 'Thigh' + s, 'Shin' + s, 'Foot' + s]) > 0.5) & (P[:, 0] * sgn > 0.02)
         ang = np.arctan2(d[:, 2], d[:, 0] * sgn)          # 0 = por fuera
         arc = ang * np.hypot(d[:, 0], d[:, 2])
-        val = 0.0085 - which * arc
+        val = 0.0115 - which * arc
         out[m] = np.where(d[m, 0] * sgn > 0, val[m], -0.02)
     return out
 
@@ -674,8 +698,19 @@ def bez_line(pts, y):
     return np.stack([np.interp(y, ys, [p[i] for p in pts][::-1]) if i != 1 else y for i in range(3)], 1)
 
 
-belt = lambda P, W: P[:, 1] - 0.845
-paint(pn, 'Pants', [('PantStripe', leg_stripe), ('Side', [belt])], 'Pants')
+def inner_patch(P, W):   # refuerzo gris por dentro del tobillo
+    out = np.full(len(P), -0.02)
+    for s in 'LR':
+        sgn = 1 if JT['Thigh' + s][0] > 0 else -1
+        path = bez_line([JT['Thigh' + s], JT['Shin' + s], JT['Foot' + s]], P[:, 1])
+        d = P - path
+        m = (wsum(W, ['Shin' + s, 'Foot' + s]) > 0.5) & (P[:, 0] * sgn > 0)
+        val = np.minimum(-d[:, 0] * sgn - 0.012, 0.385 - 0.9 * np.abs(d[:, 2]) - P[:, 1])
+        out[m] = val[m]
+    return out
+
+
+paint(pn, 'Pants', [('Gold', leg_stripe), ('Patch', [inner_patch])], 'Pants')
 
 # ---------------------------------------------------------------- cabeza y cara
 head_faces = []
@@ -788,10 +823,7 @@ for key, c in (('helper-l-eyelashes-1', eyeT[0]), ('helper-r-eyelashes-1', eyeT[
     if len(T_):
         add_mesh(key.replace('-', '_'), 'Lash', Mesh(m.P, T_, m.W).compact())
 
-# ---------------------------------------------------------------- pelo: cola de caballo alta-baja que cae por la espalda y dos mechones
-rng = np.random.default_rng(7)
-
-
+# ---------------------------------------------------------------- pelo: dos trenzas que caen por delante, con amarra dorada
 def bez(pts, n=28):
     pts = np.array(pts, float)
     out = []
@@ -804,54 +836,164 @@ def bez(pts, n=28):
     return np.array(out)
 
 
-def back_z(y):   # superficie de la espalda (con chaqueta) a la altura y
-    s = (np.abs(jk.P[:, 0]) < 0.05) & (np.abs(jk.P[:, 1] - y) < 0.02)
-    return float(jk.P[s, 2].max()) if s.any() else 0.0
+def front_surf(x, y, r=0.012):   # z de la cara delantera de la chaqueta (mira a -Z)
+    s = (np.abs(jk.P[:, 0] - x) < r) & (np.abs(jk.P[:, 1] - y) < r)
+    if not s.any():
+        return front_surf(x, y, r * 1.6) if r < 0.08 else -0.1
+    return float(jk.P[s, 2].min())
 
 
-def hair_strand(path, r0_, mat, name, hw):
-    vv, ff = ring_tube(path, lambda t: r0_ * (math.sin(math.pi * min(0.06 + t * 0.55, 0.5)) * (1 - max(0, t - 0.55) * 1.9) + 0.02), 7)
-    # peso: raíz con la cabeza, punta con el pecho
-    ys = vv[:, 1]
-    k = np.clip((ys - hw[0]) / (hw[1] - hw[0]), 0, 1)
+def back_surf(x, y, r=0.012):
+    s = (np.abs(jk.P[:, 0] - x) < r) & (np.abs(jk.P[:, 1] - y) < r)
+    if not s.any():
+        return back_surf(x, y, r * 1.6) if r < 0.08 else 0.05
+    return float(jk.P[s, 2].max())
+
+
+def head_weights(vv, lo, hi):     # raíz con la cabeza, punta con el pecho
+    k = np.clip((vv[:, 1] - lo) / (hi - lo), 0, 1)
     W_ = np.zeros((len(vv), len(BONES)))
     W_[:, BI['Head']] = k
     W_[:, BI['Chest']] = 1 - k
-    add_mesh(name, mat, Mesh(vv, ff, W_))
+    return W_
 
 
-ROOT = np.array([0, 1.318, -0.022])
-ctrl = [ROOT, [0, 1.335, 0.055], [0, 1.25, max(back_z(1.20), back_z(1.24), 0.0) + 0.075],
-        [0, 1.14, back_z(1.14) + 0.07], [0, 0.99, back_z(1.02) + 0.04]]
-spine_path = bez(ctrl, 22)
-for i in range(15):
-    a = i * 2.399
-    r = 0.0 if i == 0 else 0.012 + 0.020 * math.sqrt(i / 15)
-    off_ = np.array([math.cos(a) * r, 0, math.sin(a) * r * 0.7])
-    wave = rng.uniform(0, 6.28)
-    path = []
-    for j, p in enumerate(spine_path):
-        t = j / (len(spine_path) - 1)
-        spread = math.sin(math.pi * min(1, t * 1.15)) * 1.15 + 0.15
-        path.append(p + off_ * spread + np.array([math.sin(t * 7 + wave) * 0.006 * t, 0, math.cos(t * 6 + wave) * 0.004 * t]))
-    L = int(len(path) * rng.uniform(0.82, 1.0)) if i else len(path)
-    hair_strand(path[:L], 0.0185 if i == 0 else 0.0125, 'HairHi' if i % 5 == 2 else 'Hair', f'pony_{i}', (1.12, 1.30))
-# coletero
-tie = [spine_path[2] + np.array([math.cos(t) * 0.022, math.sin(t) * 0.022, 0]) for t in np.linspace(0, 2 * math.pi, 20, endpoint=False)]
-vv, ff = ring_tube(tie, 0.008, 8, closed=True)
-add_mesh('tie', 'Tie', Mesh(vv, ff, weights_of(len(vv), Head=1.0)))
-# mechones a los lados de la cara: finos y ondulados, salen por debajo del casco
 for sg in (1, -1):
-    for k in range(5):
-        dz = -0.004 + k * 0.009
-        x = sg * (0.069 + 0.004 * math.sin(k * 2.1))
-        end_y = 1.232 + 0.016 * k
-        ctrl = [[sg * 0.05, 1.428, -0.128 + dz], [x * 1.1, 1.385, -0.140 + dz], [x * 1.02, 1.315, -0.122 + dz], [x * (0.9 + 0.03 * k), end_y, -0.135 + dz]]
-        path = bez(ctrl, 14)
-        t = np.linspace(0, 1, len(path))
-        path[:, 0] += sg * np.sin(t * 8 + k) * 0.0035 * t
-        path[:, 2] += np.cos(t * 7 + k * 2) * 0.004 * t
-        hair_strand(path, 0.0052 - 0.0004 * k, 'HairHi' if k == 2 else 'Hair', f'lock_{sg}_{k}', (1.10, 1.24))
+    ctrl = [[sg * 0.062, 1.345, -0.085], [sg * 0.094, 1.285, -0.118], [sg * 0.090, 1.225, front_surf(sg * 0.085, 1.19) - 0.030],
+            [sg * 0.084, 1.150, front_surf(sg * 0.084, 1.150) - 0.022], [sg * 0.082, 1.072, front_surf(sg * 0.082, 1.072) - 0.018]]
+    path = bez(ctrl, 46)
+    t = np.linspace(0, 1, len(path))
+    for j in range(3):            # tres cabos cruzados
+        ph = t * 7.0 * 2 * math.pi + j * 2 * math.pi / 3
+        q = path.copy()
+        q[:, 0] += np.sin(ph) * 0.0095 * (1 - 0.35 * t)
+        q[:, 2] += np.sin(2 * ph) * 0.0045 * (1 - 0.35 * t)
+        vv, ff = ring_tube(q, lambda u: 0.0105 * (1 - 0.35 * u), 7)
+        add_mesh(f'braid_{sg}_{j}', 'HairHi' if j == 1 else 'Hair', Mesh(vv, ff, head_weights(vv, 1.12, 1.29)))
+    end = path[-1]
+    tie = [end + np.array([math.cos(a) * 0.011, 0.002, math.sin(a) * 0.011]) for a in np.linspace(0, 2 * math.pi, 14, endpoint=False)]
+    vv, ff = ring_tube(tie, 0.0055, 7, closed=True)
+    add_mesh(f'tie_{sg}', 'Tie', Mesh(vv, ff, head_weights(vv, 1.12, 1.29)))
+    tip = bez([end, end + [0, -0.022, 0], end + [sg * 0.002, -0.042, 0.002]], 10)
+    vv, ff = ring_tube(tip, lambda u: 0.009 * (1 - u) + 0.001, 8)
+    add_mesh(f'braidtip_{sg}', 'Hair', Mesh(vv, ff, head_weights(vv, 1.12, 1.29)))
+
+# ---------------------------------------------------------------- capucha caída en la espalda, con ribete dorado
+def hood_y(x):   # borde de abajo de la capucha (forma de U)
+    return 1.108 + 8.5 * x * x
+
+
+hd_ = jk
+for f_ in (lambda P, W: P[:, 1] - hood_y(P[:, 0]), lambda P, W: P[:, 2] + 0.04, lambda P, W: 0.108 - np.abs(P[:, 0]), lambda P, W: 1.215 - P[:, 1], not_arm):
+    hd_, _ = hd_.clip(f_)
+hd_ = Mesh(hd_.P.copy(), hd_.T.copy(), hd_.W.copy())
+sm_ = lambda v: (lambda u: u * u * (3 - 2 * u))(np.clip(v, 0, 1))
+bulge = 0.006 + 0.040 * sm_((hd_.P[:, 1] - hood_y(hd_.P[:, 0])) / 0.034) * sm_((0.108 - np.abs(hd_.P[:, 0])) / 0.05) * sm_((1.212 - hd_.P[:, 1]) / 0.05)
+hd_.P = hd_.P + hd_.normals() * bulge[:, None]
+add_mesh('hood', 'Jacket', hd_)
+
+from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
+
+jkb = BVHTree.FromPolygons([tuple(p) for p in jk.P], [tuple(int(i) for i in t) for t in jk.T])
+kd = KDTree(len(jk.P))
+for i_, p_ in enumerate(jk.P):
+    kd.insert(Vector(p_.tolist()), i_)
+kd.balance()
+
+
+def surf_z(x, y, back):   # cara de afuera de la chaqueta en (x, y): espalda (+Z) o pecho (-Z)
+    for dx in (0, 0.004, -0.004, 0.01, -0.01, 0.02, -0.02):
+        hit = jkb.ray_cast(Vector((x + dx, y, 1.0 if back else -1.0)), Vector((0, 0, -1 if back else 1)))[0]
+        if hit is not None:
+            return hit[2]
+    return 0.05 if back else -0.1
+
+
+def skin_to_jacket(vv):
+    return np.array([jk.W[kd.find(Vector(v.tolist()))[1]] for v in vv])
+
+
+def on_jacket(name, mat, pts2d, tris, lift, back):
+    vv = np.array([[x, y, surf_z(x, y, back) + (lift if back else -lift)] for x, y in pts2d])
+    add_mesh(name, mat, Mesh(vv, np.array(tris, int), skin_to_jacket(vv)))
+
+
+def ribbon2d(a, b, w, n=12):
+    a, b = np.array(a, float), np.array(b, float); d = nz(b - a); s_ = np.array([-d[1], d[0]]) * w / 2
+    pts, tris = [], []
+    for i in range(n + 1):
+        q = a + (b - a) * i / n
+        pts += [q - s_, q + s_]
+        if i:
+            k = 2 * i
+            tris += [(k - 2, k - 1, k + 1), (k - 2, k + 1, k)]
+    return pts, tris
+
+
+def disc2d(cx, cy, r, rings=4, seg=28):
+    pts, tris = [(cx, cy)], []
+    for j in range(1, rings + 1):
+        pts += [(cx + math.cos(2 * math.pi * k / seg) * r * j / rings, cy + math.sin(2 * math.pi * k / seg) * r * j / rings) for k in range(seg)]
+    for k in range(seg):
+        tris.append((0, 1 + k, 1 + (k + 1) % seg))
+    for j in range(1, rings):
+        a0, b0 = 1 + (j - 1) * seg, 1 + j * seg
+        for k in range(seg):
+            k2 = (k + 1) % seg
+            tris += [(a0 + k, b0 + k, b0 + k2), (a0 + k, b0 + k2, a0 + k2)]
+    return pts, tris
+
+
+def star2d(cx, cy, r):
+    pts = [(cx, cy)] + [(cx + math.sin(i * math.pi / 5) * (r if i % 2 == 0 else r * 0.43), cy + math.cos(i * math.pi / 5) * (r if i % 2 == 0 else r * 0.43)) for i in range(10)]
+    return pts, [(0, 1 + i, 1 + (i + 1) % 10) for i in range(10)]
+
+
+# piping de la capucha
+xs_ = np.linspace(-0.102, 0.102, 34)
+pipe = np.array([[x, hood_y(x) + 0.004, surf_z(x, hood_y(x) + 0.004, True) + 0.012] for x in xs_])
+vv, ff = ring_tube(pipe, 0.0048, 8)
+add_mesh('hood_pipe', 'Gold', Mesh(vv, ff, skin_to_jacket(vv)))
+
+# tres medallas cosidas en la espalda (planas: no pueden atravesar la chaqueta)
+for i_, (cx, cy, r) in enumerate(((-0.069, 0.980, 0.031), (0.0, 0.962, 0.039), (0.069, 0.980, 0.031))):
+    for sg in (1, -1):
+        a_, b_ = (cx + sg * 0.022, cy + r + 0.040), (cx, cy + r * 0.75)
+        on_jacket(f'bk_rib_{i_}_{sg}', 'Gaiter', *ribbon2d(a_, b_, 0.015), 0.004, True)
+        on_jacket(f'bk_ribw_{i_}_{sg}', 'RibW', *ribbon2d(a_, b_, 0.0045), 0.005, True)
+    on_jacket(f'bk_disc_{i_}', 'Gold', *disc2d(cx, cy, r), 0.0085, True)
+    on_jacket(f'bk_star_{i_}', 'Star', *star2d(cx, cy, r * 0.60), 0.0105, True)
+    rim = np.array([[x, y, surf_z(x, y, True) + 0.0085] for x, y in disc2d(cx, cy, r * 0.97, 1, 32)[0][1:]])
+    vv, ff = ring_tube(rim, 0.0036, 8, closed=True)
+    add_mesh(f'bk_rim_{i_}', 'Gold', Mesh(vv, ff, skin_to_jacket(vv)))
+
+# tres medallas colgando en el pecho (el juego las hace mecerse: solo hacia afuera y a los lados)
+chest_w = lambda n: weights_of(n, Chest=1.0)
+
+
+def front_free(name, mat, pts2d, tris, lift):
+    vv = np.array([[x, y, surf_z(x, y, False) - lift] for x, y in pts2d])
+    add_mesh(name, mat, Mesh(vv, np.array(tris, int), chest_w(len(vv))))
+
+
+for i_, (a_, b_) in enumerate((((-0.043, 1.183), (-0.047, 1.066)), ((0.043, 1.183), (0.047, 1.066)), ((-0.028, 1.183), (-0.005, 1.042)), ((0.028, 1.183), (0.005, 1.042)))):
+    front_free(f'med_rib_{i_}', 'MedalRib', *ribbon2d(a_, b_, 0.0135, 20), 0.009 + (i_ // 2) * 0.0012)
+    front_free(f'med_ribw_{i_}', 'MedalRibW', *ribbon2d(a_, b_, 0.004, 20), 0.010 + (i_ // 2) * 0.0012)
+for i_, (cx, cy, r) in enumerate(((-0.047, 1.043, 0.0245), (0.047, 1.043, 0.0245), (0.0, 1.012, 0.031))):
+    zf = min(surf_z(x, y, False) for x, y in disc2d(cx, cy, r, 3, 16)[0]) - (0.014 if i_ == 2 else 0.011)
+
+    def flat(pts2d, tris, z, name, mat):
+        vv = np.array([[x, y, z] for x, y in pts2d])
+        add_mesh(name, mat, Mesh(vv, np.array(tris, int), chest_w(len(vv))))
+
+    flat(*disc2d(cx, cy, r, 2, 28), zf, f'med_disc_{i_}', 'MedalGold')
+    flat(*disc2d(cx, cy, r, 1, 28), zf + 0.006, f'med_back_{i_}', 'MedalGold')
+    flat(*star2d(cx, cy, r * 0.62), zf - 0.0016, f'med_star_{i_}', 'MedalStar')
+    rim = np.array([[x, y, zf + 0.002] for x, y in disc2d(cx, cy, r, 1, 32)[0][1:]])
+    vv, ff = ring_tube(rim, 0.0042, 8, closed=True)
+    add_mesh(f'med_rim_{i_}', 'MedalGold', Mesh(vv, ff, chest_w(len(vv))))
+print('MEDALLAS pivote', np.round([0, 1.183, surf_z(0, 1.183, False) - 0.008], 4).tolist(), flush=True)
 
 # ---------------------------------------------------------------- equipo tomado del esquiador (casco, antiparras, guantes, botas)
 src = {o.name[3:]: o for o in bpy.data.objects if o.type == 'MESH' and o.name.startswith('V3_')}
@@ -915,28 +1057,77 @@ def fit_head(m):
     return m
 
 
-from mathutils.bvhtree import BVHTree
+helmet = fit_head(src_mesh(src['Helmet']))
+add_mesh('gear_Helmet', 'Helmet', helmet, flat=False)
+for nm, mat in (('HelmetRidge', 'Ridge'), ('Vent', 'Vent')):   # (las antiparras y la correa se construyen abajo)
+    add_mesh('gear_' + nm, mat, fit_head(src_mesh(src[nm])), flat=False)
+# superficie que las antiparras no pueden atravesar: casco + cara
+face_T = body.T[(body.W[body.T][:, :, BI['Head']].mean(1) > 0.8)]
+surf_P = np.concatenate([helmet.P, body.P])
+surf_T = np.concatenate([helmet.T, face_T + len(helmet.P)])
+surface = BVHTree.FromPolygons([tuple(p) for p in surf_P], [tuple(int(i) for i in t) for t in surf_T])
 
-helmet = None
-for nm, mat, gap in (('Helmet', 'Helmet', 0), ('HelmetRidge', 'Ridge', 0), ('Vent', 'Vent', 0), ('GoggleFrame', 'GFrame', 0.011), ('GoggleLens', 'Lens', 0.008)):
-    m = fit_head(src_mesh(src[nm]))
-    if nm == 'Helmet':
-        helmet = BVHTree.FromPolygons([tuple(p) for p in m.P], [tuple(int(i) for i in t) for t in m.T])
-    if gap:                                            # las antiparras quedan por fuera del casco (si no, el casco atraviesa la lente)
-        for i, p in enumerate(m.P):
-            axis = np.array([Cr[0], p[1], Cr[2]]); d = p - axis; r = np.linalg.norm(d)
-            d = d / (r or 1)
-            hit = helmet.ray_cast(Vector((axis + d * 0.5).tolist()), Vector((-d).tolist()), 0.5)[0]
-            if hit is not None:
-                rh = float(np.linalg.norm(np.array(hit) - axis))
-                if r < rh + gap:
-                    m.P[i] = axis + d * (rh + gap)
-    add_mesh('gear_' + nm, mat, m, flat=False)
-for nm, mat in (('Strap', 'Strap'), ('Metal', 'Metal')):
-    m = pick(src_mesh(src[nm]), lambda p: p[:, 1] > 1.29)
-    if m:
-        add_mesh('gearh_' + nm, mat, fit_head(m))
 
+
+def radius_at(a, y):   # distancia del eje de la cabeza a la superficie (casco o cara) en el ángulo a (0 = adelante)
+    d = np.array([math.sin(a), 0, -math.cos(a)])
+    axis = np.array([Cr[0], y, Cr[2]])
+    hit = surface.ray_cast(Vector((axis + d * 0.5).tolist()), Vector((-d).tolist()), 0.5)[0]
+    return float(np.linalg.norm(np.array(hit) - axis)) if hit is not None else 0.09
+
+
+# antiparras propias: una lente curva con muesca para la nariz y marco dorado
+gy = float(eyeT[0][1]) + 0.004
+A_MAX, NA, NY = math.radians(68), 56, 12
+angs = np.linspace(-A_MAX, A_MAX, NA)
+yt = gy + 0.046 - 0.012 * (np.abs(angs) / A_MAX) ** 4
+yb = gy - 0.035 + 0.014 * (np.abs(angs) / A_MAX) ** 4 + 0.022 * np.exp(-(angs / 0.17) ** 2)
+need = np.array([max(radius_at(a, y) for y in np.linspace(b, t, 9)) for a, b, t in zip(angs, yb, yt)]) + 0.009
+R_ = need.copy()
+for _ in range(60):                                   # curva suave que nunca entra en el casco ni en la nariz
+    R_[1:-1] = np.maximum((R_[:-2] + R_[2:]) / 2, need[1:-1])
+
+
+def gog_pt(i, t, lift=0.0):
+    a = angs[i]
+    y = yb[i] + (yt[i] - yb[i]) * t
+    r = R_[i] + lift + 0.004 * math.sin(math.pi * t)
+    return np.array([Cr[0] + math.sin(a) * r, y, Cr[2] - math.cos(a) * r])
+
+
+lv = np.array([gog_pt(i, k / NY) for i in range(NA) for k in range(NY + 1)])
+lf = []
+for i in range(NA - 1):
+    for k in range(NY):
+        a_, b_ = i * (NY + 1) + k, (i + 1) * (NY + 1) + k
+        lf += [(a_, b_, b_ + 1), (a_, b_ + 1, a_ + 1)]
+add_mesh('gog_lens', 'Lens', Mesh(lv, np.array(lf, int), weights_of(len(lv), Head=1.0)))
+outline = ([gog_pt(i, 1.0) for i in range(NA)] + [gog_pt(NA - 1, t) for t in np.linspace(1, 0, 8)[1:-1]] +
+           [gog_pt(i, 0.0) for i in range(NA - 1, -1, -1)] + [gog_pt(0, t) for t in np.linspace(0, 1, 8)[1:-1]])
+vv, ff = ring_tube(outline, 0.0058, 9, closed=True)
+add_mesh('gog_frame', 'GFrame', Mesh(vv, ff, weights_of(len(vv), Head=1.0)))
+for i0, rad in ((13, 0.0026), (17, 0.0014)):     # dos brillos en diagonal, como en el boceto
+    vv, ff = ring_tube([gog_pt(int(round(i0 + 7 * t)), 0.16 + 0.68 * t, 0.0016) for t in np.linspace(0, 1, 8)], rad, 6)
+    add_mesh(f'gog_glint_{i0}', 'RibW', Mesh(vv, ff, weights_of(len(vv), Head=1.0)))
+
+
+def around(y_of, a0, a1, gap, n=60):   # recorrido por fuera del casco entre dos ángulos (0 = adelante)
+    pts = []
+    for a in np.linspace(a0, a1, n):
+        d = np.array([math.sin(a), 0, -math.cos(a)])
+        y = y_of(a)
+        axis = np.array([Cr[0], y, Cr[2]])
+        hit = surface.ray_cast(Vector((axis + d * 0.5).tolist()), Vector((-d).tolist()), 0.5)[0]
+        r = float(np.linalg.norm(np.array(hit) - axis)) if hit is not None else 0.1
+        pts.append(axis + d * (r + gap))
+    return np.array(pts)
+
+
+a_side = A_MAX
+band_y = lambda a: gy + 0.028 * max(0.0, min(1.0, (abs(((a + math.pi) % (2 * math.pi)) - math.pi) - a_side) / (math.pi - a_side)))
+for nm, mat, dy, rad, gap in (('strap_a', 'Vent', 0.011, 0.0085, 0.004), ('strap_b', 'Vent', -0.011, 0.0085, 0.004), ('strap_gold', 'Strap', 0.0, 0.0065, 0.010)):
+    vv, ff = ring_tube(around(lambda a: band_y(a) + dy, a_side, 2 * math.pi - a_side, gap), rad, 8)
+    add_mesh(nm, mat, Mesh(vv, ff, weights_of(len(vv), Head=1.0)))
 
 def near_hand(p):
     return (np.linalg.norm(p - JT['HandL'], axis=1) < 0.125) | (np.linalg.norm(p - JT['HandR'], axis=1) < 0.125)
@@ -980,7 +1171,7 @@ for o in list(bpy.data.objects):
 
 # piezas pesadas del equipo: menos triángulos
 for o in list(bpy.data.objects):
-    if o.type == 'MESH' and o.name.startswith('gear'):
+    if o.type == 'MESH' and o.name.startswith('gear') and not o.name.startswith('gear_Glove'):
         o.data.calc_loop_triangles()
         if len(o.data.loop_triangles) > 1200:
             decim(o, 0.4)

@@ -6389,33 +6389,94 @@ vec3 dkPaint(vec3 c){
     const S = { on: false, pieces: null, prev: null };
     const src = () => NEW.rafa_v1 || null;
     const SKINNED = root => { const l = []; root.traverse(o => { if (o.isSkinnedMesh) l.push(o); }); return l; };
+    // destello que recorre el dorado (franjas, medallas, casco): un brillo que sube por el cuerpo cada 2,4 s. Va en el shader de los materiales que ya existen: no suma llamadas de dibujo.
+    const GT = { value: 0 }, GOLD_RE = /^(Gold|MedalGold|Zip|Ridge|GFrame|BootStrap|Strap|Tie|GloveSeam)$/;
+    const tickGold = () => { GT.value = window.__goldT != null ? window.__goldT : performance.now() / 1000; };
+    const OUT = 'gl_FragColor = vec4( outgoingLight, diffuseColor.a );';   // r128 no tiene el chunk output_fragment
+    function shine(m) {
+      const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
+      m.onBeforeCompile = function (sh, r) {
+        if (prev) prev.call(this, sh, r);
+        sh.uniforms.uGT = GT;
+        sh.vertexShader = 'attribute vec3 gpos;\nvarying vec3 vGp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vGp = gpos;');
+        sh.fragmentShader = 'uniform float uGT;\nvarying vec3 vGp;\n' + sh.fragmentShader.replace(OUT, `
+        { float ph = fract(uGT / 2.4) * 2.6 - 0.35, d = vGp.y + vGp.x * 0.45 - ph;
+          float tw = pow(max(0.0, sin(vGp.x * 190.0 + uGT * 3.0) * sin(vGp.y * 170.0 - uGT * 2.3)), 12.0);
+          outgoingLight = mix(outgoingLight * 0.9, vec3(1.9, 1.45, 0.5), exp(-d * d / 0.004) * 0.75) + vec3(1.0, 0.82, 0.35) * tw * 0.25; }
+        ${OUT}`);
+      };
+      m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + 'oro'; };
+      m.needsUpdate = true;
+    }
+    // medallas del pecho: cuelgan del hueso del pecho como un péndulo que solo puede irse hacia afuera (nunca entra en la chaqueta) y un poco a los lados
+    function pendulum(meshes, skel, bindMatrix) {
+      const i = skel.bones.findIndex(b => b.name === 'Chest'); if (i < 0 || !meshes.length) return meshes;
+      const bone = skel.bones[i], M = new THREE.Matrix4().multiplyMatrices(skel.boneInverses[i], bindMatrix), v = new THREE.Vector3();
+      let top = -1e9, z = 0, n = 0;
+      for (const o of meshes) { const P = o.geometry.attributes.position; for (let k = 0; k < P.count; k++) top = Math.max(top, P.getY(k)); }
+      for (const o of meshes) { const P = o.geometry.attributes.position; for (let k = 0; k < P.count; k++) if (P.getY(k) > top - 0.006) { z += P.getZ(k); n++; } }
+      const pivot = new THREE.Group(), at = new THREE.Vector3(0, top, z / n).applyMatrix4(M); pivot.position.copy(at); bone.add(pivot);
+      const d0 = new THREE.Vector3(0, -1, 0).transformDirection(M), f = new THREE.Vector3(0, 0, -1).transformDirection(M), side = f.clone().cross(d0).normalize(), axis = d0.clone().cross(f).normalize();
+      const local = new THREE.Matrix4().makeTranslation(-at.x, -at.y, -at.z).multiply(M);
+      const st = { a: 0, va: 0, b: 0, vb: 0, t: 0, p: new THREE.Vector3(), vel: new THREE.Vector3(), acc: new THREE.Vector3(), g: new THREE.Vector3(), q: new THREE.Quaternion(), qb: new THREE.Quaternion(), rm: new THREE.Matrix4() };
+      const step = () => {
+        const now = window.__goldT != null ? window.__goldT : performance.now() / 1000, dt = now - st.t; if (dt > 0 && dt < 0.004) return; st.t = now;
+        const h = Math.max(0, Math.min(dt, 0.1)), ns = Math.max(1, Math.ceil(h * 60)); v.setFromMatrixPosition(bone.matrixWorld);
+        if (dt > 0.25 || v.distanceTo(st.p) > 3) { st.vel.set(0, 0, 0); st.acc.set(0, 0, 0); }   // recién aparecida o teletransportada
+        else if (dt > 0) { const nv = v.clone().sub(st.p).divideScalar(dt), na = nv.clone().sub(st.vel).divideScalar(dt); if (na.length() > 18) na.setLength(18); st.acc.lerp(na, 0.25); st.vel.copy(nv); }
+        st.p.copy(v);
+        st.g.set(0, -9.8, 0).sub(st.acc).normalize().applyQuaternion(st.q.setFromRotationMatrix(st.rm.extractRotation(bone.matrixWorld)).invert());
+        const c = st.g.dot(d0), ta = Math.max(0, Math.min(1.0, Math.atan2(st.g.dot(f), c))), tb = Math.max(-0.35, Math.min(0.35, Math.atan2(st.g.dot(side), c)));
+        for (let k = 0, q = h / ns; k < ns; k++) {
+          st.va += ((ta - st.a) * 90 - st.va * 8) * q; st.a += st.va * q; if (st.a < 0) { st.a = 0; st.va = 0; }
+          st.vb += ((tb - st.b) * 90 - st.vb * 8) * q; st.b = Math.max(-0.35, Math.min(0.35, st.b + st.vb * q));
+        }
+        pivot.quaternion.setFromAxisAngle(f, -st.b).multiply(st.qb.setFromAxisAngle(axis, st.a));
+        pivot.updateMatrixWorld(true);
+      };
+      return meshes.map(o => {
+        const geo = o.geometry.clone(); geo.deleteAttribute('skinIndex'); geo.deleteAttribute('skinWeight'); geo.applyMatrix4(local);
+        const m = o.material; m.skinning = false; m.needsUpdate = true;
+        const me = new THREE.Mesh(geo, m); me.name = o.name; me.userData = Object.assign({}, o.userData); me.visible = o.visible; me.frustumCulled = false; me.castShadow = false; pivot.add(me);
+        me.onBeforeRender = () => { tickGold(); step(); };
+        if (o.parent) o.parent.remove(o);
+        return me;
+      });
+    }
     function mat(m0) {
-      const nm = m0.name.replace(/^R_/, ''), shiny = /^(Helmet|Ridge|GFrame|Boots|BootStrap|Binding|Gold)$/.test(nm), lens = nm === 'Lens', eye = /^(EyeW|Iris|Pupil)$/.test(nm);
+      const nm = m0.name.replace(/^R_/, ''), shiny = /^(Helmet|Ridge|GFrame|Boots|BootStrap|Binding|Gold|MedalGold|Strap)$/.test(nm), lens = nm === 'Lens', eye = /^(EyeW|Iris|Pupil)$/.test(nm);
       const m = new THREE.MeshPhysicalMaterial({ color: m0.color.clone(), roughness: m0.roughness, metalness: m0.metalness, skinning: true, side: THREE.DoubleSide });
       m.name = 'RF_' + nm; m.envMapIntensity = shiny ? 0.8 : eye ? 0.6 : lens ? 0.9 : 0.35;
       if (shiny) { m.clearcoat = 0.4; m.clearcoatRoughness = 0.25; }
       if (lens) { m.clearcoat = 1; m.clearcoatRoughness = 0.04; }
       if (!lens && !eye) rimLight(m, [0.55, 0.65, 0.8], 3.0, nm === 'Skin' ? 0.1 : 0.22);
+      if (GOLD_RE.test(nm)) shine(m);
       return m;
     }
+    const prep = s => { s.traverse(o => { if (o.isSkinnedMesh && !o.geometry.attributes.gpos) o.geometry.setAttribute('gpos', o.geometry.attributes.position.clone()); }); };
     function attach() {   // cuelga las mallas del esqueleto del esquiador del jugador (ocultas)
       if (S.pieces) return S.pieces; const s = src(), body = skierReal && skierReal.getObjectByName('SkierBody'); if (!s || !body) return null;
       let ref = null; body.children.forEach(m => { if (m.isSkinnedMesh && !ref) ref = m; }); if (!ref) return null;
       const BI = {}; ref.skeleton.bones.forEach((b, i) => BI[b.name] = i);
-      s.updateMatrixWorld(true);
+      s.updateMatrixWorld(true); prep(s);
       S.pieces = SKINNED(s).map(o => {
         const geo = o.geometry.clone(), SI = geo.attributes.skinIndex, jn = o.skeleton.bones.map(b => b.name);
         for (let i = 0; i < SI.array.length; i++) { const j = BI[jn[SI.array[i]]]; SI.array[i] = j == null ? 0 : j; }
         const sm = new THREE.SkinnedMesh(geo, mat(o.material)); sm.name = 'RF_' + o.material.name; sm.bind(ref.skeleton, ref.bindMatrix);
-        sm.castShadow = /(Jacket|Side|Pants|Skin|Helmet|Boots|Gloves|Hair)$/.test(o.material.name); sm.receiveShadow = true; sm.frustumCulled = false; sm.visible = false; sm.userData.rafa = true; sm.userData.v3 = true; body.add(sm); return sm;
+        sm.castShadow = /(Jacket|Side|Pants|Skin|Helmet|Boots|Gloves|Hair)$/.test(o.material.name); sm.receiveShadow = true; sm.frustumCulled = false; sm.visible = false; sm.userData.rafa = true; sm.userData.v3 = true; if (GOLD_RE.test(o.material.name.replace(/^R_/, ''))) sm.onBeforeRender = tickGold; body.add(sm); return sm;
       });
+      const med = S.pieces.filter(m => /Medal/.test(m.name));
+      if (med.length) S.pieces = S.pieces.filter(m => !/Medal/.test(m.name)).concat(pendulum(med, ref.skeleton, ref.bindMatrix));
       return S.pieces;
     }
+    const SKI_HEX = { SkiNavy: 0x17181f, SkiOrange: 0xf6b824, Skis: 0x17181f, Grip: 0x17181f, Poles: 0x2b2e38, Binding: 0x17181f };
     function paint() {   // después de cada applySkin mientras la llevas puesta: su malla visible y la del traje oculta
       if (!S.on || !attach()) return;
       for (const m of skierReal.userData.v3 || []) { m.userData.on = false; m.visible = false; }
       skierReal.traverse(o => { if (o.userData.logo) o.visible = false; });
       for (const m of S.pieces) m.visible = true;
+      // esquís, fijaciones y bastones negros con dorado (applySkin los vuelve a su color al quitarla)
+      skierReal.traverse(o => { if (!o.isMesh || o.userData.v3) return; for (const k of [].concat(o.material)) { const h = SKI_HEX[k.name]; if (h != null && k.color) k.color.setHex(h).convertSRGBToLinear(); } });
     }
     function wear(flag) {
       if (flag) { if (S.on || !attach()) return S.on; S.prev = SKIN.id; S.on = true; applySkin('finrafa', false, true); return true; }   // 'finrafa' = sus colores en los esquís y bastones
@@ -6424,7 +6485,7 @@ vec3 dkPaint(vec3 c){
     // ---- personaje aparte (fantasma y escenas)
     const V = () => new THREE.Vector3(), Q = () => new THREE.Quaternion();
     function actor() {
-      const s = src(); if (!s || !THREE.SkeletonUtils) return null;
+      const s = src(); if (!s || !THREE.SkeletonUtils) return null; prep(s);
       const g = new THREE.Group(), grp = (x, y, z, par) => { const o = new THREE.Group(); o.position.set(x, y, z); par.add(o); return o; };
       const T = { g, pv: grp(0, 0.92, 0, g), skis: [], poles: [], rafa: true };
       T.bd = grp(0, 0, 0, T.pv); T.ch = grp(0, 0.02, 0, T.bd); T.hd = grp(0, 0.6, 0, T.ch);
@@ -6433,13 +6494,15 @@ vec3 dkPaint(vec3 c){
       T.ey = new THREE.Object3D(); T.mo = new THREE.Object3D();
       const model = THREE.SkeletonUtils.clone(s); g.add(model);
       const mats = new Map();
-      model.traverse(o => { if (!o.isMesh) return; let m = mats.get(o.material); if (!m) mats.set(o.material, m = mat(o.material)); o.material = m; o.frustumCulled = false; o.castShadow = false; });
+      model.traverse(o => { if (!o.isMesh) return; let m = mats.get(o.material); if (!m) mats.set(o.material, m = mat(o.material)); if (GOLD_RE.test(o.material.name.replace(/^R_/, ''))) o.onBeforeRender = tickGold; o.material = m; o.frustumCulled = false; o.castShadow = false; });
+      model.updateMatrixWorld(true);
+      { const med = []; model.traverse(o => { if (o.isSkinnedMesh && /Medal/.test(o.name)) med.push(o); }); if (med.length) pendulum(med, med[0].skeleton, med[0].bindMatrix); }
       // bastones y esquís (mismas piezas sueltas que usan los gestos de Tomás)
       const lm = (c, r) => new THREE.MeshStandardMaterial({ color: new THREE.Color(c).convertSRGBToLinear(), roughness: r || 0.5 });
-      const teal = lm(0x2fb7b0, 0.3), pink = lm(0xff8fa3, 0.3), dark = lm(0x1e3a4d, 0.6), metal = lm(0x8a93a3, 0.35);
+      const black = lm(0x17181f, 0.3), gold = lm(0xf6b824, 0.3), dark = lm(0x2b2e38, 0.6), metal = lm(0x8a93a3, 0.35);
       const box = (par, m, x, y, z, sx, sy, sz, rx) => { const o = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m); o.position.set(x, y, z); if (rx) o.rotation.x = rx; par.add(o); return o; };
       for (const sd of [1, -1]) {
-        const sk = new THREE.Group(); box(sk, teal, 0, 0, 0, 0.09, 0.022, 1.5); box(sk, pink, 0, 0.002, 0.05, 0.035, 0.022, 1.2); box(sk, teal, 0, 0.016, -0.78, 0.09, 0.02, 0.14, 0.4); box(sk, dark, 0, 0.03, 0.12, 0.065, 0.03, 0.17);
+        const sk = new THREE.Group(); box(sk, black, 0, 0, 0, 0.09, 0.022, 1.5); box(sk, gold, 0, 0.002, 0.05, 0.035, 0.022, 1.2); box(sk, black, 0, 0.016, -0.78, 0.09, 0.02, 0.14, 0.4); box(sk, dark, 0, 0.03, 0.12, 0.065, 0.03, 0.17);
         sk.position.set(sd * 0.13, 0.015, -0.2); g.add(sk); T.skis.push(sk);
         const po = new THREE.Group(), sh = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 1.0, 6), metal); sh.position.y = -0.36; po.add(sh);
         const gr = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.14, 8), dark); gr.position.y = 0.06; po.add(gr);
