@@ -10669,7 +10669,7 @@ vec3 dkPaint(vec3 c){
     requestAnimationFrame(loop);
     if (ctxLost) return;
     try {
-      const ms = now - last, dt = Math.min(0.2, ms / 1000); last = now; perfFrame(ms); slimTick(); MOCHI.frame();
+      const ms = now - last, dt = Math.min(0.2, ms / 1000); last = now; perfFrame(ms); slimTick(); MOCHI.frame(); MEDP.frame();
       if (window.__split && window.__split.on) { window.__split.frame(dt); errN = 0; if (++okN > 90) { okN = 90; hideCrash(); } return; }   // pantalla dividida: dos mundos de cámara, un solo bucle
       if (quality === 0 && ++outlN >= 120) { outlN = 0; syncOutlines(); }   // contornos creados después (cambio de traje o de estilo) también se apagan en Baja
       if (!paused && !window.__skiFreeze) { if (ms <= 250 && !document.hidden) adapt(ms); if (RP.on) RP.tick(dt); else { const nSub = Math.max(1, Math.ceil(dt / 0.05)), dts = dt / nSub; if (DOM.on) { if (CUT.on) CUT.tick(dt); else for (let i = 0; i < nSub; i++) { if (DOM.hold) { const q = DOM.p, sv = { x: q.x, z: q.z, h: q.h, yy: q.yy }; domainStep(dts); Object.assign(q, sv, { v: 0, vy: 0, air: false, fallT: 0 }); } else domainStep(dts); } } else if (state === 'ride') rideStep(dt); else for (let i = 0; i < nSub; i++) step(dts); RP.rec(dt); } }   // pasos de física de <=50 ms: bajo 20 fps ya no hay cámara lenta   // __skiFreeze: congela la imagen para pruebas desde la consola
@@ -13345,7 +13345,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       e.style.display = 'block'; e.querySelector('#ncIn').focus();
     }
     window.__nameAsk = nameAsk;
-    setTimeout(() => { window.__lg = { RAFAM, MOCHI, LGR, PROG, ACH, STORY, XPS, SKINS, CUT, SCENES, BUD, COACH, PACER, ENC, get AVAL() { return AVAL; }, DOM, CHAT, DEC, ZT, RAFA, RC, VZ, TALK, get PROL() { return PROL; }, get RBAJ() { return RBAJ; }, get ENDG() { return ENDG; }, get EVX() { return EVX; } }; });   // para pruebas
+    setTimeout(() => { window.__lg = { MEDP, RAFAM, MOCHI, LGR, PROG, ACH, STORY, XPS, SKINS, CUT, SCENES, BUD, COACH, PACER, ENC, get AVAL() { return AVAL; }, DOM, CHAT, DEC, ZT, RAFA, RC, VZ, TALK, get PROL() { return PROL; }, get RBAJ() { return RBAJ; }, get ENDG() { return ENDG; }, get EVX() { return EVX; } }; });   // para pruebas
     return {
       stats, check, GD, fill, goalRefresh, toast, objective, mark, hook, get secs() { return secs; },
       tick(dt, p) {
@@ -14092,6 +14092,37 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     function use(key, e, c) { S.rec.push(key); if (S.rec.length > 14) S.rec.shift(); const st = ST(); st.c[key] = (st.c[key] || 0) + 1; PROG.save();
       return { t: e[0].replace(/\{(\w+)\}/g, (m, k) => c[k] != null ? c[k] : (k === 'jump' ? c.jump : '')), x: e[1] || 'n', g: e[2] || null }; }
     return { pick, ctx, S, POOL, who };
+  })();
+  // ---------- MEDP (2026-12-22): los pedazos de la medalla del Cóndor cuelgan de tu chaqueta a medida que los juntas (0-8)
+  const MEDP = (() => {
+    const E = { g: null, sec: [], n: -1, bone: null, t: 0, skel: null };
+    function build() {
+      const g = new THREE.Group(), gold = new THREE.MeshStandardMaterial({ color: 0xffc43a, roughness: 0.3, metalness: 0.75, emissive: 0x2a1a00 }), rib = new THREE.MeshStandardMaterial({ color: 0xc8202c, roughness: 0.8 });
+      for (let i = 0; i < 8; i++) { const m = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.3, 6, 1, false, i * Math.PI / 4 + 0.05, Math.PI / 4 - 0.1), gold); m.rotation.x = Math.PI / 2; m.position.set(Math.sin((i + 0.5) * Math.PI / 4) * 0.1, -Math.cos((i + 0.5) * Math.PI / 4) * 0.1, 0); g.add(m); E.sec.push(m); }
+      for (const sd of [-1, 1]) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.9, 0.1), rib); b.position.set(sd * 0.5, 1.75, 0.05); b.rotation.z = -sd * 0.55; g.add(b); }
+      return g;
+    }
+    // punto del pecho en el espacio de enlace del esqueleto (frente = -z): la tela de más adelante a la altura del esternón
+    function attach() {
+      const body = skierReal && skierReal.getObjectByName('SkierBody'); if (!body) return false;
+      let ref = null; body.children.forEach(m => { if (m.isSkinnedMesh && !ref) ref = m; }); if (!ref) return false;
+      if (E.skel === ref.skeleton) return true;
+      const sk = ref.skeleton, ic = sk.bones.findIndex(b => b.name === 'Chest'), ih = sk.bones.findIndex(b => b.name === 'Head'); if (ic < 0 || ih < 0) return false;
+      const at = i => new THREE.Vector3().setFromMatrixPosition(sk.boneInverses[i].clone().invert()), C = at(ic), d = at(ih).distanceTo(C), v = new THREE.Vector3();
+      let z = 1e9; body.children.forEach(o => { if (!o.isSkinnedMesh) return; const a = o.geometry.attributes.position; for (let k = 0; k < a.count; k++) { v.fromBufferAttribute(a, k).applyMatrix4(o.bindMatrix); if (Math.abs(v.x - C.x) < d * 0.18 && v.y > C.y + d * 0.12 && v.y < C.y + d * 0.42) z = Math.min(z, v.z); } });
+      if (z > 1e8) z = C.z - d * 0.5;
+      if (!E.g) E.g = build(); const R = d * 0.42, M = new THREE.Matrix4().compose(new THREE.Vector3(C.x, C.y + d * 0.22, z - R * 0.3), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI), new THREE.Vector3(R, R, R));
+      M.premultiply(sk.boneInverses[ic]); if (E.g.parent) E.g.parent.remove(E.g); M.decompose(E.g.position, E.g.quaternion, E.g.scale); sk.bones[ic].add(E.g); E.skel = sk; return true;
+    }
+    function frame() {
+      if (--E.t > 0) return; E.t = 20;
+      try {
+        const n = window.__prolOn ? 0 : Math.min(8, Object.keys((PROG.d && PROG.d.sec) || {}).length);
+        if (!n) { if (E.g) E.g.visible = false; return; }
+        if (!attach()) return; E.g.visible = true; for (let i = 0; i < 8; i++) E.sec[i].visible = i < n;
+      } catch (e) {}
+    }
+    return { E, frame };
   })();
   // ---------- MOCHI (2026-12-21): traje Tomás = chaqueta del instructor + Tomás en una mochila portaniños. Mientras va contigo, el Tomás acompañante no se dibuja
   // (su voz y sus avisos siguen). Se baja si hay otro Tomás a la vista (escena, guía, andarivel) y cuando te caes (queda de pie a tu lado).
