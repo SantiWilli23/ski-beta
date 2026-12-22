@@ -15,7 +15,7 @@ CFG = {
    cara={'head/head-triangular': .4, 'cheek/{lr}-cheek-bones-incr': .5, 'eyes/{lr}-eye-scale-incr': .8, 'eyes/{lr}-eye-corner2-up': 1.0, 'eyes/{lr}-eye-corner1-down': .5, 'eyes/{lr}-eye-bag-decr': 1.0, 'eyes/{lr}-eye-height2-incr': .5, 'eyes/{lr}-eye-height3-incr': .4,
          'mouth/mouth-scale-horiz-incr': 1.0, 'mouth/mouth-lowerlip-volume-decr': .9, 'mouth/mouth-upperlip-volume-decr': .9, 'mouth/mouth-lowerlip-height-decr': .7, 'mouth/mouth-upperlip-height-decr': .7, 'mouth/mouth-angles-up': .4, 'nose/nose-scale-horiz-incr': .5, 'nose/nose-volume-incr': .8, 'nose/nose-hump-decr': .5, 'nose/nose-point-width-incr': .6, 'chin/chin-prominent-decr': .5,
          U + 'eye-{s}-opened-up': .2}, liso=30,
-   S=.186, ojoY=1.785, ancho=1.08, hondo=1.0, ojo=1.32, sep=.12),
+   S=.186, ojoY=1.785, ancho=1.08, hondo=1.0, ojo=1.16, sep=.14),
 }
 # expresiones: unidades de MakeHuman (se suman solas; cada una es un morph)
 EX = {
