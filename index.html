@@ -7104,7 +7104,7 @@ vec3 dkPaint(vec3 c){
     const GRB = {   // agarres: [mano (+1 derecha / -1 izquierda), esquí del que se agarra (L = derecho, R = izquierdo), desplazamiento x,y,z]
       mute: [[-1, 'L', -0.02, 0, -0.12]], tail: [[-1, 'R', 0, 0.02, 0.34]], nose: [[1, 'L', 0, 0.02, -0.4]], safety: [[1, 'L', 0.07, 0, -0.05]], indy: [[1, 'R', -0.02, 0, -0.1]],
       stale: [[1, 'R', 0, 0.02, 0.3]], japan: [[-1, 'R', 0, 0.02, -0.4]], double: [[1, 'L', 0, 0, -0.1], [-1, 'R', 0, 0, -0.1]], ironx: [[1, 'R', 0, 0.02, -0.4], [-1, 'L', 0, 0.02, -0.4]] };
-    const t4q = new THREE.Quaternion(); let armPhase = 0, pumpPhase = 0, tuckS = 0, flutterT = 0, idleT = 0, airS = 0, grabS = 0, poseS = 0, poseK = ''; const footT = { L: new THREE.Vector3(), R: new THREE.Vector3() };
+    const t4q = new THREE.Quaternion(); let festK = '', armPhase = 0, pumpPhase = 0, tuckS = 0, flutterT = 0, idleT = 0, airS = 0, grabS = 0, poseS = 0, poseK = ''; const footT = { L: new THREE.Vector3(), R: new THREE.Vector3() };
     // estado del terreno suavizado: patinar en el llano, nieve honda, cara empinada, baches, compresiones, cuerpo adelante/atrás
     let skateW = 0, deepW = 0, steepS = 0, bumpS = 0, compS = 0, foreS = 0, skP = 0, deepP = 0, sitS = 0, sitP = 0, sitQ = 0, perchS = 0;
     const W = { idle: 0, start: 0, finish: 0, lose: 0, down: 0, getup: 0 };   // peso de cada fase de animación
@@ -7268,7 +7268,7 @@ vec3 dkPaint(vec3 c){
             if (worst <= 0) break; pel.y -= worst; dbg.drop += worst; } }   // cadera al interior de la curva pel.z += flex * 0.03 + tuckS * 0.03 + sq * 0.12;
         pel.z -= foreS * 0.07; pel.y -= Math.max(0, -foreS) * 0.06;                     // adelante sobre las puntas / atrás sentado
         pel.y += Math.abs(Math.sin(deepP)) * 0.04 * deepW;                              // nieve honda: el cuerpo rebota
-        if (W.finish && pr.celebrate === 'pecho') pel.y += Math.abs(Math.sin(pt * 6)) * 0.03 * W.finish;   // el yeti bota de alegría
+        if (W.finish && pr.celebrate === 'pecho' && (!st.fest || st.fest === 'oro')) pel.y += Math.abs(Math.sin(pt * 6)) * 0.03 * W.finish;   // el yeti bota de alegría
         b.Pelvis.position.copy(b.Pelvis.parent.worldToLocal(toWorld(pel)));
         b.Pelvis.updateMatrixWorld(true);
         rotModel(b.Pelvis, Y, -turn * 0.22 * amp);    // la cadera acompaña a los esquís
@@ -7297,7 +7297,9 @@ vec3 dkPaint(vec3 c){
         if (rShake > 0.01) { rotModel(b.Chest, Y, Math.sin(rt * 19) * 0.13 * rShake); rotModel(b.Head, Z, Math.sin(rt * 19 + 1) * 0.14 * rShake); rotModel(b.Head, X, 0.18 * rShake); }
         if (rLean > 0.01) { rotModel(b.Spine, X, -(0.34 + Math.sin(rt * 1.8) * 0.03) * rLean); rotModel(b.Head, X, -0.1 * rLean); }
         rotModel(b.Head, Z, L * (isReal ? 0.3 : 0.15));                    // la cabeza se mantiene nivelada con el horizonte
-        rotModel(b.Head, X, flex * 0.25 * amp + tuckS * 0.22 + sq * 0.35 - (pr.celebrate === 'pecho' ? 0.45 * W.finish : 0));
+        rotModel(b.Head, X, flex * 0.25 * amp + tuckS * 0.22 + sq * 0.35 - (pr.celebrate === 'pecho' && (!st.fest || st.fest === 'oro') ? 0.45 * W.finish : 0));
+        if (st.fest) festK = st.fest;
+        if (W.finish > 0.01) { if (festK === 'caida') { rotModel(b.Head, X, 0.42 * W.finish); rotModel(b.Head, Y, Math.sin(pt * 7) * 0.45 * W.finish); rotModel(b.Spine, X, -0.16 * W.finish); } else if (festK === 'bronce') rotModel(b.Head, X, Math.max(0, Math.sin(pt * 8)) * 0.26 * W.finish); }
         rotModel(b.Head, Y, -0.45 * spinS); rotModel(b.Head, X, 0.28 * preL + 0.25 * lc + 0.2 * rampS - 0.4 * flipS * Math.max(0, -flipD) + 0.25 * flipS * Math.max(0, flipD));   // busca la nieve donde va a caer
         { const ins = (1 - (st.conf == null ? 1 : st.conf)) * (st.air ? 0 : 1) * (1 - W.down) * (1 - sitS); if (ins > 0.01) { rotModel(b.Spine, X, -0.17 * ins); rotModel(b.Head, X, -0.2 * ins); } else if (st.conf >= 1 && phase === 'idle') rotModel(b.Chest, X, 0.05); }   // 2026-12-21: la postura mejora capítulo a capítulo (encorvado y cabeza gacha al empezar)
 
@@ -7356,8 +7358,11 @@ vec3 dkPaint(vec3 c){
           hand.y -= pushUp * 0.3; hand.x += s * pushUp * 0.16; hand.z += pushUp * 0.06;
           // celebración en la meta (según la skin)
           if (W.finish > 0.01) {
-            const cel = pr.celebrate || 'brazos', f = W.finish;
-            if (cel === 'brazos') { hand.y += f * (0.46 + Math.sin(pt * 8) * 0.06); hand.x += s * f * 0.2; hand.z += f * 0.05; }
+            const cel = festK && festK !== 'oro' ? festK : pr.celebrate || 'brazos', f = W.finish;
+            if (cel === 'plata') { if (s < 0) { hand.y += f * (0.5 + Math.sin(pt * 9) * 0.08); hand.x += s * f * 0.14; } }
+            else if (cel === 'bronce') { if (s < 0) { hand.y += f * (0.14 + Math.max(0, Math.sin(pt * 8)) * 0.09); hand.z -= f * 0.06; } }
+            else if (cel === 'caida') { if (s > 0) hand.lerp(t1.copy(restM.Chest).add(t2.set(0.2, 0.3, -0.2)), f); else hand.y -= 0.08 * f; }   // una mano al casco, la otra caída
+            else if (cel === 'brazos') { hand.y += f * (0.46 + Math.sin(pt * 8) * 0.06); hand.x += s * f * 0.2; hand.z += f * 0.05; }
             else if (cel === 'bastones') { if (s < 0) { hand.y += f * 0.62; hand.x -= f * 0.05; } else { hand.y -= f * 0.05; hand.x += f * 0.08; hand.z += f * 0.08; } }
             else if (cel === 'giro') { hand.y += f * 0.45; hand.x += s * f * 0.3; }
             else if (cel === 'pecho') { const beat = Math.max(0, Math.sin(pt * 9 + (s > 0 ? 0 : Math.PI))); hand.y += f * (0.18 + 0.05 * beat); hand.x -= s * f * 0.12; hand.z -= f * (0.12 - 0.1 * beat); }
@@ -15650,6 +15655,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     requestAnimationFrame(() => requestAnimationFrame(() => e.classList.add('go')));
     const b = $('runAgain'); if (b) b.classList.add('on'); SND.ui('cp');
     if (window.__lg) { try { window.__lg.check && window.__lg.check(); } catch (e2) {} }
+    return m;
   }
   function domRunDone(ru) {
     DOM.done = DOM.done || new Set(); DOM.done.add(ru.n); LGR.step('done', ru.n); SND.ui('cp');
@@ -16161,7 +16167,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     { const d = PROG.d, g = d.sm | 0, T = starsTotal(); for (let i = g; i < STAR_MS.length; i++) if (T.t >= STAR_MS[i][0]) { d.sm = i + 1; PROG.save(); XPL.add(STAR_MS[i][1], 'run', 'Hito: ' + STAR_MS[i][0] + ' estrellas'); } }
     try { localStorage.setItem('skiRunT', JSON.stringify(all)); } catch (e) {}
     if (rec) GH.save(key);
-    CH.keep(ru, el); POSE.cel = 2; try { __fun.mark('meta', ru.n); } catch (e) {}
+    CH.keep(ru, el); domFest(stars, fellRun); try { __fun.mark('meta', ru.n); } catch (e) {}
     const fz = FANT.finish(ru, el);
     let xpG = 0; { const xs = [['Pista terminada', 40], [stars + ' estrella' + (stars === 1 ? '' : 's'), 40 * stars], ['Récord personal', rec ? 25 : 0], ['Primera vez en esta pista', !prev ? 60 : 0]]; for (const [w, n] of xs) if (n > 0) { XPL.add(n, 'run', w); xpG += n; } XPL.show(7); }
     const dly = dailyDone(ru, key, el, prev), sc = scoreCalc(ru.cum[ru.N], el, ((DOM.p && DOM.p.trickScore) || 0) - (T.tr0 || 0)), pbS = Math.max(0, ...(SCORES.all()[key] || []).map(e => e.total)); SCORES.submit(key, ru.n, el, sc);
@@ -16202,7 +16208,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       }
     }
     T.f = f;
-    if (T.a && T.pc >= (ez ? 0.55 : 0.9) && f >= (ez ? 0.75 : 0.85) && domCountable(ru)) { if (!(DOM.done && DOM.done.has(ru.n))) domRunDone(ru), POSE.cel = 2; if (!T.md && f >= (ez ? 0.75 : 0.95) && !window.__copaOn) { T.md = true; domMedal(ru, T, f); } }
+    if (T.a && T.pc >= (ez ? 0.55 : 0.9) && f >= (ez ? 0.75 : 0.85) && domCountable(ru)) { if (!(DOM.done && DOM.done.has(ru.n))) domRunDone(ru); if (!T.md && f >= (ez ? 0.75 : 0.95) && !window.__copaOn) { T.md = true; const m_ = domMedal(ru, T, f); if (!T.tm && !T.fin) domFest(m_, T.fell); } }
   }
   // cada cuadro: fantasma y cartel del cronómetro
   function domGhostFrame() {
@@ -16430,7 +16436,43 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const nb = Math.ceil(arr.length / 4), i0 = ((DOM.spI = ((DOM.spI || 0) + 1) % 4)) * nb, i1 = Math.min(arr.length, i0 + nb), cx = camera.position.x, cz = camera.position.z;
     for (let i = i0; i < i1; i++) { const q = arr[i], dx = q.position.x - cx, dz = q.position.z - cz; const lim = Math.min(900, q.scale.x * 110); q.visible = dx * dx + dz * dz < lim * lim; }   // según su tamaño: una banderola de 3,7 m se apaga a ~400 m (ahí mide ~15 píxeles), un cartel de 9 m a 900 m
   }
+  // gente sentada en las sillas que suben (2 mallas instanciadas para todas las líneas): si haces un truco debajo, levanta los brazos y aplaude
+  const RIDERS = { n: 0, cap: 48, t: 0, x: 0, z: 0, body: null, arms: null, seen: 0 };
+  function ridersInit() {
+    const paint = (g, k) => { const c = new Float32Array(g.attributes.position.count * 3).fill(k); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g; };
+    const bx = (w, h, d, x, y, z, k) => paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), k);
+    const body = THREE.BufferGeometryUtils.mergeBufferGeometries([bx(0.36, 0.52, 0.24, 0, 0.33, -0.05, 1), paint(new THREE.SphereGeometry(0.15, 8, 6).translate(0, 0.76, -0.04), 0.8), bx(0.25, 0.07, 0.05, 0, 0.77, 0.1, 0.12),
+      bx(0.13, 0.13, 0.46, -0.1, 0.07, 0.16, 0.14), bx(0.13, 0.13, 0.46, 0.1, 0.07, 0.16, 0.14), bx(0.12, 0.44, 0.12, -0.1, -0.18, 0.36, 0.14), bx(0.12, 0.44, 0.12, 0.1, -0.18, 0.36, 0.14), bx(0.11, 0.05, 1.25, -0.1, -0.43, 0.46, 0.45), bx(0.11, 0.05, 1.25, 0.1, -0.43, 0.46, 0.45)]);
+    const arms = THREE.BufferGeometryUtils.mergeBufferGeometries([bx(0.1, 0.42, 0.1, -0.23, -0.19, 0, 1), bx(0.1, 0.42, 0.1, 0.23, -0.19, 0, 1), bx(0.11, 0.11, 0.11, -0.23, -0.44, 0, 0.12), bx(0.11, 0.11, 0.11, 0.23, -0.44, 0, 0.12)]);
+    const m = new THREE.MeshLambertMaterial({ vertexColors: true }), pal = [0xe63946, 0x1d6fe0, 0xf4a300, 0x1fa34a, 0xd1d5db, 0xff5ca8, 0x7c3aed];
+    for (const [k, g] of [['body', body], ['arms', arms]]) { const im = new THREE.InstancedMesh(g, m, RIDERS.cap); im.frustumCulled = false; for (let i = 0; i < RIDERS.cap; i++) im.setColorAt(i, new THREE.Color(pal[0])); im.count = 0; DOM.group.add(im); RIDERS[k] = im; }
+    RIDERS.pal = pal.map(c => new THREE.Color(c)); RIDERS.o = new THREE.Object3D(); RIDERS.o.rotation.order = 'YXZ';
+  }
+  function ridersAdd(L, i, v, time, cam) {
+    const up = (L.B0.x - L.A0.x) * Math.sin(v.yaw) + (L.B0.z - L.A0.z) * Math.cos(v.yaw) > 0;
+    if (!up || i % 3 === 0 || (DOM.ride && DOM.ride.L === L && DOM.ride.i === i) || (v.x - cam.x) ** 2 + (v.z - cam.z) ** 2 > 140 * 140) return;
+    const o = RIDERS.o, cheer = RIDERS.t > 0 && (v.x - RIDERS.x) ** 2 + (v.z - RIDERS.z) ** 2 < 70 * 70 ? Math.min(1, RIDERS.t / 0.4, (3.5 - RIDERS.t) / 0.25) : 0;
+    const rx = Math.cos(v.yaw), rz = -Math.sin(v.yaw), sy = v.y - CHAIR.seat;
+    for (const off of (i % 2 ? [-0.3, 0.3] : [(i % 4 ? 0.3 : -0.3)])) {
+      if (RIDERS.n >= RIDERS.cap) return;
+      const k = RIDERS.n++, ph = i * 1.7 + off * 9, x = v.x + rx * off, z = v.z + rz * off, hop = cheer * Math.abs(Math.sin(time * 7 + ph)) * 0.07;
+      o.position.set(x, sy + 0.06 + hop, z); o.rotation.set(0, v.yaw, 0); o.scale.set(1, 1, 1); o.updateMatrix(); RIDERS.body.setMatrixAt(k, o.matrix);
+      // brazos: en reposo caen sobre las piernas; al celebrar suben hacia delante y las manos se juntan y separan (aplauso)
+      o.position.y += 0.52; o.rotation.set(-0.55 - cheer * 1.75, v.yaw, 0); o.scale.x = 1 - cheer * 0.72 * Math.abs(Math.sin(time * 11 + ph)); o.updateMatrix(); RIDERS.arms.setMatrixAt(k, o.matrix);
+      const col = RIDERS.pal[(i * 5 + (off > 0 ? 3 : 0)) % RIDERS.pal.length]; RIDERS.body.setColorAt(k, col); RIDERS.arms.setColorAt(k, col);
+      if (cheer > 0.5) RIDERS.seen++;
+    }
+  }
+  // truco aterrizado: si hay sillas con gente cerca por encima, aplauden
+  function ridersCheer(p) {
+    let near = false;
+    for (const L of DOM.lifts) if (L.type !== 'percha' && L.type !== 'gondola' && polyDist2(L.T, p.x, p.z) < 45 * 45) { near = true; break; }
+    if (!near) return; RIDERS.t = 3.5; RIDERS.x = p.x; RIDERS.z = p.z; RIDERS.seen = 0; RIDERS.hint = true;
+  }
+  window.__riders = RIDERS; RIDERS.cheer = ridersCheer;
   function domLifts(time, cam) {
+    if (!RIDERS.body) ridersInit();
+    const dtR = Math.min(0.1, Math.max(0, time - (RIDERS.last || time))); RIDERS.last = time; RIDERS.n = 0;
     terrainLodUpdate();
     camera.updateMatrixWorld(); dFm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); dFr.setFromProjectionMatrix(dFm);
     if (DOM.envUpdate) DOM.envUpdate(cam);
@@ -16453,18 +16495,23 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
           if (nr === 2 && L.mnAll && !mine) { dObj.updateMatrix(); L.mnAll.setMatrixAt(L.mnAll.userData.nh++, dObj.matrix); }
           else for (const m of L.parts) { const pm = m.userData.pm; dObj.position.y = pm === 'bar' ? cy - PL.top : pm === 'plat' ? cy - PL.top - lb : cy; dObj.scale.y = pm === 'bar' ? lb : 1; dObj.updateMatrix(); lodPut(m, dObj.matrix, nr); } }
         else { dObj.updateMatrix(); if (nr === 2 && L.mnAll) L.mnAll.setMatrixAt(L.mnAll.userData.nh++, dObj.matrix); else for (const m of L.parts) lodPut(m, dObj.matrix, nr); }
+        if (L.type === 'fixed' || L.type === 'detach') ridersAdd(L, i, v, time, cam);
       }
       lodEnd(L.parts); if (L.mnAll) { L.mnAll.count = L.mnAll.userData.nh; L.mnAll.instanceMatrix.needsUpdate = true; }
     }
+    for (const k of ['body', 'arms']) { const im = RIDERS[k]; im.count = RIDERS.n; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; }
+    if (RIDERS.t > 0) { RIDERS.t -= dtR; if (RIDERS.hint && RIDERS.seen > 0) { RIDERS.hint = false; domHint('👏 ¡Te aplauden desde la silla!', 3); if (SND.ctx) SND.ding(3); } }
   }
   // festejo de 2 s al cruzar la meta y animaciones de reposo al estar parado; cualquier tecla o toque las corta
   const POSE = { cel: 0, still: 0 }, RESTS = [['mirar', 3.8], ['sacudir', 2.2], ['apoyar', 4.5]];
   const poseCut = e => { if (e.repeat) return; POSE.cel = 0; POSE.still = 0; };
   addEventListener('keydown', poseCut, true); addEventListener('pointerdown', poseCut, true); window.__pose = POSE;
+  // el festejo depende de cómo te fue: oro (3) lo grande de tu traje con saltitos, plata (2) puño arriba, bronce (1) puño chico y cabeceo, con caída cabizbajo
+  function domFest(n, fell) { POSE.cel = 2.4; POSE.kind = fell ? 'caida' : n >= 3 ? 'oro' : n === 2 ? 'plata' : 'bronce'; }
   function domPose(dt, p) {
-    const o = { cel: false, pt: 0, rest: '', restT: 0 };
+    const o = { cel: false, pt: 0, rest: '', restT: 0, fest: '' };
     if (p.fallT > 0) { POSE.cel = 0; POSE.still = 0; return o; }
-    if (POSE.cel > 0 && !p.air) { POSE.cel -= dt; o.cel = true; o.pt = 2 - POSE.cel; }
+    if (POSE.cel > 0 && !p.air) { POSE.cel -= dt; o.cel = true; o.pt = 2.4 - POSE.cel; o.fest = POSE.kind || 'oro'; }
     POSE.still = !o.cel && !p.air && p.v < 0.6 && !DOM.ride ? POSE.still + dt : 0;
     let t = POSE.still - 3;   // a los 3 s quieto empiezan: mirar, sacudirse, apoyarse (con 2,5 s de pausa entre una y otra)
     if (t > 0) { t %= RESTS.reduce((a, r) => a + r[1] + 2.5, 0); for (const [n, d] of RESTS) { if (t < d) { o.rest = n; o.restT = t; break; } if ((t -= d + 2.5) < 0) break; } }
@@ -18754,6 +18801,7 @@ body.photoOn #photoUI{display:block}
             chips.push(['ALTURA ' + hgtJ.toFixed(1) + ' m · ' + Math.round(dist) + ' m', '+' + f0(cAir)]);
             if (parts.length && qual > 1) chips.push([qn, '×' + qual, 1]); if (mult > 1) chips.push(['COMBO x' + p.combo, '×' + mult, 1]); if (zK !== 1) chips.push([ZN[zone] || 'ZONA', '×' + zK, 1]); if (popK > 1.04) chips.push(['POP', '×' + popK.toFixed(2), 1]); if (varK < 1) chips.push(['REPETIDO', '×' + varK.toFixed(2), 1]);
             trickRes(parts.length ? parts.join(' · ') + (Math.abs(ks) % 2 === 1 ? ' · switch' : '') : `SALTO ${Math.round(dist)} m`, parts.length ? '' : `${hgtJ.toFixed(1)} m de alto` + (Math.abs(ks) % 2 === 1 ? ' · switch' : ''), '', { pts, chips });
+            if (parts.length || grabOK || poseOK) ridersCheer(p);
             if (dist > p.best) p.best = dist; LGR.step('j', dist); LGR.land(ks, Math.max(Math.abs(kf), Math.abs(kr)), p); PSN.land(ks, kf, kr, dist, hgtJ, p); p.lastPts = pts; ZONAS.land(p, ks, dist);
           }
         }
@@ -18843,8 +18891,8 @@ body.photoOn #photoUI{display:block}
     const speedK = Math.min(1, p.v / VREF), chat = sf.kind === 'crust' ? Math.min(1, p.v / 14) : 0;
     if (p.grind || p.trk) squat = Math.max(squat, 0.5);   // sobre el riel: agachado
     const PS = domPose(dt, p);
-    if (PS.cel && SKIN.anim.celebrate === 'giro' && !fallRotOn) flipG.rotation.y = Math.PI * 2 * sm01(clamp((PS.pt - 0.5) / 0.9, 0, 1));
-    domAnim(dt, { rest: PS.rest, restT: PS.restT, hdg: p.h, up: [-gx, 1, -gz], gy: dS, ikL: IKS.L, ikR: IKS.R, turn, speedK, v: p.v, brake: p.skid > 0.3 || p.wedge > 0.3, fall: downK, hrel: p.skid * 0.9, squat, fallPhase, phase: p.fallT > 0 ? (fallPhase === 'getup' ? 'getup' : 'fall') : PS.cel ? 'finish' : 'ski',
+    if (PS.cel && PS.fest === 'oro' && !fallRotOn) { if (SKIN.anim.celebrate === 'giro') flipG.rotation.y = Math.PI * 2 * sm01(clamp((PS.pt - 0.5) / 0.9, 0, 1)); if (!p.air) flipG.position.y += Math.abs(Math.sin(clamp(PS.pt - 0.3, 0, 1.4) * Math.PI / 0.7)) * 0.28; }
+    domAnim(dt, { rest: PS.rest, restT: PS.restT, fest: PS.fest, hdg: p.h, up: [-gx, 1, -gz], gy: dS, ikL: IKS.L, ikR: IKS.R, turn, speedK, v: p.v, brake: p.skid > 0.3 || p.wedge > 0.3, fall: downK, hrel: p.skid * 0.9, squat, fallPhase, phase: p.fallT > 0 ? (fallPhase === 'getup' ? 'getup' : 'fall') : PS.cel ? 'finish' : 'ski',
       pt: p.fallT > 0 ? fallPt : PS.cel ? PS.pt : 2.8 - p.fallT, fallStyle: fallSty === 'split' ? 'split' : p.fallT > 0 ? 'side' : '', bal: p.bal, skiL: DIFF === 'real' ? p.aL : PH.WEDGE_ANG * p.wedge, skiR: DIFF === 'real' ? p.aR : -PH.WEDGE_ANG * p.wedge, lean: p.lean, om, body: DIFF === 'real' ? p.body : 0, dL: DIFF === 'real' ? p.dL : 0, dR: DIFF === 'real' ? p.dR : 0, wedgeK: p.wedge, vy: p.vy, real: DIFF === 'real', tuck: p.air ? 0.4 * p.tuck : p.tuck, slope: along, ramp: p.ramp || 0, pop: p.popT > 0 ? p.popT / 0.3 : 0, landHit: p.landHit || 0, tLand: p.air && !p.grind ? p.tLand : 9, airT: p.air && !p.grind ? p.airT : 0,
       spinV: p.air ? (p.spinV || 0) / 8.4 : 0, flipV: p.air ? (p.flipV || 0) / 7.4 : 0, airErr: p.air ? Math.min(Math.abs(p.spin - Math.round(p.spin / Math.PI) * Math.PI), 2) : 0, skate: p.poling ? 1 + 0.5 * p.effort : 0, effort: p.effort, deep: pw, bump: chat * Math.sin(time * 38) * 0.35, air: p.air && !p.grind ? 1 : 0, grab: p.air ? (p.grab || 0) : 0, grabK: p.grabK || '', pose: p.air ? (p.pose || 0) : 0, poseK: p.poseK || '' });
     p.landHit = 0; domLine(p); SLM.tick(p); FRE.tick(p); ZONAS.tick(p); ESC.tick(p, Math.min(0.1, (performance.now() - (ESC.l || performance.now())) / 1000)); ESC.l = performance.now(); SIG.tick(p); PAT.tick(p, dt); trickLive(p);
