@@ -4681,7 +4681,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
                 Helmet: 0x141414, HelmetRidge: 0xf2f2f2, Vent: 0xf2f2f2, GoggleFrame: 0xf2f2f2, GoggleLens: 0xc9ced3, GoggleLensTop: 0x8d949b, Gloves: 0x141414, GloveSeam: 0xf2f2f2,
                 Strap: 0x141414, SkiOrange: 0x141414, SkiNavy: 0xf2f2f2, Poles: 0xcfcfcf, Boots: 0x141414, BootStrap: 0xf2f2f2 },
       anim: { flex: 1, arms: 1, bounce: 1, celebrate: 'brazos' } },
-    { id: 'condor', pl: 'condor', deco: 5, name: 'Cóndor', sw: ['#211c22', '#f4f1ea'], desc: 'Traje de cóndor andino: collar de plumas blancas, mini alas en la espalda, cola corta, plumas en los antebrazos y pico sobre las antiparras.',
+    { id: 'condor', pl: 'condor', solo: /^(Skin|Eye|Iris|GoggleLens|GoggleFrame|Boots|BootStrap|BootSole)$/, deco: 5, name: 'Cóndor', sw: ['#211c22', '#f4f1ea'], desc: 'Cóndor andino de pies a cabeza: cuerpo emplumado, gran gola blanca, alas en la espalda y los brazos, cola en abanico, garras doradas y la cabeza del cóndor como capucha.',
       noLogo: true, colors: { Shirt: 0x1c181d, JacketSeam: 0x3a3238, Collar: 0x1c181d, Patch: 0x1c181d, Pants: 0x1c181d, PantSeam: 0x3a3238, PantPanel: 0x1c181d, PantCuff: 0xf4f1ea,
                 Helmet: 0x1c181d, HelmetRidge: 0xd23a2a, Vent: 0x1c181d, Zipper: 0x3a3238, GoggleFrame: 0x15131a, GoggleLens: 0xffb000, GoggleLensTop: 0xe08a00, Gloves: 0xe0b040, GloveSeam: 0x211c22,
                 Strap: 0x1c181d, SkiOrange: 0xe0b040, SkiNavy: 0x211c22, Poles: 0x3b2f33, Boots: 0x1c181d, BootStrap: 0xe0b040 },
@@ -6646,6 +6646,48 @@ vec3 dkPaint(vec3 c){
           grid(rows, sk);
           const disc = [[], []]; for (let j = 0; j <= 10; j++) { const a = j / 10 * Math.PI * 2; disc[0].push([Z.clone().add(V(0, 0.045, 0)), lin(acento)]); disc[1].push([Z.clone().add(V(Math.cos(a) * 0.035, 0.035, Math.sin(a) * 0.035)), lin(acento)]); }
           grid(disc, sk); } } };
+    const J = {}; { const M = new THREE.Matrix4().copy(ref.bindMatrix).invert(); ref.skeleton.bones.forEach((b, i) => J[b.name] = V().setFromMatrixPosition(new THREE.Matrix4().copy(ref.skeleton.boneInverses[i]).invert()).applyMatrix4(M)); }
+    const SEG = { Pelvis: ['Spine'], Spine: ['Chest'], Chest: ['Head'] }; for (const S of 'LR') Object.assign(SEG, { ['UpperArm' + S]: ['Forearm' + S], ['Forearm' + S]: ['Hand' + S], ['Thigh' + S]: ['Shin' + S], ['Shin' + S]: ['Foot' + S] });
+    const bi = n => Math.max(0, bones.indexOf(n)), rnd = (i, k) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
+    // primitivas: elipsoide {c, r} o cápsula {a, b, ra, rb}; w = huesos con su parte del peso
+    const E = (c, r, w) => ({ c, r, w }), K = (a, b, ra, rb, w) => ({ a, b, ra, rb, w }), mix = (a, b, t) => a.clone().lerp(b, t);
+    const sdf = (q, p) => { if (q.c) { const x = (p.x - q.c.x) / q.r.x, y = (p.y - q.c.y) / q.r.y, z = (p.z - q.c.z) / q.r.z, k0 = Math.sqrt(x * x + y * y + z * z), k1 = Math.hypot(x / q.r.x, y / q.r.y, z / q.r.z); return k0 * (k0 - 1) / (k1 || 1e-6); }
+      const bx = q.b.x - q.a.x, by = q.b.y - q.a.y, bz = q.b.z - q.a.z, px = p.x - q.a.x, py = p.y - q.a.y, pz = p.z - q.a.z, t = Math.max(0, Math.min(1, (px * bx + py * by + pz * bz) / (bx * bx + by * by + bz * bz)));
+      return Math.hypot(px - bx * t, py - by * t, pz - bz * t) - (q.ra + (q.rb - q.ra) * t); };
+    const surface = (prims, cell, k, color, skinOf) => {   // superficie lisa de la unión de las primitivas
+      const mn = V(9, 9, 9), mx = V(-9, -9, -9); for (const q of prims) for (const [c, r] of q.c ? [[q.c, Math.max(q.r.x, q.r.y, q.r.z)]] : [[q.a, q.ra], [q.b, q.rb]]) { mn.min(c.clone().addScalar(-r - cell * 2)); mx.max(c.clone().addScalar(r + cell * 2)); }
+      const nx = Math.ceil((mx.x - mn.x) / cell) + 1, ny = Math.ceil((mx.y - mn.y) / cell) + 1, nz = Math.ceil((mx.z - mn.z) / cell) + 1, F = new Float32Array(nx * ny * nz), P = V();
+      const field = p => { let d = 9; for (const q of prims) { const e = sdf(q, p), h = Math.max(0, k - Math.abs(d - e)) / k; d = Math.min(d, e) - h * h * k * 0.25; } return d; };
+      for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) F[x + nx * (y + ny * z)] = field(P.set(mn.x + x * cell, mn.y + y * cell, mn.z + z * cell));
+      const id = new Int32Array(nx * ny * nz).fill(-1), pts = [], nrm = [], tris = [];
+      for (let z = 0; z < nz - 1; z++) for (let y = 0; y < ny - 1; y++) for (let x = 0; x < nx - 1; x++) {
+        let n = 0, sx = 0, sy = 0, sz = 0;
+        for (let e = 0; e < 12; e++) { const ax = e >> 2, u = e & 1, v = (e >> 1) & 1, o = ax === 0 ? [x, y + u, z + v] : ax === 1 ? [x + u, y, z + v] : [x + u, y + v, z], i0 = o[0] + nx * (o[1] + ny * o[2]), i1 = i0 + (ax === 0 ? 1 : ax === 1 ? nx : nx * ny), a = F[i0], b = F[i1];
+          if ((a < 0) === (b < 0)) continue; const t = a / (a - b); n++; sx += o[0] + (ax === 0 ? t : 0); sy += o[1] + (ax === 1 ? t : 0); sz += o[2] + (ax === 2 ? t : 0); }
+        if (!n) continue;
+        const q = V(mn.x + sx / n * cell, mn.y + sy / n * cell, mn.z + sz / n * cell), h = cell * 0.5, d0 = field(q);
+        id[x + nx * (y + ny * z)] = pts.length; pts.push(q);
+        nrm.push(V(field(P.set(q.x + h, q.y, q.z)) - d0, field(P.set(q.x, q.y + h, q.z)) - d0, field(P.set(q.x, q.y, q.z + h)) - d0).normalize());
+      }
+      const step = [1, nx, nx * ny];
+      for (let z = 1; z < nz - 1; z++) for (let y = 1; y < ny - 1; y++) for (let x = 1; x < nx - 1; x++) { const i = x + nx * (y + ny * z);
+        for (let ax = 0; ax < 3; ax++) { const j = i + step[ax]; if ((F[i] < 0) === (F[j] < 0)) continue; const u = step[(ax + 1) % 3], w = step[(ax + 2) % 3], c = [id[i - u - w], id[i - w], id[i], id[i - u]]; if (c.some(v => v < 0)) continue;
+          if (F[i] < 0) tris.push(c[0], c[1], c[2], c[0], c[2], c[3]); else tris.push(c[0], c[2], c[1], c[0], c[3], c[2]); } }
+      const sks = pts.map(p => skinOf ? skinOf(p) : null), base = pos.length / 3;
+      pts.forEach((p, i) => vert(p, color(p, nrm[i]), sks[i]));
+      for (const t of tris) idx.push(base + t);
+      return { pts, nrm, tris, sks };
+    };
+    // pesos: cada primitiva cercana aporta los de sus huesos, así hombros y codos se doblan sin cortes
+    const skinBody = prims => p => { const acc = {}, d = prims.map(q => sdf(q, p)), m = Math.min(...d);
+      prims.forEach((q, i) => { const g = Math.exp(-(d[i] - m) / 0.022); if (g > 0.01) for (const [n, w] of q.w) acc[n] = (acc[n] || 0) + g * w; });
+      const top = Object.keys(acc).sort((a, b) => acc[b] - acc[a]).slice(0, 4), tot = top.reduce((a, n) => a + acc[n], 0), i4 = [0, 0, 0, 0], w4 = [0, 0, 0, 0];
+      top.forEach((n, i) => { i4[i] = bi(n); w4[i] = acc[n] / tot; }); return { i: i4, w: w4 }; };
+    const tube_ = (ctl, r0, r1, hex, sk) => { const cv = new THREE.CatmullRomCurve3(ctl), N = 12, fr = cv.computeFrenetFrames(N, false), rows = [];
+      for (let k = 0; k <= N; k++) { const c = cv.getPoint(k / N), r = r0 + (r1 - r0) * k / N, ring = [];
+        for (let j = 0; j <= 7; j++) { const a = j / 7 * Math.PI * 2; ring.push([c.clone().addScaledVector(fr.normals[k], Math.cos(a) * r).addScaledVector(fr.binormals[k], Math.sin(a) * r), lin(hex)]); }
+        rows.push(ring); }
+      grid(rows, sk); };
     if (kind === 'mochila') {
       // correas de la mochila de Tomás: nacen en el hombro, bajan por el pecho y vuelven por la cadera, siempre por fuera de la chaqueta
       const CINTA = 0x171b24, AM = 0xffc62e, AL = 0.012;
@@ -6706,65 +6748,131 @@ vec3 dkPaint(vec3 c){
           8, 4, 0.0045, 0.002, (u, v) => Math.abs(u) > 0.8 || Math.abs(v) > 0.6 ? 0x5a3b2a : 0x2a1a10, cara); }
       curvos(ROJ, 0x1c202b);
     } else if (kind === 'condor') {
-      const BLK = [0x060508, 0x2b242e], WHT = [0xa79f94, 0xf6f2ea], RED = [0x9c2318, 0xe2503f];
-      // pluma: nace en root, crece hacia dir, plana respecto de n; lift = separación, up = cuánto se levanta la punta, fit = no se hunde en el traje
-      const feather = (root, dir, n, len, wid, cols, sk, o = {}) => {
-        const d = dir.clone().addScaledVector(n, -dir.dot(n)).normalize(), side = V().crossVectors(n, d).normalize(), lift = o.lift == null ? 0.008 : o.lift, up = o.up || 0;
-        const edge = lin(cols[0]), mid = lin(cols[1]), tipE = o.tip ? lin(o.tip) : null, rows = [], N = 4;
-        for (let k = 0; k <= N; k++) {
-          const t = k / N, c = root.clone().addScaledVector(d, len * t).addScaledVector(n, lift + up * t * t);
-          if (o.fit !== false && k) { const h = cast(c.clone().addScaledVector(n, 0.09), c.clone().addScaledVector(n, -0.09)); if (h) { const need = h.p.sub(c).dot(n) + lift; if (need > 0 && need < 0.09) c.addScaledVector(n, need); } }
-          const w = wid / 2 * (k === N ? 0.06 : Math.pow(Math.sin(Math.PI * (0.16 + 0.74 * t)), 0.6)), e = tipE && t > 0.7 ? tipE : edge, m = tipE && t > 0.7 ? tipE : mid;
-          rows.push([[c.clone().addScaledVector(side, -w), e], [c.clone().addScaledVector(n, 0.004), m], [c.clone().addScaledVector(side, w), e]]);
-        }
+      // ---- Cóndor andino: cuerpo entero propio y emplumado. Plumas de contorno sobre la superficie, gran gola blanca, alas en espalda y brazos,
+      // cola en abanico, garras doradas y capucha con la cabeza del cóndor (cresta roja, pico ganchudo y ojos). La cara queda a la vista.
+      const NEGRO = 0x0d0b11, NOCHE = 0x1b1924, BRILLO = 0x3b3d55, BLANCO = 0xf4f1e9, HUESO = 0xcfc9bd, ORO = 0xd9a12e, HD = only('Head');
+      const body_ = [
+        E(V(0, 1.095, -0.028), V(0.146, 0.135, 0.096), [['Chest', 1]]), E(V(0, 1.155, -0.03), V(0.168, 0.075, 0.095), [['Chest', 1]]),
+        E(V(0, 0.972, -0.02), V(0.11, 0.125, 0.088), [['Spine', 1]]), E(V(0, 0.842, -0.002), V(0.122, 0.095, 0.098), [['Pelvis', 1]]),
+        K(V(0, 1.165, -0.05), V(0, 1.245, -0.085), 0.062, 0.05, [['Chest', 0.5], ['Head', 0.5]])];
+      for (const S of 'LR') {
+        const s = S === 'L' ? 1 : -1, ua = J['UpperArm' + S], fa = J['Forearm' + S], ha = J['Hand' + S], th = J['Thigh' + S], sh = J['Shin' + S], ft = J['Foot' + S];
+        body_.push(E(ua.clone().add(V(-s * 0.004, 0, 0)), V(0.075, 0.068, 0.072), [['UpperArm' + S, 0.55], ['Chest', 0.45]]),
+          K(mix(ua, fa, 0.1), fa, 0.06, 0.046, [['UpperArm' + S, 1]]), K(fa, mix(fa, ha, 0.86), 0.05, 0.035, [['Forearm' + S, 1]]),
+          K(V(s * 0.072, 0.81, -0.004), sh, 0.08, 0.056, [['Thigh' + S, 1]]), K(sh, mix(sh, ft, 0.8), 0.05, 0.04, [['Shin' + S, 1]]));
+      }
+      const sb = skinBody(body_), piel = surface(body_, 0.0095, 0.025, (p, n) => lin(p.y < 0.44 ? 0x2a2830 : NEGRO), sb);
+      const g0 = new THREE.BufferGeometry(); g0.setAttribute('position', new THREE.Float32BufferAttribute(piel.pts.reduce((a, p) => (a.push(p.x, p.y, p.z), a), []), 3)); g0.setIndex(piel.tris);
+      const tg = [new THREE.Mesh(g0, dbl)];
+      // pluma corta: rombo con caña clara; la normal sigue a la del cuerpo para que la luz sea pareja
+      const corta = (p, n, dir, len, wid, c0, c1, sk, lift = 0.009) => {
+        const d = dir.clone().addScaledVector(n, -dir.dot(n)); if (d.lengthSq() < 1e-6) return; d.normalize();
+        const side = V().crossVectors(n, d).normalize().multiplyScalar(wid / 2), r = p.clone().addScaledVector(n, -0.002), m = p.clone().addScaledVector(d, len * 0.55).addScaledVector(n, lift), t = p.clone().addScaledVector(d, len).addScaledVector(n, lift * 0.75);
+        const a = lin(c0), b = lin(c1), i0 = vert(r, a, sk); vert(m.clone().add(side), a, sk); vert(m.clone().addScaledVector(n, 0.003), b, sk); vert(m.clone().sub(side), a, sk); vert(t, b, sk);
+        idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3, i0 + 1, i0 + 4, i0 + 2, i0 + 2, i0 + 4, i0 + 3);
+        const nn = n.clone().addScaledVector(d, 0.2).normalize(); for (let k = 0; k < 5; k++) lisas.push([i0 + k, nn]);
+      };
+      // pluma larga de vuelo: hoja de 5 tramos con borde oscuro y caña clara, plana respecto de n
+      const larga = (root, dir, n, len, wid, borde, cana, sk, curva = 0.03) => {
+        const d = dir.clone().normalize(), side = V().crossVectors(n, d).normalize(), nn = V().crossVectors(d, side).normalize(), rows = [], N = 5;
+        for (let k = 0; k <= N; k++) { const t = k / N, c = root.clone().addScaledVector(d, len * t).addScaledVector(nn, curva * t * t), w = wid / 2 * (k === N ? 0.08 : Math.pow(Math.sin(Math.PI * (0.14 + 0.72 * t)), 0.55));
+          rows.push([[c.clone().addScaledVector(side, -w), lin(borde)], [c.clone().addScaledVector(nn, 0.004), lin(cana)], [c.clone().addScaledVector(side, w), lin(borde)]]); }
         grid(rows, sk);
       };
-      const on = (from, to, fn, t) => { const h = cast(from, to, t); if (h) fn(h); };
-      // collar grande: dos vueltas de plumas blancas alrededor del cuello, caen sobre hombros, pecho y espalda
-      for (const [num, rad, y, len, wid, lift, off] of [[24, 0.085, 1.243, 0.125, 0.048, 0.012, 0.5], [18, 0.07, 1.272, 0.09, 0.043, 0.026, 0]]) {
-        for (let k = 0; k < num; k++) {
-          const a = (k + off) / num * Math.PI * 2, out = V(Math.sin(a), 0, -Math.cos(a)), root = V(0, y, -0.066).addScaledVector(out, rad);
-          const d = V(out.x, -0.8, out.z).normalize(), n = out.clone().multiplyScalar(0.8).add(V(0, 1, 0)).normalize(); n.addScaledVector(d, -n.dot(d)).normalize();
-          on(V(0, y - 0.09, -0.06).addScaledVector(out, 0.5), V(0, y - 0.09, -0.06), h => feather(root, d, n, len, wid, WHT, wOf(h), { lift }));
+      const azar = (i, k) => rnd(i + 0.37, k), UP = V(0, 1, 0);
+      // muestreo parejo de la superficie
+      { const { pts, nrm, tris, sks } = piel, areas = [], A = V(), B = V(); let tot = 0;
+        for (let t = 0; t < tris.length; t += 3) { tot += A.subVectors(pts[tris[t + 1]], pts[tris[t]]).cross(B.subVectors(pts[tris[t + 2]], pts[tris[t]])).length(); areas.push(tot); }
+        const N = 5200; let t = 0;
+        for (let i = 0; i < N; i++) {
+          const at = (i + azar(i, 1)) / N * tot; while (areas[t] < at) t++;
+          const a = tris[t * 3], b = tris[t * 3 + 1], c = tris[t * 3 + 2]; let u = azar(i, 2), v = azar(i, 3); if (u + v > 1) { u = 1 - u; v = 1 - v; }
+          const p = pts[a].clone().multiplyScalar(1 - u - v).addScaledVector(pts[b], u).addScaledVector(pts[c], v); if (p.y < 0.45 + azar(i, 4) * 0.07) continue;
+          const n = nrm[a].clone().multiplyScalar(1 - u - v).addScaledVector(nrm[b], u).addScaledVector(nrm[c], v).normalize(), sk = sks[u + v < 0.5 ? a : u > v ? b : c];
+          const ax = Math.abs(p.x), S = p.x > 0 ? 'L' : 'R', brazo = ax > 0.14 && p.y < 1.16 && p.y > 0.8;
+          const flujo = brazo ? J['Hand' + S].clone().sub(J['Forearm' + S]).normalize().add(V(0, -0.7, 0.2)) : V((azar(i, 5) - 0.5) * 0.35, -1, 0);
+          const k = azar(i, 6), pierna = p.y < 0.8, len = (pierna ? 0.05 : brazo ? 0.045 : 0.052) * (0.8 + azar(i, 7) * 0.5);
+          corta(p, n, flujo, len, len * 0.46, k < 0.5 ? NEGRO : NOCHE, k > 0.86 ? BRILLO : NOCHE, sk, 0.007 + azar(i, 8) * 0.006);
         }
+      }
+      const toca = (from, to) => cast(from, to, tg), pesos = h => sb(h.p);
+      // ---- gola: gran collar de plumón blanco, abultado, en cuatro vueltas
+      for (let i = 0; i < 1500; i++) {
+        const q = azar(i, 11), a = (i / 1500 * 23.7 % 1) * Math.PI * 2, out = V(Math.sin(a), 0, -Math.cos(a)), alto = 1.262 - q * 0.075, rad = 0.052 + q * 0.062 + (1 - Math.abs(Math.cos(a))) * q * 0.035;
+        const root = V(0, alto - 0.012 * Math.max(0, Math.cos(a)), -0.064).addScaledVector(out, rad);
+        const d = V(out.x, -0.25 - q * 0.55 + (azar(i, 12) - 0.35) * 0.5, out.z).normalize(), n = out.clone().multiplyScalar(0.5).add(UP).addScaledVector(d, -0.3).normalize(); n.addScaledVector(d, -n.dot(d)).normalize();
+        const tono = azar(i, 13); corta(root, n, d, 0.05 + azar(i, 14) * 0.035, 0.016, tono < 0.3 ? HUESO : BLANCO, BLANCO, sb(root), 0.01 + azar(i, 15) * 0.012);
       }
       for (const s of [1, -1]) {
-        // mini alas plegadas sobre los omóplatos: cobertoras negras arriba, banda blanca y plumas largas negras por fuera
-        const back = (x, y, fn) => on(V(s * x, y, 0.6), V(s * x, y, -0.05), fn);
-        for (let k = 0; k < 6; k++) back(0.045 + k * 0.022, 1.128 - k * 0.004, h => feather(h.p, V(s * (0.25 + k * 0.17), -1, 0), V(s * 0.12, 0, 1).normalize(), 0.19 + 0.014 * k - (k === 5 ? 0.02 : 0), 0.036, BLK, wOf(h), { lift: 0.008 + k * 0.002, up: 0.028 }));
-        for (let k = 0; k < 6; k++) back(0.035 + k * 0.022, 1.155 - k * 0.004, h => feather(h.p, V(s * (0.08 + k * 0.11), -1, 0), V(s * 0.1, 0, 1).normalize(), 0.125 + 0.008 * k, 0.033, WHT, wOf(h), { lift: 0.022 + k * 0.001, up: 0.012 }));
-        for (let k = 0; k < 6; k++) back(0.04 + k * 0.024, 1.18 - k * 0.006, h => feather(h.p, V(s * (0.2 + k * 0.14), -1, 0), V(s * 0.1, 0.15, 1).normalize(), 0.062, 0.032, BLK, wOf(h), { lift: 0.032 }));
-        // "dedos": plumas largas por fuera del brazo, hacia atrás (no cruzan los brazos ni tapan la vista)
-        const S = s > 0 ? [V(0.166, 1.141, -0.063), V(0.252, 0.971, -0.019), V(0.204, 0.86, -0.223)] : [V(-0.166, 1.141, -0.063), V(-0.252, 0.971, -0.019), V(-0.204, 0.86, -0.223)];
-        for (let k = 0; k < 7; k++) {
-          const t = k / 6, a = k < 3 ? S[0].clone().lerp(S[1], 0.45 + k * 0.22) : S[1].clone().lerp(S[2], 0.08 + (k - 3) * 0.14);
-          on(a.clone().add(V(s * 0.3, 0, 0.1)), a, h => feather(h.p, V(s * 0.35, -0.6 - t * 0.2, 0.72 - t * 0.25), V(s, 0.1, 0.1).normalize(), 0.105 + 0.05 * Math.sin(Math.PI * Math.min(1, t * 1.25)), 0.038, BLK, wOf(h), { lift: 0.004, up: 0.022, fit: false }));
-        }
-        // faldilla corta de plumas en lo alto del muslo
-        for (let k = 0; k < 9; k++) {
-          const a = -0.25 + k * 0.42, out = V(s * Math.sin(a), 0, -Math.cos(a)), c = V(s * 0.095, 0.745, -0.035);
-          on(c.clone().addScaledVector(out, 0.35), c, h => feather(h.p, V(out.x * 0.15, -1, out.z * 0.15), out.clone(), 0.082, 0.038, BLK, wOf(h), { lift: 0.008, up: 0.012 }));
-        }
+        const S = s > 0 ? 'L' : 'R', ua = J['UpperArm' + S], fa = J['Forearm' + S], ha = J['Hand' + S], th = J['Thigh' + S], sh = J['Shin' + S];
+        // ---- alas plegadas en la espalda: cobertoras negras, banda blanca y remeras largas negras hasta los muslos
+        const atras = (x, y, fn) => { const h = toca(V(s * x, y, 0.6), V(s * x, y, -0.05)); if (h) fn(h, pesos(h)); };
+        for (let k = 0; k < 8; k++) atras(0.02 + k * 0.019, 1.17 - k * 0.004, (h, sk) => larga(h.p.clone().add(V(0, 0, 0.04)), V(s * (0.12 + k * 0.1), -1, 0.14), V(0, 0, 1), 0.11 + k * 0.006, 0.033, NEGRO, BRILLO, sk, 0.012));
+        for (let k = 0; k < 8; k++) atras(0.018 + k * 0.02, 1.13 - k * 0.004, (h, sk) => larga(h.p.clone().add(V(0, 0, 0.027)), V(s * (0.04 + k * 0.085), -1, 0.2), V(0, 0, 1), 0.17 + 0.012 * k - (k === 7 ? 0.04 : 0), 0.032, HUESO, BLANCO, sk, 0.02));
+        for (let k = 0; k < 9; k++) atras(0.012 + k * 0.02, 1.065 - k * 0.002, (h, sk) => larga(h.p.clone().add(V(0, 0, 0.018)), V(s * (0.02 + k * 0.075), -1, 0.34), V(0, 0, 1), 0.27 + 0.11 * Math.sin(Math.PI * k / 10) + k * 0.006, 0.04, NEGRO, NOCHE, sk, 0.045));
+        // ---- alas en los brazos: remeras que cuelgan del brazo y el antebrazo, con «dedos» abiertos junto a la mano
+        const borde = t => t < 0.45 ? ua.clone().lerp(fa, 0.15 + t * 1.85) : fa.clone().lerp(ha, (t - 0.45) * 1.5);
+        for (let k = 0; k < 16; k++) { const t = k / 15, c = borde(t * 0.92), sk = sb(c), len = 0.13 + 0.13 * Math.sin(Math.PI * Math.min(1, t * 0.9 + 0.05)) + (t > 0.7 ? 0.06 : 0);
+          larga(c.clone().add(V(s * 0.04, -0.012, 0.014)), V(s * (0.28 + t * 0.2), -0.9 + t * 0.2, 0.42 + t * 0.35), V(s, 0.12, 0.12).normalize(), len, 0.044, NEGRO, NOCHE, sk, 0.035); }
+        for (let k = 0; k < 14; k++) { const t = k / 13, c = borde(t * 0.86), sk = sb(c);
+          larga(c.clone().add(V(s * 0.05, 0.004, 0.004)), V(s * 0.3, -0.85, 0.48), V(s, 0.12, 0.12).normalize(), 0.085 + 0.045 * Math.sin(Math.PI * t), 0.036, k % 7 === 6 ? NEGRO : HUESO, k % 7 === 6 ? NOCHE : BLANCO, sk, 0.016); }
+        for (let k = 0; k < 6; k++) { const c = mix(fa, ha, 0.62 + k * 0.07), a = -0.35 + k * 0.2, sk = sb(c);
+          larga(c.clone().add(V(s * 0.038, 0.012 - k * 0.004, 0)), V(s * 0.55, -0.45 + a, 0.55 - k * 0.04), V(s * 0.75, 0.2, -0.45).normalize(), 0.2 - Math.abs(k - 3) * 0.012, 0.022, NEGRO, BRILLO, sk, 0.04); }
+        // ---- pantalón de plumas: flecos largos hasta la rodilla
+        for (let k = 0; k < 22; k++) { const a = k / 22 * Math.PI * 2, out = V(Math.sin(a), 0, Math.cos(a)), t = 0.55 + (k % 2) * 0.12, c = th.clone().lerp(sh, t), root = c.clone().addScaledVector(out, 0.07);
+          larga(root, V(out.x * 0.22, -1, out.z * 0.22), out, 0.11 + azar(k, 31) * 0.04, 0.034, NEGRO, k % 5 === 0 ? BRILLO : NOCHE, sb(root), 0.012); }
       }
-      // cinturón de plumas cortas bajo el parche blanco
-      for (const [y, n, len, lift] of [[0.968, 4, 0.072, 0.012], [0.94, 3, 0.062, 0.006]]) for (let k = -n; k <= n; k++)
-        on(V(k * 0.022, y, -0.6), V(k * 0.022, y, 0), h => feather(h.p, V(k * 0.09, -1, 0), V(k * 0.06, 0, -1).normalize(), len, 0.034, BLK, wOf(h), { lift }));
-      // cola corta en abanico, con las puntas claras
-      for (let k = -3; k <= 3; k++) on(V(k * 0.019, 0.868, 0.6), V(k * 0.019, 0.868, -0.05), h => feather(h.p, V(k * 0.17, -1, 0.3), V(0, 0.3, 1).normalize(), 0.165 - Math.abs(k) * 0.011, 0.043, BLK, wOf(h), { lift: 0.014 + (3 - Math.abs(k)) * 0.003, up: 0.03, tip: 0xbcb4b8 }));
-      // cresta roja sobre el casco (tres plumas, cada una con dos caras abiertas para que se vea de frente, de lado y de atrás)
-      const HD = only('Head');
-      for (const [z, len, lean] of [[-0.128, 0.085, 0.15], [-0.102, 0.115, 0.35], [-0.076, 0.09, 0.65]]) on(V(0, 2, z), V(0, 0, z), h => {
-        const d = V(0, 1, lean).normalize();
-        for (const q of [-1, 1]) feather(h.p.clone().add(V(q * 0.006, -0.008, 0)), d, V(q, 0, q * 0.55).normalize(), len, 0.06, RED, HD, { lift: 0.002, up: 0.004, fit: false });
-      }, casco);
-      // pico corto color marfil, con la punta ganchuda, justo sobre las antiparras
-      on(V(0, 1.468, -0.6), V(0, 1.468, -0.1), h => {
-        const r = h.p, cv = new THREE.CatmullRomCurve3([r.clone().add(V(0, 0.006, 0.014)), r.clone().add(V(0, 0.006, -0.03)), r.clone().add(V(0, -0.012, -0.064)), r.clone().add(V(0, -0.052, -0.068))]), fr = cv.computeFrenetFrames(8, false), rows = [];
-        for (let k = 0; k <= 8; k++) { const t = k / 8, c = cv.getPoint(t), rr = 0.031 * Math.pow(1 - t, 0.65) + 0.001, ring = [];
-          for (let j = 0; j <= 10; j++) { const a = j / 10 * Math.PI * 2; ring.push([c.clone().addScaledVector(fr.normals[k], Math.cos(a) * rr).addScaledVector(fr.binormals[k], Math.sin(a) * rr), lin(t > 0.7 ? 0x2b221f : t < 0.2 ? 0xb9a98c : 0xe6d6b4)]); }
-          rows.push(ring); }
+      // ---- cola en abanico, dos capas, con la punta clara
+      for (const [y, z, len, col_, cana, n_] of [[0.905, 0.092, 0.2, NOCHE, BRILLO, 7], [0.87, 0.094, 0.3, NEGRO, NOCHE, 11]]) for (let k = 0; k < n_; k++) {
+        const a = (k / (n_ - 1) - 0.5) * 1.35, root = V(Math.sin(a) * 0.05, y, z), sk = only('Pelvis'), d = V(Math.sin(a) * 0.75, -0.72, 0.72).normalize();
+        larga(root, d, V(0, 0.72, 0.7), len - Math.abs(a) * 0.05, 0.042, col_, cana, sk, 0.02);
+        if (n_ > 8) larga(root.clone().addScaledVector(d, len - Math.abs(a) * 0.05 - 0.05), d, V(0, 0.72, 0.7), 0.052, 0.03, HUESO, BLANCO, sk, 0.006);
+      }
+      // ---- garras: manos doradas escamosas con uñas negras, y tres uñas sobre cada bota
+      for (const S of 'LR') {
+        const s = S === 'L' ? 1 : -1, H = only('Hand' + S), c = V(s * 0.208, 0.882, -0.205), oro = (p, n) => lin(0x9a6a14).lerp(lin(0xf2c04a), Math.max(0, Math.min(1, n.y * 0.55 + 0.45 + Math.sin(p.y * 420) * 0.18)));
+        const hand = [E(c.clone().add(V(s * 0.014, 0.008, 0.012)), V(0.038, 0.048, 0.04), [])];
+        for (let f = 0; f < 3; f++) { const y = 0.912 - f * 0.031; hand.push(K(V(s * 0.24, y, -0.205), V(s * 0.218, y - 0.004, -0.248), 0.0135, 0.0125, []), K(V(s * 0.218, y - 0.004, -0.248), V(s * 0.176, y - 0.01, -0.242), 0.0125, 0.01, [])); }
+        hand.push(K(V(s * 0.19, 0.915, -0.18), V(s * 0.17, 0.91, -0.228), 0.016, 0.012, []), K(V(s * 0.214, 0.885, -0.185), mix(J['Forearm' + S], J['Hand' + S], 0.82), 0.03, 0.033, []));
+        surface(hand, 0.0062, 0.01, oro, () => H);
+        for (let f = 0; f < 3; f++) { const y = 0.902 - f * 0.031; tube_([V(s * 0.178, y, -0.242), V(s * 0.158, y - 0.006, -0.234), V(s * 0.153, y - 0.028, -0.214)], 0.0085, 0.0005, 0x14100f, H); }
+        const F = J['Foot' + S], FK = only('Foot' + S);
+        for (let t = -1; t <= 1; t++) { tube_([V(F.x + t * 0.032, 0.172, -0.13), V(F.x + t * 0.04, 0.158, -0.176)], 0.015, 0.012, ORO, FK); tube_([V(F.x + t * 0.04, 0.158, -0.176), V(F.x + t * 0.045, 0.14, -0.2), V(F.x + t * 0.046, 0.108, -0.198)], 0.011, 0.0008, 0x14100f, FK); }
+      }
+      // ---- capucha: cabeza del cóndor sobre la tuya, abierta por delante para que se vea la cara
+      { const hg = get('Helmet').geometry; hg.computeBoundingBox(); const bb = hg.boundingBox, cz = (bb.min.z + bb.max.z) / 2, rx = Math.min(0.113, (bb.max.x - bb.min.x) / 2 * 0.97), rz = Math.min(0.125, (bb.max.z - bb.min.z) / 2 * 0.98), top = Math.min(1.54, bb.max.y), cy = 1.4, ry = top - cy;
+        const sm_ = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+        const bajo = a => { const q = Math.abs(a); return 1.437 - 0.14 * sm_(0.75, 1.4, q) - 0.04 * sm_(2.0, 2.8, q); };
+        const punto = (a, t) => { const y0 = bajo(a), y = y0 + (top - y0) * Math.sin(t * Math.PI / 2), h = (y - cy) / ry, k = y > cy ? Math.sqrt(Math.max(0, 1 - h * h)) : 1 - (cy - y) * 0.55;
+          return V(Math.sin(a) * rx * k, y, cz - Math.cos(a) * rz * k); };
+        const calva = q => q.z < cz - 0.045 && q.y > 1.43 ? Math.min(1, (cz - 0.045 - q.z) / 0.03) : 0;   // frente pelada del cóndor
+        const rows = [], NU = 48, NV = 12;
+        for (let j = 0; j <= NV; j++) { const ring = []; for (let i = 0; i <= NU; i++) { const q = punto(i / NU * Math.PI * 2 - Math.PI, j / NV); ring.push([q, lin(NEGRO).lerp(lin(0x6e4b55), calva(q))]); } rows.push(ring); }
         grid(rows, HD);
-      }, casco);
+        for (let i = 0; i < 750; i++) { const a = (azar(i, 41) - 0.5) * Math.PI * 2, t = Math.sqrt(azar(i, 42)) * 0.93, q = punto(a, t); if (calva(q) > 0.25) continue;
+          const n = q.clone().sub(V(0, 1.405, cz)).normalize(), k = azar(i, 43); corta(q, n, V(q.x * 0.6, -0.8, 1.0), 0.032 + azar(i, 44) * 0.018, 0.016, k < 0.5 ? NEGRO : NOCHE, k > 0.85 ? BRILLO : NOCHE, HD, 0.006); }
+        // borde de la abertura con plumas cortas hacia atrás
+        for (let i = 0; i <= 44; i++) { const a = i / 44 * Math.PI * 2 - Math.PI; if (Math.abs(a) < 0.75) continue; const q = punto(a, 0.02), n = q.clone().sub(V(0, 1.4, cz)).normalize(); corta(q, n, V(q.x, -1, 0.3), 0.045, 0.022, NEGRO, NOCHE, HD, 0.008); }
+        // cresta roja carnosa, de la frente a la nuca
+        { const cr = [];
+          for (let k = 0; k <= 26; k++) { const u = k / 26, t = u * 1.5, a = t <= 1 ? 0 : Math.PI, q = punto(a, t <= 1 ? 0.18 + t * 0.82 : 1 - (t - 1) * 0.9), d = q.clone().sub(V(0, 1.395, cz)).normalize();
+            const alto = 0.012 + 0.052 * Math.sin(Math.PI * Math.min(1, u * 1.15)) * (0.78 + 0.22 * Math.abs(Math.sin(k * 1.15))) * (1 - u * 0.35);
+            cr.push([[q.clone().add(V(-0.014, -0.004, 0)), lin(0x7c1712)], [q.clone().addScaledVector(d, alto * 0.6).add(V(-0.008, 0, 0)), lin(0xc2302a)], [q.clone().addScaledVector(d, alto), lin(0xe4564a)], [q.clone().addScaledVector(d, alto * 0.6).add(V(0.008, 0, 0)), lin(0xc2302a)], [q.clone().add(V(0.014, -0.004, 0)), lin(0x7c1712)]]); }
+          grid(cr, HD); }
+        // pico grande de marfil con la punta ganchuda, saliendo sobre tu frente
+        { const fz = punto(0, 0.3).z, cv = new THREE.CatmullRomCurve3([V(0, 1.462, fz + 0.03), V(0, 1.474, fz - 0.035), V(0, 1.462, fz - 0.092), V(0, 1.428, fz - 0.118), V(0, 1.398, fz - 0.108)]), fr = cv.computeFrenetFrames(14, false), rows_ = [];
+          for (let k = 0; k <= 14; k++) { const t = k / 14, c = cv.getPoint(t), r = 0.034 * Math.pow(1 - t, 0.5) + 0.0012, ring = [];
+            for (let j = 0; j <= 14; j++) { const a = j / 14 * Math.PI * 2, o = fr.normals[k].clone().multiplyScalar(Math.cos(a)).addScaledVector(fr.binormals[k], Math.sin(a)); o.x *= 0.92;
+              ring.push([c.clone().addScaledVector(o, r), lin(t > 0.72 ? 0x2a211e : t < 0.3 ? 0xa8917a : 0xeadbb8)]); }
+            rows_.push(ring); }
+          grid(rows_, HD);
+          for (const s of [1, -1]) surface([E(V(s * 0.029, 1.474, fz - 0.02), V(0.006, 0.0042, 0.012), [])], 0.003, 0.001, () => lin(0x241b19), () => HD);
+          for (const s of [1, -1]) tube_([V(s * 0.03, 1.452, fz + 0.02), V(s * 0.026, 1.45, fz - 0.04), V(s * 0.012, 1.437, fz - 0.092)], 0.0035, 0.0015, 0x4a3a30, HD); }
+        // ojos ámbar a los lados de la capucha
+        for (const s of [1, -1]) { const o = punto(s * 1.02, 0.38), d = o.clone().sub(V(0, 1.41, cz)).normalize(), bola = (lift, r, hex) => surface([E(o.clone().addScaledVector(d, lift), V(r, r, r), [])], r / 3.2, 0.001, () => lin(hex), () => HD);
+          bola(-0.006, 0.0135, 0x3a2830); bola(0.0022, 0.0082, 0xd98a14); bola(0.0092, 0.0036, 0x0a0607);
+          tube_([o.clone().add(V(0, 0.013, -0.014)).addScaledVector(d, 0.006), o.clone().add(V(0, 0.016, 0.002)).addScaledVector(d, 0.009), o.clone().add(V(0, 0.009, 0.018)).addScaledVector(d, 0.006)], 0.004, 0.0025, NEGRO, HD); }
+      }
     } else if (kind === 'carrera') {
     const CARB = 0x262b35, DARK = 0x10131b, NAR = 0xf35a1a, STL = 0xaeb6c4;
     // protector de espalda por fuera: placa alta y 5 vértebras con raya naranja
@@ -6806,43 +6914,6 @@ vec3 dkPaint(vec3 c){
     curvos(NAR, 0x2c323f);
     } else if (kind === 'gorila') {
       // ---- Bruno: cuerpo entero propio. Volúmenes unidos en una sola superficie (campo de distancia + «surface nets») y pelo en mechones
-      const J = {}; { const M = new THREE.Matrix4().copy(ref.bindMatrix).invert(); ref.skeleton.bones.forEach((b, i) => J[b.name] = V().setFromMatrixPosition(new THREE.Matrix4().copy(ref.skeleton.boneInverses[i]).invert()).applyMatrix4(M)); }
-      const SEG = { Pelvis: ['Spine'], Spine: ['Chest'], Chest: ['Head'] }; for (const S of 'LR') Object.assign(SEG, { ['UpperArm' + S]: ['Forearm' + S], ['Forearm' + S]: ['Hand' + S], ['Thigh' + S]: ['Shin' + S], ['Shin' + S]: ['Foot' + S] });
-      const bi = n => Math.max(0, bones.indexOf(n)), rnd = (i, k) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
-      // primitivas: elipsoide {c, r} o cápsula {a, b, ra, rb}; w = huesos con su parte del peso
-      const E = (c, r, w) => ({ c, r, w }), K = (a, b, ra, rb, w) => ({ a, b, ra, rb, w }), mix = (a, b, t) => a.clone().lerp(b, t);
-      const sdf = (q, p) => { if (q.c) { const x = (p.x - q.c.x) / q.r.x, y = (p.y - q.c.y) / q.r.y, z = (p.z - q.c.z) / q.r.z, k0 = Math.sqrt(x * x + y * y + z * z), k1 = Math.hypot(x / q.r.x, y / q.r.y, z / q.r.z); return k0 * (k0 - 1) / (k1 || 1e-6); }
-        const bx = q.b.x - q.a.x, by = q.b.y - q.a.y, bz = q.b.z - q.a.z, px = p.x - q.a.x, py = p.y - q.a.y, pz = p.z - q.a.z, t = Math.max(0, Math.min(1, (px * bx + py * by + pz * bz) / (bx * bx + by * by + bz * bz)));
-        return Math.hypot(px - bx * t, py - by * t, pz - bz * t) - (q.ra + (q.rb - q.ra) * t); };
-      const surface = (prims, cell, k, color, skinOf) => {   // superficie lisa de la unión de las primitivas
-        const mn = V(9, 9, 9), mx = V(-9, -9, -9); for (const q of prims) for (const [c, r] of q.c ? [[q.c, Math.max(q.r.x, q.r.y, q.r.z)]] : [[q.a, q.ra], [q.b, q.rb]]) { mn.min(c.clone().addScalar(-r - cell * 2)); mx.max(c.clone().addScalar(r + cell * 2)); }
-        const nx = Math.ceil((mx.x - mn.x) / cell) + 1, ny = Math.ceil((mx.y - mn.y) / cell) + 1, nz = Math.ceil((mx.z - mn.z) / cell) + 1, F = new Float32Array(nx * ny * nz), P = V();
-        const field = p => { let d = 9; for (const q of prims) { const e = sdf(q, p), h = Math.max(0, k - Math.abs(d - e)) / k; d = Math.min(d, e) - h * h * k * 0.25; } return d; };
-        for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) F[x + nx * (y + ny * z)] = field(P.set(mn.x + x * cell, mn.y + y * cell, mn.z + z * cell));
-        const id = new Int32Array(nx * ny * nz).fill(-1), pts = [], nrm = [], tris = [];
-        for (let z = 0; z < nz - 1; z++) for (let y = 0; y < ny - 1; y++) for (let x = 0; x < nx - 1; x++) {
-          let n = 0, sx = 0, sy = 0, sz = 0;
-          for (let e = 0; e < 12; e++) { const ax = e >> 2, u = e & 1, v = (e >> 1) & 1, o = ax === 0 ? [x, y + u, z + v] : ax === 1 ? [x + u, y, z + v] : [x + u, y + v, z], i0 = o[0] + nx * (o[1] + ny * o[2]), i1 = i0 + (ax === 0 ? 1 : ax === 1 ? nx : nx * ny), a = F[i0], b = F[i1];
-            if ((a < 0) === (b < 0)) continue; const t = a / (a - b); n++; sx += o[0] + (ax === 0 ? t : 0); sy += o[1] + (ax === 1 ? t : 0); sz += o[2] + (ax === 2 ? t : 0); }
-          if (!n) continue;
-          const q = V(mn.x + sx / n * cell, mn.y + sy / n * cell, mn.z + sz / n * cell), h = cell * 0.5, d0 = field(q);
-          id[x + nx * (y + ny * z)] = pts.length; pts.push(q);
-          nrm.push(V(field(P.set(q.x + h, q.y, q.z)) - d0, field(P.set(q.x, q.y + h, q.z)) - d0, field(P.set(q.x, q.y, q.z + h)) - d0).normalize());
-        }
-        const step = [1, nx, nx * ny];
-        for (let z = 1; z < nz - 1; z++) for (let y = 1; y < ny - 1; y++) for (let x = 1; x < nx - 1; x++) { const i = x + nx * (y + ny * z);
-          for (let ax = 0; ax < 3; ax++) { const j = i + step[ax]; if ((F[i] < 0) === (F[j] < 0)) continue; const u = step[(ax + 1) % 3], w = step[(ax + 2) % 3], c = [id[i - u - w], id[i - w], id[i], id[i - u]]; if (c.some(v => v < 0)) continue;
-            if (F[i] < 0) tris.push(c[0], c[1], c[2], c[0], c[2], c[3]); else tris.push(c[0], c[2], c[1], c[0], c[3], c[2]); } }
-        const sks = pts.map(p => skinOf ? skinOf(p) : null), base = pos.length / 3;
-        pts.forEach((p, i) => vert(p, color(p, nrm[i]), sks[i]));
-        for (const t of tris) idx.push(base + t);
-        return { pts, nrm, tris, sks };
-      };
-      // pesos: cada primitiva cercana aporta los de sus huesos, así hombros y codos se doblan sin cortes
-      const skinBody = prims => p => { const acc = {}, d = prims.map(q => sdf(q, p)), m = Math.min(...d);
-        prims.forEach((q, i) => { const g = Math.exp(-(d[i] - m) / 0.022); if (g > 0.01) for (const [n, w] of q.w) acc[n] = (acc[n] || 0) + g * w; });
-        const top = Object.keys(acc).sort((a, b) => acc[b] - acc[a]).slice(0, 4), tot = top.reduce((a, n) => a + acc[n], 0), i4 = [0, 0, 0, 0], w4 = [0, 0, 0, 0];
-        top.forEach((n, i) => { i4[i] = bi(n); w4[i] = acc[n] / tot; }); return { i: i4, w: w4 }; };
       // ---- cuerpo: hombros enormes, pecho y lomo, piernas cortas y gruesas, antebrazos más anchos que el brazo
       const body_ = [
         E(V(0, 1.095, -0.02), V(0.225, 0.17, 0.165), [['Chest', 1]]), E(V(0, 1.19, 0.012), V(0.2, 0.125, 0.14), [['Chest', 1]]),
@@ -6904,11 +6975,6 @@ vec3 dkPaint(vec3 c){
         blob_(V(s * 0.033, 1.331, -0.222), V(0.0135, 0.0085, 0.008), 0xe8981c); blob_(V(s * 0.032, 1.331, -0.2295), V(0.0048, 0.0052, 0.0032), 0x0b0708); blob_(V(s * 0.029, 1.3335, -0.2325), V(0.0018, 0.0018, 0.0016), 0xffffff);
         blob_(V(s * 0.015, 1.299, -0.2625), V(0.0085, 0.0062, 0.005), 0x050304);
       }
-      const tube_ = (ctl, r0, r1, hex, sk) => { const cv = new THREE.CatmullRomCurve3(ctl), N = 12, fr = cv.computeFrenetFrames(N, false), rows = [];
-        for (let k = 0; k <= N; k++) { const c = cv.getPoint(k / N), r = r0 + (r1 - r0) * k / N, ring = [];
-          for (let j = 0; j <= 7; j++) { const a = j / 7 * Math.PI * 2; ring.push([c.clone().addScaledVector(fr.normals[k], Math.cos(a) * r).addScaledVector(fr.binormals[k], Math.sin(a) * r), lin(hex)]); }
-          rows.push(ring); }
-        grid(rows, sk); };
       for (const s of [1, -1]) {
         tube_([V(s * 0.012, 1.354, -0.259), V(s * 0.036, 1.3495, -0.251), V(s * 0.064, 1.354, -0.228)], 0.004, 0.003, 0x0e0b10, HD);   // sombra del ceño
         tube_([V(s * 0.02, 1.318, -0.247), V(s * 0.038, 1.29, -0.254), V(s * 0.05, 1.262, -0.242)], 0.0028, 0.002, 0x0e0b10, HD);    // pliegue junto a la nariz
