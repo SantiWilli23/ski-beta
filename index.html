@@ -5878,7 +5878,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
       add('Binding', rbox(V(xc, ys + 0.024, bzf - 0.012), hwS * 1.3, 0.04, 0.05, 0.014), FBn);
       for (const q of [1, -1]) add('Metal', limb(V(xc + q * hwS * 0.8, ys + 0.012, bzb - 0.02), V(xc + q * hwS * 1.15, ys - 0.006, bzb + 0.03), 0.004, 0.004), FBn);
       // correa del bastón: sale de la empuñadura y rodea la muñeca
-      const Hd = HANDS[S]; if (Hd) strip2([Hd.F.clone().addScaledVector(Hd.ax, 0.07 * k), Hd.F.clone().addScaledVector(Hd.ax, 0.08 * k).addScaledVector(Hd.toE, 0.03), Hd.W.clone().addScaledVector(Hd.toE, 0.02)], 0.0045, 'Grip', ['Hand' + S]);
+      const Hd = HANDS[S]; if (Hd && !real) strip2([Hd.F.clone().addScaledVector(Hd.ax, 0.07 * k), Hd.F.clone().addScaledVector(Hd.ax, 0.08 * k).addScaledVector(Hd.toE, 0.03), Hd.W.clone().addScaledVector(Hd.toE, 0.02)], 0.0045, 'Grip', ['Hand' + S]);
     }
 
     // ================= CASCO Y GAFAS =================
@@ -6049,6 +6049,17 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
     }
     // las piezas originales del cuerpo se apagan; de la empuñadura se quita lo que colgaba de la cabeza
     for (const name in orig) if (!BODY_KEEP.has(name)) { orig[name].userData.replaced = true; orig[name].visible = false; if (orig[name].userData.outline) orig[name].userData.outline.visible = false; }
+    // la vara nacía 2,5 cm al lado de la empuñadura: se corre (con la roseta) hasta su eje y entra 2 cm en ella
+    if (orig.Poles && orig.Grip) for (const s of [1, -1]) {
+      const PP = orig.Poles.geometry.attributes.position, GP = orig.Grip.geometry.attributes.position;
+      const media = (P, f) => { const c = V(); let n = 0; for (let i = 0; i < P.count; i++) if (P.getX(i) * s > 0 && f(P.getY(i))) { c.x += P.getX(i); c.y += P.getY(i); c.z += P.getZ(i); n++; } return n ? c.multiplyScalar(1 / n) : null; };
+      const pb = bbox('Poles', s), pT = media(PP, y => y > pb.max.y - 0.03), pB = media(PP, y => y < pb.min.y + 0.05); if (!pT || !pB) continue;
+      const gT = bbox('Grip', s, p => p.y > pT.y - 0.02 && p.y < pT.y + 0.3); const eje = V().subVectors(pT, pB).normalize(), d = gT.c.clone().sub(pT); d.addScaledVector(eje, -d.dot(eje));
+      if (d.length() > 0.06) continue;
+      for (let i = 0; i < PP.count; i++) if (PP.getX(i) * s > 0) { const e = PP.getY(i) > pT.y - 0.03 ? 0.02 : 0; PP.setXYZ(i, PP.getX(i) + d.x + eje.x * e, PP.getY(i) + d.y + eje.y * e, PP.getZ(i) + d.z + eje.z * e); }
+      for (let i = 0; i < GP.count; i++) if (GP.getX(i) * s > 0 && GP.getY(i) < pT.y - 0.3) GP.setXYZ(i, GP.getX(i) + d.x, GP.getY(i) + d.y, GP.getZ(i) + d.z);
+      PP.needsUpdate = GP.needsUpdate = true;
+    }
     if (orig.Grip) {
       const g = orig.Grip.geometry, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight, hb = BI.Head, idx = g.index ? Array.from(g.index.array) : [...Array(g.attributes.position.count).keys()];
       const headV = i => { let bi = 0, bw = -1; for (let c = 0; c < 4; c++) { const w = SW.array[i * 4 + c]; if (w > bw) { bw = w; bi = SI.array[i * 4 + c]; } } return bi === hb; };
@@ -6305,7 +6316,7 @@ vec3 dkPaint(vec3 c){
     const BIref = {}; ref.skeleton.bones.forEach((b, i) => BIref[b.name] = i);
     const list = []; src.traverse(o => { if (o.isSkinnedMesh) list.push(o); });
     const pm = list.find(o => o.material.name === 'Pants'), pbb = pm ? new THREE.Box3().setFromBufferAttribute(pm.geometry.attributes.position) : null;
-    const isV5 = !!lv;
+    const isV5 = !!lv, tejido = n => V3_TEJIDO.test(n) || (isV5 && n === 'JacketSeam');   // canesú: la misma tela que la chaqueta, si no brilla distinto y parece otro naranjo
     model.userData.v3 = (model.userData.v3 || []).concat(list.map(o => {
       const m0 = o.material, nm = m0.name, lens = nm === 'GoggleLens', tela = V3_TELA.test(nm), duro = V3_DURO.test(nm);
       const geo = o.geometry.clone(), SI = geo.attributes.skinIndex, jn = o.skeleton.bones.map(b => b.name);
@@ -6342,7 +6353,7 @@ vec3 dkPaint(vec3 c){
       if (nm === 'Skin') { mat.roughness = 0.55; mat.color.multiply(new THREE.Color(0.86, 0.72, 0.64)); mat.envMapIntensity = 0.3; }   // rubor, labios, barba y cejas ya vienen en el color de vértice
       if (nm === 'Eye') { mat.roughness = 0.12; mat.clearcoat = 1; mat.clearcoatRoughness = 0.03; mat.envMapIntensity = 0.6; }   // ojo húmedo
       if (nm === 'Iris') { mat.roughness = 0.3; mat.envMapIntensity = 0.3; }
-      if (V3_TEJIDO.test(nm)) {
+      if (tejido(nm)) {
         mat.normalScale.set(isV5 ? 0.45 : 0.3, isV5 ? 0.45 : 0.3);   // v5: arrugas horneadas más suaves (espalda y hombros se veían arrugados)
         mat.roughness = 1;
         if (mat.sheen === null) mat.sheen = new THREE.Color(0.1, 0.1, 0.12);   // r128: sheen es un color   // brillo de tela, no de plástico
@@ -6630,7 +6641,7 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
   function buildKit(model, kind) {
     const ud = model.userData, kits = ud.kit || (ud.kit = {}); if (kits[kind] || !ud.v3) return;
     const body = model.getObjectByName('SkierBody'), ms = ud.v3.filter(m => !m.userData.lv || m.userData.lv === 'b'), get = n => ms.find(m => m.name === 'V3_' + n);
-    const srcs = ['Shirt', 'Collar', 'Pants', 'Helmet'].map(get).filter(Boolean); if (!body || !srcs.length) return;
+    const srcs = ['Shirt', 'JacketSeam', 'Zipper', 'Collar', 'Pants', 'Helmet'].map(get).filter(Boolean); if (!body || !srcs.length) return;
     const ref = srcs[0], bones = ref.skeleton.bones.map(b => b.name), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
     const dbl = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), targets = srcs.filter(m => m !== get('Helmet')).map(m => new THREE.Mesh(m.geometry, dbl)), casco = get('Helmet') ? [new THREE.Mesh(get('Helmet').geometry, dbl)] : targets, ray = new THREE.Raycaster();
     const cast = (from, to, t = targets) => { ray.set(from, to.clone().sub(from).normalize()); const h = ray.intersectObjects(t, false)[0]; if (!h) return null;
@@ -7168,7 +7179,7 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
       const V3 = !!(model.userData.v3 && !SKIN.v && !SKIN.yeti && !SKIN.orig);   // orig: el esquiador original de las primeras versiones
       if (real) { const hb = model.getObjectByName('Head'); if (hb) hb.scale.setScalar(0.96 * (V3 || SKIN.yeti ? V3_HEAD : 1) / REAL_BODY); }   // trajes que usan el cuerpo v3 (hiperrealista)
       (model.userData.v3 || []).forEach(m => { m.userData.on = V3 && !(SKIN.solo && !SKIN.solo.test(m.name.slice(3))); m.visible = m.userData.on && v5vis(m); if (SKIN.cara && m.name === 'V3_Skin') m.geometry = caraGeo(m); else if (SKIN.fino) m.geometry = finoGeo(model, m); else if (m.userData.g0) m.geometry = m.userData.g0; const mt = m.material; const dk = mt.userData.deco; if (dk) { dk.uDeco.value = V3 ? SKIN.deco || 0 : 0; dk.uEsp.value = V3 ? SKIN.esp || 0 : 0; dk.uBib.value = decoBib(SKIN.num || '1'); } if (!mt.userData.c0) mt.userData.c0 = mt.color.clone();
-        const hex = CC[mt.name]; if (hex == null) mt.color.copy(mt.userData.c0); else mt.color.setHex(hex).convertSRGBToLinear().multiplyScalar(mt.userData.k); skinTone(mt); });
+        const hex = CC[mt.name]; if (hex == null) mt.color.copy(mt.userData.c0); else mt.color.setHex(hex).convertSRGBToLinear().multiplyScalar(mt.userData.k * (V5 && /^(JacketSeam|Collar)$/.test(mt.name) && hex !== CC.Shirt ? 0.66 : 1)); skinTone(mt); });
       if (real) (model.userData.v3 || []).forEach(m => fabSkin(m.material, !!SKIN.fab && V3));
       const KV = V3 || (real && SKIN.yeti);   // Bruno tiene cuerpo propio: su pieza se ve sin el cuerpo v3
       if (KV && SKIN.pl) try { buildKit(model, SKIN.pl); } catch (e) { console.error("kit", SKIN.pl, e); }
