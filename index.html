@@ -837,6 +837,7 @@
   #psHud b { display: block; font: italic 800 15px/1.1 var(--num); letter-spacing: .06em; text-transform: uppercase; color: #ffd27d; } #psHud .ok { color: #7dffa0; } #psHud small { display: block; margin-top: 2px; font-weight: 600; opacity: .85; }
   #psHud span { display: block; margin-top: 3px; } #psHud i { display: block; margin: 5px 0 1px auto; width: 190px; max-width: 100%; height: 9px; border-radius: 5px; background: rgba(255,255,255,.18); overflow: hidden; } #psHud i u { display: block; height: 100%; background: #ffd27d; } #psHud i.a u { background: #5fe08a; } #psHud i.c u { background: #ff5a48; } #psHud .st { font-size: 22px; color: #ffd23a; }
   #patFx { position: fixed; left: 50%; top: 26%; transform: translateX(-50%); z-index: 6; pointer-events: none; font: italic 900 30px/1 var(--num); letter-spacing: .06em; color: #fff; background: rgba(196,35,28,.88); padding: 8px 18px; border-radius: 10px; opacity: 0; transition: opacity .15s; } #patFx.on { opacity: 1; }
+  body.patOn #lgGoal, body.patOn #lgMark { display: none !important; }   /* en plena patrulla, sin el objetivo de la historia encima */
   body.domain.psOn:not(.riding):not(.cut) #psHud { display: block; }
   .gm i { position: absolute; top: 10px; right: 12px; padding: 3px 7px; border-radius: 5px; background: rgba(255,255,255,.12); font: 700 10px/1 var(--ui); letter-spacing: .14em; text-transform: uppercase; font-style: normal; }
   #msg #mLearn { display: flex; flex-direction: column; gap: 8px; } #msg #mLearn .mLbl { margin-bottom: 2px; }
@@ -16891,8 +16892,126 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       for (const r of DOM.rails || []) { const q = r.pts[0], ax = q[0] - p.x, az = q[1] - p.z, d = Math.hypot(ax, az); if (d > 70 || d < 10 || (ax * dx + az * dz) / d < 0.7) continue; if (r.hn === null) continue; seen('r' + (q[0] | 0) + (q[1] | 0), (r.hn || (r.t === 'box' ? '🟦 Cajón' : '🟥 Riel')) + ' · ' + Math.round(r.L) + ' m · entra derecho por la rampa · ' + Math.round(d) + ' m'); } };
     return S;
   })();
-  // modelos de la patrulla (trineo y herido): pendientes de aprobación de Willy (ver capturas en el hilo)
-  const PATM = { wait() {}, load() {}, tick() {}, hide() {} };
+  // modelos de la patrulla: trineo (camilla de patrulla) y herido (el mismo cuerpo del esquiador, sin esquís ni bastones, con otra ropa)
+  const PATM = (() => {
+    const M_ = { g: null, sled: null, body: null, cover: null, on: false, hx: 0, hz: 0, t: 0, shake: 0 };
+    const std = (color, rough, metal, extra) => new THREE.MeshStandardMaterial(Object.assign({ color, roughness: rough == null ? 0.7 : rough, metalness: metal || 0 }, extra));
+    const real = c => MODE === 'real' ? new THREE.Color(c).convertSRGBToLinear() : new THREE.Color(c);
+    const mat = (c, r, m, e) => std(real(c), r, m, e);
+    const add = (par, geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x || 0, y || 0, z || 0); o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; par.add(o); return o; };
+    const tube = (par, pts, r, m, seg) => add(par, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(p[0], p[1], p[2]))), seg || 24, r, 8, false), m);
+    // superficie por secciones: filas de puntos [x, y, z] unidas en malla
+    const loft = rows => { const n = rows.length, k = rows[0].length, pos = [], idx = []; for (const r of rows) for (const p of r) pos.push(p[0], p[1], p[2]);
+      for (let i = 0; i < n - 1; i++) for (let j = 0; j < k - 1; j++) { const a = i * k + j, b = a + k; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g; };
+    const LEN = 2.3, HW = 0.42;   // largo y medio ancho del casco del trineo
+    const wid = u => HW * (u < 0.68 ? 0.93 + 0.07 * Math.sin(u / 0.68 * Math.PI) : 1 - 0.62 * Math.pow((u - 0.68) / 0.32, 1.8));   // u: 0 cola → 1 punta
+    const rise = u => u > 0.72 ? 0.34 * Math.pow((u - 0.72) / 0.28, 2) : u < 0.06 ? 0.05 * (1 - u / 0.06) : 0;
+    const zOf = u => LEN / 2 - u * LEN;   // la punta mira a -z (hacia donde vas)
+    const SIDE_H = 0.2;
+    const mkSled = () => {
+      const g = new THREE.Group(), shell = mat(0xc9261b, 0.34, 0.05, { side: THREE.DoubleSide }), alu = mat(0xb9c1cc, 0.3, 0.85), black = mat(0x17181c, 0.6), pad = mat(0x23262d, 0.95, 0, { side: THREE.DoubleSide });
+      const rows = [], inner = [];
+      for (let i = 0; i <= 28; i++) { const u = i / 28, w = wid(u), y = rise(u) + 0.05, z = zOf(u), h = SIDE_H * (u > 0.85 ? 1 - (u - 0.85) * 3 : 1);
+        rows.push([[-w - 0.015, y + h, z], [-w * 0.97, y + h * 0.45, z], [-w * 0.82, y + 0.02, z], [-w * 0.45, y, z], [0, y, z], [w * 0.45, y, z], [w * 0.82, y + 0.02, z], [w * 0.97, y + h * 0.45, z], [w + 0.015, y + h, z]]);
+        inner.push([[-w * 0.74, y + 0.045, z], [0, y + 0.045, z], [w * 0.74, y + 0.045, z]]); }
+      add(g, loft(rows), shell); add(g, loft(inner.slice(0, 24)), pad);
+      add(g, loft([rows[0], rows[0].map(p => [p[0] * 0.9, rows[0][4][1] + 0.01, p[2]])]), shell);   // tapa de la cola
+      for (const s of [-1, 1]) {
+        const rail = []; for (let i = 0; i <= 14; i++) { const u = i / 14, h = SIDE_H * (u > 0.85 ? 1 - (u - 0.85) * 3 : 1); rail.push([s * (wid(u) + 0.03), rise(u) + 0.05 + h + 0.035, zOf(u)]); }
+        tube(g, rail, 0.022, alu, 40);
+        for (const u of [0.04, 0.26, 0.48, 0.7, 0.86]) { const h = SIDE_H * (u > 0.85 ? 1 - (u - 0.85) * 3 : 1); tube(g, [[s * wid(u), rise(u) + 0.05 + h - 0.03, zOf(u)], [s * (wid(u) + 0.03), rise(u) + 0.05 + h + 0.035, zOf(u)]], 0.012, alu, 2); }
+        const run = []; for (let i = 0; i <= 12; i++) { const u = 0.02 + i / 12 * 0.9; run.push([s * wid(u) * 0.55, rise(u) + 0.028, zOf(u)]); } tube(g, run, 0.028, alu, 36);
+        // varas: de la punta a las caderas del patrullero
+        tube(g, [[s * 0.15, rise(0.96) + 0.14, zOf(0.96)], [s * 0.3, 0.6, zOf(1) - 0.32], [s * 0.37, 0.86, zOf(1) - 0.72], [s * 0.39, 0.9, zOf(1) - 1.02]], 0.024, alu, 30);
+        tube(g, [[s * 0.385, 0.895, zOf(1) - 0.86], [s * 0.392, 0.902, zOf(1) - 1.06]], 0.035, black, 6);
+      }
+      tube(g, [[-0.285, 0.57, zOf(1) - 0.29], [0.285, 0.57, zOf(1) - 0.29]], 0.02, alu, 2);
+      // cruz blanca a los dos lados
+      const cv = document.createElement('canvas'); cv.width = cv.height = 64; const c = cv.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(24, 6, 16, 52); c.fillRect(6, 24, 52, 16);
+      const tx = new THREE.CanvasTexture(cv); if (MODE === 'real') tx.encoding = THREE.sRGBEncoding; const cm = new THREE.MeshStandardMaterial({ map: tx, transparent: true, roughness: 0.5, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
+      for (const s of [-1, 1]) { const d = add(g, new THREE.PlaneGeometry(0.17, 0.17), cm, s * (wid(0.45) + 0.022), 0.17, zOf(0.45)); d.rotation.y = s * Math.PI / 2; d.castShadow = false; }
+      return g;
+    };
+    // manta que envuelve desde el pecho hasta los pies, con dos correas
+    const mkCover = () => {
+      const g = new THREE.Group(), wool = mat(0x35507a, 0.95, 0, { side: THREE.DoubleSide }), strap = mat(0x15161a, 0.6), metal = mat(0xd9dee6, 0.25, 0.9);
+      const prof = u => { const w = wid(u) * 0.9, h = u < 0.55 ? 0.36 : u < 0.7 ? 0.36 - (u - 0.55) * 0.6 : u < 0.82 ? 0.27 + (u - 0.7) * 0.9 : 0.378 - (u - 0.82) * 4; return [w, Math.max(0.05, h)]; };
+      const ring = (u, k) => { const [w, h] = prof(u), y = rise(u) + 0.09, z = zOf(u), r = []; for (let j = 0; j <= 10; j++) { const a = Math.PI - j / 10 * Math.PI; r.push([Math.cos(a) * w * k, y + Math.pow(Math.sin(a), 0.6) * h * k, z]); } return r; };
+      const rows = []; for (let i = 0; i <= 20; i++) rows.push(ring(0.25 + i / 20 * 0.62, 1));
+      add(g, loft(rows), wool); add(g, loft([rows[0], rows[0].map(p => [p[0] * 0.55, rise(0.25) + 0.12, p[2] + 0.015])]), wool); add(g, loft([rows[20], rows[20].map(p => [p[0] * 0.4, rise(0.87) + 0.09, p[2] - 0.02])]), wool);
+      for (const u of [0.4, 0.68]) { add(g, loft([ring(u - 0.02, 1.035), ring(u + 0.02, 1.035)]), strap); const [, h] = prof(u); add(g, new THREE.BoxGeometry(0.09, 0.03, 0.075), metal, 0.1, rise(u) + 0.09 + h * 1.02, zOf(u)); }
+      return g;
+    };
+    // herido: clon del cuerpo del esquiador en postura de reposo, tendido de espaldas
+    const COL = { Shirt: 0x1f7a52, JacketSeam: 0x155c3d, Pants: 0x2b2f38, PantSeam: 0x1d2027, PantCuff: 0x1d2027, Helmet: 0xe9b21d, HelmetRidge: 0x2a2d33, Collar: 0x155c3d, Gloves: 0x202329, GloveSeam: 0x14161a, Zipper: 0xd8dde4 };
+    const mkBody = () => {
+      const src = skierReal; if (!src || !THREE.SkeletonUtils) return null;
+      const A = []; src.traverse(o => A.push(o)); const saved = A.map(o => o.userData);
+      A.forEach(o => { const u = {}; for (const k in o.userData) { const v = o.userData[k]; if (v === null || typeof v !== 'object') u[k] = v; } o.userData = u; });
+      let cl; try { cl = THREE.SkeletonUtils.clone(src); } finally { A.forEach((o, i) => { o.userData = saved[i]; }); }
+      const rest = ANIM_REST.get(src); if (rest) for (const n in rest) { const b = cl.getObjectByName(n); if (b) { b.quaternion.copy(rest[n].q); b.position.copy(rest[n].p); } }
+      const drop = [];
+      cl.traverse(o => { o.matrixAutoUpdate = true; o.visible = true; if (!o.isMesh) return;
+        if (!/^V3_/.test(o.name) || /^V3_(SkiOrange|Strap)$/.test(o.name)) { drop.push(o); return; }
+        const m = [].concat(o.material)[0].clone(), n = o.name.slice(3); if (m.clearcoat != null) m.clearcoat = 0.1;
+        if (COL[n] != null) { m.color.copy(real(COL[n])); m.vertexColors = false; m.map = null; m.roughness = /Helmet/.test(n) ? 0.45 : 0.85; }
+        o.material = m; o.frustumCulled = false; o.castShadow = true; });
+      drop.forEach(o => o.parent && o.parent.remove(o));
+      cl.visible = true; return cl;
+    };
+    // postura: huesos girados desde el reposo (grados, ejes locales)
+    const BONES = ['ThighL', 'ThighR', 'ShinL', 'ShinR', 'UpperArmL', 'UpperArmR', 'ForearmL', 'ForearmR', 'Head'];
+    const SNOW = { ThighL: [-20, 0, 0], ShinL: [24, 0, 0], ThighR: [12, 0, -10], ShinR: [-22, 0, 0], UpperArmL: [-14, 0, -18], ForearmL: [-28, 0, 0], UpperArmR: [-8, 0, -8], ForearmR: [6, 0, -22] };   // en la nieve: una rodilla encogida
+    const SLED = { ThighL: [-21, 0, 3], ShinL: [25, 0, 0], ThighR: [-21, 0, -3], ShinR: [25, 0, 0], UpperArmL: [-18, 0, 14], ForearmL: [-30, 0, 0], UpperArmR: [-18, 0, -14], ForearmR: [-30, 0, 0] };   // en el trineo: estirado, brazos pegados
+    const POSE = {}; const usePose = P_ => { for (const n of BONES) POSE[n] = (P_[n] || [0, 0, 0]).slice(); };
+    usePose(SNOW);
+    const eu = new THREE.Euler(), qq = new THREE.Quaternion(), box = new THREE.Box3(), v3 = new THREE.Vector3();
+    const pose = (cl, P_) => { const rest = ANIM_REST.get(skierReal) || {}; for (const n in P_) { const b = cl.getObjectByName(n); if (!b || !rest[n]) continue; const a = P_[n]; qq.setFromEuler(eu.set(a[0] * Math.PI / 180, a[1] * Math.PI / 180, a[2] * Math.PI / 180)); b.quaternion.copy(rest[n].q).multiply(qq); } };
+    const build = () => {
+      if (M_.g) return !!M_.g;
+      M_.g = new THREE.Group(); DOM.group.add(M_.g);
+      M_.sled = new THREE.Group(); M_.sled.rotation.order = 'YXZ'; M_.sled.add(mkSled()); M_.cover = mkCover(); M_.sled.add(M_.cover); M_.g.add(M_.sled);
+      const cl = mkBody(); if (cl) { M_.body = new THREE.Group(); M_.body.rotation.order = 'YXZ'; const lie = new THREE.Group(); lie.add(cl); M_.body.add(lie); M_.lie = lie; M_.cl = cl; }
+      for (const r of [M_.g, M_.body]) if (r) r.traverse(o => { FRZ.movers.add(o); o.matrixAutoUpdate = true; });   // se mueven: que el congelado de matrices no los toque
+      return true;
+    };
+    // tiende el cuerpo: lo gira a la horizontal y lo apoya en y = 0, centrado, con la cabeza hacia +z
+    const lay = () => {
+      const lie = M_.lie, cl = M_.cl; cl.position.set(0, 0, 0); lie.rotation.set(Math.PI / 2, 0, 0); lie.position.set(0, 0, 0); pose(cl, POSE);
+      const b = M_.body, par = b.parent; if (par) par.remove(b); b.position.set(0, 0, 0); b.rotation.set(0, 0, 0); b.updateMatrixWorld(true);
+      let minY = 9, minZ = 9, maxZ = -9; const names = ['Head', 'Chest', 'Spine', 'Pelvis', 'ShinL', 'ShinR', 'FootL', 'FootR'];
+      for (const n of names) { const o = cl.getObjectByName(n); if (!o) continue; o.getWorldPosition(v3); minZ = Math.min(minZ, v3.z); maxZ = Math.max(maxZ, v3.z); minY = Math.min(minY, v3.y); }
+      lie.position.set(0, -minY + 0.13, -(minZ + maxZ) / 2); if (par) par.add(b);
+      const h = cl.getObjectByName('Head'); b.updateMatrixWorld(true); h.getWorldPosition(v3); M_.headZ = v3.z; M_.headY = v3.y;
+    };
+    M_.POSE = POSE; M_.lay = () => lay();
+    M_.wait = hurt => {
+      if (!build()) return; M_.on = true; M_.g.visible = true; M_.sled.visible = false; M_.loaded = false;
+      if (M_.body) { usePose(SNOW); lay(); M_.g.add(M_.body); const x = hurt.x, z = hurt.z, ry = -hurt.h + 0.9, s_ = Math.sin(ry), c_ = Math.cos(ry);
+        M_.body.position.set(x, dH(x, z) + 0.08, z); M_.body.rotation.set(Math.atan2(dH(x - s_ * 0.8, z - c_ * 0.8) - dH(x + s_ * 0.8, z + c_ * 0.8), 1.6), ry, Math.atan2(dH(x + c_ * 0.4, z - s_ * 0.4) - dH(x - c_ * 0.4, z + s_ * 0.4), 0.8)); }
+    };
+    M_.load = p => {
+      if (!M_.g) return; M_.loaded = true; M_.sled.visible = true; M_.t = 0;
+      if (M_.body) { usePose(SLED); lay(); M_.sled.add(M_.body); M_.body.rotation.set(0, 0, 0); M_.body.position.set(0, 0.02, zOf(0.11) - M_.headZ); }
+      const dx = Math.sin(p.h), dz = -Math.cos(p.h); M_.hx = p.x - dx * DIST; M_.hz = p.z - dz * DIST;
+    };
+    const DIST = LEN / 2 + 1.0;   // del patrullero al centro del trineo
+    M_.tick = (p, dt, shake, done) => {
+      if (!M_.g || !M_.loaded || done) return; M_.t += dt;
+      const dx = Math.sin(p.h), dz = -Math.cos(p.h), ax = p.x - dx * 0.1, az = p.z - dz * 0.1;
+      let ux = ax - M_.hx, uz = az - M_.hz; const d = Math.hypot(ux, uz) || 1; ux /= d; uz /= d; M_.hx = ax - ux * DIST; M_.hz = az - uz * DIST;   // sigue como un remolque
+      const h = Math.atan2(ux, -uz), L = LEN * 0.42, lift = p.lift || 0.1, gy = (x, z) => dH(x, z) + lift - 0.03;
+      const yF = gy(M_.hx + ux * L, M_.hz + uz * L), yB = gy(M_.hx - ux * L, M_.hz - uz * L), rx = -uz, rz = ux;
+      let y = (yF + yB) / 2; if (p.air) y = Math.max(y, p.yy - 0.15);
+      M_.sled.position.set(M_.hx, y, M_.hz);
+      const sh = shake || 0;
+      M_.sled.rotation.set(Math.atan2(yF - yB, 2 * L), -h, Math.atan2(gy(M_.hx + rx * 0.4, M_.hz + rz * 0.4) - gy(M_.hx - rx * 0.4, M_.hz - rz * 0.4), 0.8) + Math.sin(M_.t * 31) * 0.07 * sh);
+      M_.sled.position.y += Math.abs(Math.sin(M_.t * 23)) * 0.06 * sh;
+    };
+    M_.hide = () => { if (M_.g) { M_.g.visible = false; M_.loaded = false; } };
+    window.__patm = M_; return M_;
+  })();
   // ---------- PATRULLA DE RESCATE (2026-12-21): llegas rápido a un caído y lo bajas en trineo sin sacudirlo. Trayectos cortos (~200 m de ida y ~300 m de bajada) sobre pistas que ya existen.
   // No toca la física del esquiador: solo mide frenazos, giros bruscos, saltos y caídas. Modelos (trineo y herido) en PATM; mientras no estén aprobados la tarjeta del menú solo sale con ?patrulla=1. ----------
   const PAT = (() => {
@@ -16911,7 +17030,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     let ui = null, fx = null, beam = null, post = null, mark = null, last = '', fxT = 0;
     const build = () => {
       if (beam) return;
-      beam = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 60, 10, 1, true), new THREE.MeshBasicMaterial({ color: 0xff3322, transparent: true, opacity: 0.38, fog: false, side: THREE.DoubleSide, depthWrite: false })); beam.frustumCulled = false; DOM.group.add(beam);
+      beam = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 60, 10, 1, true), new THREE.MeshBasicMaterial({ color: 0xff3322, transparent: true, opacity: 0.38, fog: false, side: THREE.DoubleSide, depthWrite: false })); beam.frustumCulled = false; DOM.group.add(beam);
       // señal de accidente: dos esquís clavados en cruz cuesta arriba del herido (como en una pista de verdad)
       mark = new THREE.Group(); const sm = new THREE.MeshLambertMaterial({ color: 0x1d3f8f }), tip = new THREE.MeshLambertMaterial({ color: 0xe8b21e });
       for (const s of [-1, 1]) { const g = new THREE.Group(), sk = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.75, 0.025), sm), t = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.03), tip); t.position.y = 0.9; g.add(sk, t); g.rotation.z = s * 0.5; g.position.y = 0.62; mark.add(g); }
@@ -16930,8 +17049,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const arrow = t => { const p = DOM.p, rel = wrapA(Math.atan2(t.x - p.x, -(t.z - p.z)) - p.h); return Math.abs(rel) > 2.3 ? '▼' : rel > 0.35 ? '▶' : rel < -0.35 ? '◀' : '▲'; };
     const way = (tg) => { const p = DOM.p, ru = P.ru; if (Math.hypot(tg.x - p.x, tg.z - p.z) < 45 || ru.cum[P.idx] >= (P.st === 'go' ? P.sHurt : P.sBase) - 30) return tg; return ptAt(ru, ru.cum[P.idx] + 30, 0); };
     const flash = (txt) => { hud(); fx.textContent = txt; fx.classList.add('on'); fxT = 0.9; };
-    P.stop = () => { if (!P.on) return; P.on = false; P.st = ''; if (beam) beam.visible = mark.visible = post.visible = false; PATM.hide(); navOff(); if (ui) { ui.innerHTML = ''; last = ''; fx.classList.remove('on'); } document.body.classList.remove('psOn'); };
-    P.cancel = why => { if (!P.busy()) return; P.st = 'off'; beam.visible = mark.visible = post.visible = false; PATM.hide(); navOff(); set('<b>Patrulla cancelada</b><small>Enter: volver a empezar la llamada</small>'); domHint(why + ' · Enter vuelve a empezar la llamada', 6); };
+    P.stop = () => { if (!P.on) return; P.on = false; P.st = ''; if (beam) beam.visible = mark.visible = post.visible = false; PATM.hide(); navOff(); if (ui) { ui.innerHTML = ''; last = ''; fx.classList.remove('on'); } document.body.classList.remove('psOn', 'patOn'); };
+    P.cancel = why => { if (!P.busy()) return; P.st = 'off'; document.body.classList.remove('patOn'); beam.visible = mark.visible = post.visible = false; PATM.hide(); navOff(); set('<b>Patrulla cancelada</b><small>Enter: volver a empezar la llamada</small>'); domHint(why + ' · Enter vuelve a empezar la llamada', 6); };
     P.start = (k) => {
       if (!P.mode()) { P.stop(); return; }
       P.list = calls(); if (!P.list.length) return; build();
@@ -16945,7 +17064,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       beam.position.set(P.hurt.x, dH(P.hurt.x, P.hurt.z) + 33, P.hurt.z); beam.material.color.setHex(0xff3322); beam.visible = mark.visible = post.visible = true;
       PATM.wait(P.hurt);
       Object.assign(P, { on: true, st: 'go', t: 0, tA: 0, hold: 0, com: 100, bi: 0, ds: 0, ls: 0, pv: 0, ph: a.h, airT: 0, wasAir: false, wasFall: false, cdB: 0, cdT: 0, shake: 0, idx: a.i, past: false, n: { fren: 0, giro: 0, salto: 0, caida: 0 } });
-      navTo(ru, P.hurt); document.body.classList.add('psOn'); last = '';
+      navTo(ru, P.hurt); document.body.classList.add('psOn', 'patOn'); last = '';
       domHint('Radio de la patrulla: esquiador caído en ' + ru.n + ', ' + P.dA + ' m más abajo. Baja rápido y detente a su lado.', 9);
     };
     P.rescue = () => { if (P.st !== 'go') { domHint('Con el herido en el trineo no hay rescate · Enter vuelve a empezar la llamada', 3); return; }   // te pasaste: T te deja justo arriba del caído y suma 5 s
@@ -16960,7 +17079,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const st = com2 >= 85 && P.tA <= P.parA && tD <= P.parD ? 3 : com2 >= 60 ? 2 : com2 > 0 ? 1 : 0;
       const R = recs(), q = R[P.ru.n] || { pts: 0, st: 0 }, nb = pts > q.pts; R[P.ru.n] = { pts: Math.max(pts, q.pts), st: Math.max(st, q.st) }; try { localStorage.setItem('skiPatrulla1', JSON.stringify(R)); } catch (e) {}
       XPL.add(40 + st * 30, 'run', 'Patrulla de rescate'); domSave();
-      beam.visible = false; navOff(); P.doneT = 0; if (SND.ctx) SND.ding(st || 1);
+      beam.visible = false; navOff(); P.doneT = 0; document.body.classList.remove('patOn'); if (SND.ctx) SND.ding(st || 1);
       const ch = [['LLEGADA', mm(P.tA) + ' / ' + mm(P.parA)], ['BAJADA', mm(tD) + ' / ' + mm(P.parD)], ['SUAVIDAD', com2 + ' %']];
       if (P.n.fren) ch.push(['FRENAZOS', String(P.n.fren), 1]); if (P.n.giro) ch.push(['GIROS BRUSCOS', String(P.n.giro), 1]); if (P.n.salto) ch.push(['SALTOS', String(P.n.salto), 1]); if (P.n.caida) ch.push(['CAÍDAS', String(P.n.caida), 1]); if (over > 0) ch.push(['ENTRADA MUY RÁPIDA', '−' + Math.round(over * 3), 1]);
       trickRes('HERIDO EN LA POSTA ' + '★'.repeat(st) + '☆'.repeat(3 - st), (nb ? '¡MEJOR RESCATE!' : 'mejor ' + q.pts.toLocaleString('es-CL')) + ' · Enter: siguiente llamada', st ? '' : 'bad', { pts, chips: ch });
@@ -16974,6 +17093,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (DOM.ride || Math.hypot(p.x - P.lx, p.z - P.lz) > 8) { P.cancel(DOM.ride ? 'Dejaste al herido para subirte al andarivel' : 'Te alejaste del herido de golpe'); return; }
       P.lx = p.x; P.lz = p.z; if (dt <= 0) return;
       P.t += dt;
+      { const tg = P.st === 'go' ? P.hurt : P.base; beam.material.opacity = clamp((Math.hypot(p.x - tg.x, p.z - tg.z) - 8) / 40, 0.06, 0.38); }   // cerca, el haz casi no tapa
       if (P.st === 'go') {
         const d = Math.hypot(p.x - P.hurt.x, p.z - P.hurt.z), near = (P.hold > 0 || (d < 8 && p.v < 4.5)) && !p.air && p.fallT <= 0;
         P.hold = near ? P.hold + dt : 0; if (near) p.v = 0; PATM.tick(p, dt, 0, false);   // al llegar despacio a su lado te quedas quieto mientras lo subes
@@ -18224,7 +18344,7 @@ body.photoOn #photoUI{display:block}
   // ---------- DISTANCIA DE CÁMARA (2026-12-20): Cerca = la de siempre; Normal y Lejos se alejan, suben y miran más hacia abajo. Se guarda en localStorage (skiCamD) ----------
   const CAMK_T = [{ m: 1, h: 0, l: 8, t: 0 }, { m: 1.6, h: 0.9, l: 7, t: 0.5 }, { m: 2.6, h: 2.3, l: 5.5, t: 1.1 }];
   let CAMD = 0; try { const v = +localStorage.getItem('skiCamD'); if (v >= 0 && v <= 2) CAMD = v | 0; } catch (e) {}
-  function camK() { const c = CAMK_T[CAMD]; return window.__pat && window.__pat.hauling() ? { m: Math.max(c.m, 1.9), h: Math.max(c.h, 1.5), l: Math.min(c.l, 6.5), t: Math.max(c.t, 0.7) } : c; }
+  function camK() { const c = CAMK_T[CAMD]; return window.__pat && window.__pat.hauling() ? { m: Math.max(c.m, 2.2), h: Math.max(c.h, 2.5), l: Math.min(c.l, 5.5), t: Math.max(c.t, 1.1) } : c; }
   function setCamD(i) { CAMD = Math.max(0, Math.min(2, i | 0)); try { localStorage.setItem('skiCamD', String(CAMD)); } catch (e) {} document.querySelectorAll('[data-camd]').forEach(b => { const on = +b.dataset.camd === CAMD; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); }); }
   document.querySelectorAll('[data-camd]').forEach(b => b.onclick = () => setCamD(+b.dataset.camd)); setCamD(CAMD); window.__setCamD = setCamD;
   // ---------- MENÚ MÍNIMO (2026-12-20): solo se ve lo que se puede usar. Experta = solo con control conectado; nivel de pista = al terminar la historia; lo bloqueado se oculta ----------
