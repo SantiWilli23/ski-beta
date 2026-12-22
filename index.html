@@ -13749,7 +13749,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   // Los globos de texto sobre la cabeza y la tarjeta de ayuda de la izquierda se esconden (CSS body:not(.spkTxt)); ?txt=1 los vuelve. ?voz=0 apaga toda la voz; ?sub=0 quita el subtítulo.
   const VZ = (() => {
     const q = new URLSearchParams(location.search), TTSON = q.get('tts') === '1', TTS = 'speechSynthesis' in window && q.get('voz') !== '0';
-    let vs = [], last = '', lastT = 0, hideT = 0;
+    let vs = [], last = '', lastT = 0, hideT = 0, readUntil = 0;
     const load = () => { try { vs = speechSynthesis.getVoices() || []; } catch (e) {} };
     if (TTS) { load(); try { speechSynthesis.addEventListener('voiceschanged', load); } catch (e) {} }
     if (q.get('txt') === '1') document.body.classList.add('spkTxt');
@@ -13768,16 +13768,19 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         for (const g of [BUD.E.T && BUD.E.T.g, BUD.RD && BUD.RD.T && BUD.RD.T.g, PACER.E.A.tom && PACER.E.A.tom.g, window.__mochiT && window.__mochiT.E.on && window.__mochiT.E.T && window.__mochiT.E.T.g]) if (g && g.visible) { g.getWorldPosition(V3); V3.y += 1; if (FRm.containsPoint(V3) && V3.distanceTo(camera.position) < 70) return true; } } catch (e) {}
       return false;
     }
-    setInterval(() => { const n = performance.now(); for (let i = pend.length - 1; i >= 0; i--) if (n > pend[i].exp) pend.splice(i, 1); if (pend.length && n > busyUntil && tomOn()) { const p = pend.shift(); say(p.who, p.t, { now: 1 }); } }, 250);
+    setInterval(() => { const n = performance.now(); for (let i = pend.length - 1; i >= 0; i--) if (n > pend[i].exp) pend.splice(i, 1); const vx = (typeof CUT !== 'undefined' && CUT.VOX) ? CUT.VOX : null; if (!pend.length || (vx && vx.speaking()) || document.body.classList.contains('cut')) return; const q = pend[0], free = q.who !== 'TOMÁS' || q.now; if (n > busyUntil && n > readUntil) { if (free || tomOn()) { pend.shift(); say(q.who, q.t, { now: 1 }); } } }, 250);
     function stop() { try { if (TTS) speechSynthesis.cancel(); } catch (e) {} }
     // say: who = 'TOMÁS'|'ZORRO'|'RAFA'|'TÚ'; opts.mp3 = true si ya suena un mp3 (solo subtítulo)
     function say(who, text, opts) {
       const t = clean(text); if (!t) return; opts = opts || {}; const now = performance.now();
       if ((who || 'TOMÁS') === 'TOMÁS' && !opts.now && !document.body.classList.contains('cut') && !tomOn()) { const ex = pend.find(q => q.t === t); if (ex) ex.exp = Math.max(ex.exp, now + (opts.wait || 6000)); else { const it = { who: 'TOMÁS', t, exp: now + (opts.wait || 6000) }; if (opts.prio) pend.unshift(it); else if (pend.length < 4) pend.push(it); } return; }
-      if (t === last && now - lastT < 9000) return; last = t; lastT = now; who = who || 'TOMÁS';
+      if (t === last && now - lastT < 9000) return;
+      { const vx = (typeof CUT !== 'undefined' && CUT.VOX) ? CUT.VOX : null; if (!opts.cut && ((vx && vx.speaking()) || now < readUntil) && !document.body.classList.contains('cut')) { if (!pend.some(q => q.t === t)) { pend.push({ who: who || 'TOMÁS', t, now: opts.now, exp: now + 11000 }); if (pend.length > 3) pend.shift(); } return; } }
+      last = t; lastT = now; who = who || 'TOMÁS';
       busyUntil = now + Math.max(2800, t.length * 70 + 1200); showSub(who, t, Math.max(2800, t.length * 70 + 1200));
       { const vx = (typeof CUT !== 'undefined' && CUT.VOX) ? CUT.VOX : null, id = vx && vx.map && vx.map[who + '|' + t];
-        if (id) { try { vx.play(who, t); } catch (e) {} return; }   // la voz de verdad (WASD Engine): mp3 de audio/voces
+        readUntil = now + Math.min(3500, 800 + t.length * 45);
+        if (id) { try { vx.play(who, t); if (vx.a) { busyUntil = now + 500; readUntil = 0; const a = vx.a; clearTimeout(hideT); hideT = setTimeout(() => { sub.style.display = 'none'; }, 20000); a.addEventListener('ended', () => { if (vx.a !== a) return; clearTimeout(hideT); hideT = setTimeout(() => { sub.style.display = 'none'; }, 700); }); } } catch (e) {} return; }   // la voz de verdad (WASD Engine): mp3 de audio/voces
         if (who === 'RAFA') RAFAM.speak(t.length * 0.062 + 0.4);   // sin mp3 igual mueve la boca mientras se lee su línea
         (window.__vzMiss || (window.__vzMiss = {}))[who + '|' + t] = 1; }   // sin mp3: queda anotada para grabarla (window.__vzMiss)
       if (opts.mp3 || !TTS || !TTSON || (typeof SND !== 'undefined' && SND.muted)) return;   // la voz de Tomás es la de WASD Engine (mp3): sin mp3 solo subtítulo; ?tts=1 prueba la voz del navegador
@@ -13803,7 +13806,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   })();
   const CUT = (() => {
     const S = { on: false, sc: null, t: 0, si: 0, st: 0, pend: [], wait: 0, A: null, T: null, tom: null, med: null, bea: null, you: { yaw: 0 }, fired: 0, tr: 0, ask: null, ai: 0, hk: 1 };
-    const EN = { skip: 'Saltar ›' };
+    const EN = { skip: 'Saltar (Enter) ›' };
     const bars = ['cutBarT', 'cutBarB', 'cutFade', 'cutSub', 'cutSkip', 'cutTitle', 'cutSep', 'cutMed', 'cutAsk'].map(id => { let e = document.getElementById(id); if (!e) { e = document.createElement('div'); e.id = id; document.body.appendChild(e); } return e; });
     const [barT, barB, fade, sub, skip, title, sep, medH, askEl] = bars; skip.textContent = EN.skip;
     const v3 = new THREE.Vector3(), cA = new THREE.Vector3(), cB = new THREE.Vector3(), lA = new THREE.Vector3(), lB = new THREE.Vector3(), lk = new THREE.Vector3();
@@ -14135,7 +14138,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const VOX = { map: null, a: null, who: '', off: new URLSearchParams(location.search).get('voz') === '0',
       load() { if (this.map || this.ld || this.off) return; this.ld = 1; fetch('audio/voces/voces.json').then(r => r.json()).then(m => { this.map = m; }).catch(() => {}); },
       stop() { if (this.a) { try { this.a.pause(); } catch (e) {} this.a = null; } },
-      play(who, t) { this.stop(); try { VZ.stop(); } catch (e) {} const id = this.map && this.map[who + '|' + t]; if (!id && !SND.muted && !this.off) { try { VZ.say(who, t); } catch (e) {} } if (!id || SND.muted) return; const a = new Audio('audio/voces/' + id + '.mp3'); a.volume = Math.max(0, Math.min(1, SND.volS)); this.a = a; this.who = who; a.play().catch(() => {}); },
+      play(who, t) { this.stop(); try { VZ.stop(); } catch (e) {} const id = this.map && this.map[who + '|' + t]; if (!id && !SND.muted && !this.off) { try { VZ.say(who, t); } catch (e) {} } if (!id || SND.muted) return; const a = new Audio('audio/voces/' + id + '.mp3'); a.t0 = performance.now(); a.volume = Math.max(0, Math.min(1, SND.volS)); this.a = a; this.who = who; a.play().catch(() => {}); },
+      speaking() { const a = this.a; return !!a && !a.paused && !a.ended && !a.error && (a.readyState > 0 || performance.now() - a.t0 < 6000); },
       talking(who) { const a = this.a; return !!a && !a.paused && !a.ended && this.who === who; } };
     VOX.load();
     function say(sh) {
@@ -14262,7 +14266,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         const fv = sh.me || (sh.who === 'TÚ' && !sh.sep && !sh.wide) ? 42 : sh.fov ? sh.fov[0] + (sh.fov[1] - sh.fov[0]) * e : 50; if (Math.abs(camera.fov - fv) > 0.01) { camera.fov = fv; camera.updateProjectionMatrix(); } }
       if (S.bea.visible) S.bea.material.opacity = 0.3 + 0.12 * Math.sin(time * 3);
       domBackground(); placeSun(A.x, gy, A.z, 150);
-      if (S.st >= sh.d) { if (sh.ask && S.ask) { S.st = sh.d; return; } S.si++; while (S.si < sc.shots.length && sc.shots[S.si].when && !sc.shots[S.si].when()) S.si++; if (S.si >= sc.shots.length) { finish(); return; } shotStart(); }
+      if (S.st >= sh.d) { if (sh.ask && S.ask) { S.st = sh.d; return; }
+        if (VOX.speaking() && S.st < sh.d + 14) return;   // 2026-12-22 (Willy: «se cortan diálogos»): el plano no cambia mientras suena la voz
+        if (sh.say && !VOX.a && S.st < Math.min(9, 1 + String(S.lineTxt || '').length * 0.055)) return;   // sin mp3: tiempo para leer
+        S.si++; while (S.si < sc.shots.length && sc.shots[S.si].when && !sc.shots[S.si].when()) S.si++; if (S.si >= sc.shots.length) { finish(); return; } shotStart(); }
     }
     function begin(id, replay) {
       const sc = SCENES[id]; if (!sc || S.on) return false; build();
@@ -14293,14 +14300,14 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     }
     // keydown: Enter / Espacio / Esc / E terminan la escena (en captura, antes que los demás atajos)
     addEventListener('keydown', e => {
-      if (!S.on || !S.ask || S.t < 0.35) return;
+      if (!S.on || !S.ask || S.t < 0.35) return; if (e.repeat || (S.st < 0.6 && ['Enter', 'Space', 'KeyE'].includes(e.code))) return;
       const c = e.code, a = S.ask, n = a.o.length, pu = !!(window.__pad && window.__pad.st && window.__pad.st.used); let i = (pu && c === 'KeyZ') || c === 'Digit1' || c === 'Numpad1' ? 0 : (pu && c === 'KeyX') || c === 'Digit2' || c === 'Numpad2' ? 1 : (pu && c === 'KeyC') || c === 'Digit3' || c === 'Numpad3' ? 2 : -1;
       if (i >= 0 && i < n) { e.preventDefault(); e.stopImmediatePropagation(); askAnswer(i); return; }
       if (c === 'ArrowLeft' || c === 'KeyA') { e.preventDefault(); e.stopImmediatePropagation(); S.ai = (S.ai + n - 1) % n; askMark(); return; }
       if (c === 'ArrowRight' || c === 'KeyD') { e.preventDefault(); e.stopImmediatePropagation(); S.ai = (S.ai + 1) % n; askMark(); return; }
       if (c === 'Enter' || c === 'Space' || c === 'KeyE') { e.preventDefault(); e.stopImmediatePropagation(); askAnswer(S.ai); }
     }, true);
-    addEventListener('keydown', e => { if (!S.on) return; if (['Enter', 'Space', 'Escape', 'KeyE', 'KeyX'].includes(e.code) && S.t > 0.6 && !S.ask) { e.preventDefault(); e.stopImmediatePropagation(); finish(); } }, true);
+    addEventListener('keydown', e => { if (!S.on) return; if (['Enter', 'NumpadEnter', 'Escape'].includes(e.code) && !e.repeat && S.t > 1.2 && !S.ask) { e.preventDefault(); e.stopImmediatePropagation(); finish(); } }, true);
     skip.onclick = () => { if (S.on) finish(); };
     return {
       get on() { return S.on; }, VOX, S, tick, begin, finish, GEST, mkTomas, TOMS, applyPose, P0, say: say_, face: face_, FACES, faceFor,
@@ -14308,7 +14315,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       poll(p, dt) {   // cada fotograma desde LGR.tick: espera a que sea seguro (en el aire, caído o con el cronómetro corriendo no)
         if (!S.pend.length) { S.wait = 0; return; }
         if (S.gap > 0) { S.gap -= dt; return; }
-        if (!safe(p)) return; S.wait += dt;
+        if (!safe(p)) return; S.wait += dt; if (VOX.speaking() && S.wait < 9) return;
         if (p.v < 5 || S.wait > 6) { S.wait = 0; const id = S.pend.shift(); if (!seen()[id]) begin(id); }
       },
       play(id, replay) { const p = DOM.p; if (!p) return false; return begin(id, replay); },
@@ -19060,7 +19067,7 @@ body.photoOn #photoUI{display:block}
     const hud = document.createElement('div'); hud.id = 'prolHud'; document.body.appendChild(hud);
     const fade = document.createElement('div'); fade.id = 'prolFade'; document.body.appendChild(fade);
     const setHint = (keys, label) => { const k = keys.join('|') + label; if (S.hint === k) return; S.hint = k; hud.innerHTML = keys.map(x => '<span class="kk">' + x + '</span>').join('') + (label ? '<span class="lb">' + label + '</span>' : ''); hud.classList.toggle('on', !!(keys.length || label)); };
-    const say = (id, t, who) => { if (S.said[id]) return; S.said[id] = 1; try { VZ.say(who || 'RAFA', t, { now: 1 }); } catch (e) {} };
+    const say = (id, t, who, cut) => { if (S.said[id]) return; S.said[id] = 1; try { VZ.say(who || 'RAFA', t, { now: 1, cut }); } catch (e) {} };
     const skipEl = document.createElement('div'); skipEl.textContent = 'Enter: saltar'; skipEl.style.cssText = 'position:fixed;left:14px;bottom:10px;z-index:100;display:none;color:#fff;opacity:.75;font:600 13px system-ui;text-shadow:0 1px 4px #000;cursor:pointer'; document.body.appendChild(skipEl);
     skipEl.addEventListener('click', () => end()); addEventListener('keydown', e => { if (e.code === 'Enter' && S.on && S.t > 1.5) end(); });
     const vals = () => DOM.valsK && DOM.valsK.run && DOM.routeK && DOM.runs.some(q => q.n === 'Cerro Amarillo') && DOM.runs.some(q => q.n === 'El Plomo') && DOM.valsK;
@@ -19121,7 +19128,7 @@ body.photoOn #photoUI{display:block}
       if (!S.Z) { const T = CUT.mkTomas({ j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 }, true); T.g.rotation.order = 'YXZ'; DOM.group.add(T.g); S.Z = T; }
       const side = 14 * (1 - u), back = 5 * (1 - u), zx = p.x + rx * side - fx * back, zz = p.z + rz * side - fz * back, gy = dH(zx, zz);
       S.Z.g.visible = F.t > 0.35; S.Z.g.position.set(zx, gy + (Math.max(p.yy, gy) - gy) * u, zz); S.Z.g.rotation.set(0.25, -F.h + 0.9, -0.5 * u);
-      if (F.t >= 0.95 || (F.t > 0.3 && !p.air)) { F.hit = 1; S.crash = 0.001; S.end = 1; p.fallT = 2.8; p.fallWhy = 'rock'; p.vy = 2; DOM.trauma = 1; DOM.hitStop = 0.12; try { SND.thud(); SND.buzz(); } catch (_) {} say('x', '¡Ahh—!');
+      if (F.t >= 0.95 || (F.t > 0.3 && !p.air)) { F.hit = 1; S.crash = 0.001; S.end = 1; p.fallT = 2.8; p.fallWhy = 'rock'; p.vy = 2; DOM.trauma = 1; DOM.hitStop = 0.12; try { SND.thud(); SND.buzz(); } catch (_) {} say('x', '¡Ahh—!', 0, 1);
         clearTimeout(S.endT); fade.innerHTML = ''; fade.style.transition = 'none'; fade.style.background = '#fff'; fade.style.opacity = '1';
         setTimeout(() => { if (!S.on) return; fade.style.transition = 'background .18s'; fade.style.background = '#000'; }, 110);
         setTimeout(() => { if (S.on) fade.innerHTML = 'TRES AÑOS DESPUÉS<small>Y nadie sabe qué pasó</small>'; }, 1900);
