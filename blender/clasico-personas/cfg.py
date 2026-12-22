@@ -1,0 +1,37 @@
+U = 'macrodetails/universal-male-young-%s'
+NEUTRO = {'eye-{s}-opened-up': .32, 'mouth-corner-puller': .22, 'eyebrows-{s}-up': .1}   # cara de reposo amable
+EXP = {   # expresiones: combinación de unidades de MakeHuman
+ 'sonrisa':  {'mouth-corner-puller': .75, 'mouth-upward-retraction': .25, 'eye-{s}-slit': .30, 'eyebrows-{s}-up': .25},
+ 'risa':     {'mouth-corner-puller': 1.0, 'mouth-upward-retraction': .60, 'mouth-open': .34, 'eye-{s}-slit': .60, 'eyebrows-{s}-up': .40},
+ 'susto':    {'mouth-open': .85, 'mouth-retraction': .25, 'eye-{s}-opened-up': 1.0, 'eyebrows-{s}-up': 1.0, 'eyebrows-{s}-inner-up': .7},
+ 'concentrado': {'mouth-corner-puller': -.25, 'eyebrows-{s}-up': -.1, 'eyebrows-{s}-inner-up': -.35, 'eyebrows-{s}-down': 1.25, 'eye-{s}-slit': .45, 'mouth-compression': .75, 'nose-compression': .25},
+ 'parpadeo': {'eye-{s}-closure': 1.0},
+}
+P = {
+ 'a': dict(nombre='Mateo', raza={'caucasian': 1.0}, exp='caucasian',
+   cuerpo={'averagemuscle-averageweight': 1.0},
+   cara={'head/head-oval': .35, 'eyes/{s}-eye-scale-incr': .45, 'eyes/{s}-eye-height2-incr': .35, 'nose/nose-point-up': .30, 'nose/nose-scale-horiz-decr': .15,
+         'mouth/mouth-scale-horiz-incr': .35, 'mouth/mouth-angles-up': .25, 'head/head-age-incr': .05,
+         'eyebrows/eyebrows-angle-up': .55, 'head/head-square': .25, 'chin/chin-prominent-incr': .35, 'chin/chin-height-incr': .25, 'chin/chin-bones-incr': .3, 'cheek/{s}-cheek-bones-incr': .35, 'nose/nose-volume-decr': .2, 'neck/neck-scale-horiz-incr': .3},
+   piel=(222, 172, 141), rubor=.55, labio=(196, 126, 110), iris=(70, 92, 62), pelo=(74, 48, 31), pecas=420, barba=0, ceja=1.0),
+ 'b': dict(nombre='Nico', raza={'caucasian': .75, 'african': .0, 'asian': .25}, exp='caucasian',
+   cuerpo={'maxmuscle-averageweight': .6, 'averagemuscle-averageweight': .4},
+   cara={'head/head-square': .55, 'chin/chin-width-incr': .45, 'chin/chin-prominent-incr': .3, 'chin/chin-bones-incr': .35, 'nose/nose-hump-incr': .30, 'nose/nose-scale-vert-incr': .15,
+         'cheek/{s}-cheek-bones-incr': .5, 'eyes/{s}-eye-scale-incr': .25, 'forehead/forehead-nubian-decr': .1, 'mouth/mouth-scale-horiz-incr': .35, 'eyebrows/eyebrows-angle-up': .45, 'mouth/mouth-angles-up': .2},
+   piel=(196, 140, 106), rubor=.40, labio=(160, 98, 82), iris=(96, 58, 30), pelo=(66, 45, 32), pecas=0, barba=1.0, ceja=1.45),
+ 'd': dict(nombre='Bastián', raza={'caucasian': 1.0}, exp='caucasian',
+   cuerpo={'averagemuscle-averageweight': .5, 'maxmuscle-averageweight': .5},
+   cara={'head/head-rectangular': .45, 'chin/chin-prominent-incr': .35, 'chin/chin-cleft-incr': .5, 'chin/chin-width-incr': .25, 'nose/nose-scale-vert-incr': .15, 'nose/nose-point-up': .15, 'cheek/{s}-cheek-bones-incr': .55,
+         'cheek/{s}-cheek-inner-decr': .3, 'eyes/{s}-eye-scale-incr': .2, 'mouth/mouth-scale-horiz-incr': .25, 'mouth/mouth-angles-up': .25, 'eyebrows/eyebrows-angle-up': .5, 'neck/neck-scale-horiz-incr': .3},
+   piel=(214, 156, 118), rubor=.60, labio=(182, 112, 96), iris=(52, 80, 100), pelo=(176, 126, 66), pecas=60, barba=0, sombra=.95, ceja=1.2),
+ 'e': dict(nombre='Kenji', raza={'asian': 1.0}, exp='asian',
+   cuerpo={'averagemuscle-averageweight': 1.0},
+   cara={'head/head-diamond': .35, 'chin/chin-prominent-incr': .3, 'chin/chin-height-incr': .2, 'cheek/{s}-cheek-bones-incr': .45, 'eyes/{s}-eye-scale-incr': .35, 'mouth/mouth-scale-horiz-incr': .35, 'mouth/mouth-angles-up': .25,
+         'eyebrows/eyebrows-angle-up': .7, 'nose/nose-scale-vert-incr': .1, 'nose/nose-volume-decr': .15},
+   piel=(218, 168, 128), rubor=.35, labio=(180, 112, 98), iris=(52, 32, 20), pelo=(34, 29, 29), pecas=0, barba=.8, chiva=1, ojo_risa=.45, ceja=1.35),
+ 'c': dict(nombre='Leo', raza={'african': .85, 'caucasian': .15}, exp='african',
+   cuerpo={'averagemuscle-averageweight': 1.0},
+   cara={'head/head-oval': .3, 'eyes/{s}-eye-scale-incr': .55, 'eyes/{s}-eye-height2-incr': .35, 'mouth/mouth-scale-horiz-incr': .40, 'cheek/{s}-cheek-volume-incr': .25,
+         'head/head-age-decr': .25, 'chin/chin-width-decr': .1, 'mouth/mouth-angles-up': .25, 'nose/nose-scale-horiz-decr': .15, 'eyebrows/eyebrows-angle-up': .5, 'chin/chin-prominent-incr': .2},
+   piel=(128, 78, 54), rubor=.22, labio=(128, 72, 66), iris=(74, 42, 24), pelo=(20, 14, 12), pecas=0, barba=0, ceja=1.15),
+}

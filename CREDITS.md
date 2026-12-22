@@ -35,6 +35,10 @@ La licencia MIT de `LICENSE` cubre solo el código propio. No cubre:
 
 Cuerpo y cara: malla base, expresiones y pesos de **MakeHuman** (https://github.com/makehumancommunity/makehuman), recursos con licencia **CC0**. Ropa y pelo generados con `blender/personajes4/rafa.py`. Casco, antiparras, guantes y botas se copian del esquiador propio (`models/skier_v5u.wasm`).
 
+## Nico, la persona del Clásico (models/nico_v1.wasm y nico_v1b.wasm, 2026-12-22)
+
+Cabeza, ojos, dientes y expresiones: malla base y objetivos de **MakeHuman** (https://github.com/makehumancommunity/makehuman), recursos con licencia **CC0**. Texturas, pelo y barba generados con `blender/clasico-personas/`. Reemplaza la cara anterior en los trajes Clásico, Glaciar, Zorro, Tomás y Rey de Cumbres. La cara anterior sigue dentro de `skier_v5*.wasm` (Copa y Cóndor la usan).
+
 ## Notas del proyecto sobre los modelos de Tripo
 
 Las estaciones se generaron con Tripo a partir de una descripción basada en el reportaje fotográfico de remontees-mecaniques.net (julio de 2013) sobre la góndola de Valle Nevado; la descripción buscaba parecerse a la estación real (edificio de dos pisos, techo a dos aguas, cabinas rojas y azules). Eso es solo inspiración: las fotos no se incluyen en este repositorio. Ajustes usados en Tripo: textura 2K, sin iluminación horneada, PBR apagado, 20.000 a 30.000 polígonos.

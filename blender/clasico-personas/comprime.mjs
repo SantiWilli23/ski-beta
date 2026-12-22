@@ -1,0 +1,13 @@
+// node comprime.mjs  -> juego/nico_v1.wasm (Ultra) y juego/nico_v1b.wasm (Baja): webp + cuantizado + morphs dispersos
+import { createRequire } from 'module'; import path from 'path'; import fs from 'fs';
+const req = createRequire(path.resolve(process.env.NODE_DIR || '../node') + '/'); const imp = async n => import(req.resolve(n));
+const { NodeIO } = await imp('@gltf-transform/core'), { ALL_EXTENSIONS } = await imp('@gltf-transform/extensions'), F = await imp('@gltf-transform/functions'), sharp = req('sharp');
+for (const [a, b, q, qn] of [['nico_u', 'nico_v1', 88, 82], ['nico_b', 'nico_v1b', 86, 80]]) {
+  const io = new NodeIO().registerExtensions(ALL_EXTENSIONS); io.setVertexLayout('separate'); const d = await io.read(`juego/${a}.glb`);
+  await d.transform(F.quantize({ quantizePosition: 14, quantizeNormal: 8, quantizeTexcoord: 14, quantizeColor: 8, quantizeGeneric: 8, normalizeWeights: false }), F.sparse({ ratio: .62 }), F.textureCompress({ encoder: sharp, targetFormat: 'webp', slots: /baseColor/, quality: q, effort: 6 }), F.textureCompress({ encoder: sharp, targetFormat: 'webp', slots: /normal/, quality: qn, effort: 6 }));
+  // gltf-transform escribe mal los valores dispersos normalizados (los pasa por getElement): se escriben como enteros y la marca se repone en el JSON
+  const N = new Set(); for (const a of d.getRoot().listAccessors()) if (a.getSparse() && a.getNormalized()) { a.setNormalized(false); N.add(a); }
+  const bin = Buffer.from(await io.writeBinary(d)), jl = bin.readUInt32LE(12), J = JSON.parse(bin.slice(20, 20 + jl)); let k = 0; for (const a of J.accessors) if (a.sparse) { a.normalized = true; k++; } if (k !== N.size) throw new Error('dispersos ' + k + ' ' + N.size);
+  let js = JSON.stringify(J); js += ' '.repeat((4 - Buffer.byteLength(js) % 4) % 4); const jb = Buffer.from(js), h = Buffer.alloc(20); bin.copy(h, 0, 0, 20); h.writeUInt32LE(jb.length, 12); h.writeUInt32LE(20 + jb.length + bin.length - 20 - jl, 8); fs.writeFileSync(`juego/${b}.wasm`, Buffer.concat([h, jb, bin.slice(20 + jl)])); console.log(b, fs.statSync(`juego/${b}.wasm`).size >> 10, 'KB', d.getRoot().listTextures().map(t => t.getMimeType() + ' ' + (t.getImage().byteLength >> 10)).join(' | '));
+  for (const m of d.getRoot().listMeshes()) for (const p of m.listPrimitives()) console.log(' ', m.getName(), p.listSemantics().map(s => { const x = p.getAttribute(s); return s + ':' + x.getArray().constructor.name + (x.getNormalized() ? 'n' : ''); }).join(' '), p.listTargets().map(t => { const x = t.getAttribute('POSITION'); return x.getArray().constructor.name + (x.getNormalized() ? 'n' : '') + (x.getSparse() ? 's' : ''); }).join(' '));
+}
