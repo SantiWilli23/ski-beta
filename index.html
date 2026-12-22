@@ -6961,13 +6961,13 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
     const ROPA = [[[-0.155, 1.182, -0.02], [0.102, 0.072, 0.115], 0.021], [[0.165, 1.178, -0.035], [0.068, 0.052, 0.088], 0.017], [[-0.062, 1.122, 0.07], [0.096, 0.074, 0.082], 0.015], [[0.085, 1.085, 0.075], [0.038, 0.032, 0.06], 0.012]];
     const CASC = [[[cx - 0.022, top - 0.004, cz + 0.05], [0.104, 0.082, 0.118], 0.026]];
     const pos = [], nor = [], col = [], sin = [], swe = [], aN = [], idx = [];
-    const blanco = new THREE.Color(0xdde8f6).convertSRGBToLinear(), sombra = new THREE.Color(0xaac3e2).convertSRGBToLinear(), cc = new THREE.Color();
+    const blanco = new THREE.Color(0xd3e0f3).convertSRGBToLinear(), sombra = new THREE.Color(0xa9c0e0).convertSRGBToLinear(), cc = new THREE.Color();
     for (const [nm, manchas, tela] of [['Shirt', ROPA, 1], ['JacketSeam', ROPA, 1], ['Helmet', CASC, 0], ['HelmetRidge', CASC, 0]]) {
       const m = get(nm); if (!m) continue;
       const G = m.geometry, P = G.attributes.position, N = G.attributes.normal, SI = G.attributes.skinIndex, SW = G.attributes.skinWeight, I = G.index ? G.index.array : null, nI = I ? I.length : P.count;
       const campo = p => { let f = -9, T = 0; for (const [c, r, t] of manchas) { const v = 1 - Math.hypot((p.x - c[0]) / r[0], (p.y - c[1]) / r[1], (p.z - c[2]) / r[2]); if (v > f) { f = v; T = t; } }
         f += (ruido(p.x * 30, p.y * 30, p.z * 30) - 0.5) * 0.85 + (ruido(p.x * 68 + 9, p.y * 68, p.z * 68) - 0.5) * 0.4;
-        if (f < 0 && f > -1.1) { const chispa = (ruido(p.x * 52 + 3, p.y * 52, p.z * 52 + 5) - 0.74 + f * 0.12) * 2.6; if (chispa > f) { f = chispa; T = 0.011; } }   // salpicaduras alrededor de cada mancha
+        if (f < 0 && f > -1.1) { const chispa = (ruido(p.x * 52 + 3, p.y * 52, p.z * 52 + 5) - 0.7 + f * 0.12) * 2.6; if (chispa > f) { f = chispa; T = 0.009; } }   // salpicaduras alrededor de cada mancha
         return [f, T]; };
       // soldar las costuras de UV (si no, la capa se abre al separarse de la tela)
       const V = [], clave = new Map(), de = new Int32Array(P.count);
@@ -6990,25 +6990,45 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
         tris = out; }
       const usado = new Map(), info = V.map(v => campo(v.p));
       const poner = q => { let i = usado.get(q); if (i != null) return i; const v = V[q], [f, T] = info[q];
-        const g = f <= 0 ? Math.max(-0.005, f * 0.022) : Math.sqrt(Math.min(1, f / 0.5)) * T * (0.75 + 0.45 * Math.max(0, v.n.y)) + Math.min(1, f * 4) * (ruido(v.p.x * 75, v.p.y * 75, v.p.z * 75) - 0.4) * 0.011;
+        const g = f <= 0 ? 0.0012 : 0.0012 + Math.pow(Math.min(1, f / 0.62), 0.9) * T * (0.75 + 0.45 * Math.max(0, v.n.y)) + Math.min(1, f * 2.5) * (ruido(v.p.x * 75, v.p.y * 75, v.p.z * 75) - 0.42) * 0.012;   // borde delgado que se funde con la tela
         const p = v.p.clone().addScaledVector(v.n, g), top4 = Object.keys(v.w).sort((a, b) => v.w[b] - v.w[a]).slice(0, 4), tot = top4.reduce((a, b) => a + v.w[b], 0);
-        i = pos.length / 3; pos.push(p.x, p.y, p.z); cc.copy(sombra).lerp(blanco, Math.max(0, Math.min(1, f * 2.2))); col.push(cc.r, cc.g, cc.b); aN.push(g, tela);
+        i = pos.length / 3; pos.push(p.x, p.y, p.z); cc.copy(sombra).lerp(blanco, Math.max(0, Math.min(1, f * 2.2))); col.push(cc.r, cc.g, cc.b); aN.push(g, tela, Math.max(-0.3, Math.min(1, f)));
         for (let k = 0; k < 4; k++) { sin.push(k < top4.length ? +top4[k] : 0); swe.push(k < top4.length ? v.w[top4[k]] / tot : 0); }
         usado.set(q, i); return i; };
       for (const t of tris) if (t.some(q => info[q][0] > 0)) idx.push(poner(t[0]), poner(t[1]), poner(t[2]));
+      // copos sueltos alrededor de las manchas: piedritas de nieve de pocos milímetros
+      const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), o = new THREE.Vector3(), nn = new THREE.Vector3(), ex = new THREE.Vector3(), ey = new THREE.Vector3();
+      for (let t = 0; t < nI; t += 3) { const q = [0, 1, 2].map(k => de[I ? I[t + k] : t + k]); A.copy(V[q[0]].p); B.copy(V[q[1]].p); C.copy(V[q[2]].p);
+        const area = o.subVectors(B, A).cross(nn.subVectors(C, A)).length() / 2; o.copy(A).add(B).add(C).divideScalar(3); const f = campo(o)[0]; if (f < -1.8 || f > 0.05) continue;
+        const cuantos = area * 3600 * Math.pow(1 + Math.min(0, f) / 1.8, 2), m2 = Math.floor(cuantos + h3(t, 1, 2));
+        for (let j = 0; j < m2; j++) { let u = h3(t, j, 3), w = h3(t, j, 4); if (u + w > 1) { u = 1 - u; w = 1 - w; }
+          const r = 0.0026 + 0.0048 * Math.pow(h3(t, j, 5), 2), cerca = q[u > 0.5 ? 1 : w > 0.5 ? 2 : 0], vw = V[cerca].w;
+          o.copy(A).multiplyScalar(1 - u - w).addScaledVector(B, u).addScaledVector(C, w); nn.copy(V[q[0]].n).add(V[q[1]].n).add(V[q[2]].n).normalize(); ex.subVectors(B, A).normalize(); ey.crossVectors(nn, ex);
+          const top4 = Object.keys(vw).sort((a, b) => vw[b] - vw[a]).slice(0, 4), tot = top4.reduce((a, b) => a + vw[b], 0), giro = h3(t, j, 6) * 6.3, i0 = pos.length / 3;
+          for (let k = 0; k < 7; k++) { const a = giro + k * 1.047, pt = o.clone(), g = k < 6 ? 0.0014 : 0.0016 + r * 0.6, rk = r * (0.6 + 0.8 * h3(t + k, j, 7));   // grumo de 6 puntas irregulares, orilla deshecha
+            if (k < 6) pt.addScaledVector(ex, Math.cos(a) * rk).addScaledVector(ey, Math.sin(a) * rk);
+            pt.addScaledVector(nn, g); pos.push(pt.x, pt.y, pt.z); col.push(blanco.r, blanco.g, blanco.b); aN.push(g, tela, k < 6 ? 0.06 : 0.9);
+            for (let z = 0; z < 4; z++) { sin.push(z < top4.length ? +top4[z] : 0); swe.push(z < top4.length ? vw[top4[z]] / tot : 0); } }
+          for (let k = 0; k < 6; k++) idx.push(i0 + k, i0 + (k + 1) % 6, i0 + 6); } }
     }
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('aNieve', new THREE.Float32BufferAttribute(aN, 2));
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('aNieve', new THREE.Float32BufferAttribute(aN, 3));
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(sin, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(swe, 4));
     g.setIndex(idx); g.computeVertexNormals();
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, skinning: true }); mat.name = 'Kit'; mat.envMapIntensity = 0.3;
     chainCompile(mat, 'nievecloth', sh => { sh.uniforms.windT = WIND.t; sh.uniforms.clothA = WIND.cloth;   // vibra igual que la chaqueta de abajo (el casco no)
-      sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec3 vNp;
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec3 vNp; varying float vNf;
         float nvH(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
         float nvN(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(mix(nvH(i), nvH(i + vec3(1,0,0)), f.x), mix(nvH(i + vec3(0,1,0)), nvH(i + vec3(1,1,0)), f.x), f.y), mix(mix(nvH(i + vec3(0,0,1)), nvH(i + vec3(1,0,1)), f.x), mix(nvH(i + vec3(0,1,1)), nvH(i + vec3(1,1,1)), f.x), f.y), f.z); }
-        void main() {`).replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= 0.86 + 0.2 * nvN(vNp * 150.0) + 0.1 * nvN(vNp * 58.0);');   // grano de nieve polvo (si no, parece algodón)
-      sh.vertexShader = sh.vertexShader.replace('void main() {', 'uniform float windT; uniform float clothA; attribute vec2 aNieve; varying vec3 vNp;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\n vNp = position;')
+        void main() {
+          if (vNf + (nvN(vNp * 230.0) - 0.5) * 0.5 + (nvN(vNp * 90.0) - 0.5) * 0.2 < 0.07) discard;`)   // el borde se deshace en granitos sobre la tela
+        .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= 0.74 + 0.3 * nvN(vNp * 170.0) + 0.2 * nvN(vNp * 62.0);')   // grano de nieve polvo (si no, parece algodón)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          { float hn = nvN(vNp * 90.0) * 0.0055 + nvN(vNp * 210.0) * 0.0022;
+            vec3 nvX = dFdx(-vViewPosition), nvY = dFdy(-vViewPosition), nvA = cross(nvY, normal), nvB = cross(normal, nvX); float nvD = dot(nvX, nvA);
+            normal = normalize(abs(nvD) * normal - sign(nvD) * (dFdx(hn) * nvA + dFdy(hn) * nvB)); }`);
+      sh.vertexShader = sh.vertexShader.replace('void main() {', 'uniform float windT; uniform float clothA; attribute vec3 aNieve; varying vec3 vNp; varying float vNf;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\n vNp = position; vNf = aNieve.z;')
         .replace('#include <skinning_vertex>', `#include <skinning_vertex>
           { vec3 tb = transformed - normalize(objectNormal) * aNieve.x;
             transformed += normalize(objectNormal) * (sin(windT * 23.0 + tb.y * 41.0 + tb.x * 23.0) * 0.6 + sin(windT * 37.0 + tb.z * 29.0 - tb.y * 17.0) * 0.4) * clothA * aNieve.y; }`); });
