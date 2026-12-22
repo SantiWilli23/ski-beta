@@ -12249,12 +12249,12 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
       if (ri % 8 === 7) await vnTick();
     }
     const H0 = H.slice();
-    for (const ru of runs) ru.plana = /^Retorno Bajo$/.test(ru.n);   // (2026-12-22, pedido de Willy) en la vida real es plana de lado a lado: sin peralte
+    for (const ru of runs) ru.plana = ru.n === 'Vals' ? 'corta' : ru.conn || ru.d === 'connection' || /^(Retorno Bajo|Sol|Sol 1|Cuando)$/.test(ru.n);   // (2026-12-22, pedido de Willy) estas pistas y los caminos van planos de lado a lado: sin peralte
     const carve = (d, w, by, bt, bc, h0, pk, pl) => {
       if (pk) { const aa = d - w; return aa <= 0 ? by : by + smr(0, 30, aa) * (h0 - by); }   // Snow Park: base plana de lado a lado (sin peralte ni bordes abultados) y talud largo y suave
       const aa = d - w, tl = pl ? 0 : Math.max(-0.4, Math.min(0.4, bc * 0.8)) * Math.max(-w, Math.min(w, bt));   // peralte
       if (aa <= 0) return by + tl + Math.exp(-(((d - w * 0.9) / 3) ** 2)) * 0.25;
-      const tt = smr(0, pl ? 30 : Math.min(28, 12 + Math.abs(h0 - by) * 0.45), aa), dd = h0 - by; /* plana: corta y rellena más, así que el talud es más largo */ return by + tl * (1 - smr(0, 8, aa)) + Math.exp(-(((aa - 1.3) / 1.3) ** 2)) * 0.5 + tt * dd;   // el talud se une con el terreno sin escalón
+      const tt = smr(0, pl === true ? 30 : Math.min(28, 12 + Math.abs(h0 - by) * 0.45), aa), dd = h0 - by; /* plana: corta y rellena más, así que el talud es más largo (Vals, 'corta', lo deja como estaba: ahí van los saltos laterales del prólogo) */ return by + tl * (1 - smr(0, 8, aa)) + Math.exp(-(((aa - 1.3) / 1.3) ** 2)) * 0.5 + tt * dd;   // el talud se une con el terreno sin escalón
     };
     for (let k = 0; k < N; k++) if (DG.bestR[k] >= 0) {
       const h0 = H0[k]; let h = carve(DG.bestD[k], DG.bestW[k], DG.bestY[k], DG.bestT[k], DG.bestC[k], h0, runs[DG.bestR[k]].park, runs[DG.bestR[k]].plana);
@@ -12267,6 +12267,7 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
       }
       H[k] = h;
     }
+    const Hpistas = H.slice();   // antes de las explanadas (para que no vuelvan a ladear las pistas planas)
     // ---- plataformas planas junto a las estaciones (la nieve se funde con la ladera alrededor)
     for (const P of PLAT) {
       const rr = P.r + P.b, ci = Math.round((P.x - gx0) / DCELL), cj = Math.round((P.z - gz0) / DCELL), rc = Math.ceil(rr / DCELL);
@@ -12274,6 +12275,11 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
         const d = Math.hypot((q - ci) * DCELL, (j - cj) * DCELL); if (d > rr) continue; const k = j * nx + q; H[k] += (P.y - H[k]) * (1 - smr(P.r, rr, d));
       }
     }
+    // pistas planas: las explanadas de estación vuelven a ladear el borde que tocan; se les quita ese efecto, sin tocar el centro de cada explanada
+    for (let k = 0; k < N; k++) { const ri = DG.bestR[k]; if (ri < 0 || !runs[ri].plana) continue; const aa = DG.bestD[k] - DG.bestW[k]; if (aa > 8) continue;
+      let f = 1 - smr(0, 8, aa); const x = gx0 + (k % nx) * DCELL, z = gz0 + Math.floor(k / nx) * DCELL;
+      for (const P of PLAT) f *= smr(P.r * 0.6, P.r + P.b * 0.6, Math.hypot(x - P.x, z - P.z));
+      if (f > 0) H[k] -= Math.max(-4, Math.min(4, H[k] - Hpistas[k])) * f; }   /* tope de 4 m: donde la explanada está mucho más arriba o abajo se deja la rampa, sin escalón */
     // ---- (pedido del usuario) arranque de los andariveles: el suelo bajo la línea, en sus primeros ~110 m, no puede tener un muro (la explanada plana y luego 25-30°):
     //      se suaviza el perfil de la ladera bajo la línea y se reparte a los lados con caída gradual. Las estaciones y de 40 m en adelante quedan como estaban.
     {
@@ -12293,11 +12299,6 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
         for (const [kk, b] of best) H[kk] += b.v * (1 - smr(9, 30, b.d));
       }
     }
-    // pistas planas: las explanadas de estación vuelven a ladear el borde que tocan; se aplana otra vez, sin tocar el centro de cada explanada
-    for (let k = 0; k < N; k++) { const ri = DG.bestR[k]; if (ri < 0 || !runs[ri].plana) continue; const aa = DG.bestD[k] - DG.bestW[k]; if (aa > 8) continue;
-      let f = 1 - smr(0, 8, aa); const x = gx0 + (k % nx) * DCELL, z = gz0 + Math.floor(k / nx) * DCELL;
-      for (const P of PLAT) f *= smr(P.r * 0.6, P.r + P.b * 0.6, Math.hypot(x - P.x, z - P.z));
-      if (f > 0) H[k] += (carve(DG.bestD[k], DG.bestW[k], DG.bestY[k], 0, 0, H0[k], false, true) - H[k]) * f; }
     // Snow Park: se vuelve a tallar la base después de las plataformas y del suavizado de andariveles (que la ensuciaban con escalones y hoyos)
     for (let k = 0; k < N; k++) { const ri = DG.bestR[k]; if (ri >= 0 && runs[ri].park) H[k] = carve(DG.bestD[k], DG.bestW[k], DG.bestY[k], 0, 0, H[k], true); }
     { const idx = []; for (let k = 0; k < N; k++) { const ri = DG.bestR[k]; if (ri >= 0 && runs[ri].park && DG.bestD[k] - DG.bestW[k] > 0 && DG.bestD[k] - DG.bestW[k] < 36) idx.push(k); }   // el talud se mide contra puntos de la pista (cada ~4 m) y queda escalonado: se alisa
