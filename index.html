@@ -7118,17 +7118,21 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
     if (kind === 'mochila') {
       // correas de la mochila de Tomás: nacen en el hombro, bajan por el pecho y vuelven por la cadera, siempre por fuera de la chaqueta
       const CINTA = 0x171b24, AM = 0xffc62e, AL = 0.012;
+      const tronco = targets.map(t => { const g0 = t.geometry, P = g0.attributes.position, I = g0.index ? g0.index.array : Array.from({ length: P.count }, (_, i) => i), out = [];   // sin las mangas: la correa de la cintura se iba hasta los antebrazos
+        for (let i = 0; i < I.length; i += 3) if ([I[i], I[i + 1], I[i + 2]].every(v => Math.abs(P.getX(v)) < 0.158 || P.getY(v) > 1.17)) out.push(I[i], I[i + 1], I[i + 2]);
+        const g = g0.clone(); g.setIndex(out); g.boundingSphere = null; g.boundingBox = null; return new THREE.Mesh(g, dbl); });
+      const enT = { each: true, t: tronco };
       const via = (s, t) => {   // t 0..1 a lo largo de la correa del hombro s: espalda alta -> hombro -> pecho -> cintura
         const x = s * 0.082;
         if (t < 0.55) { const a = 2.45 * (1 - t / 0.55), c = V(x, 1.115, -0.045), d = V(0, Math.sin(a), -Math.cos(a)); return [c.clone().addScaledVector(d, 0.4), c]; }
         const k = (t - 0.55) / 0.45, y = 1.115 - 0.2 * k, xx = x + s * 0.028 * k; return [V(xx, y, -0.6), V(xx, y, -0.045)]; };
       for (const s of [1, -1]) {
-        patch((u, v) => { const [f, to] = via(s, (v + 1) / 2); f.x += u * 0.016; to.x += u * 0.016; return [f, to]; }, 2, 24, AL, AL * 0.7, () => CINTA, { each: true });
+        patch((u, v) => { const [f, to] = via(s, (v + 1) / 2); f.x += u * 0.016; to.x += u * 0.016; return [f, to]; }, 2, 24, AL, AL * 0.7, () => CINTA, enT);
         // de la cintura hacia atrás, hasta el fondo de la mochila
-        patch((u, v) => { const a = 0.75 + 1.5 * (v + 1) / 2, y = 0.915 + u * 0.015, c = V(0, y, -0.035), d = V(s * Math.sin(a), 0, -Math.cos(a)); return [c.clone().addScaledVector(d, 0.2), c]; }, 2, 14, AL, AL * 0.7, () => CINTA, { each: true });
+        patch((u, v) => { const a = 0.75 + 1.5 * (v + 1) / 2, y = 0.915 + u * 0.015, c = V(0, y, -0.035), d = V(s * Math.sin(a), 0, -Math.cos(a)); return [c.clone().addScaledVector(d, 0.2), c]; }, 2, 14, AL, AL * 0.7, () => CINTA, enT);
       }
-      patch((u, v) => { const x = u * 0.082, y = 1.045 + v * 0.011; return [V(x, y, -0.6), V(x, y, -0.045)]; }, 14, 2, AL + 0.004, AL + 0.002, () => CINTA, { each: true });
-      patch((u, v) => { const x = u * 0.022, y = 1.045 + v * 0.017; return [V(x, y, -0.6), V(x, y, -0.045)]; }, 4, 4, 0.026, 0.02, () => AM, { each: true });
+      patch((u, v) => { const x = u * 0.082, y = 1.045 + v * 0.011; return [V(x, y, -0.6), V(x, y, -0.045)]; }, 14, 2, AL + 0.004, AL + 0.002, () => CINTA, enT);
+      patch((u, v) => { const x = u * 0.022, y = 1.045 + v * 0.017; return [V(x, y, -0.6), V(x, y, -0.045)]; }, 4, 4, 0.026, 0.02, () => AM, enT);
     } else if (kind === 'copa') {
       // ---- Corredor de Copa: cuerpo propio de descensista (compacto y ancho), mono liso con rayos, peto y hombreras, casco con cola larga y mentonera
       const CARB = 0x252a37, DARK = 0x10131b, ROJ = 0xc8102e, ROJ2 = 0x8f0a20, BLA = 0xf1eee8, STL = 0x626b7e, HD = only('Head');
@@ -15025,10 +15029,50 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       E.hold = hold; E.pack = packMesh(); hold.add(E.pack);
       E.T = CUT.mkTomas({}, true); CUT.TOMS.splice(CUT.TOMS.indexOf(E.T), 1); E.cur = Object.assign({}, CUT.P0); E.T.g.rotation.order = 'YXZ';
       for (const o of E.T.skis.concat(E.T.poles)) o.parent && o.parent.remove(o); E.T.skis = []; E.T.poles = []; if (E.T.bl) { E.T.g.remove(E.T.bl); E.T.bl = null; }
-      botitas();
+      botitas(); tela();
       sit();
       E.hold.traverse(o => { if (o.isMesh) { o.userData.newBody = true; o.frustumCulled = false; } });   // applySkin no debe recolorear ni ocultar estas piezas
       return true;
+    }
+    // ropa de tela y no de plástico: materiales propios del niño de la mochila, sin brillo (los demás Tomás no cambian)
+    function tela() {
+      const hechos = new Map();
+      E.T.g.traverse(o => { if (!o.isMesh || !o.material || !o.material.isMeshStandardMaterial) return; let m = hechos.get(o.material);
+        if (!m) { m = o.material.clone(); m.onBeforeCompile = o.material.onBeforeCompile; m.customProgramCacheKey = o.material.customProgramCacheKey; m.roughnessMap = null; m.metalnessMap = null; m.roughness = 0.93; m.metalness = 0; m.envMapIntensity = 0.3; if (m.normalScale) m.normalScale.multiplyScalar(1.5); hechos.set(o.material, m); }
+        o.material = m; });
+    }
+    // manos agarradas a los hombros del que lo lleva (dos huesos: hombro y codo apuntan al punto del hombro)
+    const AG = { R: 1, L: 1 }, _q = [0, 1, 2, 3].map(() => new THREE.Quaternion()), _v = [0, 1, 2, 3, 4, 5].map(() => new THREE.Vector3()), ABAJO = new THREE.Vector3(0, -1, 0);
+    function agarra(s, w) {
+      const sh = E.T['sh' + s], el = E.T['el' + s], k = s === 'R' ? 1 : -1; if (w < 0.01) return;
+      const [S, T, P, D, Ep, tmp] = _v, [qs, qe, qp, qi] = _q;
+      E.hold.updateWorldMatrix(true, true);
+      sh.getWorldPosition(S); E.hold.localToWorld(T.set(k * 0.13, 0.135, 0.085));
+      E.hold.getWorldQuaternion(qi); P.set(k, -0.55, 0.25).applyQuaternion(qi).normalize();
+      const sc = el.getWorldScale(tmp).x, L1 = 0.26 * sc, L2 = 0.245 * sc;
+      D.copy(T).sub(S); const d = Math.min(D.length(), L1 + L2 - 0.002); D.normalize();
+      const a = Math.acos(Math.max(-1, Math.min(1, (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d))));
+      P.addScaledVector(D, -P.dot(D)).normalize();
+      Ep.copy(D).multiplyScalar(Math.cos(a)).addScaledVector(P, Math.sin(a));   // del hombro al codo
+      sh.parent.getWorldQuaternion(qp).invert(); qs.setFromUnitVectors(ABAJO, tmp.copy(Ep).applyQuaternion(qp).normalize());
+      sh.quaternion.slerp(qs, w); sh.updateWorldMatrix(false, true);
+      el.getWorldPosition(Ep); sh.getWorldQuaternion(qp).invert(); qe.setFromUnitVectors(ABAJO, tmp.copy(T).sub(Ep).applyQuaternion(qp).normalize());
+      el.quaternion.slerp(qe, w);
+      const m = E.T.bWr && E.T.bWr[s]; if (m) m.rotation.set(-0.15 - 0.5 * w, 0, 0);
+    }
+    // piernas y cuerpo con resorte: se mueven con los giros, los frenazos y las caídas de los saltos
+    const R = { x: 0, vx: 0, z: 0, vz: 0, y: 0, vy: 0, p: null, v: new THREE.Vector3(), a: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3() };
+    function resorte(dt) {
+      E.hold.updateWorldMatrix(true, false); E.hold.getWorldPosition(R.w); const h = Math.max(1e-3, Math.min(0.05, dt));
+      if (!R.p || dt <= 0) { R.p = R.w.clone(); R.v.set(0, 0, 0); R.x = R.vx = R.z = R.vz = R.y = R.vy = 0; return; }
+      const nv = R.w.clone().sub(R.p).divideScalar(h); R.p.copy(R.w);
+      if (nv.length() > 60) { R.v.set(0, 0, 0); return; }   // teletransporte
+      R.a.copy(nv).sub(R.v).divideScalar(h); R.v.copy(nv); if (R.a.length() > 30) R.a.setLength(30);
+      R.a.applyQuaternion(E.hold.getWorldQuaternion(R.q).invert());
+      for (let i = 0; i < 2; i++) { const d = h / 2;
+        R.vx += (-110 * R.x - 7 * R.vx - 3.2 * R.a.x) * d; R.x = Math.max(-0.6, Math.min(0.6, R.x + R.vx * d));
+        R.vz += (-110 * R.z - 7 * R.vz + 3.2 * R.a.z) * d; R.z = Math.max(-0.6, Math.min(0.6, R.z + R.vz * d));
+        R.vy += (-220 * R.y - 13 * R.vy - 0.4 * R.a.y) * d; R.y = Math.max(-0.035, Math.min(0.03, R.y + R.vy * d)); }
     }
     // (Willy) en la mochila va sin esquís ni botas de esquiar (la suela plana parecía un esquí): botitas de nieve redondas
     function botitas() {
@@ -15070,6 +15114,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     }
     function sit() { E.hold.add(E.T.g); E.T.g.scale.setScalar(O.s); E.T.g.rotation.set(0, 0, 0); E.T.g.visible = true; E.down = false; }
     function pose(t, dt, p) {
+      resorte(p ? dt : 0);
       const air = p && p.air && (p.airT || 0) > 0.35, talk = E.gT > 0;
       let q;
       if (air) q = { ra: 2.5, la: 2.5, rp: 0.1, lp: 0.1, re: 0.3, le: 0.3, hx: -0.15, mo: 0.8 };
@@ -15077,9 +15122,20 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       else q = { rp: 0.95 + Math.sin(t * 2.1) * 0.05, lp: 0.95 - Math.sin(t * 2.1) * 0.05, ra: 0.5, la: 0.5, re: 0.75, le: 0.75, hy: Math.sin(t * 0.7) * 0.45, hx: Math.sin(t * 0.9) * 0.06 };
       q.poles = 0; CUT.applyPose(q, dt, E.T, E.cur);
       // piernas colgando y abiertas dentro de la bolsa; la cadera queda fija
-      for (const s of ['R', 'L']) { const k = s === 'R' ? 1 : -1; E.T['hp' + s].rotation.set(0.25, 0, k * 0.3); E.T['kn' + s].rotation.x = -0.45; E.T['ft' + s].rotation.x = 0.2; }
+      for (const s of ['R', 'L']) { const k = s === 'R' ? 1 : -1, patada = Math.sin(t * 2.6 + (k > 0 ? 0 : Math.PI)) * 0.1;
+        E.T['hp' + s].rotation.set(0.25 + R.z + patada - R.y * 5, 0, k * 0.3 + R.x); E.T['kn' + s].rotation.x = -0.45 - R.z * 0.6 - patada * 0.8 + R.y * 12; E.T['ft' + s].rotation.x = 0.2; }
       E.T.pv.position.set(0, 0.97, 0); E.T.pv.rotation.set(0, 0, 0);
-      E.T.g.position.set(0, O.y - 0.97 * O.s, O.z);
+      E.T.g.position.set(0, O.y - 0.97 * O.s + R.y, O.z);
+      // las manos en los hombros; al hablar señala con la derecha y en el aire la levanta
+      const kA = dt >= 1 ? 1 : 1 - Math.exp(-dt * 8); AG.R += ((air || talk ? 0 : 1) - AG.R) * kA; AG.L += (1 - AG.L) * kA;
+      agarra('R', AG.R); agarra('L', AG.L);
+    }
+    // la carita (ojos, cejas, boca) son muchas piezas chicas: solo se dibujan si la cámara le ve la cara (desde atrás, que es casi siempre, se ahorran)
+    function cara() {
+      const T = E.T, hd = T.hd; hd.updateWorldMatrix(true, false);
+      const [p, f, c] = _v; hd.getWorldPosition(p); f.set(0, 0, -1).applyQuaternion(hd.getWorldQuaternion(_q[0])); c.setFromMatrixPosition(camera.matrixWorld).sub(p);
+      const ve = f.dot(c) > -0.25 * c.length();
+      if (T.fc) T.fc.g.visible = ve; if (T.br) for (const b of T.br) b.visible = ve;
     }
     function otherNear() {
       const here = skier.getWorldPosition(new THREE.Vector3()), v = new THREE.Vector3();
@@ -15107,7 +15163,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         E.T.g.scale.setScalar(O.s * 1.25); E.T.g.position.set(E.fx, dS(E.fx, E.fz), E.fz); E.T.g.rotation.set(0, Math.atan2(-(p.x - E.fx), -(p.z - E.fz)), 0); E.T.g.visible = true; return;
       }
       if (E.down) sit();
-      E.T.g.visible = !other; if (!other) pose(E.t, dt, p);
+      E.T.g.visible = !other; if (!other) { pose(E.t, dt, p); cara(); }
     }
     window.__mochiT = { E, H };
     return { tick, frame, worn, E, O };
