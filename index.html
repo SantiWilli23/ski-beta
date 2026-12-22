@@ -1767,7 +1767,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
             <div class="gm on" data-gm="libre"><b>Montaña libre</b><small>Todo Valle Nevado: pistas, andariveles, saltos y el taller</small></div>
             <div class="gm" data-gm="candonga" role="button" tabindex="0"><b>Candonga · sesión de parque</b><small>5 bajadas por el Snow Park, un objetivo por bajada, puntaje y medalla. Empiezas arriba de Candonga.</small></div>
             <div class="gm gmMore" data-gm="slalom" role="button" tabindex="0"><b>Slalom en la montaña</b><small>12 puertas en la pista que elijas: cada puerta fallada suma 2 s a tu tiempo</small></div>
-            <div class="gm gmMore" data-gm="ciclo" role="button" tabindex="0"><b>Contrarreloj de andarivel</b><small>El reloj corre desde que subes a la silla hasta la META de la pista que bajes: ciclo completo</small></div>
+            <div class="gm gmMore" data-gm="ciclo" role="button" tabindex="0"><b>Contrarreloj de andarivel</b><small>Al bajarte de la silla parte el reloj: elige la ruta hasta una META y corre contra tu fantasma</small></div>
             <div class="gm gmMore" data-gm="freeride" role="button" tabindex="0"><b>Freeride</b><small>Baja fuera de pista: puntos por metros en nieve virgen y por velocidad; una caída los pierde</small></div>
             <div class="gm gmMore" data-gm="patrulla" role="button" tabindex="0"><b>Patrulla de rescate</b><small>Llega rápido a un caído y bájalo en trineo sin sacudirlo ni pasar por los baches</small></div>
             <div class="gm gmMore" data-gm="escape" role="button" tabindex="0"><b>Escape</b><small>Empiezas en la cima más alta con un perseguidor detrás: llega a la base antes de que te alcance</small></div>
@@ -9611,9 +9611,9 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
   loadBest(); showBest();
 
   // ---------- fantasma: tu mejor intento de cada pista, grabado a 10 muestras/s (t·100, x·10, z·10, h·1000, f·1000) ----------
-  const GH = (() => {
+  const mkGH = color => {   // fantasma: graba y muestra una bajada (se usa para el récord de pista y para la contrarreloj de andarivel)
     const grp = new THREE.Group(); grp.visible = false;
-    const mat = new THREE.MeshBasicMaterial({ color: 0x66d4ff, transparent: true, opacity: 0.42, depthWrite: false });
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.42, depthWrite: false });
     const part = (g, x, y, z) => { const m = new THREE.Mesh(g, mat); m.position.set(x, y, z); m.renderOrder = 4; grp.add(m); return m; };
     part(new THREE.CylinderGeometry(0.2, 0.25, 0.8, 8), 0, 0.95, 0).rotation.x = -0.3;
     part(new THREE.SphereGeometry(0.17, 10, 8), 0, 1.55, -0.14);
@@ -9655,7 +9655,8 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
       }
     };
     return api;
-  })();
+  };
+  const GH = mkGH(0x66d4ff);
   document.addEventListener('keydown', e => {
     if (e.code !== 'KeyH' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '')) return;
     GH.setOn(!GH.on); const m = 'Fantasma ' + (GH.on ? 'activado' : 'desactivado') + ' (H)';
@@ -19002,12 +19003,24 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   })();
   // ---------- CONTRARRELOJ DE ANDARIVEL (2026-12-20): modo «ciclo». El reloj arranca al subirte a un andarivel y se detiene en la META de la siguiente pista terminada. Mejor ciclo por andarivel y liga. ----------
   const CIC = (() => {
-    const C = { t0: null, lift: '' };
+    const C = { t0: null, lift: '', wait: false, q: 0 }, G = mkGH(0xffa02e);
     C.mode = () => { try { return localStorage.getItem('skiGM') === 'ciclo'; } catch (e) { return false; } };
-    C.board = L => { if (!C.mode()) { C.t0 = null; return; } C.t0 = DOM.rc; C.lift = L.l.n; domHint('Contrarreloj de andarivel: el reloj corre hasta la META de la pista que bajes', 6); };
-    C.end = (ru, el) => { if (C.t0 == null) return; const tot = DOM.rc - C.t0; C.t0 = null; const key = 'skiCiclo1', rec = (() => { try { return JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) { return {}; } })(), k = C.lift + (XPL.std ? '|E' : ''), prev = rec[k], nb = !prev || tot < prev; if (nb) { rec[k] = +tot.toFixed(1); try { localStorage.setItem(key, JSON.stringify(rec)); } catch (e) {} }
-      const f = t => Math.floor(t / 60) + ':' + ('0' + (t % 60).toFixed(1)).slice(-4);
-      trickRes('CICLO COMPLETO · ' + C.lift.toUpperCase(), (nb ? '¡MEJOR CICLO!' : 'mejor ' + f(prev)) + ' · ' + ru.n, '', { pts: Math.round(Math.max(0, 1500 - tot * 3)), chips: [['SUBIDA + BAJADA', f(tot)], ['BAJADA', f(el)], ['SUBIDA Y ESPERA', f(Math.max(0, tot - el))]] }); };
+    const recs = () => { try { return JSON.parse(localStorage.getItem('skiCiclo2') || '{}'); } catch (e) { return {}; } };
+    const key = () => C.lift + (XPL.std ? '|E' : '');
+    const f = t => Math.floor(t / 60) + ':' + ('0' + (t % 60).toFixed(1)).slice(-4);
+    const hud = h => { let e = document.getElementById('psHud'); if (!e) { e = document.createElement('div'); e.id = 'psHud'; document.body.appendChild(e); } if (h) { document.body.classList.add('psOn'); e.innerHTML = h; C.shown = true; } else if (C.shown) { C.shown = false; document.body.classList.remove('psOn'); e.innerHTML = ''; } };
+    C.cancel = () => { C.t0 = null; C.wait = false; G.hide(); hud(''); };
+    // 2026-12-22 (nota 39): el reloj parte arriba, al bajarte de la silla; eliges la ruta y corres contra el fantasma naranja de tu mejor tiempo desde ese andarivel
+    C.board = L => { C.cancel(); if (!C.mode()) return; C.wait = true; C.lift = L.l.n; domHint('Contrarreloj: el reloj parte arriba, al bajarte. Elige la pista que quieras hasta una META', 6); };
+    C.tick = p => { if (!C.mode()) { if (C.t0 != null || C.wait) C.cancel(); return; }
+      if (C.wait) { if (DOM.ride || DOM.big || p.air) return; C.wait = false; C.t0 = DOM.rc; C.px = p.x; C.pz = p.z; G.load('ciclo2_' + key()); G.startRec(); const b = recs()[key()];
+        domHint(b ? '¡Ya! Tu mejor: ' + f(b) + ' · sigue al fantasma naranja o busca un camino más rápido' : '¡Ya! Baja hasta la META de cualquier pista: tu tiempo queda como fantasma', 6); SND.ui('cp'); return; }
+      if (C.t0 == null) return; if (Math.hypot(p.x - C.px, p.z - C.pz) > 60) { C.cancel(); return; } C.px = p.x; C.pz = p.z;   // te teletransportaste: no vale
+      const el = DOM.rc - C.t0; G.push(el, p.x, p.z, p.h || 0, 0); G.show(el, dH);
+      if (--C.q <= 0) { C.q = 6; const b = recs()[key()]; hud('<b>Contrarreloj · ' + f(el) + '</b><small>' + (b ? 'mejor ' + f(b) + (el > b ? ' · vas pasado' : ' · quedan ' + (b - el).toFixed(0) + ' s') : 'primera marca desde ' + C.lift) + '</small>'); } };
+    C.end = (ru, el) => { if (C.t0 == null) return; const tot = DOM.rc - C.t0, rec = recs(), k = key(), prev = rec[k], nb = !prev || tot < prev; C.cancel();
+      if (nb) { rec[k] = +tot.toFixed(1); try { localStorage.setItem('skiCiclo2', JSON.stringify(rec)); } catch (e) {} G.save('ciclo2_' + k); }
+      trickRes('CONTRARRELOJ · ' + C.lift.toUpperCase(), (nb ? '¡MEJOR TIEMPO!' : 'mejor ' + f(prev)) + ' · por ' + ru.n, '', { pts: Math.round(Math.max(0, 1500 - tot * 4)), chips: [['TIEMPO', f(tot)], [prev ? 'CONTRA TU MEJOR' : 'FANTASMA', prev ? (tot - prev > 0 ? '+' : '−') + Math.abs(tot - prev).toFixed(1) + ' s' : 'guardado']] }); };
     window.__cic = C; return C;
   })();
   // ---------- ZONAS DE CANDONGA: objetivo, tres metas y récord por zona, tablero en la base y banderas en el salto gigante (2026-12-22) ----------
@@ -20518,7 +20531,7 @@ body.photoOn #photoUI{display:block}
     domAnim(dt, { rest: PS.rest, restT: PS.restT, fest: PS.fest, hdg: p.h, up: [-gx, 1, -gz], gy: dS, ikL: IKS.L, ikR: IKS.R, turn, speedK, v: p.v, brake: p.skid > 0.3 || p.wedge > 0.3, fall: downK, hrel: p.skid * 0.9, squat, fallPhase, phase: p.fallT > 0 ? (fallPhase === 'getup' ? 'getup' : 'fall') : PS.cel ? 'finish' : 'ski',
       pt: p.fallT > 0 ? fallPt : PS.cel ? PS.pt : 2.8 - p.fallT, fallStyle: fallSty === 'split' ? 'split' : p.fallT > 0 ? 'side' : '', bal: p.bal, skiL: DIFF === 'real' ? p.aL : PH.WEDGE_ANG * p.wedge, skiR: DIFF === 'real' ? p.aR : -PH.WEDGE_ANG * p.wedge, lean: p.lean, om, body: DIFF === 'real' ? p.body : 0, dL: DIFF === 'real' ? p.dL : 0, dR: DIFF === 'real' ? p.dR : 0, wedgeK: p.wedge, vy: p.vy, real: DIFF === 'real', tuck: p.air ? 0.4 * p.tuck : p.tuck * (1 - (p.poleK || 0)), slope: along, ramp: p.ramp || 0, pop: p.popT > 0 ? p.popT / 0.3 : 0, landHit: p.landHit || 0, tLand: p.air && !p.grind ? p.tLand : 9, airT: p.air && !p.grind ? p.airT : 0,
       spinV: p.air ? (p.spinV || 0) / 8.4 : 0, flipV: p.air ? (p.flipV || 0) / 7.4 : 0, airErr: p.air ? Math.min(Math.abs(p.spin - Math.round(p.spin / Math.PI) * Math.PI), 2) : 0, skate: p.poling ? 1 + 0.5 * p.effort : 0, effort: p.effort, deep: pw, bump: chat * Math.sin(time * 38) * 0.35, air: p.air && !p.grind ? 1 : 0, grab: p.air ? (p.grab || 0) : 0, grabK: p.grabK || '', pose: p.air ? (p.pose || 0) : 0, poseK: p.poseK || '' });
-    p.landHit = 0; domLine(p); SLM.tick(p); FRE.tick(p); ZONAS.tick(p); PARTE.tick(p); XPL.sync(DOM.trk && DOM.trk.run); ESC.tick(p, Math.min(0.1, (performance.now() - (ESC.l || performance.now())) / 1000)); ESC.l = performance.now(); SIG.tick(p); PAT.tick(p, dt); trickLive(p);
+    p.landHit = 0; domLine(p); SLM.tick(p); CIC.tick(p); FRE.tick(p); ZONAS.tick(p); PARTE.tick(p); XPL.sync(DOM.trk && DOM.trk.run); ESC.tick(p, Math.min(0.1, (performance.now() - (ESC.l || performance.now())) / 1000)); ESC.l = performance.now(); SIG.tick(p); PAT.tick(p, dt); trickLive(p);
     // nada del cuerpo bajo la nieve: se mide cada hueso con la pose de este fotograma y, si hace falta, se sube el esquiador
     CLK = p.fallT > 0 ? 1.5 : 1; clDig = p.fallT > 0 ? 0.01 : p.dig + 0.02;   // 2026-12-19: caído el cuerpo apoya SOBRE la nieve (antes se hundía 0,28 m)
     { const cl = domClear(p.fallT > 0 || p.air ? 0 : (p.sink || 0), Math.min(1, Math.hypot(gx, gz)), clOn); DOM.cl = cl; if (clOn && cl.lift > 0.001) { skier.position.y += cl.lift; skier.updateMatrixWorld(true); } if (p.fallT > 0) armFree(dt); else AF.on = false; }
