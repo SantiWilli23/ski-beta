@@ -7478,17 +7478,26 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       // ---- capucha: cabeza del cóndor sobre la tuya, abierta por delante para que se vea la cara
       { const hg = get('Helmet').geometry; hg.computeBoundingBox(); const bb = hg.boundingBox, cz = (bb.min.z + bb.max.z) / 2, rx = Math.min(0.113, (bb.max.x - bb.min.x) / 2 * 0.97), rz = Math.min(0.125, (bb.max.z - bb.min.z) / 2 * 0.98), top = Math.min(1.54, bb.max.y), cy = 1.4, ry = top - cy;
         const sm_ = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-        const bajo = a => { const q = Math.abs(a); return 1.437 - 0.14 * sm_(0.75, 1.4, q) - 0.04 * sm_(2.0, 2.8, q); };
+        const bajo = a => { const q = Math.abs(a); return 1.463 - 0.166 * sm_(0.9, 1.5, q) - 0.04 * sm_(2.0, 2.8, q); };
+        // las antiparras van bajadas a la cara (shader, uDeco 5): se anotan donde quedan de verdad para que ni la capucha ni sus plumas las crucen
+        const gaf = [];
+        for (const nm of ['GoggleFrame', 'GoggleLens']) { const P = get(nm).geometry.attributes.position;
+          for (let i = 0; i < P.count; i++) { const z = P.getZ(i), w = 1 - sm_(-0.15, -0.02, z); gaf.push(V(P.getX(i), P.getY(i) - 0.098 * w, z + 0.004 * w)); } }
+        const toca_gaf = (q, d) => gaf.some(g => Math.abs(g.y - q.y) < d && g.distanceToSquared(q) < d * d);
         const punto = (a, t) => { const y0 = bajo(a), y = y0 + (top - y0) * Math.sin(t * Math.PI / 2), h = (y - cy) / ry, k = y > cy ? Math.sqrt(Math.max(0, 1 - h * h)) : 1 - (cy - y) * 0.55;
-          return V(Math.sin(a) * rx * k, y, cz - Math.cos(a) * rz * k); };
+          let r = 1; const px = Math.sin(a) * rx * k, pz = -Math.cos(a) * rz * k, R = Math.hypot(px, pz);
+          if (R > 0.02 && y < 1.47) for (const g of gaf) { if (Math.abs(g.y - y) > 0.016) continue; const gz = g.z - cz, gr = Math.hypot(g.x, gz); if (gr * R > 0 && (g.x * px + gz * pz) / (gr * R) > 0.99) r = Math.min(r, (gr - 0.007) / R); }   // donde hay antiparras, la capucha pasa por debajo
+          return V(px * r, y, cz + pz * r); };
         const calva = q => q.z < cz - 0.045 && q.y > 1.43 ? Math.min(1, (cz - 0.045 - q.z) / 0.03) : 0;   // frente pelada del cóndor
         const rows = [], NU = 48, NV = 12;
         for (let j = 0; j <= NV; j++) { const ring = []; for (let i = 0; i <= NU; i++) { const q = punto(i / NU * Math.PI * 2 - Math.PI, j / NV); ring.push([q, lin(NEGRO).lerp(lin(0x6e4b55), calva(q))]); } rows.push(ring); }
         grid(rows, HD);
         for (let i = 0; i < 750; i++) { const a = (azar(i, 41) - 0.5) * Math.PI * 2, t = Math.sqrt(azar(i, 42)) * 0.93, q = punto(a, t); if (calva(q) > 0.25) continue;
-          const n = q.clone().sub(V(0, 1.405, cz)).normalize(), k = azar(i, 43); corta(q, n, V(q.x * 0.6, -0.8, 1.0), 0.032 + azar(i, 44) * 0.018, 0.016, k < 0.5 ? NEGRO : NOCHE, k > 0.85 ? BRILLO : NOCHE, HD, 0.006); }
+          const n = q.clone().sub(V(0, 1.405, cz)).normalize(), k = azar(i, 43), baja = V(q.x * 0.6, q.z < cz - 0.02 && q.y < 1.5 ? 0.3 : -0.8, 1.0), largo = baja.clone().normalize().multiplyScalar(0.045);
+          if (toca_gaf(q, 0.02) || toca_gaf(q.clone().add(largo), 0.02) || toca_gaf(q.clone().addScaledVector(largo, 0.5), 0.02)) continue;
+          corta(q, n, baja, 0.032 + azar(i, 44) * 0.018, 0.016, k < 0.5 ? NEGRO : NOCHE, k > 0.85 ? BRILLO : NOCHE, HD, 0.006); }
         // borde de la abertura con plumas cortas hacia atrás
-        for (let i = 0; i <= 44; i++) { const a = i / 44 * Math.PI * 2 - Math.PI; if (Math.abs(a) < 0.75) continue; const q = punto(a, 0.02), n = q.clone().sub(V(0, 1.4, cz)).normalize(); corta(q, n, V(q.x, -1, 0.3), 0.045, 0.022, NEGRO, NOCHE, HD, 0.008); }
+        for (let i = 0; i <= 44; i++) { const a = i / 44 * Math.PI * 2 - Math.PI; const q = punto(a, 0.02); if (Math.abs(a) < 0.9 || toca_gaf(q, 0.03) || toca_gaf(V(q.x, q.y - 0.04, q.z + 0.012), 0.022)) continue; const ok_ = 1, n = q.clone().sub(V(0, 1.4, cz)).normalize(); corta(q, n, V(q.x, -1, 0.3), 0.045, 0.022, NEGRO, NOCHE, HD, 0.008); }
         // cresta roja carnosa, de la frente a la nuca
         { const cr = [];
           for (let k = 0; k <= 26; k++) { const u = k / 26, t = u * 1.5, a = t <= 1 ? 0 : Math.PI, q = punto(a, t <= 1 ? 0.18 + t * 0.82 : 1 - (t - 1) * 0.9), d = q.clone().sub(V(0, 1.395, cz)).normalize();
@@ -7496,14 +7505,14 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
             cr.push([[q.clone().add(V(-0.014, -0.004, 0)), lin(0x7c1712)], [q.clone().addScaledVector(d, alto * 0.6).add(V(-0.008, 0, 0)), lin(0xc2302a)], [q.clone().addScaledVector(d, alto), lin(0xe4564a)], [q.clone().addScaledVector(d, alto * 0.6).add(V(0.008, 0, 0)), lin(0xc2302a)], [q.clone().add(V(0.014, -0.004, 0)), lin(0x7c1712)]]); }
           grid(cr, HD); }
         // pico grande de marfil con la punta ganchuda, saliendo sobre tu frente
-        { const fz = punto(0, 0.3).z, cv = new THREE.CatmullRomCurve3([V(0, 1.462, fz + 0.03), V(0, 1.474, fz - 0.035), V(0, 1.462, fz - 0.092), V(0, 1.428, fz - 0.118), V(0, 1.398, fz - 0.108)]), fr = cv.computeFrenetFrames(14, false), rows_ = [];
+        { const fz = punto(0, 0.3).z, cv = new THREE.CatmullRomCurve3([V(0, 1.508, fz + 0.035), V(0, 1.521, fz - 0.032), V(0, 1.51, fz - 0.09), V(0, 1.478, fz - 0.116), V(0, 1.45, fz - 0.106)]), fr = cv.computeFrenetFrames(14, false), rows_ = [];
           for (let k = 0; k <= 14; k++) { const t = k / 14, c = cv.getPoint(t), r = 0.034 * Math.pow(1 - t, 0.5) + 0.0012, ring = [];
             for (let j = 0; j <= 14; j++) { const a = j / 14 * Math.PI * 2, o = fr.normals[k].clone().multiplyScalar(Math.cos(a)).addScaledVector(fr.binormals[k], Math.sin(a)); o.x *= 0.92;
               ring.push([c.clone().addScaledVector(o, r), lin(t > 0.72 ? 0x2a211e : t < 0.3 ? 0xa8917a : 0xeadbb8)]); }
             rows_.push(ring); }
           grid(rows_, HD);
-          for (const s of [1, -1]) surface([E(V(s * 0.029, 1.474, fz - 0.02), V(0.006, 0.0042, 0.012), [])], 0.003, 0.001, () => lin(0x241b19), () => HD);
-          for (const s of [1, -1]) tube_([V(s * 0.03, 1.452, fz + 0.02), V(s * 0.026, 1.45, fz - 0.04), V(s * 0.012, 1.437, fz - 0.092)], 0.0035, 0.0015, 0x4a3a30, HD); }
+          for (const s of [1, -1]) surface([E(V(s * 0.029, 1.52, fz - 0.018), V(0.006, 0.0042, 0.012), [])], 0.003, 0.001, () => lin(0x241b19), () => HD);
+          for (const s of [1, -1]) tube_([V(s * 0.03, 1.499, fz + 0.022), V(s * 0.026, 1.497, fz - 0.038), V(s * 0.012, 1.484, fz - 0.09)], 0.0035, 0.0015, 0x4a3a30, HD); }
         // ojos ámbar a los lados de la capucha
         for (const s of [1, -1]) { const o = punto(s * 1.02, 0.38), d = o.clone().sub(V(0, 1.41, cz)).normalize(), bola = (lift, r, hex) => surface([E(o.clone().addScaledVector(d, lift), V(r, r, r), [])], r / 3.2, 0.001, () => lin(hex), () => HD);
           bola(-0.006, 0.0135, 0x3a2830); bola(0.0022, 0.0082, 0xd98a14); bola(0.0092, 0.0036, 0x0a0607);
