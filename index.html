@@ -12508,6 +12508,12 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
     const shadowG = (x, z) => { const fx = Math.max(0, Math.min(snx - 1.001, (x - gx0) / (sgx * DCELL))), fz = Math.max(0, Math.min(snz - 1.001, (z - gz0) / (sgx * DCELL))), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * snx + i;
       return (shg[k] * (1 - u) + shg[k + 1] * u) * (1 - v) + (shg[k + snx] * (1 - u) + shg[k + snx + 1] * u) * v; };
     DOM.shadowG = shadowG;
+    // 2026-12-22 (nota 44): sombra azulada en los desniveles. Cuánto mira cada punto al lado contrario del sol, sobre todo comparado con la ladera de alrededor, más un poco en las hondonadas
+    const relK = (x, z, F = dBase) => { const face = e => ((F(x + e, z) - F(x - e, z)) * SUN_DIR.x + (F(x, z + e) - F(x, z - e)) * SUN_DIR.z) / (2 * e) / (Math.hypot(SUN_DIR.x, SUN_DIR.z) || 1);
+      const near = face(5), far = face(28), lap = (F(x + 7, z) + F(x - 7, z) + F(x, z + 7) + F(x, z - 7)) / 4 - F(x, z);
+      return Math.min(1, smr(0.015, 0.2, near - far) * 0.8 + smr(0.05, 0.45, near) * 0.45 + smr(0.05, 0.8, lap) * 0.4); };
+    const relTint = (c, k) => { c.r *= 1 - 0.3 * k; c.g *= 1 - 0.19 * k; c.b *= 1 - 0.03 * k; };
+    DOM.relK = relK;
     await vnYield('real: sombras');
     // ---- malla fina: colores de nieve y roca según pendiente, cresta u hondonada, sombra y altura
     const rockK = new Float32Array(N);
@@ -12534,6 +12540,7 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
           c.multiplyScalar(0.97 + 0.06 * n * (1 - 0.9 * altK));
           const lit = shadowG(x, z), nl = Math.max(0, gX * SUN_DIR.x + gZ * SUN_DIR.z) * 0; // la luz directa ya sombrea por orientación; aquí solo las sombras proyectadas
           { const kS = (1 - lit) * 0.6; c.r += (shC.r * c.r - c.r) * kS; c.g += (shC.g * c.g - c.g) * kS; c.b += (shC.b * c.b - c.b) * kS; }
+          if (rk < 1 && x > DG.x0 + 8 && z > DG.z0 + 8) relTint(c, relK(x, z) * (1 - rk));
           col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
         }
         if (j % 40 === 39) await vnTick();
@@ -12626,6 +12633,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
           if (alt > 4500 && st < 0.9) c.lerp(glac, 0.7 * smr(4500, 5000, alt));                   // glaciares de El Plomo y La Paloma
           c.multiplyScalar(0.88 + 0.24 * n2);
           { const kS = (1 - litAt(x, z, h + 3)) * 0.78; c.r += (shC.r * c.r - c.r) * kS; c.g += (shC.g * c.g - c.g) * kS; c.b += (shC.b * c.b - c.b) * kS; }
+          { const gx1 = DG.x0 + DG.nx * DCELL, gz1 = DG.z0 + DG.nz * DCELL, far = smr(150, 2200, Math.hypot(Math.max(DG.x0 - x, 0, x - gx1), Math.max(DG.z0 - z, 0, z - gz1))); c.r *= 1 - 0.42 * far; c.g *= 1 - 0.27 * far; c.b *= 1 - 0.04 * far; }   // nota 44: otro tono para los cerros lejanos
           col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
         }
         if (j % 12 === 11) await vnTick();
@@ -12641,7 +12649,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const pos = [], idx = [], col = [], uvK = [], flags = []; let base = 0;
       for (const k of DOM.kick) {
         const sx_ = Math.ceil(Math.abs(k.sk || 0) * (k.w + 2)), s0 = Math.floor(-k.L - 2) - sx_, s1 = Math.ceil(k.T + k.D + 3) + sx_, nS = Math.round((s1 - s0) / 1), nT = Math.round(2 * (k.w + 2) / 1);
-        for (let a = 0; a <= nS; a++) for (let b = 0; b <= nT; b++) { const s = s0 + a, t = -k.w - 2 + b, x = k.x + k.ux * s - k.uz * t, z = k.z + k.uz * s + k.ux * t; pos.push(x, dH(x, z) + (SNOWP.ok ? 0.12 : 0.06), z); uvK.push(x / 9 / pisteMaps.map.repeat.x, z / 9 / pisteMaps.map.repeat.y); const sh = 0.96 + 0.02 * Math.min(1, kickAt(x, z) / 1.5), kS = (1 - DOM.shadowG(x, z)) * 0.5, cool = 1 - 0.1 * kS; col.push(sh * (1 - 0.3 * kS), sh * (1 - 0.2 * kS), sh * cool + 0.04 * kS); }
+        for (let a = 0; a <= nS; a++) for (let b = 0; b <= nT; b++) { const s = s0 + a, t = -k.w - 2 + b, x = k.x + k.ux * s - k.uz * t, z = k.z + k.uz * s + k.ux * t; pos.push(x, dH(x, z) + (SNOWP.ok ? 0.12 : 0.06), z); uvK.push(x / 9 / pisteMaps.map.repeat.x, z / 9 / pisteMaps.map.repeat.y); const sh = 0.96 + 0.02 * Math.min(1, kickAt(x, z) / 1.5), kS = (1 - DOM.shadowG(x, z)) * 0.5, cool = 1 - 0.1 * kS, rl = DOM.relK(x, z, dH); col.push(sh * (1 - 0.3 * kS) * (1 - 0.3 * rl), sh * (1 - 0.2 * kS) * (1 - 0.19 * rl), (sh * cool + 0.04 * kS) * (1 - 0.03 * rl)); }
         for (let a = 0; a < nS; a++) for (let b = 0; b < nT; b++) { const i0 = base + a * (nT + 1) + b, i1 = i0 + nT + 1; idx.push(i0, i0 + 1, i1, i1, i0 + 1, i1 + 1); }
         base += (nS + 1) * (nT + 1);
         for (const sg of [-1, 1]) { const x = k.x - k.uz * sg * (k.w * 0.8), z = k.z + k.ux * sg * (k.w * 0.8); flags.push([x, dH(x, z), z]); }
@@ -12656,12 +12664,19 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         const paint = (o, s0, t0, s1, t1, w, hex) => { const ds = s1 - s0, dt = t1 - t0, L = Math.hypot(ds, dt), n = Math.max(1, Math.ceil(L / 0.5)), os = -dt / L * w / 2, ot = ds / L * w / 2, base = P.length / 3; col.setHex(hex);
           for (let i = 0; i <= n; i++) for (const sg of [-1, 1]) { const q = s0 + ds * i / n + os * sg, t = t0 + dt * i / n + ot * sg, x = o.x + o.ux * q - o.uz * t, z = o.z + o.uz * q + o.ux * t; P.push(x, dH(x, z) + lift, z); C.push(col.r, col.g, col.b); }
           for (let i = 0; i < n; i++) { const a = base + i * 2; I.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); } };
-        for (const k of DOM.kick) { if (!k.park2 && k.line == null && !k.giant) continue; const w = k.w * 0.62, lipC = 0xf0261a, edge = 0x1757d6, land = Math.min(k.D * 0.45, 12);
+        const post = (x, y, z, r, y0, y1, hex) => { const b = P.length / 3; col.setHex(hex); for (const yy of [y0, y1]) for (const [dx, dz] of [[-r, -r], [r, -r], [r, r], [-r, r]]) { P.push(x + dx, y + yy, z + dz); C.push(col.r, col.g, col.b); }
+          for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; I.push(b + i, b + j, b + 4 + i, b + 4 + i, b + j, b + 4 + j); } I.push(b + 4, b + 5, b + 6, b + 4, b + 6, b + 7); };
+        for (const k of DOM.kick) { if (!k.park2 && k.line == null && !k.giant) continue; const w = k.w * 0.62, lipC = 0xff6200, edge = 0x1757d6, land = Math.min(k.D * 0.45, 12);
           paint(k, -0.55, -w, -0.55, w, 1.1, lipC);                                         // labio: franja roja ancha
           for (const sg of [-1, 1]) { paint(k, -k.L, sg * w, -1.1, sg * w, 0.45, edge); paint(k, k.T + 0.6, sg * w, k.T + land, sg * w, 0.45, edge); }
-          paint(k, k.T + 0.3, -w, k.T + 0.3, w, 0.6, edge); }                               // donde empieza la bajada de aterrizaje
+          paint(k, k.T + 0.3, -w, k.T + 0.3, w, 0.6, edge);                                 // donde empieza la bajada de aterrizaje
+          paint(k, k.T + land, -w, k.T + land, w, 0.45, edge);                              // caída: hasta aquí es la zona buena para aterrizar
+          // entrada (nota 35): franja naranja, dos flechas antes y un poste a cada lado donde parte el salto
+          const s0 = -k.L - 0.4; paint(k, s0, -w, s0, w, 0.7, lipC);
+          for (const d of [3.2, 6]) for (const sg of [-1, 1]) paint(k, s0 - d, sg * 1.5, s0 - d + 1.4, 0, 0.42, lipC);
+          for (const sg of [-1, 1]) { const t = sg * (w + 0.7), x = k.x + k.ux * s0 - k.uz * t, z = k.z + k.uz * s0 + k.ux * t, y = dH(x, z); post(x, y, z, 0.11, 0, 1.6, lipC); post(x, y, z, 0.17, 1.6, 2.2, edge); } }
         for (const q of DOM.pipes || []) { for (const sg of [-1, 1]) paint(q, 0.5, sg * (q.f + q.w), q.len - 0.5, sg * (q.f + q.w), 0.5, 0x1757d6);
-          for (const s_ of [8, q.len - 8]) paint(q, s_, -q.f, s_, q.f, 0.5, 0xf0261a); }   // entrada y salida del tubo
+          for (const s_ of [8, q.len - 8]) paint(q, s_, -q.f, s_, q.f, 0.5, 0xff6200); }   // entrada y salida del tubo
         if (P.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I);
           const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })); m.name = 'pintura-parque'; DOM.group.add(m); } }
       // rueda (loop) y curva-muro: cintas propias (no son terreno)
@@ -12721,7 +12736,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
             pos.push(x, dH(x, z) + 0.06 + rLift, z); uvs.push((f + 1) * hwi / 9, i * 4 / 9);
             cc.copy(cw).lerp(ce, smr(0.84, 1, Math.abs(f)));
             if (FLAT && ru.d !== 'connection') cc.lerp(flatC.set(PC(ru.d)), 0.9 * smr(0.8, 1, Math.abs(f)));   // borde de la pista pintado del color de su dificultad (reemplaza a las balizas)
-            const lit = DOM.shadowG(x, z), kS = (1 - lit) * 0.42; cc.r += (0.72 * cc.r - cc.r) * kS; cc.g += (0.8 * cc.g - cc.g) * kS; cc.b += (0.94 * cc.b - cc.b) * kS; cols.push(cc.r, cc.g, cc.b); }
+            const lit = DOM.shadowG(x, z), kS = (1 - lit) * 0.42; cc.r += (0.72 * cc.r - cc.r) * kS; cc.g += (0.8 * cc.g - cc.g) * kS; cc.b += (0.94 * cc.b - cc.b) * kS; relTint(cc, relK(x, z) * 0.85); cols.push(cc.r, cc.g, cc.b); }
           if (i < ru.N) for (let a = 0; a < A; a++) { const p0 = base + i * (A + 1) + a, p1 = p0 + A + 1; idx.push(p0, p0 + 1, p1, p1, p0 + 1, p1 + 1); }
           if (!FLAT && i % 10 === 5 && ru.d !== 'connection') for (const sd of [-1, 1]) { const x = ru.xs[i] - ru.tz[i] * sd * (hwi + 0.8), z = ru.zs[i] + ru.tx[i] * sd * (hwi + 0.8); poleSpots.push([x, dH(x, z), z, ru.d, Math.atan2(ru.tx[i], ru.tz[i]), 1]); }   // (señalización v3.1) baliza discreta cada ~40 m a cada lado
           // banderola con el nombre y el color cada ~145 m, alternando los lados
@@ -18443,22 +18458,33 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const mesh = new THREE.InstancedMesh(pole, new THREE.MeshBasicMaterial({ color: 0xffffff }), NG * 2); mesh.frustumCulling = false; mesh.frustumCulled = false; mesh.visible = false; mesh.count = 0; DOM.group.add(mesh);
     const mat = new THREE.Matrix4(), col = new THREE.Color();
     S.mode = () => { if (window.__copaOn) return !!window.__copaSlalom; try { return localStorage.getItem('skiGM') === 'slalom'; } catch (e) { return false; } };
-    S.cancel = () => { S.on = false; mesh.visible = false; S.hud(); };
+    S.cancel = () => { S.on = false; mesh.visible = false; arrow.visible = false; S.hud(); };
     S.start = (ru, p) => { if (!S.mode() || !ru.cum) return; const L = ru.cum[ru.N]; if (L < 250) { S.on = false; mesh.visible = false; return; }
       S.g = []; S.pass = 0; S.miss = 0; S.run = ru; S.px = p.x; S.pz = p.z; let k = 0;
       for (let i = 0; i < NG; i++) { const sT = L * (0.1 + 0.8 * i / (NG - 1)); while (k < ru.N - 1 && ru.cum[k + 1] < sT) k++;
         const tx = ru.tx ? ru.tx[k] : 0, tz = ru.tz ? ru.tz[k] : 1, hw = Math.max(5, (ru.hws ? ru.hws[k] : 8)), off = (i % 2 ? -1 : 1) * Math.min(hw * 0.4, 7), nx = -tz, nz = tx, cx = ru.xs[k] + nx * off, cz = ru.zs[k] + nz * off;
-        S.g.push({ ax: cx + nx * W, az: cz + nz * W, bx: cx - nx * W, bz: cz - nz * W, ok: 0, cx, cz }); }
+        S.g.push({ ax: cx + nx * W, az: cz + nz * W, bx: cx - nx * W, bz: cz - nz * W, ok: 0, cx, cz, fx: tx, fz: tz }); }
       mesh.count = NG * 2;   // antes de setColorAt: con count 0 los colores quedaban vacíos y los palos salían negros
       S.g.forEach((g, i) => { for (let j = 0; j < 2; j++) { const x = j ? g.bx : g.ax, z = j ? g.bz : g.az; const ox = x - g.cx, oz = z - g.cz; mat.makeTranslation(x, dH(x, z), z).multiply(yaw.makeRotationY(Math.atan2(-oz, ox))); mesh.setMatrixAt(i * 2 + j, mat); mesh.setColorAt(i * 2 + j, col.setHex(i % 2 ? 0x2a6bff : 0xff3322)); } });
-      mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; mesh.visible = true; S.on = true; S.hud();
+      mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; mesh.visible = true; S.on = true; S.nx = -1; mark(p); S.hud();
       domHint('Slalom: pasa entre los palos de las ' + NG + ' puertas · cada falla +' + PEN + ' s', 6); };
     S.hud = () => { const e = document.getElementById('psHud') || (() => { const d = document.createElement('div'); d.id = 'psHud'; document.body.appendChild(d); return d; })(); document.body.classList.toggle('psOn', S.on || PSN.mode()); if (S.on) e.innerHTML = '<b>Slalom · puertas ' + S.pass + '/' + NG + '</b><small>falladas ' + S.miss + ' · +' + (S.miss * PEN) + ' s</small>'; else if (!PSN.mode()) e.innerHTML = ''; };
     const hit = (x0, z0, x1, z1, g) => { const d1x = x1 - x0, d1z = z1 - z0, d2x = g.bx - g.ax, d2z = g.bz - g.az, den = d1x * d2z - d1z * d2x; if (Math.abs(den) < 1e-9) return false; const t = ((g.ax - x0) * d2z - (g.az - z0) * d2x) / den, u = ((g.ax - x0) * d1z - (g.az - z0) * d1x) / den; return t >= 0 && t <= 1 && u >= 0 && u <= 1; };
-    S.tick = p => { if (!S.on || !DOM.trk || !DOM.trk.tm) { S.px = p.x; S.pz = p.z; return; }
+    // puerta siguiente: más alta, color más claro y una flecha amarilla encima; las pasadas quedan grises
+    const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.5, 4).rotateX(Math.PI), new THREE.MeshBasicMaterial({ color: 0xffd400, toneMapped: false })); arrow.visible = false; DOM.group.add(arrow);
+    const m2 = new THREE.Matrix4(), sc = new THREE.Vector3();
+    const mark = p => { let n = -1; for (let i = 0; i < S.g.length; i++) { const g = S.g[i]; if (!g.ok && (p.x - g.cx) * g.fx + (p.z - g.cz) * g.fz < 2) { n = i; break; } }
+      const g_ = S.g[n]; arrow.visible = !!g_ && mesh.visible; if (g_) { arrow.position.set(g_.cx, dH(g_.cx, g_.cz) + 6.2 + Math.sin(performance.now() / 180) * 0.3, g_.cz); arrow.updateMatrix(); arrow.updateMatrixWorld(true); }   // el juego congela las matrices estáticas: hay que actualizarla a mano
+      if (n === S.nx) return; S.nx = n;
+      S.g.forEach((g, i) => { for (let j = 0; j < 2; j++) { const x = j ? g.bx : g.ax, z = j ? g.bz : g.az, nxt = i === n, done = g.ok || (n >= 0 ? i < n : true);
+          m2.makeTranslation(x, dH(x, z), z).multiply(yaw.makeRotationY(Math.atan2(-(z - g.cz), x - g.cx))).scale(sc.set(nxt ? 1.25 : 1, nxt ? 1.35 : 1, nxt ? 1.25 : 1)); mesh.setMatrixAt(i * 2 + j, m2);
+          mesh.setColorAt(i * 2 + j, col.setHex(done ? 0x9aa3b0 : i % 2 ? (nxt ? 0x4f9dff : 0x2a6bff) : (nxt ? 0xff5a2a : 0xff3322))); } });
+      mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; };
+    S.tick = p => { if (arrow.visible && !mesh.visible) arrow.visible = false; if (!S.on || !DOM.trk || !DOM.trk.tm) { S.px = p.x; S.pz = p.z; return; }
+      mark(p);
       for (const g of S.g) { if (g.ok) continue; if (hit(S.px, S.pz, p.x, p.z, g)) { g.ok = 1; S.pass++; S.hud(); if (SND.ctx) SND.tick(); } }
       S.px = p.x; S.pz = p.z; };
-    S.end = (ru, el) => { if (!S.on || S.run !== ru) return 0; S.on = false; mesh.visible = false; for (const g of S.g) if (!g.ok) { g.ok = -1; S.miss++; }
+    S.end = (ru, el) => { if (!S.on || S.run !== ru) return 0; S.on = false; mesh.visible = false; arrow.visible = false; for (const g of S.g) if (!g.ok) { g.ok = -1; S.miss++; }
       const tot = el + S.miss * PEN, key = 'skiSlalom1', rec = (() => { try { return JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) { return {}; } })(), k = ru.n + (XPL.std ? '|E' : ''), prev = rec[k], nb = !prev || tot < prev; if (nb) { rec[k] = +tot.toFixed(2); try { localStorage.setItem(key, JSON.stringify(rec)); } catch (e) {} }
       trickRes('SLALOM · ' + ru.n.toUpperCase(), (S.pass) + '/' + NG + ' puertas' + (nb ? ' · ¡MEJOR TIEMPO!' : ' · mejor ' + prev.toFixed(2) + ' s'), S.miss ? '' : '', { pts: Math.round(Math.max(0, 1200 - tot * 10 - S.miss * 80)), chips: [['TIEMPO', el.toFixed(2) + ' s'], ['PENALIZACIÓN', '+' + (S.miss * PEN) + ' s', 1], ['TOTAL', tot.toFixed(2) + ' s']] }); S.hud(); if (S.miss <= 2) { try { window.__side && window.__side.done('sl'); } catch (_) {} } return tot; };
     window.__slm = S; return S;
