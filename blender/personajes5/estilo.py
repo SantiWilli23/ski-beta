@@ -103,9 +103,9 @@ def tomas(c, alta):
         return L
     m = c.N; i = np.nonzero((np.abs(m[:, 0]) < .012) & (m[:, 2] < -.10) & (m[:, 1] < ey - .13) & (m[:, 1] > ey - .23))[0]; men = m[i[np.argmin(m[i, 1] + .6 * m[i, 2])]]
     ST = dict(corte=1.50, cuello=.118, tapado=lambda p: p[1] > float(borde(np.arctan2(p[0], -p[2] + .01))) + .045 or (abs(p[0]) > .163 and p[2] > -.09 and p[1] > ey - .13) or (p[2] > -.035 and p[1] > float(bajo(np.arctan2(p[0], -p[2] + .01))) + .03), post=lambda P, k=None: P, equipo=equipo, atlas=atlas, piel=piel, cejas=cejas, correa=correa, menton=men,
-        ojo=ojo_tex('#8a5226', '#5a2f14', '#2a140a', .40, .56), cinta='#1d2230', pelo='#5e3319', sombra=[.58, .34, .28], dientes={'helper-upper-teeth': [0, -.002, 0], 'helper-lower-teeth': [0, -.007, .006]})
+        ojo=ojo_tex('#8a5226', '#5a2f14', '#2a140a', .40, .56), cinta='#1d2230', pelo='#5e3319', sombra=[.58, .34, .28], dientes={'helper-upper-teeth': [0, -.002, 0], 'helper-lower-teeth': [0, -.013, .006]})
     ST['fino'] = lambda q: (np.abs(q[:, 0]) < .062) & (q[:, 2] < -.12) & (q[:, 1] > men[1] + .028) & (q[:, 1] < ey)
-    ST['to'] = lambda P, f: np.stack([0 * P[:, 0], .006 - .026 * ss(.5, 1, 1 - f[:, 2]), -.075 * ss(.0, 1, 1 - f[:, 2])], -1); print('menton', men); return ST
+    ST['to'] = lambda P, f: np.stack([0 * P[:, 0], .006 - .044 * ss(.45, 1, 1 - f[:, 2]), -.088 * ss(.0, 1, 1 - f[:, 2])], -1); print('menton', men); return ST
 def surf(P, x, y):   # punto de la piel (cara de adelante) en (x, y)
     d = (P[:, 0] - x) ** 2 + (P[:, 1] - y) ** 2 + (P[:, 2] > -.05) * 1; i = np.argsort(d)[:6]; w = 1 / (d[i] + 1e-7); z = (P[i, 2] * w).sum() / w.sum(); return np.array([x, y, z])
 def hocico(P, ey):   # estira la cara hacia adelante en un hocico y lo afina
@@ -179,5 +179,5 @@ def zorro(c, alta):
         a = K.pt(np.array([1.12]), np.array([ey - .112]), -.010)[0]; T, p, o = correa_base(fuera, ft, a, [0, men[1] - .004, men[2] + .070], .0080); i = len(p) // 2; return [T, pieza_ft(E.tube(p[i - 4:i + 5] + o[i - 4:i + 5] * .0015, .0125, .0050, o[i - 4:i + 5], 'cinta', 8, True, (0, 1), [.55, .85, .97, 1, 1, 1, .97, .85, .55]), 'hebilla', ft, 'cinta')]
     ud = hocico(c.N, ey)[idx('helper-upper-teeth')]; q_ = np.abs(ud[:, 0] - .0195) < .008; dien = np.array([0, ud[q_, 1].min() + .0045, ud[q_, 2].min() - .0002])
     ST = dict(corte=1.50, cuello=.118, tapado=lambda p: p[1] > float(borde(np.arctan2(p[0], -p[2] + .01))) + .045 or (abs(p[0]) > .150 and p[2] > -.10) or (p[2] > -.02 and p[1] > ey - .115), post=lambda P, k=None: hocico(P, ey), equipo=equipo, atlas=atlas, piel=piel, cejas=cejas, correa=correa, extra=extra, menton=men, oreja=oreja, mas=['eb', 'ewR', 'ewL'],
-        ojo=ojo_tex('#f2b21c', '#c8650c', '#3a1604', .34, .54), cinta='#7a2fc0', pelo='#3b1a0c', sombra=[.50, .30, .22], dientes={'helper-upper-teeth': [0, -.002, 0], 'helper-lower-teeth': [0, -.007, .006]}, pest=.8)
-    ST['fino'] = lambda q: (np.abs(q[:, 0]) < .062) & (q[:, 2] < -.12) & (q[:, 1] > men[1] + .028) & (q[:, 1] < ey); ST['to'] = lambda P, f: np.stack([0 * P[:, 0], .006 - .026 * ss(.5, 1, 1 - f[:, 2]), -.075 * ss(.0, 1, 1 - f[:, 2])], -1); return ST
+        ojo=ojo_tex('#f2b21c', '#c8650c', '#3a1604', .34, .54), cinta='#7a2fc0', pelo='#3b1a0c', sombra=[.50, .30, .22], dientes={'helper-upper-teeth': [0, -.002, 0], 'helper-lower-teeth': [0, -.013, .006]}, pest=.8)
+    ST['fino'] = lambda q: (np.abs(q[:, 0]) < .062) & (q[:, 2] < -.12) & (q[:, 1] > men[1] + .028) & (q[:, 1] < ey); ST['to'] = lambda P, f: np.stack([0 * P[:, 0], .006 - .044 * ss(.45, 1, 1 - f[:, 2]), -.088 * ss(.0, 1, 1 - f[:, 2])], -1); return ST
