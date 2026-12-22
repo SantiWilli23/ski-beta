@@ -11090,6 +11090,9 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
       const fixRest = (src, dst) => { const r = ANIM_REST.get(src); if (!r || !dst) return; for (const n in r) { const b = dst.getObjectByName(n); if (b) { b.quaternion.copy(r[n].q); b.position.copy(r[n].p); } } };   // la pose de reposo que usa el animador (el original ya está animado)
       const st = mp(skierStyl), re = mp(skierReal);
       fixRest(skierStyl, st); fixRest(skierReal, re);
+      // materiales propios: así el J2 conserva su traje aunque el J1 se ponga otro
+      const own = new Map(), dup = m => { let c = own.get(m); if (!c) { const u = m.userData; m.userData = {}; try { c = m.clone(); } finally { m.userData = u; } c.userData = Object.assign({}, u); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; own.set(m, c); } return c; };
+      cl.traverse(o => { if (o.material) o.material = Array.isArray(o.material) ? o.material.map(dup) : dup(o.material); });
       const R = { orig: skier, root: cl, flipG: mp(flipG), lean: mp(lean), upper: mp(upper), st, re,
         upperB: st ? st.getObjectByName('Upper') : null,
         anim: st && st.getObjectByName('ThighL') ? makeSkierAnim(st) : null, animReal: re && re.getObjectByName('ThighL') ? makeSkierAnim(re, true) : null };
@@ -11137,9 +11140,25 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
     addEventListener('keyup', e => { if (!S.on) return; const k = ANIM_P2[e.code]; if (k) S.setKey(k, false); });
     addEventListener('blur', () => { if (C[1]) for (const k in C[1].keys) C[1].keys[k] = false; });
     // ----- ciclo de vida -----
-    S.begin = () => {
+    // 2026-12-22 (nota 43): antes de partir cada jugador elige su traje (solo los que ya tienes)
+    function pick() {
+      if (document.getElementById('splitPick')) return; const L = SKINS.filter(k => !skinLockInfo(k.id)), c = [Math.max(0, L.findIndex(k => k.id === SKIN.id)), 0]; c[1] = L.length > 1 ? (c[0] + 1) % L.length : 0;
+      const d = document.createElement('div'); d.id = 'splitPick'; d.style.cssText = 'position:fixed;inset:0;z-index:65;display:flex;align-items:center;justify-content:center;background:rgba(6,12,24,.8);font:600 15px system-ui,sans-serif;color:#fff';
+      const paint = () => { d.innerHTML = '<div style="background:#0f1a22;border:1.5px solid rgba(255,255,255,.3);border-radius:12px;padding:18px 20px;width:min(520px,94vw);text-align:center"><h2 style="margin:0 0 12px">Elijan su traje</h2><div style="display:flex;gap:12px">' + [0, 1].map(i => { const k = L[c[i]]; return '<div style="flex:1;border:2px solid ' + COL[i] + ';border-radius:10px;padding:10px"><b style="color:' + COL[i] + '">J' + (i + 1) + '</b><div style="display:flex;justify-content:center;gap:4px;margin:10px 0">' + k.sw.map(x => '<i style="width:34px;height:34px;border-radius:50%;background:' + x + ';border:2px solid #fff"></i>').join('') + '</div><div style="min-height:40px">' + k.name + '</div><button data-p="' + i + '" data-d="-1">◀</button> <button data-p="' + i + '" data-d="1">▶</button></div>'; }).join('') + '</div><p style="opacity:.7;font-weight:500;font-size:13px">J1: A/D cambia · J2: J/L cambia · Enter empieza · chocar frena y empuja</p><button id="spGo">Empezar</button> <button id="spNo">Volver</button></div>';
+        d.querySelectorAll('button').forEach(b => { b.style.cssText = 'font:700 14px system-ui;color:#fff;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.35);border-radius:8px;padding:8px 16px;cursor:pointer'; });
+        d.querySelectorAll('[data-p]').forEach(b => b.onclick = () => move(+b.dataset.p, +b.dataset.d)); d.querySelector('#spGo').onclick = go; d.querySelector('#spNo').onclick = close; };
+      const move = (p, k) => { c[p] = (c[p] + k + L.length) % L.length; paint(); };
+      const close = () => { removeEventListener('keydown', key, true); d.remove(); };
+      const go = () => { close(); S.start(L[c[0]].id, L[c[1]].id); };
+      const key = e => { const m = { KeyA: [0, -1], KeyD: [0, 1], KeyJ: [1, -1], KeyL: [1, 1] }[e.code]; if (m) move(m[0], m[1]); else if (e.code === 'Enter') go(); else if (e.code === 'Escape') close(); else return; e.preventDefault(); e.stopImmediatePropagation(); };
+      addEventListener('keydown', key, true); paint(); document.body.appendChild(d);
+    }
+    S.begin = () => { if (S.on || DOMAIN || state === 'ride' || ADV.on()) return; pick(); };
+    S.start = (a, b) => {
       if (S.on || DOMAIN || state === 'ride' || ADV.on()) return;
-      makeRig();
+      if (S.rig) { world.remove(S.rig.root); S.rig = null; }
+      tagOf.forEach(t => { if (t.parent) t.parent.remove(t); });
+      S.skin0 = SKIN.id; if (b) applySkin(b, false); makeRig(); if (a) applySkin(a, false);
       S.prev = { quality, snow: SNOWC.on, gh: GH.on, sp: SNOWP.on }; SNOWC.on = false; GH.on = false; GH.hide();
       SNOWP.on = false; try { SNOWP.update('race', 0, 0, 0); } catch (e) {}   // el parche de nieve aplastable ya no se actualiza en pantalla dividida: se queda quieto y solo gastaba ~14 llamadas de dibujo por vista
       applyQuality(0);   // Baja de verdad (sin postproceso): se dibuja dos veces por cuadro
@@ -11160,7 +11179,7 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
     S.end = () => {
       if (!S.on) return; S.on = false;
       document.body.classList.remove('split'); resEl.classList.add('hide');
-      tagOf.forEach(s => { s.visible = false; });
+      tagOf.forEach(s => { s.visible = false; }); if (S.skin0) applySkin(S.skin0, false);
       if (S.rig) S.rig.root.visible = false;
       LITE.clear();
       SNOWC.on = S.prev.snow; GH.on = S.prev.gh; SNOWP.on = S.prev.sp; applyQuality(S.prev.quality);
@@ -11179,6 +11198,15 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
       if (first) S.firstAt = performance.now(); else S.doneAt = performance.now();
       flash(first ? '¡1.º!' : '¡META!');
     };
+    // los esquiadores chocan: se separan, se traspasan velocidad y ambos se desvían
+    function bump(dt) {
+      S.hitT = Math.max(0, (S.hitT || 0) - dt); const A = P, B = C[1] && C[1].P; if (!B) return; let dx = B.x - A.x, dz = B.z - A.z, d = Math.hypot(dx, dz); if (d >= 0.9) return;
+      if (d < 0.01) { dx = 1; dz = 0; d = 1; } const nx = dx / d, nz = dz / d, push = (0.9 - Math.min(d, 0.9)) / 2; A.x -= nx * push; A.z -= nz * push; B.x += nx * push; B.z += nz * push;
+      const ax = Math.sin(A.h), az = -Math.cos(A.h), bx = Math.sin(B.h), bz = -Math.cos(B.h), rel = (A.v * ax - B.v * bx) * nx + (A.v * az - B.v * bz) * nz; if (rel <= 0) return;
+      const j = rel * 0.7; A.v = Math.max(0, A.v - j * (ax * nx + az * nz)); B.v = Math.max(0, B.v + j * (bx * nx + bz * nz));
+      const turn = Math.min(0.3, 0.08 + rel * 0.04); A.h -= turn * Math.sign(ax * nz - az * nx || 1); B.h += turn * Math.sign(bx * nz - bz * nx || 1);
+      if (S.hitT <= 0 && rel > 0.5) { S.hitT = 0.8; S.hits = (S.hits || 0) + 1; flash('¡CHOQUE!'); SND.whoosh(); }
+    }
     S.ctx = i => C[i];   // para pruebas
     S.info = () => ({ stV: skierStyl && skierStyl.visible, reV: skierReal && skierReal.visible, sk: skier.visible, rig: S.rig && [S.rig.root.visible, S.rig.st && S.rig.st.visible, S.rig.re && S.rig.re.visible], mode: MODE })
     // rendimiento: el rival se dibuja en las dos vistas. Si queda fuera de la imagen no se dibuja, y a más de 20 m se omiten sus detalles diminutos (costuras, cremallera, ojos...)
@@ -11341,6 +11369,7 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
           S.hud[i] = { kmh: Math.round(P.v * 3.6), time: t + RUN.pen, passed: RUN.passed, score, prog: Math.min(1, Math.max(0, -P.z / LENGTH)) };
         } finally { if (i === 1) { C[1] = grab(); put(base); } }
       }
+      bump(dt);
       paintHud(0); paintHud(1);
       // resultados: cuando llegan los dos (o 25 s después de que llegue el primero)
       if (!S.shown && (S.res[0] || S.res[1])) {
