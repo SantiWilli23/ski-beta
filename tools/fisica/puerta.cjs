@@ -11,7 +11,7 @@ const SAVE = process.argv.includes('--guardar');
     if (u.hostname === 'cdnjs.cloudflare.com' && /three\.min/.test(u.pathname)) return r.fulfill({ path: DEPS + '/three/package/build/three.min.js', contentType: 'text/javascript' });
     if (u.hostname === 'cdn.jsdelivr.net') { let m = u.pathname.match(/three@0\.128\.0\/(.*)/), f = m && DEPS + '/three/package/' + m[1]; if (!f) { m = u.pathname.match(/meshoptimizer@1\.3\.0\/(.*)/); f = m && DEPS + '/mo/package/' + m[1]; } if (f && fs.existsSync(f)) return r.fulfill({ path: f, contentType: 'text/javascript' }); return r.abort(); }
     if (u.hostname === 'localhost') return r.continue(); return r.abort(); });
-  await pg.goto('http://localhost:8791/?guest=1'); await pg.waitForFunction(() => window.__ski && window.__physHook, null, { timeout: 150000 }); await pg.waitForTimeout(2500);
+  await pg.goto('http://localhost:8791/?guest=1&parte=pisada'); await pg.waitForFunction(() => window.__ski && window.__physHook, null, { timeout: 150000 }); await pg.waitForTimeout(2500);
   await pg.evaluate(() => { window.__skiFreeze = true; const h = window.__physHook(); for (const k in h) if (!(k in window.__ski)) window.__ski[k] = h[k]; });
   await pg.evaluate(fs.readFileSync(path.join(__dirname, 'sim.js'), 'utf8') + ';window.SIMSETUP()');
   const sc = [   // [nombre, config, teclas, métrica, tolerancia relativa]
