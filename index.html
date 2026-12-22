@@ -2203,7 +2203,10 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
       } catch (e) { console.warn('modelo 3D no cargado, se usa la forma de reserva:', n, e && e.message); }
       finally { clearInterval(to); }
     })();
-    for (const n of all) loadNew(n);
+    // carga diferida (nota 56): los respaldos solo se bajan si falla el modelo que de verdad se usa (antes se bajaban siempre, unos 8 MB de más)
+    const spare = { car_gondola_roja: 'lift_v2_veh', car_silla: 'lift_v2_veh', car_arrastre: 'lift_v2_veh', tomas_v2: 'tomas_v3l', zorro_v2: 'zorro_v3l' };
+    for (const n of all) if (!spare[n]) loadNew(n);
+    for (const n of all) if (spare[n]) NEWP[n] = NEWP[spare[n]].then(() => NEW[spare[n]] ? undefined : loadNew(n));
     NEWLOAD = loadNew;
   }
   // Tomás y Zorro completos (v3, Ultra): se descargan solo cuando la calidad llega a Ultra (o si ya estaba guardada)
@@ -2230,8 +2233,9 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   const OLD_KEYS = ["skier","skier_real","pine","pine_small","spruce","fir","pine_tall","pine_wide","pine_heavy","pine_bare","pine_lo","pine_small_lo","spruce_lo","fir_lo","pine_tall_lo","pine_wide_lo","pine_heavy_lo","pine_bare_lo","q_pine","q_birch","q_dead","rock","q_rock","rock_flat","rock_tall","rock_group","bush","q_bush","bush_snow","shrub","chalet","aframe","hut","lift_station","spectator","real_spruce","real_spruce_lo","real_spruce_snow","real_spruce_snow_lo","real_pine","real_pine_lo","real_young","real_young_lo","real_boulder","real_outcrop","real_slab","real_shrub"];
   const oldBytes = (async () => {
     if (THREE.GLTFLoader && /^https?:/.test(location.protocol)) {
-      const got = await Promise.all(OLD_KEYS.map(k => fetch("models/old/" + k + ".wasm").then(r => r.ok ? r.arrayBuffer() : null).catch(() => null)));
-      if (got.every(Boolean)) return got;
+      // el esquiador antiguo (2 MB) es solo el respaldo del actual (skier_real): se pide aparte, más abajo, si este no carga
+      const got = await Promise.all(OLD_KEYS.map(k => k === "skier" ? false : fetch("models/old/" + k + ".wasm").then(r => r.ok ? r.arrayBuffer() : null).catch(() => null)));
+      if (got.every((g, i) => g || OLD_KEYS[i] === "skier")) return got;
     }
     if (!window.MODELS) await new Promise(res => { const sc = document.createElement("script"); sc.src = "models/models.js"; sc.onload = res; sc.onerror = res; document.head.appendChild(sc); });
     const out = [];
@@ -2252,6 +2256,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
       if (!bufs[i]) return res();
       try { loader.parse(bufs[i], "", g => { M[k] = g; res(); }, () => res()); } catch (e) { res(); }
     })));
+    if (!M.skier_real && !M.skier && /^https?:/.test(location.protocol)) { try { const r = await fetch('models/old/skier.wasm'), b = await r.arrayBuffer(); await new Promise(res => loader.parse(b, '', g => { M.skier = g; res(); }, () => res())); } catch (e) {} }
   }
 
   // Pasa los materiales del GLB a Lambert (mismo look que el resto) y corrige el color a sRGB.
@@ -4545,7 +4550,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
       polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
     m.position.y = 0.035; m.renderOrder = 2; m.frustumCulled = false; skier.add(m);
     // 2026-12-22: la mancha iba pegada a los esquís y en la silla, los saltos y las caídas quedaba flotando en el aire: ahora se queda en la nieve y se apaga con la altura
-    m.onBeforeRender = () => { let h = 0; try { h = skier.position.y - (DOM.p ? dH : bank)(skier.position.x, skier.position.z); } catch (e) {} h = isFinite(h) ? Math.max(0, h) : 0; m.material.opacity = Math.max(0, 1 - Math.max(0, h - 0.1) / 1.6); m.matrixWorld.elements[13] -= h; };
+    m.onBeforeRender = () => { let h = 0; try { h = skier.position.y - (DOM.p ? dS : bank)(skier.position.x, skier.position.z); } catch (e) {} h = isFinite(h) ? Math.max(0, h) : 0; m.material.opacity = Math.max(0, 1 - Math.max(0, h - 0.1) / 1.6); m.matrixWorld.elements[13] -= h; };
   }
 
   // Esquiador modelado en Blender: ya viene agachado, con esquís, botas y bastones.
@@ -17599,6 +17604,47 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (d < 0.08) { l.on = false; continue; } const g = l.on ? Math.hypot(clV.x - l.x, clV.z - l.z) : 9; if (g < 0.08) continue;
       const far = !l.on || g > 1.5; SNOWC.stamp(far ? clV.x : l.x, far ? clV.z : l.z, clV.x, clV.z, [0.06 + r * 0.6, Math.min(0.95, d), soft ? 0.3 : 0.1, 0.2]); l.x = clV.x; l.z = clV.z; l.on = true; }
   }
+  // 2026-12-22: caído, los brazos no atraviesan el cuerpo (la mano se metía hasta 14 cm en el abdomen y cruzaba el muslo al levantarse).
+  // El tronco es una elipse por altura medida en la chaqueta del modelo (en su pose de enlace) y cada pierna una cápsula; mano y antebrazo que queden dentro se sacan girando hombro y codo, sin hundirse en la nieve.
+  const AF = { m: null, B: null, R: null, prev: {}, on: false }, AF_T = [[0.72, 0.148, 0.016], [0.84, 0.152, -0.025], [0.95, 0.158, -0.049], [1.05, 0.175, -0.068], [1.15, 0.175, -0.07]], AF_K = [['Pelvis', 0.7, 0.87], ['Spine', 0.87, 1.02], ['Chest', 1.02, 1.19]];
+  const AF_P = [[0, 0.015], [0.55, 0.04], [0.8, 0.04], [1.2, 0.05]], afV = Array.from({ length: 12 }, () => new THREE.Vector3()), afQ = new THREE.Quaternion(), afQ2 = new THREE.Quaternion();
+  function armFree(dt) {
+    const m = MODE === 'real' && skierReal ? skierReal : skierStyl; if (!m) return;
+    if (AF.m !== m) { AF.m = m; AF.B = null; let sk = null; m.traverse(o => { if (!sk && o.isSkinnedMesh && o.skeleton.bones.some(b => b.name === 'Chest') && o.skeleton.bones.some(b => b.name === 'HandR')) sk = o.skeleton; });
+      if (sk) { AF.B = {}; AF.R = {}; AF.I = {}; sk.bones.forEach((b, i) => { AF.B[b.name] = b; AF.I[b.name] = sk.boneInverses[i]; AF.R[b.name] = sk.boneInverses[i].clone().invert(); }); } }
+    const B = AF.B; if (!B) return; if (!AF.on) { AF.prev = {}; AF.on = true; }
+    const gr = SKIN && SKIN.id === 'yeti' ? 0.05 : SKIN && SKIN.id === 'condor' ? 0.025 : 0, [q, c, d, e, h, u, a, b_, lat, w, bq, bd] = afV;
+    for (const S of 'LR') {
+      const U = B['UpperArm' + S], F = B['Forearm' + S], H = B['Hand' + S]; if (!U || !F || !H) continue;
+      const sg = Math.sign(AF.R['UpperArm' + S].elements[12]) || 1;
+      for (let it = 0; it < 14; it++) {
+        U.getWorldPosition(u); F.getWorldPosition(e); H.getWorldPosition(h); let best = 0.004, bt = 0;
+        lat.set(sg, 0, 0).transformDirection(AF.R.Pelvis).transformDirection(AF.I.Pelvis).transformDirection(B.Pelvis.matrixWorld);
+        for (const [t, r0] of AF_P) { const r = r0 + gr; q.copy(h).sub(e).multiplyScalar(t).add(e);
+          for (const [k, lo, hi] of AF_K) { c.copy(q); B[k].worldToLocal(c).applyMatrix4(AF.R[k]); if (c.y < lo || c.y > hi) continue;
+            let i = 1; while (i < 4 && c.y > AF_T[i][0]) i++; const p = AF_T[i - 1], n = AF_T[i], f = Math.max(0, Math.min(1, (c.y - p[0]) / (n[0] - p[0]))), A = p[1] + (n[1] - p[1]) * f + r + gr, C = 0.128 + r + gr, z = c.z - p[2] - (n[2] - p[2]) * f, el = Math.hypot(c.x / A, z / C);
+            if (el >= 1) continue; const dep = (1 - el) * C; if (dep <= best) continue;
+            let gx = c.x / (A * A), gz = z / (C * C); const gl = Math.hypot(gx, gz) || 1; gx = gx / gl + sg * 0.45; gz /= gl; const g2 = Math.hypot(gx, gz) || 1;
+            d.set(c.x + gx / g2 * dep * 1.15, c.y, c.z + gz / g2 * dep * 1.15).applyMatrix4(AF.I[k]); B[k].localToWorld(d); best = dep; bt = t; bq.copy(q); bd.copy(d).sub(q); }
+          if (t > 0) for (const L of 'LR') for (const [n0, n1, r1] of [['Thigh', 'Shin', 0.078], ['Shin', 'Foot', 0.064]]) { B[n0 + L].getWorldPosition(a); B[n1 + L].getWorldPosition(b_).sub(a);
+            const f = Math.max(0, Math.min(1, c.copy(q).sub(a).dot(b_) / b_.lengthSq())); c.copy(q).sub(a).addScaledVector(b_, -f); const dep = r1 + r + gr - c.length(); if (dep <= best) continue;
+            c.normalize().addScaledVector(lat, 0.45).normalize(); best = dep; bt = t; bq.copy(q); bd.copy(c).multiplyScalar(dep * 1.1); }
+          const sn = dS(q.x, q.z) + r0 - q.y; if (sn > best && t > 0.5) { best = sn; bt = t; bq.copy(q); bd.set(0, sn, 0); } }
+        if (best <= 0.004) break;
+        for (const [bn, o, k] of bt > 0.3 ? [[U, u, 0.65], [F, e, 0.45]] : [[U, u, 1]]) {   // giro que lleva ese punto hacia fuera
+          c.copy(bq).sub(o); w.copy(c).cross(bd); const l = c.length() || 1, sL = w.length(); if (sL < 1e-6) continue; w.multiplyScalar(1 / sL);
+          const an = Math.min(0.35, k * bd.length() / l * Math.min(1, 1.2 * sL / (l * bd.length()) + 0.2)); bn.parent.getWorldQuaternion(afQ).invert(); w.applyQuaternion(afQ).normalize(); bn.quaternion.premultiply(afQ2.setFromAxisAngle(w, an)); }
+        U.updateMatrixWorld(true);
+      }
+      for (const [n, bn] of [['U' + S, U], ['F' + S, F]]) { const pv = AF.prev[n]; if (!pv) { AF.prev[n] = bn.quaternion.clone(); continue; }   // el brazo no salta de golpe
+        const an = 2 * Math.acos(Math.min(1, Math.abs(pv.dot(bn.quaternion)))), mx = 25 * dt; if (an > mx) { afQ.copy(pv).slerp(bn.quaternion, mx / an); bn.quaternion.copy(afQ); } pv.copy(bn.quaternion); }
+      U.updateMatrixWorld(true);
+      for (let it = 0; it < 4; it++) {   // con la vuelta rápida el límite dejaba la mano unos cuadros bajo la nieve: sube lo justo
+        U.getWorldPosition(u); F.getWorldPosition(e); H.getWorldPosition(h); let sn = 0.01; for (const [t, r0] of AF_P) { q.copy(h).sub(e).multiplyScalar(t).add(e); const k = dS(q.x, q.z) + r0 * 0.6 - q.y; if (k > sn) { sn = k; bq.copy(q); } }
+        if (sn <= 0.01) break; c.copy(bq).sub(u); w.copy(c).cross(UPV); const l = c.length() || 1, sL = w.length(); if (sL < 0.05 * l) { w.copy(lat); } else w.multiplyScalar(1 / sL);
+        U.parent.getWorldQuaternion(afQ).invert(); w.applyQuaternion(afQ).normalize(); U.quaternion.premultiply(afQ2.setFromAxisAngle(w, Math.min(0.4, sn / Math.max(0.25 * l, sL)))); U.updateMatrixWorld(true); AF.prev['U' + S].copy(U.quaternion); }
+    }
+  }
   function domClear(sink, slopeMag, apply) {
     const bn = clBn(); if (!bn) return { lift: 0, min: 9, who: '', ik: 0 };
     clSink = sink; clSlope = slopeMag; clSec = Math.sqrt(1 + slopeMag * slopeMag);
@@ -19939,7 +19985,7 @@ body.photoOn #photoUI{display:block}
     p.landHit = 0; domLine(p); SLM.tick(p); FRE.tick(p); ZONAS.tick(p); PARTE.tick(p); ESC.tick(p, Math.min(0.1, (performance.now() - (ESC.l || performance.now())) / 1000)); ESC.l = performance.now(); SIG.tick(p); PAT.tick(p, dt); trickLive(p);
     // nada del cuerpo bajo la nieve: se mide cada hueso con la pose de este fotograma y, si hace falta, se sube el esquiador
     CLK = p.fallT > 0 ? 1.5 : 1; clDig = p.fallT > 0 ? 0.01 : p.dig + 0.02;   // 2026-12-19: caído el cuerpo apoya SOBRE la nieve (antes se hundía 0,28 m)
-    { const cl = domClear(p.fallT > 0 || p.air ? 0 : (p.sink || 0), Math.min(1, Math.hypot(gx, gz)), clOn); DOM.cl = cl; if (clOn && cl.lift > 0.001) { skier.position.y += cl.lift; skier.updateMatrixWorld(true); } }
+    { const cl = domClear(p.fallT > 0 || p.air ? 0 : (p.sink || 0), Math.min(1, Math.hypot(gx, gz)), clOn); DOM.cl = cl; if (clOn && cl.lift > 0.001) { skier.position.y += cl.lift; skier.updateMatrixWorld(true); } if (p.fallT > 0) armFree(dt); else AF.on = false; }
     // 2026-12-19: caído, los bastones (largos y colgando de las manos) no atraviesan la nieve: se sueltan (se ocultan) mientras alguna punta quede bajo la superficie
     { const pm = skier.userData.polesM || (skier.userData.polesM = (() => { const L = []; skier.traverse(o => { if (o.isSkinnedMesh && /^(Poles|Grip|Strap)$/.test([].concat(o.material)[0].name)) L.push(o); }); return L; })());
       let hide = false;
