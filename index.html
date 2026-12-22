@@ -7571,12 +7571,14 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
             foot.lerp(sp, sitS); }
           FT[S] = { foot, a: aa, s };
         }
+        // subiendo con W: el cuerpo entero se inclina con la pendiente (quedaba echado hacia atrás, como sentado); cadera y tronco se van adelante
+        const climb = Math.atan(Math.max(0, -(st.slope || 0))) * Math.min(1, skateW) * amp;
         const pel = v().copy(restM.Pelvis);
         pel.y -= flex * 0.2 + tuckS * 0.3 + spd * 0.08 + aL_ * 0.06 + wk * 0.03 + eff * 0.045 + corr * 0.025 + sq * 0.36 + W.start * 0.05 * Math.max(0, pushC) - breathe;
         pel.y += absY + edgeS * 0.03 * (1 - aL_ * 0.8); pel.y -= 0.035 * perchS; pel.z -= 0.02 * perchS;   // arrastre: rodillas algo dobladas, agarrado de la barra
         pel.y -= rampS * 0.17 + landC * 1.25 - 0.17 * popS + 0.05 * midA; pel.z += landC * 0.18 + rampS * 0.03;   // transición agachado, pop estirado, aterrizaje con la cadera algo atrás
         pel.x += shift * amp + Math.sin(L) * 0.6 + (dLf + dRf) * 0.25 + Math.sin(skP) * 0.06 * skateW;   // cadera hacia el interior de la curva
-        pel.z += (tuckS * 0.01 + spd * 0.01 - flex * 0.03 - tuckS * 0.045 - spd * 0.02) * amp - eff * 0.04;                     // al agacharse la cadera baja y va hacia adelante (peso sobre las punteras); subiendo, el cuerpo adelante
+        pel.z += (tuckS * 0.01 + spd * 0.01 - flex * 0.03 - tuckS * 0.045 - spd * 0.02) * amp - eff * 0.04 - climb * 0.2;                     // al agacharse la cadera baja y va hacia adelante (peso sobre las punteras); subiendo, el cuerpo adelante
         // largo de pierna: la pelvis baja lo justo para que ninguna pierna pase del 96,5 % de su largo (la rodilla nunca se bloquea)
         { dbg.drop = 0;
           for (let it = 0; it < 3; it++) { let worst = 0;
@@ -7592,7 +7594,8 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
 
         // ---- torso: se inclina hacia adelante, contrarrota hacia la pendiente y compensa la inclinación
         rotModel(b.Spine, X, -(0.06 + flex * 0.46) * amp - tuckS * 0.15 - sq * 0.55 - W.start * 0.28 * Math.max(0, -pushC) + breathe * 3
-                             - foreS * 0.24 - steepS * 0.1 + Math.max(0, bumpS) * 0.35 - spd * 0.12 * amp - aL_ * 0.05 - eff * 0.3 - corr * 0.04);
+                             - foreS * 0.24 - steepS * 0.1 + Math.max(0, bumpS) * 0.35 - spd * 0.12 * amp - aL_ * 0.05 - eff * 0.3 - corr * 0.04 - climb * 0.75);
+        rotModel(b.Head, X, climb * 0.45);   // mira hacia arriba de la pista, no a la nieve
         rotModel(b.Spine, X, 0.1 * perchS + 0.07 * wk * (1 - sitS)); rotModel(b.Spine, X, (0.2 - 0.42 * sitQ) * sitS); rotModel(b.Chest, X, 0.03 * sitS + Math.sin(sitP * 0.8) * 0.015 * sitS);   // sentado: la espalda se apoya hacia atrás
         rotModel(b.Chest, Y, (turn * 0.2 + st.hrel * 0.25) * amp + antS);   // menos giro de hombros al virar (antes 0,32)
         rotModel(b.Spine, X, -rampS * 0.28 - lc * 0.5 + popS * 0.32 - 0.16 * midA - 0.1 * preL - 0.5 * flipS * (flipD > 0 ? 1 : 0.55));
@@ -7662,7 +7665,7 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
           const wob = Math.max(0, Math.min(1, (Math.abs(st.bal || 0) - 0.62) / 0.26)) * amp;
           hand.x += s * 0.2 * wob; hand.y += 0.12 * wob; hand.z += 0.03 * wob;
           hand.x += s * 0.12 * deepW; hand.y += 0.08 * deepW;             // nieve honda: brazos abiertos para equilibrarse
-          hand.z -= 0.12 * Math.sin(skP + (s > 0 ? Math.PI : 0)) * skateW; // patinando, el brazo va contrario a la pierna
+          { const br = Math.sin(skP + (s > 0 ? Math.PI : 0)), up_ = Math.min(1, climb * 3); hand.z -= (0.12 + 0.13 * up_) * br * skateW; hand.y += (0.1 * Math.max(0, br) - 0.07 * Math.max(0, -br)) * up_; }   // patinando, el brazo va contrario a la pierna; subiendo clava adelante y empuja hasta atrás
           // salida: los dos bastones a la vez, adelante arriba y empujan hasta atrás
           hand.z -= W.start * 0.22 * pushC; hand.y += W.start * 0.1 * Math.max(0, pushC);
           // esperando la salida, golpea un bastón contra la bota
@@ -19611,9 +19614,11 @@ body.photoOn #photoUI{display:block}
     const speedK = Math.min(1, p.v / VREF), chat = sf.kind === 'crust' ? Math.min(1, p.v / 14) : 0;
     if (p.grind || p.trk) squat = Math.max(squat, 0.5);   // sobre el riel: agachado
     const PS = domPose(dt, p);
+    // empujando con W en plano o subida el cuerpo va de pie y patinando (la postura de huevo es solo para bajar); a velocidad o cuesta abajo vuelve
+    p.poleK = app(p.poleK || 0, p.poling && !p.air ? 1 - smr(-0.04, 0.06, along) : 0, 4);
     if (PS.cel && PS.fest === 'oro' && !fallRotOn) { if (SKIN.anim.celebrate === 'giro') flipG.rotation.y = Math.PI * 2 * sm01(clamp((PS.pt - 0.5) / 0.9, 0, 1)); if (!p.air) flipG.position.y += Math.abs(Math.sin(clamp(PS.pt - 0.3, 0, 1.4) * Math.PI / 0.7)) * 0.28; }
     domAnim(dt, { rest: PS.rest, restT: PS.restT, fest: PS.fest, hdg: p.h, up: [-gx, 1, -gz], gy: dS, ikL: IKS.L, ikR: IKS.R, turn, speedK, v: p.v, brake: p.skid > 0.3 || p.wedge > 0.3, fall: downK, hrel: p.skid * 0.9, squat, fallPhase, phase: p.fallT > 0 ? (fallPhase === 'getup' ? 'getup' : 'fall') : PS.cel ? 'finish' : 'ski',
-      pt: p.fallT > 0 ? fallPt : PS.cel ? PS.pt : 2.8 - p.fallT, fallStyle: fallSty === 'split' ? 'split' : p.fallT > 0 ? 'side' : '', bal: p.bal, skiL: DIFF === 'real' ? p.aL : PH.WEDGE_ANG * p.wedge, skiR: DIFF === 'real' ? p.aR : -PH.WEDGE_ANG * p.wedge, lean: p.lean, om, body: DIFF === 'real' ? p.body : 0, dL: DIFF === 'real' ? p.dL : 0, dR: DIFF === 'real' ? p.dR : 0, wedgeK: p.wedge, vy: p.vy, real: DIFF === 'real', tuck: p.air ? 0.4 * p.tuck : p.tuck, slope: along, ramp: p.ramp || 0, pop: p.popT > 0 ? p.popT / 0.3 : 0, landHit: p.landHit || 0, tLand: p.air && !p.grind ? p.tLand : 9, airT: p.air && !p.grind ? p.airT : 0,
+      pt: p.fallT > 0 ? fallPt : PS.cel ? PS.pt : 2.8 - p.fallT, fallStyle: fallSty === 'split' ? 'split' : p.fallT > 0 ? 'side' : '', bal: p.bal, skiL: DIFF === 'real' ? p.aL : PH.WEDGE_ANG * p.wedge, skiR: DIFF === 'real' ? p.aR : -PH.WEDGE_ANG * p.wedge, lean: p.lean, om, body: DIFF === 'real' ? p.body : 0, dL: DIFF === 'real' ? p.dL : 0, dR: DIFF === 'real' ? p.dR : 0, wedgeK: p.wedge, vy: p.vy, real: DIFF === 'real', tuck: p.air ? 0.4 * p.tuck : p.tuck * (1 - (p.poleK || 0)), slope: along, ramp: p.ramp || 0, pop: p.popT > 0 ? p.popT / 0.3 : 0, landHit: p.landHit || 0, tLand: p.air && !p.grind ? p.tLand : 9, airT: p.air && !p.grind ? p.airT : 0,
       spinV: p.air ? (p.spinV || 0) / 8.4 : 0, flipV: p.air ? (p.flipV || 0) / 7.4 : 0, airErr: p.air ? Math.min(Math.abs(p.spin - Math.round(p.spin / Math.PI) * Math.PI), 2) : 0, skate: p.poling ? 1 + 0.5 * p.effort : 0, effort: p.effort, deep: pw, bump: chat * Math.sin(time * 38) * 0.35, air: p.air && !p.grind ? 1 : 0, grab: p.air ? (p.grab || 0) : 0, grabK: p.grabK || '', pose: p.air ? (p.pose || 0) : 0, poseK: p.poseK || '' });
     p.landHit = 0; domLine(p); SLM.tick(p); FRE.tick(p); ZONAS.tick(p); PARTE.tick(p); ESC.tick(p, Math.min(0.1, (performance.now() - (ESC.l || performance.now())) / 1000)); ESC.l = performance.now(); SIG.tick(p); PAT.tick(p, dt); trickLive(p);
     // nada del cuerpo bajo la nieve: se mide cada hueso con la pose de este fotograma y, si hace falta, se sube el esquiador
