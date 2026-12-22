@@ -14544,6 +14544,52 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       P(m.tongue, u => { const b = base(u), yl = b.yu - (th + hO * Math.pow(Math.max(0, b.e), 0.7) + 0.006 * Math.max(0, sm) * b.e), vis = Math.abs(u) < 0.62 ? 1 : 0, d = hO * 0.5 * Math.max(0, b.e) * tongK * vis; return { x: b.x, yt: yl + d, yb: yl + 0.0004, z: b.z - 0.0003 }; });
       m.tongue.visible = tongK > 0.02; m.teeth.visible = toothK > 0.02;
     }
+    // ----- cabeza v5 (2026-12-22, blender/personajes5): una sola malla `face` con morphs (boca, cejas, párpados, lengua) y dos ojos que giran y miran a alguien. Reemplaza las 18 mallas de la cara anterior -----
+    function buildFace5(T, zorro, put) {
+      const M = put('face', T.hd), eR = put('eyeR', T.hd), eL = put('eyeL', T.hd); if (!M || !M.morphTargetInfluences) return false;
+      M.material.morphTargets = true; for (const e of [eR, eL]) if (e) { e.material = eyeMat(e.material); e.castShadow = false; }
+      const d = M.morphTargetDictionary, I = M.morphTargetInfluences, set = (k, v) => { const i = d[k]; if (i != null) I[i] = v < 0 ? 0 : v > 1.3 ? 1.3 : v; };
+      T.zor = !!zorro; T.f5 = { M, eR, eL, set, gx: 0, gy: 0, sx: 0, sy: 0, gt: 0, on: 1, mid: eR.position.clone().add(eL.position).multiplyScalar(0.5), v: new THREE.Vector3(), jw: 0, pk: 0 }; return true;
+    }
+    const EYEM = new Map(); function eyeMat(m) { let q = EYEM.get(m); if (!q) { q = m.clone(); q.morphTargets = false; q.roughnessMap = null; q.metalnessMap = null; q.roughness = 0.12; q.metalness = 0; q.side = THREE.FrontSide; EYEM.set(m, q); } return q; }
+    // a quién mira: en escena, a quien habla (o a ti si habla él); fuera de escena, a ti. Devuelve la cabeza del otro en `out`
+    function gazeAt(T, out) {
+      if (T.gz) return out.copy(T.gz);
+      if (S.on && S.A) {
+        const sh = S.sc && S.sc.shots[S.si], w = sh && sh.who, me = T === S.tom ? 'TOMÁS' : T === S.riv ? 'ZORRO' : '', o = w === 'ZORRO' ? S.riv : w === 'RAFA' ? S.raf : w === 'TÚ' ? null : S.tom;
+        if (w && w !== me && o && o !== T && o.g.visible) { o.g.getWorldPosition(out); out.y += 1.55 * o.g.scale.y; return out; }
+        if (me) return out.set(S.A.x, dS(S.A.x, S.A.z) + 1.6, S.A.z);
+      }
+      const p = DOM.p; if (!p) return null; return out.set(p.x, (p.air && p.yy != null ? p.yy : dS(p.x, p.z)) + 1.6, p.z);
+    }
+    function updateFace5(T, c, op, bl, dt, P) {
+      const F = T.f5, fx = T.fx, set = F.set, talk = fx.talk > 0, z = T.zor;
+      // mirada: a la persona, con saltitos chicos; al pensar mira arriba
+      F.gt -= dt; if (F.gt <= 0) { F.gt = 0.7 + Math.random() * (z ? 2.6 : 1.9); const lejos = Math.random() < (z ? 0.06 : talk ? 0.12 : 0.3); F.sx = (Math.random() - 0.5) * (lejos ? 0.7 : 0.05); F.sy = (Math.random() - 0.5) * (lejos ? 0.35 : 0.04); F.off = lejos ? 1 : 0; }
+      let tx = F.sx, ty = F.sy;
+      if (fx.e === 'think') { tx = -0.42; ty = 0.34; }
+      else if (!F.off && gazeAt(T, F.v)) {
+        T.hd.worldToLocal(F.v).sub(F.mid); const v = F.v, h = Math.hypot(v.x, v.z), yaw = Math.atan2(v.x, -v.z);
+        if (h > 0.2 && Math.abs(yaw) < 1.9) { tx += Math.max(-0.58, Math.min(0.58, yaw)); ty += Math.max(-0.38, Math.min(0.32, Math.atan2(v.y, h))); }
+      }
+      const kg = 1 - Math.exp(-dt * 20), dx = Math.abs(tx - F.gx); F.gx += (tx - F.gx) * kg; F.gy += (ty - F.gy) * kg; if (dx > 0.45 && fx.bl <= 0 && Math.random() < 0.3) fx.bl = 0.11;
+      F.eR.rotation.set(F.gy, -F.gx, 0); F.eL.rotation.set(F.gy, -F.gx, 0);
+      // párpados: 0 abierto, 1 cerrado; pasa por la forma a medio cerrar para que el párpado ruede sobre el ojo
+      const half = Math.max(0, Math.min(0.85, (0.5 - c.lu) * (z ? 0.75 : 0.75 - 0.42 * Math.max(0, Math.min(1, c.sm))))) + Math.max(0, -F.gy) * 0.55 + c.hb;
+      for (const s of ['R', 'L']) { const w = bl ? 1 : Math.min(1, half + (s === 'R' ? c.wk : 0)); set('hb' + s, w < 0.5 ? w * 2 : 2 - 2 * w); set('bl' + s, w < 0.5 ? 0 : 2 * w - 1); }
+      set('wi', bl ? 0 : (c.lu - 0.6) * 1.7 + Math.max(0, F.gy) * 0.4); set('sq', bl ? 0 : (1.15 - c.ll) * 0.85 + c.sq);
+      // cejas
+      set('bu', c.bu * 0.8 + (fx.ipv || 0) * 0.5); set('bw', c.bt * 1.9); set('bd', -c.bt * 2.4 + c.bd);
+      // boca: al hablar alterna abrir, estirar y juntar los labios
+      const sil = talk ? Math.sin(fx.tt * 7.3 + fx.seed * 2) : 0, kj = 1 - Math.exp(-dt * 24); F.jw += (op - F.jw) * kj; F.pk += ((talk ? Math.max(0, sil) * 0.6 : 0) + c.pk - F.pk) * kj; const j = Math.min(1.1, F.jw);
+      const sk = Math.max(0, c.sk), sm = Math.max(0, c.sm) * (1 - sk * 0.75) * (1 - F.pk * 0.5);
+      set('op', j * 0.85 + c.to * 0.45); set('sm', sm); set('sk', sk * (1 - F.pk * 0.4)); set('sad', -c.sm); set('pk', F.pk); set('gr', c.gr + (talk ? Math.max(0, -sil) * 0.3 : 0)); set('to', c.to);
+      { const lim = Math.min(0, -0.34 + j * 0.42), nx = T.bN ? T.bN.rotation.x : 0; if (nx + T.hd.rotation.x < lim) T.hd.rotation.x = lim - nx; }   // con la boca abierta el mentón no se hunde en la bufanda
+      if (z) {   // orejas de Zorro: atrás cuando se enoja o va rápido, y un tic de vez en cuando
+        const eb = fx.e === 'angry' || fx.e === 'grit' ? 0.9 : P.lean > 0.4 ? 0.55 : fx.e === 'sad' ? 0.7 : 0; F.eb = (F.eb || 0) + (eb - (F.eb || 0)) * (1 - Math.exp(-dt * 9)); set('eb', F.eb);
+        F.et = (F.et == null ? 2 : F.et) - dt; if (F.et < 0) { F.et = 1.8 + Math.random() * 4; F.es = Math.random() < 0.5 ? 'ewR' : 'ewL'; F.ek = 0.5; } if (F.ek > 0) { F.ek -= dt; set(F.es, Math.max(0, Math.sin((0.5 - F.ek) * 25) * F.ek * 1.6)); }
+      }
+    }
     function mkPJ(src, zorro, lite) {
       const g = new THREE.Group(), grp = (x, y, z, par) => { const o = new THREE.Group(); o.position.set(x, y, z); par.add(o); return o; };
       const T = { g, pv: grp(0, 0.92, 0, g), skis: [], poles: [], v2: true };
@@ -14553,7 +14599,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       g.updateMatrixWorld(true); src.updateMatrixWorld(true);
       const wp = new THREE.Vector3();
       const put = (name, par) => { const n = src.getObjectByName(name); if (!n) return null; let first = null;
-        for (const m of n.isMesh ? [n] : n.children.filter(c => c.isMesh)) { const o = new THREE.Mesh(m.geometry, m.material); o.position.copy(par.worldToLocal(m.getWorldPosition(wp))); o.castShadow = !lite; par.add(o); first = first || o; }
+        for (const m of n.isMesh ? [n] : n.children.filter(c => c.isMesh)) { const o = new THREE.Mesh(m.geometry, m.material); o.position.copy(par.worldToLocal(m.getWorldPosition(wp))); o.castShadow = !lite; if (m.morphTargetInfluences) { o.morphTargetDictionary = m.morphTargetDictionary; o.morphTargetInfluences = m.morphTargetInfluences.map(() => 0); } par.add(o); first = first || o; }
         return first; };
       put('pelvis', T.pv); put('chest', T.ch); put('head', T.hd);
       T.ey = put('eyes', T.hd) || new THREE.Object3D(); T.mo = put('mouth', T.hd) || new THREE.Object3D();
@@ -14564,7 +14610,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
           T.br = []; for (const sd of [1, -1]) { const b = new THREE.Mesh(new THREE.BoxGeometry(sz.x * 0.4, Math.max(sz.y * 0.2, 0.006), Math.max(sz.z, 0.012) * 0.6), bm); b.userData.bx = sd * sz.x * 0.27; b.userData.by = sz.y * 0.78; b.position.set(T.ey.position.x + b.userData.bx, T.ey.position.y + b.userData.by, T.ey.position.z - sz.z * 0.1); T.hd.add(b); T.br.push(b); } } }
       for (const s of ['R', 'L']) { put('sh' + s, T['sh' + s]); put('el' + s, T['el' + s]); put('hp' + s, T['hp' + s]); put('kn' + s, T['kn' + s]); put('ft' + s, T['ft' + s]);
         const p = put('pole' + s, T['el' + s]); if (p) T.poles.push(p); const k = put('ski' + s, g); if (k) T.skis.push(k); }
-      if (new URLSearchParams(location.search).get('rig') !== '0') { rigExtra(T, zorro); buildFace(T, zorro); }   // ?rig=0 vuelve a los huesos y cara de antes
+      if (new URLSearchParams(location.search).get('rig') !== '0') { rigExtra(T, zorro); if (!buildFace5(T, zorro, put)) buildFace(T, zorro); }   // ?rig=0 vuelve a los huesos y cara de antes
       if (lite) { const bl = new THREE.Mesh(new THREE.CircleGeometry(1, 16), new THREE.MeshBasicMaterial({ color: 0x0a1020, transparent: true, opacity: 0.3, depthWrite: false })); bl.rotation.x = -Math.PI / 2; bl.position.y = 0.03; bl.scale.set(0.55, 1.1, 1); bl.renderOrder = 2; g.add(bl); T.bl = bl; }
       g.scale.setScalar(zorro ? 0.95 : 0.74);   // Tomás es un niño bajito (~1,35 m); Zorro, un adolescente
       g.visible = false; return T;
@@ -14730,11 +14776,30 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       think: { ey: 0.85, ex: 1, mw: 0.6, mh: 0.5, bu: 0.55, bt: -0.18, lu: 0.4, ll: 1.1, sm: 0, op: 0.05, sk: 0.7, sr: 0 },
       proud: { ey: 0.65, ex: 1.05, mw: 1.3, mh: 0.6, bu: 0.45, bt: -0.1, lu: 0.2, ll: 0.6, sm: 0.85, op: 0.1, sk: 0, sr: 0.03 },
       cheeky: { ey: 0.75, ex: 1, mw: 1.3, mh: 0.5, bu: 0.15, bt: -0.35, lu: 0.28, ll: 0.8, sm: 0.7, op: 0.3, sk: 0.9, sr: 0 },
-      ask: { ey: 1.15, ex: 1, mw: 0.85, mh: 0.8, bu: 0.9, bt: 0.05, lu: 0.85, ll: 1.15, sm: 0.1, op: 0.2, sk: 0, sr: 0 }
+      ask: { ey: 1.15, ex: 1, mw: 0.85, mh: 0.8, bu: 0.9, bt: 0.05, lu: 0.85, ll: 1.15, sm: 0.1, op: 0.2, sk: 0, sr: 0 },
+      // gestos nuevos (2026-12-22, cabeza v5): wk guiño · to lengua · gr dientes apretados · pk labios juntos · hb párpado a medias · sq ojos achinados · bd ceño
+      laugh: { ey: 0.4, ex: 1.1, mw: 1.6, mh: 1.6, bu: 0.7, bt: 0, lu: 0.05, ll: 0.3, sm: 1.05, op: 0.75, sk: 0, sr: 0.1, sq: 0.25 },
+      wink: { ey: 0.8, ex: 1, mw: 1.3, mh: 0.6, bu: 0.35, bt: -0.05, lu: 0.5, ll: 0.8, sm: 0.7, op: 0, sk: 0.7, sr: 0.05, wk: 1 },
+      tongue: { ey: 0.7, ex: 1, mw: 1.2, mh: 1, bu: 0.6, bt: 0, lu: 0.35, ll: 0.6, sm: 0.55, op: 0.1, sk: 0, sr: 0.08, to: 1 },
+      grit: { ey: 0.7, ex: 1, mw: 1.2, mh: 0.5, bu: 0, bt: -0.2, lu: 0.4, ll: 0.6, sm: 0.1, op: 0, sk: 0, sr: 0.12, gr: 1, sq: 0.3 },
+      scared: { ey: 1.4, ex: 1.1, mw: 1.1, mh: 1.4, bu: 0.8, bt: 0.5, lu: 1.1, ll: 1.25, sm: -0.5, op: 0.35, sk: 0, sr: 0.16, gr: 0.6 },
+      angry: { ey: 0.8, ex: 1, mw: 0.9, mh: 0.5, bu: 0, bt: -0.42, lu: 0.4, ll: 0.75, sm: -0.45, op: 0, sk: 0, sr: 0.05, gr: 0.3 },
+      pout: { ey: 0.8, ex: 1, mw: 0.7, mh: 0.5, bu: 0, bt: 0.35, lu: 0.42, ll: 1.05, sm: -0.8, op: 0, sk: 0, sr: 0.04, pk: 0.55 },
+      focus: { ey: 0.8, ex: 1, mw: 0.9, mh: 0.5, bu: 0, bt: -0.14, lu: 0.42, ll: 0.85, sm: 0.25, op: 0, sk: 0.15, sr: 0, to: 0.42 },
+      smug: { ey: 0.7, ex: 1, mw: 1.3, mh: 0.5, bu: 0.1, bt: -0.12, lu: 0.4, ll: 0.8, sm: 0.35, op: 0, sk: 1.1, sr: 0, hb: 0.12 },
     };
+    for (const k in FACES) FACES[k] = Object.assign({ wk: 0, to: 0, gr: 0, pk: 0, hb: 0, sq: 0, bd: 0 }, FACES[k]);
+    // Zorro, el rival: ceño fruncido y sonrisa torcida siempre; al reír o alegrarse, se burla
+    const FZ = { happy: 'smug', cheeky: 'smug', proud: 'smug', worry: 'angry', scared: 'angry', pout: 'angry', focus: 'n', tongue: 'smug' };
+    const ZB = { n: { sk: 0.6, sm: 0.1, bd: 0.75, hb: 0.12, lu: 0.46 }, ask: { bd: 0.35, sk: 0.4 }, think: { bd: 0.5 }, smug: { bd: 0.65 }, laugh: { bd: 0.55, sk: 0.5 }, angry: { bd: 0.4 }, wow: {}, sad: { bd: 0.2 }, grit: { bd: 0.6 }, wink: { bd: 0.5 } };
+    const FACZ = {}; for (const k in FACES) { const b = FZ[k] && FZ[k] !== 'n' ? FZ[k] : k === 'focus' ? 'n' : k; FACZ[k] = Object.assign({}, FACES[b], ZB[b]); }
     const faceFor = t => {
       t = String(t || '').toLowerCase();
-      if (/ja ?ja|jeje|risa|gracioso/.test(t)) return 'happy';
+      if (/ja ?ja|jeje|risa|gracioso/.test(t)) return 'laugh';
+      if (/secreto|shh|conf[ií]a en m|entre nosotros|truco|un consejo/.test(t)) return 'wink';
+      if (/avalancha|¡corre|¡escapa|¡arranca|tengo miedo|me da miedo/.test(t)) return 'scared';
+      if (/lero|te gané|gané yo|yo primero|pillas|no me alcanzas/.test(t)) return 'tongue';
+      if (/no es justo|no quiero|otra vez no|pucha|qué lata/.test(t)) return 'pout';
       if (/ay[!,.¡ ]|cuidado|peligro|respira|ánimo|duele|¿estás bien|te caíste|caída|no llegaste/.test(t)) return 'worry';
       if (/¡qué salto|wow|increíble|no lo puedo|¡vaya|¿viste|mira eso|mira esas|brillo/.test(t)) return 'wow';
       if (/te ganaré|te voy a ganar|alcánzame|revancha|demuéstrale|a ver si/.test(t)) return 'cheeky';
@@ -14744,14 +14809,16 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (/!/.test(t) || /vamos|bien|buen|hola|gracias/.test(t)) return 'happy';
       return 'n';
     };
-    function faceInit(T) { return T.fx || (T.fx = { e: 'n', eu: 0, talk: 0, tt: 0, bl: 0, bn: 2 + Math.random() * 2, dbl: 0, idle: 5 + Math.random() * 5, ip: 0, c: Object.assign({ mo: 0 }, FACES.n), seed: Math.random() * 50 }); }
+    function faceInit(T) { return T.fx || (T.fx = { e: 'n', eu: 0, talk: 0, tt: 0, bl: 0, bn: 2 + Math.random() * 2, dbl: 0, idle: 5 + Math.random() * 5, ip: 0, c: Object.assign({ mo: 0 }, T.f5 && T.zor ? FACZ.n : FACES.n), seed: Math.random() * 50 }); }
     function say_(T, txt, sec) { const f = faceInit(T); f.e = faceFor(txt); const n = Math.max(1.6, sec || (String(txt).length * 0.062 + 1)); f.eu = n + 0.6; f.talk = n; f.tt = 0; }
     function face_(T, e, sec) { const f = faceInit(T); f.e = FACES[e] ? e : 'n'; f.eu = sec || 1.5; }
     function applyFace(T, dt, P) {
       if (!T.ey || !T.mo || !T.ey.scale) return; const f = faceInit(T), now = performance.now() / 1000;
       if (f.eu > 0) { f.eu -= dt; if (f.eu <= 0) f.e = 'n'; } if (f.talk > 0) { f.talk -= dt; f.tt += dt; }
       if (P.mo > 0.3 && f.e === 'n' && f.eu <= 0) f.e = 'happy';   // gestos con risa/susto: P.mo
-      const tg = FACES[f.e] || FACES.n, k = 1 - Math.exp(-dt * 13), c = f.c;
+      // gestos chicos cuando no habla: al esquiar se concentra (a veces con la lengua afuera), quieto sonríe, mira o hace una mueca
+      if (T.f5 && f.eu <= 0 && f.talk <= 0) { f.mt = (f.mt == null ? 2 + Math.random() * 3 : f.mt) - dt; if (f.mt <= 0) { const sk = P.lean > 0.24 && P.poles > 0.5, L = T.zor ? ['smug', 'n', 'smug', 'angry'] : sk ? ['focus', 'grit', 'focus', 'happy', 'wow'] : ['happy', 'ask', 'wink', 'tongue', 'happy', 'think']; f.e = L[Math.random() * L.length | 0]; f.eu = f.e === 'wink' ? 0.55 : 0.9 + Math.random() * 1.1; f.mt = f.eu + 2.5 + Math.random() * 5; } }
+      const FT_ = T.f5 && T.zor ? FACZ : FACES, tg = FT_[f.e] || FT_.n, k = 1 - Math.exp(-dt * 13), c = f.c;
       for (const q in tg) c[q] += (tg[q] - c[q]) * k;
       // boca: sílabas al hablar (voz VOX o globo de texto)
       let op = 0; if (f.talk > 0) { const s = Math.abs(Math.sin(f.tt * 11.5 + f.seed)) * (0.55 + 0.45 * Math.abs(Math.sin(f.tt * 4.1 + f.seed))); op = f.talk < 0.25 ? s * f.talk * 4 : s; } op = Math.max(op, P.mo * 0.6);
@@ -14761,7 +14828,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       // pequeños gestos en reposo: cejas arriba, ojos grandes un instante
       f.idle -= dt; if (f.idle <= 0) { f.idle = 5 + Math.random() * 8; f.ip = 0.9; } if (f.ip > 0) f.ip -= dt;
       const ip = f.ip > 0 ? Math.sin(Math.min(1, f.ip / 0.9) * Math.PI) : 0;
-      if (T.fc) { c.lu += ip * 0.25 * 0; updateFace(T, c, c.op + op * 0.95, f.bl > 0, dt); }
+      if (T.f5) { f.ipv = ip; if (T.g.visible) updateFace5(T, c, c.op + op * (T.zor ? 0.75 : 0.9), f.bl > 0, dt, P); }
+      else if (T.fc) { c.lu += ip * 0.25 * 0; updateFace(T, c, c.op + op * 0.95, f.bl > 0, dt); }
       else { T.ey.scale.set(c.ex, Math.max(0.05, c.ey * blink * (1 + ip * 0.12)), 1);
       const mh = c.mh < 0 ? c.mh - op * 1.8 : c.mh + op * 2.6; T.mo.scale.set(c.mw * (1 - op * 0.12), Math.abs(mh) < 0.05 ? 0.05 * Math.sign(mh || 1) : mh, 1);
       if (T.mo.userData.sz) T.mo.position.y = (T.mo.userData.y0 == null ? (T.mo.userData.y0 = T.mo.position.y) : T.mo.userData.y0) - op * T.mo.userData.sz.y * 0.35; }
@@ -14770,7 +14838,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       // cuerpo vivo: respiración, balanceo suave y, al hablar, gestos con los brazos al ritmo de las frases (no en poses de brazos arriba)
       const tm = now + f.seed, tk = f.talk > 0 ? Math.min(1, f.talk * 3) : 0, free = Math.max(0, 1 - P.rp * 1.4) * (P.poles > 0.5 ? 0.35 : 1);
       if (T.clR) { const br = Math.sin(tm * 1.9) * 0.02, sr = (c.sr || 0) + br; T.clR.rotation.z = sr + P.ra * 0.0 + (P.ra > 1.2 ? 0.1 : 0); T.clL.rotation.z = -(sr + (P.la > 1.2 ? 0.1 : 0)); }
-      T.ch.scale.y = 1 + Math.sin(tm * 1.9) * 0.007; T.ch.rotation.z = Math.sin(tm * 0.65) * 0.014 * (P.sit > 0.5 ? 0.4 : 1); T.hd.rotation.z = Math.sin(tm * 0.5) * 0.02 + (c.bt < -0.1 ? 0.05 : 0) + (f.e === 'ask' || f.e === 'think' ? 0.1 : 0) * tk;
+      T.ch.scale.y = 1 + Math.sin(tm * 1.9) * 0.007; T.ch.rotation.z = Math.sin(tm * 0.65) * 0.014 * (P.sit > 0.5 ? 0.4 : 1); T.hd.rotation.z = Math.sin(tm * 0.5) * 0.02 + (c.bt < -0.1 || c.to > 0.5 ? 0.05 : 0) + (T.zor ? c.sk * 0.045 : 0) + (f.e === 'ask' || f.e === 'think' ? 0.1 : 0) * tk;
       if (tk > 0 && free > 0.1) { const b1 = Math.max(0, Math.sin(f.tt * 4.2)), b2 = Math.max(0, Math.sin(f.tt * 3.3 + 1.7)); T.elR.rotation.x += b1 * 0.55 * tk * free; T.shR.rotation.x += b1 * 0.3 * tk * free; T.elL.rotation.x += b2 * 0.4 * tk * free; T.shL.rotation.x += b2 * 0.2 * tk * free; T.shR.rotation.z += b1 * 0.08 * tk * free; }
     }
     function applyPose(tt, dt, T, P) {
