@@ -12997,7 +12997,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const NL = T.map((p, i) => { const dr = (a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1; return [dx / l, dz / l]; };
         const d1 = dr(T[Math.max(0, i - 1)], T[i === 0 ? 1 : i]), d2 = dr(T[i === T.length - 1 ? i - 1 : i], T[Math.min(T.length - 1, i + 1)]), n1 = [-d1[1], d1[0]], n2 = [-d2[1], d2[0]], k = 1 + n1[0] * n2[0] + n1[1] * n2[1];
         return [(n1[0] + n2[0]) / k, (n1[1] + n2[1]) / k]; });
-      const cableY = s => { const q = at(s); return ch[q.i] * (1 - q.f) + ch[q.i + 1] * q.f - 4 * q.f * (1 - q.f) * sag(cum[q.i + 1] - cum[q.i]); };
+      const cableRaw = s => { const q = at(s); return ch[q.i] * (1 - q.f) + ch[q.i + 1] * q.f - 4 * q.f * (1 - q.f) * sag(cum[q.i + 1] - cum[q.i]); };
+      // silla y góndola: el cable se redondea ±6 m en cada torre (como sobre el tren de rodillos); antes cambiaba de pendiente de golpe y el viaje pegaba un tirón en cada una
+      const cableY = type === 'percha' ? cableRaw : s => { const e = Math.min(s, tot - s), w = Math.min(e, 6 + 6 * clamp((45 - e) / 15, 0, 1)); if (!(w > 0.05)) return cableRaw(s); /* junto a las estaciones, donde el cable arranca empinado, ±12 m */ let y = 0; for (let k = -6; k <= 6; k++) y += cableRaw(s + w * k / 6); return y / 13; };
+      const chT = i => type === 'percha' ? ch[i] : cableY(cum[i]);   // altura de cada torre: la del cable ya redondeado
       const p0 = at(0), p1 = at(tot), yawB = p0.yaw, yawT = p1.yaw;
       if (real0 && SNOWC.ok) {   // Tres Puntas: huella compactada por donde sube el esquiador, paralela al cable (mismo pincel que las demás huellas)
         const line = (dl, wob, ph) => { const pts = []; for (let s = 2; s <= tot - 2; s += 1.5) { const q = at(s), o = gap + PL.off + dl + wob * Math.sin(s * 0.21 + ph) + wob * 0.6 * Math.sin(s * 0.067 + ph * 2); pts.push([q.x + q.lx * o, q.z + q.lz * o]); } return pts; };
@@ -13011,16 +13014,17 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         if (type === 'percha') { const a = T[i - 1], b = T[i], c = T[i + 1], u1 = [b[0] - a[0], b[1] - a[1]], u2 = [c[0] - b[0], c[1] - b[1]], l1 = Math.hypot(u1[0], u1[1]) || 1, l2 = Math.hypot(u2[0], u2[1]) || 1,
             ang = Math.acos(Math.max(-1, Math.min(1, (u1[0] * u2[0] + u1[1] * u2[1]) / (l1 * l2)))), yw = Math.atan2(u1[0] / l1 + u2[0] / l2, u1[1] / l1 + u2[1] / l2);
           if (twv) twl.push({ x: b[0], z: b[1], G: gT[i], ch: ch[i], yaw: yw, type: 'percha', ang: ang > 0.17 }); else perchTowerGeo(tg, tg2, b[0], b[1], gT[i], ch[i], yw, gap, ang > 0.17); continue; }   // torre de ángulo (poste doble) si el cable gira más de ~10°
-        const q = at(cum[i]); if (twv) { twl.push({ x: T[i][0], z: T[i][1], G: gT[i], ch: ch[i], yaw: q.yaw, type, ang: false }); continue; }
-        const R = new THREE.Matrix4().makeRotationY(q.yaw), gy = gT[i] - 0.4, h = ch[i] - gT[i] + 0.9, rr = type === 'percha' ? [0.15, 0.24] : type === 'detach' ? [0.36, 0.58] : [0.28, 0.45];
+        const q = at(cum[i]); if (twv) { twl.push({ x: T[i][0], z: T[i][1], G: gT[i], ch: chT(i), yaw: q.yaw, type, ang: false }); continue; }
+        const R = new THREE.Matrix4().makeRotationY(q.yaw), gy = gT[i] - 0.4, h = chT(i) - gT[i] + 0.9, rr = type === 'percha' ? [0.15, 0.24] : type === 'detach' ? [0.36, 0.58] : [0.28, 0.45];
         tg.push(new THREE.CylinderGeometry(rr[0], rr[1], h, 10).translate(T[i][0], gy + h / 2, T[i][1]));
         tg2.push(new THREE.CylinderGeometry(rr[1] * 1.12, rr[1] * 1.18, 3.4, 10).translate(T[i][0], gy + 1.7, T[i][1]));   // como en las fotos: la base de cada torre es roja-naranja
-        tg.push(new THREE.CylinderGeometry(0.21, 0.21, gap * 2 + 1.2, 10).rotateZ(Math.PI / 2).applyMatrix4(R).translate(T[i][0], ch[i] + 0.5, T[i][1]));
-        for (const sg of gs) for (const dd of (type === 'percha' ? [0] : [-0.8, 0, 0.8])) tg.push(new THREE.CylinderGeometry(0.2, 0.2, 0.1, 12).rotateZ(Math.PI / 2).translate(sg, 0, dd).applyMatrix4(R).translate(T[i][0], ch[i] - 0.24, T[i][1])); }
+        tg.push(new THREE.CylinderGeometry(0.21, 0.21, gap * 2 + 1.2, 10).rotateZ(Math.PI / 2).applyMatrix4(R).translate(T[i][0], chT(i) + 0.5, T[i][1]));
+        for (const sg of gs) for (const dd of (type === 'percha' ? [0] : [-0.8, 0, 0.8])) tg.push(new THREE.CylinderGeometry(0.2, 0.2, 0.1, 12).rotateZ(Math.PI / 2).translate(sg, 0, dd).applyMatrix4(R).translate(T[i][0], chT(i) - 0.24, T[i][1])); }
       if (type === 'percha') { for (let i = 0; i < T.length - 1; i++) { const sp = cum[i + 1] - cum[i], m = Math.max(4, Math.ceil(sp / 8));
         for (const sg of gs) { const cp = []; for (let k = 0; k <= m; k++) { const f = k / m, v = new V3(T[i][0] + (T[i + 1][0] - T[i][0]) * f + (NL[i][0] * (1 - f) + NL[i + 1][0] * f) * sg, ch[i] * (1 - f) + ch[i + 1] * f - 4 * f * (1 - f) * pSag(sp), T[i][1] + (T[i + 1][1] - T[i][1]) * f + (NL[i][1] * (1 - f) + NL[i + 1][1] * f) * sg); cp.push(v); } cg.push(cableTube(cp, 0.045)); } } }
       if (type !== 'percha') for (let i = 0; i < T.length - 1; i++) { const sp = cum[i + 1] - cum[i], m = Math.max(1, Math.ceil(sp / 10)), a = T[i], b = T[i + 1], sx = -(b[1] - a[1]) / (sp || 1), sz = (b[0] - a[0]) / (sp || 1);   // el cable pasa justo por cada torre
-        for (const sg of gs) { const cp = []; for (let k = 0; k <= m; k++) { const f = k / m, v = new V3(a[0] + (b[0] - a[0]) * f + sx * sg, ch[i] * (1 - f) + ch[i + 1] * f - 4 * f * (1 - f) * sag(sp), a[1] + (b[1] - a[1]) * f + sz * sg); cp.push(v); } cg.push(cableTube(cp, 0.04)); } }
+        const fs_ = [...new Set([...Array.from({ length: m + 1 }, (_, k) => k / m), ...[2, 4, 6].flatMap(d => d < sp / 2 ? [d / sp, 1 - d / sp] : [])])].sort((p, q) => p - q);   // más puntos junto a las torres, donde el cable curva
+        for (const sg of gs) { const cp = fs_.map(f => new V3(a[0] + (b[0] - a[0]) * f + sx * sg, cableY(cum[i] + sp * f), a[1] + (b[1] - a[1]) * f + sz * sg)); cg.push(cableTube(cp, 0.04)); } }
       const pm = liftMat(0x5c6470, 'steel'), cm = liftMat(0x1f262e, 'cable');
       twAll.push(...twl);   // todas las torres del dominio van juntas: así son pocas llamadas de dibujo
       if (tg.length) { const tw = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(tg), pm); tw.castShadow = true; DOM.group.add(tw); DOM.mats.push({ o: tw, styl: pm }); }
