@@ -35,6 +35,36 @@ def masc(uv): h = im.shape[0]; x = np.clip((uv[:, 0] * h).astype(int), 0, h - 1)
 from scipy.ndimage import gaussian_filter as gf
 im = gf(im, 5)
 OR = {n: oreja(D['S_' + n]) + sh3 for n in ['base'] + EX}
+# ---- la cabeza cabe en el casco: hacia cada lado (ángulo, altura) la piel queda 6 mm por dentro de la cáscara y el pelo a no más de 3,5 mm de la piel.
+# Sin esto la nuca salía 3 cm por detrás del casco y las orejas por los lados. Debajo del borde sigue el mismo tope, para que el cuello suba derecho y entre en el casco.
+from scipy.ndimage import gaussian_filter1d as g1, minimum_filter as mf
+CZ, YS, AS = -.075, np.arange(1.225, 1.500, .0025), np.radians(np.arange(-180, 180, 2.)); LIM = np.full((len(AS), len(YS)), np.nan)
+for i, a in enumerate(AS):
+    for j, y in enumerate(YS):
+        h_ = bh.ray_cast(Vector((0, y, CZ)), Vector((np.sin(a), 0, -np.cos(a))), .4)
+        if h_[0] is not None: LIM[i, j] = h_[3]
+    ok_ = np.flatnonzero(~np.isnan(LIM[i]))
+    if len(ok_): LIM[i, :ok_[0]] = LIM[i, ok_[0]] + (9 if abs(a) < np.radians(84) else 0); LIM[i, ok_[-1]:] = LIM[i, ok_[-1]]
+LIM = np.where(np.isnan(LIM), 9, LIM); LIM = mf(LIM, size=(3, 3), mode=('wrap', 'nearest')); LIM = np.where(LIM > 1, .30, LIM); LIM = np.minimum(LIM, g1(g1(LIM, 1.5, axis=0, mode='wrap'), 1.5, axis=1))
+from scipy.interpolate import RegularGridInterpolator as RG
+_i = RG((np.r_[AS, np.pi], YS), np.r_[LIM, LIM[:1]], bounds_error=False, fill_value=None)
+def tope(Q): return _i(np.c_[np.arctan2(Q[:, 0], -(Q[:, 2] - CZ)), np.clip(Q[:, 1], YS[0], YS[-1])]) - .006
+def radio(Q): return np.hypot(Q[:, 0], Q[:, 2] - CZ)
+def pon(Q, r): k = r / (radio(Q) + 1e-9); Q = Q.copy(); Q[:, 0] *= k; Q[:, 2] = CZ + (Q[:, 2] - CZ) * k; return Q
+def cabe(Q, s=.004): r, m = radio(Q), tope(Q); d = r - m; return pon(Q, np.where(d < -s, r, np.where(d > s, m, r - (d + s) ** 2 / (4 * s))))     # mínimo suave
+print('piel fuera del casco antes: %.1f mm' % ((radio(OR['base']) - tope(OR['base']) - .006).max() * 1000))
+_viejo = bf; OR = {n: cabe(Q) for n, Q in OR.items()}; bf = BVHTree.FromPolygons([tuple(p) for p in OR['base']], [tuple(int(i) for i in t) for t in T])
+# con la boca muy abierta el piso de la boca bajaba más que el borde del cuello de la chaqueta y se veía la tela adentro: ese piso queda siempre por encima
+_d = [(x, z) for x in (-.011, -.005, 0, .005, .011) for z in (-.011, -.005, 0, .005, .011)]
+for n in EX:
+    Q = OR[n]; k = 0
+    for i in ub:
+        p = Q[i]; t = [h_[0][1] for h_ in (br_.ray_cast(Vector((p[0] + x, p[1] + .035, p[2] + z)), Vector((0, -1, 0)), .06) for x, z in _d) if h_[0] is not None]
+        if t and max(t) + .009 > p[1]: p[1] = max(t) + .009; k += 1
+    print('piso de la boca subido', n, k)
+def pelocabe(p):        # el mechón conserva su alto sobre la piel, aplastado donde está el casco
+    p = np.array(p); r = radio(p); alto = np.array([_viejo.find_nearest(Vector(q))[3] for q in p]); base = pon(p, r - alto); q = pon(p, np.minimum(radio(cabe(base)) + alto, tope(p) + .0035)); return q
+LISTA = [(pelocabe(p), r, t) for p, r, t in LISTA]
 def nrm_(Q, T): a, b, c = Q[T[:, 0]], Q[T[:, 1]], Q[T[:, 2]]; f = np.cross(b - a, c - a); n = np.zeros_like(Q); [np.add.at(n, T[:, i], f) for i in range(3)]; return n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-12)
 NB = nrm_(OR['base'], T); vis = visible(OR['base'], NB)
 bf0 = bf
