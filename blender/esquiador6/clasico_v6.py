@@ -774,6 +774,25 @@ def pesos_hombrera(M):
                     gr = o.vertex_groups.get(k) or o.vertex_groups.new(name=k); gr.add([v.index], w, 'REPLACE')
             vg = {g.index: g.name for g in o.vertex_groups}
 
+SIL_D = float(os.environ.get('SIL_D', 0.055))
+SIL_Z = [0.80, 0.90, 0.98, 1.06, 1.17, 1.22, 1.27]
+SIL_S = [1.00, 1.20, 1.21, 1.22, 1.32, 1.18, 1.00]
+def silueta_hombre(M):
+    """Willy: cintura igual de ancha que la cadera y espalda alta más ancha que ambas. El torso se ensancha según la altura y los brazos se abren desde el hombro. Las manos NO se mueven: el juego usa su propio esqueleto y ahí van los bastones"""
+    for o in bpy.data.objects:
+        if o.type != 'MESH': continue
+        vg = {g.index: g.name for g in o.vertex_groups}; P = co(o.data)
+        a = np.zeros(len(P)); d = np.zeros(len(P))
+        for v in o.data.vertices:
+            tot = sum(g.weight for g in v.groups)
+            if tot <= 0: continue
+            for g in v.groups:
+                n = vg[g.group]; w = g.weight / tot
+                if n.startswith(('UpperArm', 'Forearm', 'Hand')):
+                    a[v.index] += w; d[v.index] += w * (SIL_D if n.startswith('UpperArm') else SIL_D * 0.6 if n.startswith('Forearm') else 0)
+        x = P[:, 0]; torso = x * np.interp(P[:, 2], SIL_Z, SIL_S)
+        P[:, 0] = np.where(P[:, 2] < 1.27, (1 - a) * torso + a * x + d * np.sign(x) * np.clip(np.abs(x) / 0.08, 0, 1), x); setco(o.data, P)
+
 def construir():
     M = cargar()
     mover_antiparras(M); quitar_aro(M); recortar_cintura(M); suavizar_asiento(M); espalda_lisa(M)
@@ -792,6 +811,7 @@ def construir():
     suavizar_pesos_hombros(M)
     pesos_como_camisa(M); pesos_pecho(M)
     pesos_hombrera(M)
+    silueta_hombre(M)
     # huesos extra (clavícula, codo, torsión, Torso2) APAGADOS: eran los que aplastaban la manga y levantaban la aleta al girar (probado en el banco de giro); CON_HUESOS=1 los vuelve a poner
     if os.environ.get('CON_HUESOS'): huesos_extra(M)
     # reescribir: juntar quedó con el material del destino
