@@ -9,12 +9,13 @@ Cómo está hecho:
   - Protecciones: `plate()` dibuja cada pieza como un contorno plano y la apoya sobre el mono con canto, bisel y grosor reales.
   - Casco: superficie propia (dos elipsoides fundidos) con la ventana de la cara recortada.
   - Todo sale en UNA malla (una llamada de dibujo): color x sombra de contacto en COLOR_0 y (tipo+rugosidad, metal) en TEXCOORD_0.
-    Tipos: 0 liso, 1 tela, 2 tela con panal, 3 carbono, 4 piel, 5 espejo. El material se arma en index.html (módulo PROM).
+    Tipos: 0 liso, 1 tela, 2 tela con panal, 3 carbono, 4 piel, 5 espejo. El material se arma en index.html (función proMat).
   - Solo botas y guantes se copian del esquiador v5 (ese archivo se lee, no se modifica).
 
 Uso (los archivos se preparan igual que para rafa.py, ver su cabecera):
   MH_DATA=... MH_TARGETS=... python pro.py v5u.glb real.glb pro.glb [carpeta_render]      (VISTAS=frente,lado,espalda,tres,cara,cara3,nuca)
-  npx @gltf-transform/cli draco pro.glb models/pro_v1.wasm --quantize-texcoord 14
+  npx @gltf-transform/cli draco pro.glb pro_v1.glb --quantize-texcoord 14                 (renombrar a models/pro_v1.wasm: calidad Ultra)
+  npx @gltf-transform/cli weld pro.glb w.glb; ... simplify w.glb s.glb --ratio 0.36 --error 0.0008; ... draco s.glb pro_v1b.glb --quantize-texcoord 14   (models/pro_v1b.wasm: Baja)
 """
 import json
 import math
