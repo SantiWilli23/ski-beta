@@ -189,7 +189,7 @@ A0 = np.where(in_, np.clip(.62 - 6 * (gP[vi][:, 2] - gP[vi][in_][:, 2].min()), .
 parts = [dict(P=gP[vi], N=gN[vi], UV=gUV[gL.ravel()][i0], T=iv.reshape(-1, 3), A=A0, M={k: d[vi] for k, d in gMO.items()})]
 def add(m, M, A=None, N=None): parts.append(dict(P=m['P'], N=glb.normals(m['P'], m['T']) if N is None else N, UV=m['UV'], T=m['T'], A=np.ones(len(m['P'])) if A is None else A, M=M))
 def helper(g, k, off=0, dt=0):
-    ids = idx(g); rem = -np.ones(len(B), int); rem[ids] = np.arange(len(ids)); t = np.array([t for f in G[g] for t in ((f[0], f[1], f[2]), (f[0], f[2], f[3]))]); p = ST['post'](B)[ids] + off; lo, hi = p.min(0), p.max(0); f = (p - lo) / (hi - lo)
+    ids = idx(g); rem = -np.ones(len(B), int); rem[ids] = np.arange(len(ids)); t = np.array([t for f in G[g] for t in ((f[0], f[1], f[2]), (f[0], f[2], f[3]))]); p = ST['post'](B)[ids] + off; p = p * [.84, 1, 1] + [0, 0, .003] if 'lower' in g else p; lo, hi = p.min(0), p.max(0); f = (p - lo) / (hi - lo)
     return dict(P=p, UV=ft(k, f[:, 0], (1 - f[:, 2]) if k == 'lengua' else f[:, 1]), T=rem[t]), {n: ST['post'](c.expr(e), n)[ids] - ST['post'](B)[ids] for n, e in X.items() if n == 'op'}, f
 for g, k in (('helper-upper-teeth', 'diente'), ('helper-lower-teeth', 'diente'), ('helper-tongue', 'lengua')):
     m, M, f = helper(g, k, np.array(ST['dientes'].get(g, [0, 0, 0])));
