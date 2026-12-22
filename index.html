@@ -12606,6 +12606,20 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         for (let a = 0; a <= nS; a++) for (let b = 0; b <= nT; b++) { const s = Math.min(q.len, a), t = -half + b, x = q.x + q.ux * s - q.uz * t, z = q.z + q.uz * s + q.ux * t; pos.push(x, dH(x, z) + (SNOWP.ok ? 0.12 : 0.06), z); uvK.push(x / 9 / pisteMaps.map.repeat.x, z / 9 / pisteMaps.map.repeat.y); const lip = Math.abs(Math.abs(t) - q.f - q.w) < 0.7, sh = lip ? 0.6 : 0.97; col.push(lip ? 0.3 : sh, lip ? 0.55 : sh, lip ? 0.95 : sh); }
         for (let a = 0; a < nS; a++) for (let b = 0; b < nT; b++) { const i0 = base + a * (nT + 1) + b, i1 = i0 + nT + 1; idx.push(i0, i0 + 1, i1, i1, i0 + 1, i1 + 1); }
         base += (nS + 1) * (nT + 1); }
+      // pintura de parque (2026-12-22, nota 45): labio, bordes de la rampa y comienzo del aterrizaje en los saltos de Candonga, y los filos del medio tubo. Una sola malla, solo visual
+      { const P = [], C = [], I = [], col = new THREE.Color(), lift = (SNOWP.ok ? 0.12 : 0.06) + 0.09;
+        // cinta de ancho w sobre la nieve entre (s0,t0) y (s1,t1) en coordenadas del elemento o (x, z, ux, uz)
+        const paint = (o, s0, t0, s1, t1, w, hex) => { const ds = s1 - s0, dt = t1 - t0, L = Math.hypot(ds, dt), n = Math.max(1, Math.ceil(L / 0.5)), os = -dt / L * w / 2, ot = ds / L * w / 2, base = P.length / 3; col.setHex(hex);
+          for (let i = 0; i <= n; i++) for (const sg of [-1, 1]) { const q = s0 + ds * i / n + os * sg, t = t0 + dt * i / n + ot * sg, x = o.x + o.ux * q - o.uz * t, z = o.z + o.uz * q + o.ux * t; P.push(x, dH(x, z) + lift, z); C.push(col.r, col.g, col.b); }
+          for (let i = 0; i < n; i++) { const a = base + i * 2; I.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); } };
+        for (const k of DOM.kick) { if (!k.park2 && k.line == null && !k.giant) continue; const w = k.w * 0.62, lipC = 0xf0261a, edge = 0x1757d6, land = Math.min(k.D * 0.45, 12);
+          paint(k, -0.55, -w, -0.55, w, 1.1, lipC);                                         // labio: franja roja ancha
+          for (const sg of [-1, 1]) { paint(k, -k.L, sg * w, -1.1, sg * w, 0.45, edge); paint(k, k.T + 0.6, sg * w, k.T + land, sg * w, 0.45, edge); }
+          paint(k, k.T + 0.3, -w, k.T + 0.3, w, 0.6, edge); }                               // donde empieza la bajada de aterrizaje
+        for (const q of DOM.pipes || []) { for (const sg of [-1, 1]) paint(q, 0.5, sg * (q.f + q.w), q.len - 0.5, sg * (q.f + q.w), 0.5, 0x1757d6);
+          for (const s_ of [8, q.len - 8]) paint(q, s_, -q.f, s_, q.f, 0.5, 0xf0261a); }   // entrada y salida del tubo
+        if (P.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I);
+          const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })); m.name = 'pintura-parque'; DOM.group.add(m); } }
       // rueda (loop) y curva-muro: cintas propias (no son terreno)
       for (const T of DOM.trks || []) { const P3 = [], I3 = [], C3 = [], edge = [0.18, 0.45, 0.9], snow = [0.93, 0.95, 0.98]; let nA, nB;
         if (T.kind === 'loop') { nA = 56; nB = 6;
@@ -18309,7 +18323,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   // ---------- SLALOM EN LA MONTAÑA (2026-12-20): modo «slalom» del menú. 12 puertas (par de palos rojo/azul) sobre la pista que bajes; cada puerta fallada suma 2 s. Palos = 1 InstancedMesh. ----------
   const SLM = (() => {
     const NG = 12, PEN = 2, W = 2.4, S = { on: false, g: [], pass: 0, miss: 0, px: null, pz: null, run: null };
-    const mesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.07, 0.07, 2.2, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }), NG * 2); mesh.frustumCulling = false; mesh.frustumCulled = false; mesh.visible = false; mesh.count = 0; DOM.group.add(mesh);
+    const pole = (() => { const p = new THREE.CylinderGeometry(0.11, 0.11, 4.2, 8).translate(0, 2.1, 0), f = new THREE.BoxGeometry(1.3, 0.95, 0.05).translate(0.72, 3.65, 0);   // +x = hacia fuera de la puerta
+      return THREE.BufferGeometryUtils.mergeBufferGeometries([p, f]); })(), yaw = new THREE.Matrix4();
+    const mesh = new THREE.InstancedMesh(pole, new THREE.MeshBasicMaterial({ color: 0xffffff }), NG * 2); mesh.frustumCulling = false; mesh.frustumCulled = false; mesh.visible = false; mesh.count = 0; DOM.group.add(mesh);
     const mat = new THREE.Matrix4(), col = new THREE.Color();
     S.mode = () => { if (window.__copaOn) return !!window.__copaSlalom; try { return localStorage.getItem('skiGM') === 'slalom'; } catch (e) { return false; } };
     S.cancel = () => { S.on = false; mesh.visible = false; S.hud(); };
@@ -18319,7 +18335,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         const tx = ru.tx ? ru.tx[k] : 0, tz = ru.tz ? ru.tz[k] : 1, hw = Math.max(5, (ru.hws ? ru.hws[k] : 8)), off = (i % 2 ? -1 : 1) * Math.min(hw * 0.4, 7), nx = -tz, nz = tx, cx = ru.xs[k] + nx * off, cz = ru.zs[k] + nz * off;
         S.g.push({ ax: cx + nx * W, az: cz + nz * W, bx: cx - nx * W, bz: cz - nz * W, ok: 0, cx, cz }); }
       mesh.count = NG * 2;   // antes de setColorAt: con count 0 los colores quedaban vacíos y los palos salían negros
-      S.g.forEach((g, i) => { for (let j = 0; j < 2; j++) { const x = j ? g.bx : g.ax, z = j ? g.bz : g.az; mat.makeTranslation(x, dH(x, z) + 1.1, z); mesh.setMatrixAt(i * 2 + j, mat); mesh.setColorAt(i * 2 + j, col.setHex(i % 2 ? 0x2a6bff : 0xff3322)); } });
+      S.g.forEach((g, i) => { for (let j = 0; j < 2; j++) { const x = j ? g.bx : g.ax, z = j ? g.bz : g.az; const ox = x - g.cx, oz = z - g.cz; mat.makeTranslation(x, dH(x, z), z).multiply(yaw.makeRotationY(Math.atan2(-oz, ox))); mesh.setMatrixAt(i * 2 + j, mat); mesh.setColorAt(i * 2 + j, col.setHex(i % 2 ? 0x2a6bff : 0xff3322)); } });
       mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; mesh.visible = true; S.on = true; S.hud();
       domHint('Slalom: pasa entre los palos de las ' + NG + ' puertas · cada falla +' + PEN + ' s', 6); };
     S.hud = () => { const e = document.getElementById('psHud') || (() => { const d = document.createElement('div'); d.id = 'psHud'; document.body.appendChild(d); return d; })(); document.body.classList.toggle('psOn', S.on || PSN.mode()); if (S.on) e.innerHTML = '<b>Slalom · puertas ' + S.pass + '/' + NG + '</b><small>falladas ' + S.miss + ' · +' + (S.miss * PEN) + ' s</small>'; else if (!PSN.mode()) e.innerHTML = ''; };
