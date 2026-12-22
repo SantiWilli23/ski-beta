@@ -5,6 +5,7 @@
 ## Estructura
 
 - `index.html`: el juego completo. Tiene 3 scripts en línea; el segundo incluye una línea de datos de ~1,6 millones de caracteres (relieve, pistas y andariveles). **No la abras entera en un editor ni la pegues en una conversación**; para tocarla usa búsquedas acotadas.
+- `sw.js`: en la web publicada hace que al abrir se cargue siempre lo último de `main` sin Ctrl+F5, y guarda `models/` y `audio/` para bajar solo los que cambiaron (compara el SHA de git). No hay que actualizar versiones a mano. En local no se activa salvo con `?sw=1`.
 - `models/*.wasm`: 12 modelos nuevos (GLB con extensión `.wasm`).
 - `models/old/*.wasm` y `models/old/keys.json`: 47 modelos antiguos y su orden.
 - `models/models.js`: los 47 antiguos en base64 (respaldo; se regenera con `npm run build:models`).
