@@ -13593,7 +13593,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const FRm = new THREE.Frustum(), M4 = new THREE.Matrix4(), V3 = new THREE.Vector3(); const pend = []; let busyUntil = 0;
     function tomOn() {
       try { camera.updateMatrixWorld(); M4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); FRm.setFromProjectionMatrix(M4);
-        for (const g of [BUD.E.T && BUD.E.T.g, BUD.RD && BUD.RD.T && BUD.RD.T.g, PACER.E.A.tom && PACER.E.A.tom.g]) if (g && g.visible) { g.getWorldPosition(V3); V3.y += 1; if (FRm.containsPoint(V3) && V3.distanceTo(camera.position) < 70) return true; } } catch (e) {}
+        for (const g of [BUD.E.T && BUD.E.T.g, BUD.RD && BUD.RD.T && BUD.RD.T.g, PACER.E.A.tom && PACER.E.A.tom.g, window.__mochiT && window.__mochiT.E.on && window.__mochiT.E.T && window.__mochiT.E.T.g]) if (g && g.visible) { g.getWorldPosition(V3); V3.y += 1; if (FRm.containsPoint(V3) && V3.distanceTo(camera.position) < 70) return true; } } catch (e) {}
       return false;
     }
     setInterval(() => { const n = performance.now(); for (let i = pend.length - 1; i >= 0; i--) if (n > pend[i].exp) pend.splice(i, 1); if (pend.length && n > busyUntil && tomOn()) { const p = pend.shift(); say(p.who, p.t, { now: 1 }); } }, 250);
@@ -14326,9 +14326,48 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       E.hold = hold; E.pack = packMesh(); hold.add(E.pack);
       E.T = CUT.mkTomas({}, true); CUT.TOMS.splice(CUT.TOMS.indexOf(E.T), 1); E.cur = Object.assign({}, CUT.P0); E.T.g.rotation.order = 'YXZ';
       for (const o of E.T.skis.concat(E.T.poles)) o.parent && o.parent.remove(o); E.T.skis = []; E.T.poles = []; if (E.T.bl) { E.T.g.remove(E.T.bl); E.T.bl = null; }
+      botitas();
       sit();
       E.hold.traverse(o => { if (o.isMesh) { o.userData.newBody = true; o.frustumCulled = false; } });   // applySkin no debe recolorear ni ocultar estas piezas
       return true;
+    }
+    // (Willy) en la mochila va sin esquís ni botas de esquiar (la suela plana parecía un esquí): botitas de nieve redondas
+    function botitas() {
+      const lin = renderer.outputEncoding === THREE.sRGBEncoding, mat = hex => { const m = new THREE.MeshLambertMaterial({ color: hex }); if (lin) m.color.convertSRGBToLinear(); return m; };
+      const cuero = mat(0x7a4a2a), borde = mat(0xf1eee8), suela = mat(0x3a281c), ball = new THREE.SphereGeometry(1, 16, 12);
+      for (const s of ['R', 'L']) { const ft = E.T['ft' + s]; for (const c of ft.children.slice()) ft.remove(c);
+        const add = (g, m, x, y, z, sx, sy, sz) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.scale.set(sx, sy, sz); ft.add(o); };
+        add(ball, cuero, 0, -0.015, -0.035, 0.078, 0.062, 0.112); add(ball, cuero, 0, 0.035, 0, 0.074, 0.085, 0.074); add(ball, suela, 0, -0.052, -0.033, 0.074, 0.022, 0.104);
+        add(new THREE.CylinderGeometry(1, 1, 1, 16), borde, 0, 0.115, 0, 0.074, 0.038, 0.074); }
+    }
+    // (Willy) Tomás te habla desde la mochila mientras esquías. Las primeras frases ya tienen voz grabada; las otras salen como subtítulo (audio/voces/pendientes.txt)
+    const CHARLA = {
+      start: ['A la cuenta de tres… ¡vamos!', '¿Viste? Te dije que algún día. Bueno, no te lo dije, pero lo pensé.', 'Ya no necesitas instructor. Ahora necesitas pasajero.'],
+      calm: ['¡Vas muy bien!', 'Desde aquí se ve toda la montaña', '¡Eso! Ya doblas casi como un niño de cinco años.', 'Yo. Tomás. La mejor persona chica de esta montaña.', '¡Mira cómo bajo! Ni los grandes van así.',
+        'Nadie nace sabiendo. Yo sí, pero es una excepción.', 'Hoy no te has caído. ¿Estás bien? Me preocupas.', 'Oye, no me sacudas tanto, que me da sueño.', 'Desde la mochila se ven todos tus errores. Son poquitos, igual.'],
+      fast: ['Hielo y velocidad… me encanta y me asusta', '¡Más rápido! ¡Más rápido!'],
+      air: ['¡Gran salto!', '¡Volaste! Bueno, un poquito.', '¡Otra vez! ¡Otra vez!'],
+      brake: ['¡Frenaste! Antes frenabas contra la gente.'],
+      fall: ['¡Estoy bien!', 'Un esquiador no se cae. Hace un aterrizaje lateral con la cara.', 'Rafa también se caía. Se levanta y sigue', '¿Cómo se llama el esquiador que siempre se cae? Tú. Perdón, es un chiste. Era un chiste.']
+    };
+    const H = { cool: 2.5, next: 0, used: {}, started: false, air: 0, fast: 0, hi: 0, fall: -1, wasFall: false, caidas: 0 };
+    function habla(sit) {
+      const sub = document.getElementById('spkSub'); if (H.cool > 0 || (sub && sub.style.display === 'block')) return false;
+      const pool = CHARLA[sit], u = H.used[sit] || (H.used[sit] = []); if (u.length >= pool.length) u.splice(0, u.length, u[u.length - 1]);
+      let free = pool.filter(t => u.indexOf(t) < 0 && !(H.caidas && t.indexOf('Hoy no te has caído') === 0)); if (!free.length) free = pool;
+      const t = free[Math.floor(Math.random() * free.length)], sec = Math.max(2.4, t.length * 0.06 + 1); u.push(t);
+      VZ.say('TOMÁS', t, { now: 1 }); E.gT = Math.min(sec, 3); CUT.say(E.T, t, sec); H.cool = sec + 4; H.next = 13 + Math.random() * 11; return true;
+    }
+    function charla(dt, p) {
+      H.cool -= dt; if (!p) return; const v = p.v || 0, fall = p.fallT > 0;
+      if (fall && !H.wasFall) { H.fall = 0.9; H.caidas++; } H.wasFall = fall;
+      if (H.fall >= 0) { H.fall -= dt; if (H.fall < 0) { H.cool = Math.min(H.cool, 0); habla('fall'); } return; }
+      if (fall) return;
+      if (p.air) { H.air += dt; return; }
+      if (H.air > 0.9) habla('air'); H.air = 0;
+      H.hi = v > 13 ? 6 : H.hi - dt; if (H.hi > 0 && v < 1.5) { H.hi = 0; habla('brake'); }
+      H.fast = v > 24 ? H.fast + dt : 0; if (H.fast > 2.5 && habla('fast')) H.fast = -25;
+      if (v > 4) { if (!H.started) { if (habla('start')) H.started = true; } else { H.next -= dt; if (H.next <= 0) habla('calm'); } }
     }
     function sit() { E.hold.add(E.T.g); E.T.g.scale.setScalar(O.s); E.T.g.rotation.set(0, 0, 0); E.T.g.visible = true; E.down = false; }
     function pose(t, dt, p) {
@@ -14351,10 +14390,11 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     }
     function frame() {
       const w = worn(); const kit = skierReal && skierReal.userData.kit && skierReal.userData.kit.mochila; if (kit) kit.visible = w; if (!w) { if (E.on) { E.on = false; E.hold.visible = false; if (E.down) sit(); } return; }
-      if (!build()) return; if (!E.on) { E.on = true; E.hold.visible = true; sit(); pose(0, 1, null); }
+      if (!build()) return; if (!E.on) { E.on = true; E.hold.visible = true; H.started = false; H.cool = 2.5; sit(); pose(0, 1, null); }
     }
     function tick(dt, p) {
       frame(); if (!E.on) return; E.t += dt; E.gT = (E.gT || 0) - dt;
+      charla(dt, p);
       // el acompañante que esquía a tu lado no se dibuja: es el que llevas (su voz sigue); en la silla sí se sienta junto a ti
       const B = BUD.E; if (B.T) { if (B.T.g.visible) B.T.g.visible = false; const tg = document.getElementById('budTag'); if (tg && tg.style.display !== 'none') tg.style.display = 'none';
         if (B.pT > (E.lastPT || 0)) { E.gT = Math.min(B.pT, 2.2); CUT.say(E.T, document.getElementById('budSay').textContent, E.gT); } E.lastPT = B.pT; }
@@ -14370,6 +14410,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (E.down) sit();
       E.T.g.visible = !other; if (!other) pose(E.t, dt, p);
     }
+    window.__mochiT = { E, H };
     return { tick, frame, worn, E, O };
   })();
 
