@@ -2167,7 +2167,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   // ?esq=a|b|c elige una (a por defecto) y ?esq=0 deja el original; solo se descarga la elegida y si no carga queda el original
   const NEW_ESQ = ['skier_v3a', 'skier_v3b', 'skier_v3c', 'skier_v3d'];
   const ESQ = (() => { const v = new URLSearchParams(location.search).get('esq'); return v === '0' ? '' : /^[abcd]$/.test(v) ? 'skier_v3' + v : 'skier_v5'; })();   // v5 (2026-12-18, rehecho en Blender con bake: Baja ~40k tris y Ultra ~150k) por defecto; ?esq=a|b|c|d vuelve a los v3   // v3a por defecto (Willy volvió al anterior el 2026-12-14); ?esq=d prueba el rediseño v3d
-  if (ESQ) NEW_SKIER.push(ESQ); const V5 = ESQ === 'skier_v5'; if (V5) NEW_SKIER.push('skier_v5u');   // v5: dos mallas (Baja y Ultra), se muestra la que toca según la calidad
+  if (ESQ) NEW_SKIER.push(ESQ); const V5 = ESQ === 'skier_v5'; if (V5) NEW_SKIER.push('skier_v5u', 'nico_v1b');   // v5: dos mallas (Baja y Ultra), se muestra la que toca según la calidad
   const NEW_LIFT = ['lift_v2_veh', 'lift_v2_veh_lod'];   // vehículos de andarivel hechos en Blender (alta y baja definición); si no cargan se usan las formas de siempre
   NEW_LIFT.push('lift_v2_torres');   // torres de andarivel hechas en Blender (módulos con LOD); si no carga se usan las torres de siempre
   const NEW_EST = ['lift_v2_est'];   // módulos de estación hechos en Blender (rueda, andén, columna, caseta, barandas, postes, pórtico, nieve); solo con las estaciones Nuevas. Si no cargan, stNew usa sus formas de siempre
@@ -2199,7 +2199,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   }
   // Tomás y Zorro completos (v3, Ultra): se descargan solo cuando la calidad llega a Ultra (o si ya estaba guardada)
   function pjFull() { if (!PJ2 || !NEWLOAD) return; for (const n of ['tomas_v3', 'zorro_v3']) if (!NEWP[n]) NEWLOAD(n); }
-  try { if (localStorage.getItem('skiQ') === '3') setTimeout(pjFull, 0); } catch (e) {}
+  try { if (localStorage.getItem('skiQ') === '3') setTimeout(() => { pjFull(); if (V5 && NEWLOAD && !NEWP.nico_v1) NEWLOAD('nico_v1'); }, 0); } catch (e) {}   // nico_v1: la cara del Clásico completa, solo en Ultra
   const newWait = names => Promise.all(names.map(n => NEWP[n]));
   // texturas de nieve horneadas en Blender (polvo, pana, sastrugi, hielo y mapa de variación; 1024 px, JPEG) en models/snow_v2.wasm: 4 bytes con el largo del índice JSON, el índice y los archivos. Si no cargan quedan las de canvas de siempre
   const SNOWTX = {};
@@ -6503,6 +6503,94 @@ vec3 dkPaint(vec3 c){
     }));
   }
   if (skierReal) { if (V5) { attachV3(skierReal, 'skier_v5', 'b'); attachV3(skierReal, 'skier_v5u', 'u'); } else attachV3(skierReal, ESQ); }
+  // ---------- NICO (2026-12-22): la persona del Clásico, con barba y expresiones. Hecho con MakeHuman (CC0) en blender/clasico-personas/ -> models/nico_v1.wasm (Ultra) y nico_v1b.wasm (Baja).
+  // Reemplaza Skin, Eye e Iris en los trajes que son ropa sobre el Clásico (Clásico, Glaciar, Zorro, Tomás, Rey de Cumbres). Copa, Cóndor y Pro son otros esquiadores y conservan su cara.
+  // Una llamada de dibujo (piel, ojos, dientes y pelo en una malla) y otra para la barba, que solo se dibuja si la cámara ve la cara. Si el archivo no carga, queda la cara de antes.
+  const NICO = (() => {
+    const S = { on: false, lv: {} }, EX = ['sonrisa', 'risa', 'susto', 'concentrado', 'parpadeo'], CVIEJA = /^V3_(Skin|Eye|Iris)$/, sm = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+    const flo = (at, sc, of) => { const n = at.count, k = at.itemSize, o = new Float32Array(n * k), A = at.isInterleavedBufferAttribute ? at.data.array : at.array, st = at.isInterleavedBufferAttribute ? at.data.stride : k, o0 = at.isInterleavedBufferAttribute ? at.offset : 0,
+      d = !at.normalized ? 1 : 1 / ({ Int8Array: 127, Uint8Array: 255, Int16Array: 32767, Uint16Array: 65535 }[A.constructor.name] || 1);   // los archivos vienen cuantizados y r128 no desnormaliza en getX
+      for (let i = 0; i < n; i++) for (let j = 0; j < k; j++) o[i * k + j] = A[i * st + o0 + j] * d * (sc ? sc.getComponent(j) : 1) + (of ? of.getComponent(j) : 0); return o; };
+    // ¿la cámara que dibuja ve la cara? (dirección real de la cabeza, así sirve también en las caídas, el menú y la pantalla dividida)
+    const M = new THREE.Matrix4(), c = new THREE.Vector3(), p = new THREE.Vector3();
+    function ve(o, cam, far) { const i = o.userData.ih, sk = o.skeleton; M.multiplyMatrices(sk.bones[i].matrixWorld, sk.boneInverses[i]).multiply(o.bindMatrix); p.set(0, 1.36, -0.1).applyMatrix4(M); c.setFromMatrixPosition(cam.matrixWorld).sub(p);
+      const e = M.elements, l = c.length(), q = -(c.x * e[8] + c.y * e[9] + c.z * e[10]) / (l * Math.hypot(e[8], e[9], e[10]) + 1e-9); return l < far && q > -0.4; }
+    const usaU = (o, cam) => V5LV === 'u' && !!S.lv.u && ve(o, cam, 16);
+    const DIB = { b: (o, cam) => !usaU(o, cam), u: usaU, bb: (o, cam) => !usaU(o, cam) && ve(o, cam, 24), ub: usaU };   // qué se dibuja: cuerpo Baja, cuerpo Ultra, barba Baja, barba Ultra
+    function antes(rd, sc, cam) { this.geometry.setDrawRange(0, DIB[this.userData.nk](this, cam) ? Infinity : 0); }
+    // el atlas tiene la piel arriba y, en la franja de abajo, ojo, dientes y muestras lisas (boca, lengua, pestaña, pelo): cada zona con su brillo
+    function matCuerpo(m0) {
+      const m = new THREE.MeshStandardMaterial({ map: m0.map, normalMap: m0.normalMap || null, vertexColors: true, roughness: 0.56, metalness: 0, skinning: true, morphTargets: true, side: THREE.DoubleSide });
+      m.name = 'Nico'; m.envMapIntensity = 0.3; m.normalScale.set(0.6, 0.6); m.map.anisotropy = 8; m.map.nkAvg = [0.55, 0.30, 0.17];
+      m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader
+        .replace('#include <map_fragment>', '#include <map_fragment>\n float nF = step(0.8535, vUv.y), nOjo = nF * step(0.127, vUv.x) * step(vUv.x, 0.275), nDie = nF * step(0.277, vUv.x) * step(vUv.x, 0.497), nBoc = nF * step(0.754, vUv.x) * step(vUv.x, 0.86), nPel = nF * step(0.861, vUv.x);')
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(mix(mix(roughness, 0.5, nOjo), 0.7, nDie), 1.0, nBoc), 0.5, nPel);')
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * nDie * 0.10;')
+        .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.specularColor *= 1.0 - 0.6 * nOjo - 0.85 * nDie - nBoc - 0.55 * nPel;'); };
+      m.customProgramCacheKey = () => 'nico1'; return m;
+    }
+    // pelo de la barba: capas de la piel de la mandíbula, cada una corta el ruido más arriba (se ve pelo y no una máscara)
+    let ruido = null;
+    function texRuido() {
+      if (ruido) return ruido; const n = 256, N = n * n; let s = 9; const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296), blur = a => { for (let k = 0; k < 2; k++) { const o = new Float32Array(N); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const i = y * n + x; o[i] = a[i] * 0.4 + 0.15 * (a[y * n + (x + 1) % n] + a[y * n + (x + n - 1) % n] + a[(y + 1) % n * n + x] + a[(y + n - 1) % n * n + x]); } a = o; } return a; };
+      let a = new Float32Array(N); for (let i = 0; i < N; i++) a[i] = rnd(); a = blur(a); const ord = Array.from(a.keys()).sort((i, j) => a[i] - a[j]), D = new Uint8Array(N * 4);
+      ord.forEach((i, k) => { const q = k / N, t = 0.45 + Math.pow(q, 1.5); D[i * 4] = Math.min(255, 82 * t); D[i * 4 + 1] = Math.min(255, 56 * t); D[i * 4 + 2] = Math.min(255, 40 * t); D[i * 4 + 3] = 51 + 204 * q; });
+      ruido = new THREE.DataTexture(D, n, n, THREE.RGBAFormat); ruido.wrapS = ruido.wrapT = THREE.RepeatWrapping; ruido.repeat.set(8, 8); ruido.encoding = THREE.sRGBEncoding; ruido.magFilter = THREE.LinearFilter; ruido.minFilter = THREE.LinearMipmapLinearFilter; ruido.generateMipmaps = true; ruido.anisotropy = 4; ruido.needsUpdate = true; return ruido;
+    }
+    function matBarba() {
+      const m = new THREE.MeshStandardMaterial({ map: texRuido(), roughness: 0.75, metalness: 0, skinning: true, morphTargets: true, side: THREE.FrontSide }); m.name = 'NicoBarba'; m.envMapIntensity = 0.35;
+      m.onBeforeCompile = sh => { sh.vertexShader = 'attribute vec2 abar; varying vec2 vBar;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vBar = abar;');
+        sh.fragmentShader = 'varying vec2 vBar;\n' + sh.fragmentShader.replace('#include <alphatest_fragment>', 'if (diffuseColor.a * pow(min(1.0, vBar.x * 1.15), 0.8) < vBar.y) discard; diffuseColor.a = 1.0;'); };
+      m.customProgramCacheKey = () => 'nicobarba1'; return m;
+    }
+    function arma(model, lv, src) {
+      const body = model.getObjectByName('SkierBody'); let ref = null; if (body) body.children.forEach(m => { if (m.isSkinnedMesh && !ref) ref = m; }); if (!ref) return false;
+      const L = []; src.updateMatrixWorld(true); src.traverse(o => { if (o.isMesh) L.push(o); }); const cu = L.find(o => o.geometry.morphAttributes.position), pe = L.find(o => o !== cu); if (!cu || !pe) return false;
+      const ih = ref.skeleton.bones.findIndex(b => b.name === 'Head'), ic = ref.skeleton.bones.findIndex(b => b.name === 'Chest');
+      const dat = o => { const g = o.geometry, sc = new THREE.Vector3().setFromMatrixScale(o.matrixWorld), of = new THREE.Vector3().setFromMatrixPosition(o.matrixWorld), a = g.attributes; return { n: a.position.count, P: flo(a.position, sc, of), N: flo(a.normal), U: flo(a.uv), C: flo(a.color), I: g.index.array, B: a._masc && flo(a._masc), M: (g.morphAttributes.position || []).map(t => flo(t, sc)), nc: a.color.itemSize }; };
+      const A = dat(cu), B = dat(pe), n = A.n + B.n, une = (x, y, k) => { const o = new Float32Array(n * k); o.set(x); if (y) o.set(y, A.n * k); return o; };
+      const names = Object.keys(cu.morphTargetDictionary || {}).length === A.M.length ? Object.keys(cu.morphTargetDictionary).sort((x, y) => cu.morphTargetDictionary[x] - cu.morphTargetDictionary[y]) : EX;
+      const piel = (g, P, m) => { const si = new Uint16Array(m * 4), sw = new Float32Array(m * 4); for (let i = 0; i < m; i++) { const k = Math.min(1, Math.max(0, (P[i * 3 + 1] - 1.185) / 0.055)); si[i * 4] = ih; si[i * 4 + 1] = ic; sw[i * 4] = k; sw[i * 4 + 1] = 1 - k; } g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); };
+      const col3 = q => { if (q.nc === 3) return q.C; const o = new Float32Array(q.n * 3); for (let i = 0; i < q.n; i++) for (let j = 0; j < 3; j++) o[i * 3 + j] = q.C[i * q.nc + j]; return o; };
+      const g = new THREE.BufferGeometry(), P = une(A.P, B.P, 3), I = new (n > 65535 ? Uint32Array : Uint16Array)(A.I.length + B.I.length); I.set(A.I); for (let i = 0; i < B.I.length; i++) I[A.I.length + i] = B.I[i] + A.n;
+      g.setIndex(new THREE.BufferAttribute(I, 1)); for (const [k, v, q] of [['position', P, 3], ['normal', une(A.N, B.N, 3), 3], ['uv', une(A.U, B.U, 2), 2], ['color', une(col3(A), col3(B), 3), 3]]) g.setAttribute(k, new THREE.BufferAttribute(v, q));
+      g.morphTargetsRelative = true; g.morphAttributes.position = A.M.map(t => new THREE.BufferAttribute(une(t, null, 3), 3)); piel(g, P, n);
+      // barba
+      const nc = lv === 'u' ? 6 : 3, alto = 0.0040, usa = new Int32Array(A.n).fill(-1), F = []; let nb = 0;
+      for (let t = 0; t < A.I.length; t += 3) if (Math.max(A.B[A.I[t]], A.B[A.I[t + 1]], A.B[A.I[t + 2]]) > 0.03) for (let k = 0; k < 3; k++) { const v = A.I[t + k]; if (usa[v] < 0) usa[v] = nb++; F.push(usa[v]); }
+      const h = new THREE.BufferGeometry(), m = nb * nc, bp = new Float32Array(m * 3), bn = new Float32Array(m * 3), bu = new Float32Array(m * 2), ba = new Float32Array(m * 2), bm = A.M.map(() => new Float32Array(m * 3)), bi = new (m > 65535 ? Uint32Array : Uint16Array)(F.length * nc);
+      for (let k = 0; k < nc; k++) { const al = alto * (k + 1) / nc, corte = 0.22 + 0.55 * (k + 1) / nc;
+        for (let v = 0; v < A.n; v++) { const q = usa[v]; if (q < 0) continue; const j = q + k * nb; for (let d = 0; d < 3; d++) { bn[j * 3 + d] = A.N[v * 3 + d]; bp[j * 3 + d] = A.P[v * 3 + d] + (A.N[v * 3 + d] - (d === 1 ? 0.45 : 0)) * al; for (let e = 0; e < bm.length; e++) bm[e][j * 3 + d] = A.M[e][v * 3 + d]; }
+          bu[j * 2] = A.U[v * 2]; bu[j * 2 + 1] = A.U[v * 2 + 1]; ba[j * 2] = A.B[v]; ba[j * 2 + 1] = corte; }
+        for (let i = 0; i < F.length; i++) bi[k * F.length + i] = F[i] + k * nb; }
+      h.setIndex(new THREE.BufferAttribute(bi, 1)); h.setAttribute('position', new THREE.BufferAttribute(bp, 3)); h.setAttribute('normal', new THREE.BufferAttribute(bn, 3)); h.setAttribute('uv', new THREE.BufferAttribute(bu, 2)); h.setAttribute('abar', new THREE.BufferAttribute(ba, 2));
+      h.morphTargetsRelative = true; h.morphAttributes.position = bm.map(t => new THREE.BufferAttribute(t, 3)); piel(h, bp, m);
+      const pon = (geo, mat, nk) => { const o = new THREE.SkinnedMesh(geo, mat); o.name = 'Nico_' + nk; o.morphTargetDictionary = {}; names.forEach((x, i) => o.morphTargetDictionary[x] = i); o.morphTargetInfluences = names.map(() => 0); o.bind(ref.skeleton, ref.bindMatrix); o.frustumCulled = false; o.castShadow = nk.length === 1; o.receiveShadow = true; o.visible = false;
+        o.userData.v3 = true; o.userData.noSlim = true; o.userData.nk = nk; o.userData.ih = ih; o.userData.lv = lv === 'u' ? 'u' : null; o.onBeforeRender = antes; body.add(o); model.userData.v3.push(o); return o; };
+      S.lv[lv] = [pon(g, matCuerpo(cu.material), lv), pon(h, matBarba(), lv + 'b')]; S.on = true; return true;
+    }
+    function carga(lv) { if (S.lv[lv] || !skierReal || !skierReal.userData.v3) return false; const s = NEW[lv === 'u' ? 'nico_v1' : 'nico_v1b']; if (!s) return false; try { return arma(skierReal, lv, s); } catch (e) { console.warn('Nico', lv, e); return false; } }
+    function ultra() { if (!V5 || !NEWLOAD || !S.on || S.lv.u) return; if (!NEWP.nico_v1) NEWLOAD('nico_v1'); NEWP.nico_v1.then(() => { if (carga('u') && !RAFAM.on) applySkin(SKIN.id, false, true); }); }
+    // ---- expresiones: qué cara poner según lo que está pasando (st = lo mismo que recibe la animación del cuerpo)
+    const EST = new WeakMap(), W = window;
+    function gesto(model, dt, st) {
+      if (!S.on || !dt) return; let E = EST.get(model);
+      if (!E || E.n !== Object.keys(S.lv).length) { const L = []; model.traverse(o => { if (o.userData && o.userData.nk) { L.push(o); if (o.onBeforeRender !== antes) o.onBeforeRender = antes; } }); E = Object.assign({ v: [0, 0, 0, 0, 0], t: 0, bl: 2, air: 0, gozo: 0 }, E, { L, n: Object.keys(S.lv).length }); EST.set(model, E); }
+      E.t += dt; const T = [0.10, 0, 0, 0, 0], ph = st.phase || 'ski', pt = st.pt || 0, v = Math.abs(st.v || 0);
+      if (ph === 'fall') { E.gozo = 0; E.air = 0; if (pt < 1.3) T[2] = 1; else { T[0] = 0; T[3] = 0.75; } }
+      else if (ph === 'getup') { T[3] = 0.35; T[0] = 0.3; }
+      else if (ph === 'finish') { const k = st.fest || 'oro'; if (k === 'oro') T[1] = 0.85 + 0.15 * Math.sin(E.t * 5); else if (k === 'caida') { T[0] = 0; T[3] = 0.6; } else T[0] = k === 'plata' ? 1 : 0.65; }
+      else if (st.air) { E.air += dt; if (st.airErr > 1.1 && st.tLand < 0.6) T[2] = 0.9; else if (E.air > 0.3) { T[0] = 0.6; T[1] = sm(0.5, 1.2, E.air) * 0.7; } }
+      else { if (E.air > 0.9) E.gozo = 1.4; E.air = 0; E.gozo -= dt;   // un buen salto deja una risa al aterrizar
+        if (E.gozo > 0) T[1] = 0.8; else { const c = Math.max(sm(11, 24, v), (st.tuck || 0) * 0.9, Math.min(1, Math.abs(st.bal || 0)) * 0.5); T[3] = 0.85 * c; T[0] = 0.10 * (1 - c); if (v < 1) T[0] = 0.25 + 0.35 * sm(0.2, 0.9, Math.sin(E.t * 0.45)); } }
+      if (W.__nicoCara) { T.fill(0); const i = EX.indexOf(W.__nicoCara); if (i >= 0) T[i] = 1; }   // para pruebas y capturas
+      const V = E.v; for (let i = 0; i < 4; i++) V[i] += (T[i] - V[i]) * (1 - Math.exp(-dt * (i === 2 ? 18 : 8)));
+      E.bl -= dt; if (E.bl < -0.16) E.bl = 1.6 + Math.random() * 3.6; const b = E.bl < 0 ? 1 - Math.abs(E.bl + 0.08) / 0.08 : 0; V[4] = W.__nicoCara ? T[4] : Math.max(0, Math.min(1, b * 1.3)) * (1 - 0.5 * V[1] - 0.6 * V[2]);
+      for (const o of E.L) for (let i = 0; i < 5; i++) o.morphTargetInfluences[o.morphTargetDictionary[EX[i]]] = V[i];
+    }
+    return { S, carga, ultra, gesto, CVIEJA, get on() { return S.on; } };
+  })();
+  if (V5) { NICO.carga('b'); if (NEWP.nico_v1) NICO.ultra(); }
   // ---------- CUERPO MÁS FINO (Corredor de Copa): se angosta la ropa hacia cada hueso según los pesos del esqueleto, sobre todo piernas y cadera
   function sinCuello(m) {   // el barbiquejo del casco viene en las costuras de los guantes: con cuerpo propio quedaba como un cable bajo el mentón
     const g0 = m.userData.g0 || (m.userData.g0 = m.geometry); if (m.userData.sinCuello) return m.userData.sinCuello;
@@ -7481,7 +7569,7 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
       if (!model) continue;
       const V3 = !!(model.userData.v3 && !SKIN.v && !SKIN.yeti && !SKIN.orig);   // orig: el esquiador original de las primeras versiones
       if (real) { const hb = model.getObjectByName('Head'); if (hb) hb.scale.setScalar(0.96 * (V3 || SKIN.yeti ? V3_HEAD : 1) / REAL_BODY); }   // trajes que usan el cuerpo v3 (hiperrealista)
-      (model.userData.v3 || []).forEach(m => { m.userData.on = V3 && !(SKIN.solo && (!SKIN.mod || modOk(SKIN.mod)) && !SKIN.solo.test(m.name.slice(3))); m.visible = m.userData.on && v5vis(m); if (SKIN.cara && m.name === 'V3_Skin') m.geometry = caraGeo(m); else if (SKIN.solo && SKIN.pl && m.name === 'V3_GloveSeam') m.geometry = sinCuello(m);
+      (model.userData.v3 || []).forEach(m => { { const soloOn = SKIN.solo && (!SKIN.mod || modOk(SKIN.mod)); m.userData.on = V3 && !(soloOn && (m.userData.nk || !SKIN.solo.test(m.name.slice(3)))) && !(NICO.on && !soloOn && NICO.CVIEJA.test(m.name)); } m.visible = m.userData.on && v5vis(m); if (SKIN.cara && m.name === 'V3_Skin') m.geometry = caraGeo(m); else if (SKIN.solo && SKIN.pl && m.name === 'V3_GloveSeam') m.geometry = sinCuello(m);
         else if (SKIN.fino) m.geometry = finoGeo(model, m); else if (m.userData.g0) m.geometry = m.userData.g0; const mt = m.material; const dk = mt.userData.deco; if (dk) { dk.uDeco.value = V3 ? SKIN.deco || 0 : 0; dk.uEsp.value = V3 ? SKIN.esp || 0 : 0; dk.uBib.value = decoBib(SKIN.num || '1'); } if (!mt.userData.c0) mt.userData.c0 = mt.color.clone();
         const hex = CC[mt.name]; if (hex == null) mt.color.copy(mt.userData.c0); else mt.color.setHex(hex).convertSRGBToLinear().multiplyScalar(mt.userData.k * (V5 && /^(JacketSeam|Collar)$/.test(mt.name) && hex !== CC.Shirt ? 0.66 : 1)); skinTone(mt); });
       if (real) (model.userData.v3 || []).forEach(m => fabSkin(m.material, !!SKIN.fab && V3));
@@ -7616,6 +7704,7 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
       dbg, springs: SP,
       update(dt, st) {
         names.forEach(n => { b[n].quaternion.copy(rest[n].q); b[n].position.copy(rest[n].p); });
+        if (isReal) NICO.gesto(model, dt, st);
         model.updateMatrixWorld(true);
         // perfil de animación de la skin: postura, soltura de brazos, rebote, peso y celebración
         const pr = st.prof || {}, pFlex = (pr.flex || 1) * (isReal ? 1.2 : 1), pArms = (pr.arms || 1) * (isReal ? 0.85 : 1), pBounce = (pr.bounce || 1) * (isReal ? 0.7 : 1), heavy = pr.heavy ? 1 : 0;
@@ -10189,7 +10278,7 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
   const SH0 = sun.shadow.mapSize.x;
   // aplica un nivel de calidad: 3 ultra (supermuestreo, sombras 4096, AO y rayos), 2 alta (bloom, resolución y sombras completas), 1 media (composer sin bloom), 0 baja (sin sombras ni composer)
   function applyQuality(q) {
-    quality = q; { const lv = q >= 3 ? 'u' : 'b'; if (lv !== V5LV) { V5LV = lv; if (skierReal) (skierReal.userData.v3 || []).forEach(m => { m.visible = !!m.userData.on && v5vis(m); }); try { if (SKIN.mod) applySkin(SKIN.id, false, true); } catch (e) {} } } if (q >= 3) pjFull(); fxQuality(q); SNOWC.setQuality(q); SNK.q.value = q >= 3 ? 1 : 0; SNK.r.value = q >= 2 ? 1 : 0;   // destellos y sombras de nubes en la nieve: solo Ultra (en Baja costaban ~8 % de la GPU); el relieve de la nieve sigue igual en Baja
+    quality = q; { const lv = q >= 3 ? 'u' : 'b'; if (lv !== V5LV) { V5LV = lv; if (skierReal) (skierReal.userData.v3 || []).forEach(m => { m.visible = !!m.userData.on && v5vis(m); }); try { if (SKIN.mod) applySkin(SKIN.id, false, true); } catch (e) {} } } if (q >= 3) { pjFull(); NICO.ultra(); } fxQuality(q); SNOWC.setQuality(q); SNK.q.value = q >= 3 ? 1 : 0; SNK.r.value = q >= 2 ? 1 : 0;   // destellos y sombras de nubes en la nieve: solo Ultra (en Baja costaban ~8 % de la GPU); el relieve de la nieve sigue igual en Baja
     const pr = q === 3 ? Math.min(1.5, Math.max(devicePixelRatio, 1.25)) : (q === 2 || q === 1) ? (typeof DYN !== 'undefined' ? DYN.s : 1) : 0.75;   // Ultra: supermuestreo moderado (2x pesaba mucho en gráficas integradas); Baja: resolución normal   // Ultra: supermuestreo; Baja: dibuja al 75 % de la resolución y el navegador la escala (más fps, imagen algo más blanda)
     if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); compSize(); }
     if (q >= 2 && !composerU && composer) makeUltra();   // Baja también: los rayos de sol solo gastan GPU (no suman llamadas de dibujo)
@@ -10985,10 +11074,10 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
     const LITE = (() => {
       const MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.05, envMapIntensity: 0.7, skinning: true });
       MAT.name = 'LiteSkier'; MAT.userData.c0 = new THREE.Color(1, 1, 1);
-      const DROP = /^(V3_)?(Eye|Iris|Zipper|Vent|Strap|PantSeam|JacketSeam|GloveSeam|PantCuff|HelmetRidge|Metal|BootStrap)$/, RIG = new Map(), tavg = new WeakMap(), skk = new WeakMap();
+      const DROP = /^(V3_)?(Eye|Iris|Zipper|Vent|Strap|PantSeam|JacketSeam|GloveSeam|PantCuff|HelmetRidge|Metal|BootStrap)$|^Nico_(u|ub|bb)$/, RIG = new Map(), tavg = new WeakMap(), skk = new WeakMap();
       const s2l = v => Math.pow(v / 255, 2.2);
       function avgTex(t) {   // color medio (lineal) de la textura: la tela/piel dibujadas con su mapa oscurecen o tiñen el color base
-        if (!t) return null; let r = tavg.get(t); if (r) return r; r = [1, 1, 1];
+        if (!t) return null; if (t.nkAvg) return t.nkAvg; let r = tavg.get(t); if (r) return r; r = [1, 1, 1];
         try { const im = t.image; if (im && (im.width || im.videoWidth)) { const c = document.createElement('canvas'); c.width = c.height = 8; const g = c.getContext('2d'); g.drawImage(im, 0, 0, 8, 8); const d = g.getImageData(0, 0, 8, 8).data, f = t.encoding === THREE.sRGBEncoding ? s2l : v => v / 255; let a = 0, b = 0, e = 0; for (let i = 0; i < 256; i += 4) { a += f(d[i]); b += f(d[i + 1]); e += f(d[i + 2]); } r = [a / 64, b / 64, e / 64]; } } catch (e) {}
         tavg.set(t, r); return r;
       }
