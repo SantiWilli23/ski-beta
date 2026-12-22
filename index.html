@@ -12386,7 +12386,7 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
       if (ri % 8 === 7) await vnTick();
     }
     const H0 = H.slice();
-    for (const ru of runs) ru.plana = ru.n === 'Vals' ? 'corta' : ru.conn || ru.d === 'connection' || /^(Retorno Bajo|Sol|Sol 1|Cuando)$/.test(ru.n);   // (2026-12-22, pedido de Willy) estas pistas y los caminos van planos de lado a lado: sin peralte
+    for (const ru of runs) ru.plana = ru.n === 'Vals' ? 'corta' : ru.conn || ru.d === 'connection' || /^(Retorno Medio|Retorno Bajo|Sol|Sol 1|Cuando)$/.test(ru.n);   // (2026-12-22, pedido de Willy) estas pistas y los caminos van planos de lado a lado: sin peralte
     const carve = (d, w, by, bt, bc, h0, pk, pl, lq) => {
       if (pk) { const aa = d - w; return aa <= 0 ? by : by + smr(0, 30, aa) * (h0 - by); }   // Snow Park: base plana de lado a lado (sin peralte ni bordes abultados) y talud largo y suave
       const aa = d - w, tl = (pl ? lq || 0 : 1) * Math.max(-0.4, Math.min(0.4, bc * 0.8)) * Math.max(-w, Math.min(w, bt));   // peralte
@@ -12395,11 +12395,16 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
     };
     // Vals conserva su peralte donde pasa pegada a una explanada que está mucho más arriba o abajo (final de Vals, 18 m sobre Tres Puntas): sin él quedaba más ladeada que antes
     const junto = (ri, k, by) => { if (runs[ri].plana !== 'corta') return 0; const x = gx0 + (k % nx) * DCELL, z = gz0 + Math.floor(k / nx) * DCELL; let q = 0; for (const P of PLAT) { const dy = Math.abs(P.y - by); if (dy > 8) q = Math.max(q, smr(8, 14, dy) * (1 - smr(P.r + P.b * 0.5, P.r + P.b + 40, Math.hypot(x - P.x, z - P.z)))); } return q; };
+    // el Camino del Inca cruza dos veces sobre El Plomo (12 m más abajo): ahí aplanarlo dejaba un borde más brusco, así que esos puntos se tallan como antes
+    const COMO_ANTES = [[416, -2593], [623, -2595], [750, -3107]];   // el tercero, junto a la salida de Cerro Amarillo, también quedaba peor
+    const talla = (ri, k, d, w, by, bt, bc, h0) => { const r = runs[ri], h = carve(d, w, by, bt, bc, h0, r.park, r.plana, junto(ri, k, by)); if (!r.plana) return h;
+      const x = gx0 + (k % nx) * DCELL, z = gz0 + Math.floor(k / nx) * DCELL, q = Math.max(...COMO_ANTES.map(c => 1 - smr(24, 48, Math.hypot(x - c[0], z - c[1]))));
+      return q > 0 ? h + (carve(d, w, by, bt, bc, h0, r.park) - h) * q : h; };
     for (let k = 0; k < N; k++) if (DG.bestR[k] >= 0) {
-      const h0 = H0[k]; let h = carve(DG.bestD[k], DG.bestW[k], DG.bestY[k], DG.bestT[k], DG.bestC[k], h0, runs[DG.bestR[k]].park, runs[DG.bestR[k]].plana, junto(DG.bestR[k], k, DG.bestY[k]));
+      const h0 = H0[k]; let h = talla(DG.bestR[k], k, DG.bestD[k], DG.bestW[k], DG.bestY[k], DG.bestT[k], DG.bestC[k], h0);
       // unión de dos pistas: en vez de elegir una (dos planos cruzados con un escalón), se funden las dos alturas según cuánto "dentro" está cada una; y el cruce se ondula un poco
       if (S2.r[k] >= 0 && Math.abs(S2.y[k] - DG.bestY[k]) < 14 && S2.d[k] - S2.w[k] < 10) {
-        const a1 = DG.bestD[k] - DG.bestW[k], a2 = S2.d[k] - S2.w[k], t = smr(-8, 8, a1 - a2), h2 = carve(S2.d[k], S2.w[k], S2.y[k], S2.t[k], S2.c[k], h0, runs[S2.r[k]].park, runs[S2.r[k]].plana, junto(S2.r[k], k, S2.y[k]));
+        const a1 = DG.bestD[k] - DG.bestW[k], a2 = S2.d[k] - S2.w[k], t = smr(-8, 8, a1 - a2), h2 = talla(S2.r[k], k, S2.d[k], S2.w[k], S2.y[k], S2.t[k], S2.c[k], h0);
         h = h * (1 - t) + h2 * t;
         const nn = Math.min(1, Math.max(0, 1 - Math.abs(a1 - a2) / 14)) * Math.min(1, Math.max(0, (14 - Math.min(a1, a2)) / 14));   // más fuerte donde las dos pistas se cruzan
         if (nn > 0) { const x = gx0 + (k % nx) * DCELL, z = gz0 + Math.floor(k / nx) * DCELL; h += (fbm(x * 0.045 + 11, z * 0.045, 2) - 0.5) * 0.9 * nn; }
