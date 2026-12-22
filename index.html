@@ -1248,6 +1248,10 @@
   body.inPk #navTxt > :not(.navWarn) { display: none !important; } body.inPk #navTxt:not(:has(.navWarn)) { display: none !important; }
   body.inPk #hint, body.inPk.touch #hint { left: auto; right: 12px; top: 40px; bottom: auto; transform: none; width: min(320px, 34vw); font-size: 13px; }
   body.inPk.touch #hint { top: 30px; font-size: 12px; padding-top: 3px; padding-bottom: 3px; }   /* sin tocar CUÑA ni FRENO */
+  body.oneGoal #flatArr, body.oneGoal #lgMark.off, body.oneGoal #lgMark .ml, body.oneGoal #navTxt > :not(.navWarn), body.oneGoal #navTxt:not(:has(.navWarn)) { display: none !important; }
+  body.tuto :is(#lgGoal,#lgMark,#lgBox,#lgToast,#nav,#hint,#flatArr,#flatName,#xpBox,#xpUp,#sAlt,#skiInd,#coach,#tchat,#budSay,#pcSay,#encSay,#rfSay,#budTag,#achFx,#envChip,#sScore,#sGates,#sDist,#prog,#trickScore,#tags) { display: none !important; }
+  #trickScore { max-width: max(180px, calc(50vw - 290px)); text-align: right; line-height: 1.25; }   /* la línea de la Candonga no se mete bajo el cronómetro */
+  @media (min-width: 900px) { #runT { max-width: 520px; } }
 </style>
 <style id="padCss">
   .padf { outline: 3px solid #66d4ff !important; outline-offset: 2px; box-shadow: 0 0 0 6px rgba(102,212,255,.25) !important; }
@@ -12860,6 +12864,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const ang = Math.atan2(L.p0.ux, -L.p0.uz), bx = L.A0.x, bz = L.A0.z;
     DOM.p = { x: bx - L.p0.ux * 30, z: bz - L.p0.uz * 30, h: ang, v: 0, lean: 0, pivot: 0, wedge: 0, skid: 0, tuck: 0, fallT: 0, cam: null, air: false, vy: 0, yy: dH(bx - L.p0.ux * 30, bz - L.p0.uz * 30), spin: 0, jumpReq: 0, airT: 0, best: 0 };
     DOM.spawn = { x: DOM.p.x, z: DOM.p.z, h: ang };
+    if ((PROG.d.sx | 0) === 0) { domFacePrado(); DOM.spawn = { x: DOM.p.x, z: DOM.p.z, h: DOM.p.h }; }   // 2A: el jugador nuevo parte mirando el andarivel Prado, no la estación del fondo del valle
     let restored = false; DOM.trk = null; DOM.lastTop = null;
     if (fresh === true) { SNOWC.clearPlayer('dom'); SNOWC.resetSki(); DOM.done = new Set(); DOM.cp = new Set(); DOM.cpLast = null; }
     else if (DOM.sv && DOM.sv.resume && domSaveValid(DOM.sv.j)) {   // continuar: posición, rumbo, checkpoints y pistas del guardado
@@ -13189,10 +13194,11 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         const prev = GD.k === k && GD.node >= 0 ? GD.name : '', t = guideTarget(st.nav, S, p);
         if (!t) { GD.k = k; GD.node = -1; return null; }
         GD.k = k; GD.lk = t.lk || ''; GD.node = t.node; GD.name = t.name; GD.d = t.d; GD.len = t.len; GD.f = { rides: 0, was: false, legs: null, near: false };
-        navSetDestQuiet(t.node);
+        navSetDestQuiet(DOM.pick ? DOM.pick.node : t.node);   // tu destino de la silla manda hasta que llegas
         if (prev) { toast('Tomás', '¡Bien! Ahora toca esto. ' + st.tg(GD) + (st.tour && LEGWHY[GD.name] ? '. ' + LEGWHY[GD.name] : '')); }
       }
-      if (NAV.dest !== GD.node && !GD.user) navSetDestQuiet(GD.node);
+      if (DOM.pick && !DOM.ride && Math.hypot(DOM.pick.ex - p.x, DOM.pick.ez - p.z) < 40) DOM.pick = null;   // llegaste: vuelve a guiar la historia
+      if (NAV.dest !== GD.node && !GD.user && !DOM.pick) navSetDestQuiet(GD.node);
       GD.sub = st.tour ? tourSub(st, S) : subSteps(kind, S, p);
       // una sola línea con todo el camino (la misma ruta que dibujan las flechas): evita que el cartel diga un nombre y el texto de ruta otro
       { const rt = NAV.route; if (rt && rt.length > 1) { const nm = rt.map(q => nodeName(q.node)), last = nm[nm.length - 1]; GD.m = 'Ruta: ' + (nm.length > 4 ? nm.slice(0, 3).join(' → ') + ' → … → ' + last : nm.join(' → ')) + (rt[1].node >= DOM.graph.R ? ' (en andarivel)' : '');
@@ -13270,10 +13276,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       h += epiLine(p);
       if (g && g.sub && g.sub.length) { const nw = g.sub.find(o => !o.d), nd = g.sub.filter(o => o.d).length; if (nw) h += '<div class="gsub"><div class="now">' + goalShort(nw.t, 44) + '</div><i>' + (nd + 1) + '/' + g.sub.length + '</i></div>'; }
       if (st.p) { const q = st.p(S), cur = Math.min(q[0] || 0, q[1]), pc = Math.round(100 * cur / q[1]); h += '<div class="gp"><i style="width:' + pc + '%"></i><span>' + Math.floor(cur) + ' / ' + q[1] + q[2] + '</span></div>'; }
-      if (st.w && p && Number.isFinite(p.x)) {
-        const T = st.w();
-        if (T) { const dx = T.x - p.x, dz = T.z - p.z, d = Math.hypot(dx, dz), hh = p.h || 0, fw = dx * Math.sin(hh) - dz * Math.cos(hh), rg = dx * Math.cos(hh) + dz * Math.sin(hh), ang = Math.round(Math.atan2(rg, fw) * 180 / Math.PI / 10) * 10;
-          h += '<div class="gw"><b style="transform:rotate(' + ang + 'deg)">▲</b> ' + (d >= 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d / 5) * 5 + ' m') + '</div>'; }
+      if (p && Number.isFinite(p.x)) {   // 8A: la flecha y la distancia van dentro de esta caja (si elegiste destino en la silla, apuntan a ese)
+        const pk = DOM.pick, o = pk ? null : objective(), T = pk ? (pk.run && runAhead(pk.run, p)) || pk : o && o.T;
+        if (T) { const A = ((pk && !pk.run) || (o && o.st.nav)) && NAV.wp && NAV.route && NAV.route.length > 1 ? NAV.wp : T, dx = A.x - p.x, dz = A.z - p.z, d = Math.hypot(T.x - p.x, T.z - p.z), hh = p.h || 0, fw = dx * Math.sin(hh) - dz * Math.cos(hh), rg = dx * Math.cos(hh) + dz * Math.sin(hh), ang = Math.round(Math.atan2(rg, fw) * 180 / Math.PI / 10) * 10;
+          h += '<div class="gw"><b style="transform:rotate(' + ang + 'deg)">▲</b> ' + (d >= 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d / 5) * 5 + ' m') + (pk ? ' · a «' + pk.name + '»' : '') + '</div>'; }
       }
       h += sl;
       if (h !== goalH) { goalH = h; goalEl.innerHTML = h; }
@@ -15050,11 +15056,14 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   function uiStack() {
     const P = DOM.park, p = DOM.p, inPk = !!(DOM.on && !DOM.ride && P && p && Math.hypot(p.x - P.x, p.z - P.z) < P.r);
     if (document.body.classList.contains('inPk') !== inPk) document.body.classList.toggle('inPk', inPk);
+    const tu = !!TUT.on, one = !!document.querySelector('#lgGoal .gw') && !!uiBox('lgGoal');   // 2B: con el tutorial abierto solo tutorial y velocidad · 8A: con la flecha en la caja, sobran las otras
+    if (document.body.classList.contains('tuto') !== tu) document.body.classList.toggle('tuto', tu);
+    if (document.body.classList.contains('oneGoal') !== one) document.body.classList.toggle('oneGoal', one);
     const placed = [];
     for (const id of ['chBar', 'runT', 'coach', 'tchat', 'trick', 'flatArr', 'flatName', 'envChip', 'lgToast', 'hint']) {
       const e = document.getElementById(id); if (!e) continue;
       if (e._uiY) { e.style.top = ''; e._uiY = 0; if (id === 'hint') e.style.bottom = ''; }
-      if (id === 'hint') { e.style.left = ''; if (inPk) continue; }   // en el parque va arriba a la derecha (CSS body.inPk)
+      if (id === 'hint') { e.style.left = ''; if (inPk) { const t = uiBox('trickScore'); if (t && t.right > innerWidth / 2) { e.style.top = (t.bottom + 6) + 'px'; e._uiY = 1; } continue; } }   // en el parque va arriba a la derecha (CSS body.inPk)
       if (id === 'trick' && !e.textContent.trim()) continue;
       if (id === 'flatName' && !e.classList.contains('on')) continue;
       let r = uiBox(id); if (!r) continue;
@@ -15131,7 +15140,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const coachOn = () => { const c = document.getElementById('coach'); return !!(c && c.classList.contains('on')); };
     const bubble = () => ['budSay', 'pcSay', 'encSay'].some(id => { const b = document.getElementById(id); return !!b && b.style.display === 'block' && b.style.visibility !== 'hidden'; });
     const enabled = p => !!p && Number.isFinite(p.x) && !!(PROG.d.cs && PROG.d.cs.intro) && PROG.d.sx >= 2 && !PROG.d.nb && !RAFA.busy() && (!muted() || E.st === 'reply') && !CUT.on && !paused && (!DOM.ride || !!(BUD.RD.T && BUD.RD.T.g.visible)) && !DOM.big && !DOM.shop
-      && !PACER.busy() && !ENC.E.who && !(window.__split && window.__split.on) && !TUT.on && !(typeof RP !== 'undefined' && RP.on);
+      && !PACER.busy() && !ENC.E.who && !window.__pick && !(window.__split && window.__split.on) && !TUT.on && !(typeof RP !== 'undefined' && RP.on);
     const lab = i => { const pd = window.__pad && window.__pad.st; return pd && pd.used ? (pd.kind === 'ps' ? ['□', '△'] : ['X', 'Y'])[i] : ['1', '2'][i]; };
     function talk() { av.classList.add('talk'); clearTimeout(E.tm); E.tm = setTimeout(() => av.classList.remove('talk'), 2600); }
     function show() { el.classList.add('on'); el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); talk(); }
@@ -16421,7 +16430,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const dur = Math.max(10, Math.min(55, L.len / L.speed / 15)), total = L.tauOf(L.len - 2) - tauB;
     DOM.ride = { L, i, t: 0, tr: 0, w0, c0: L.clock, tauB, total, k: Math.max(RIDE_END, total / dur), on: false, from: { x: DOM.p.x, z: DOM.p.z }, yaw: -DOM.p.h - Math.PI, out: 0, sRem: 1e9, xf0: { p: camera.position.clone(), q: camera.quaternion.clone() } };
     if (!(DOM.cp && DOM.cp.has(DOM.lifts.indexOf(L)))) SND.ui('cp'); (DOM.cp = DOM.cp || new Set()).add(DOM.lifts.indexOf(L)); LGR.step('cp', DOM.lifts.indexOf(L)); DOM.cpLast = DOM.lifts.indexOf(L); CIC.board(L); if (window.__side) window.__side.board(DOM.cpLast);   // checkpoint: la base del último andarivel que tomaste (el mapa permite volver)
-    DOM.trk = null; domSave();
+    DOM.trk = null; domSave(); DOM.pick = null; DPICK.open(L);
     document.body.classList.add('riding'); sndSync();
     $('rideBox').classList.remove('hide'); $('rideT').textContent = 'Subiendo en ' + L.l.n;
     $('rideS').textContent = `${L.l.k} · ${L.l.len.toLocaleString('es-CL')} m · de ${L.altA.toLocaleString('es-CL')} a ${L.altB.toLocaleString('es-CL')} m · ${L.type === 'percha' ? 'A / D: endereza los esquís' : 'Espacio: saltar'}`;
@@ -16439,6 +16448,36 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     Object.assign(p, { x: bx, z: bz, h: Math.atan2(L.p0.ux, -L.p0.uz), v: 0, lean: 0, pivot: 0, wedge: 0, skid: 0, tuck: 0, fallT: 0, cam: null, air: false, vy: 0, yy: dH(bx, bz), spin: 0, jumpReq: 0, airT: 0 });
     snapCam = true; DOM.trk = null; SND.ui('tp'); if (DOM.big) bigToggle(); domHint('Checkpoint: base de ' + L.l.n + ' · párate en la marca para subir', 6);
   }
+  // 2A (2026-12-22): al terminar o saltar el prólogo apareces frente al andarivel Prado, tu primer destino, con la montaña de fondo
+  function domFacePrado() {
+    const L = (DOM.lifts || []).find(q => /Prado/i.test(q.l.n)); if (!L) return; const p = DOM.p, x = L.A0.x - L.p0.ux * 34, z = L.A0.z - L.p0.uz * 34;
+    Object.assign(p, { x, z, h: Math.atan2(L.p0.ux, -L.p0.uz), v: 0, cam: null, yy: dH(x, z) }); DOM.trk = null; snapCam = true;
+  }
+  // 1A (2026-12-22): en la silla eliges a dónde ir después (2 o 3 destinos cerca de la llegada); el GPS te guía desde arriba. La subida no cambia.
+  const DPICK = (() => {
+    const css = document.createElement('style'); css.textContent = '#destPick{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:12;display:none;width:min(560px,calc(100% - 24px));box-sizing:border-box;padding:10px 12px;background:#0f1a22;border:1.5px solid rgba(255,255,255,.28);border-radius:6px;box-shadow:0 5px 0 rgba(0,0,0,.3);color:#fff;font:800 15px/1.25 var(--ui);text-align:center}#destPick.on{display:block}#destPick .dpR{display:flex;gap:8px;margin-top:8px}#destPick button{flex:1;pointer-events:auto;cursor:pointer;padding:8px 6px;border-radius:6px;border:1.5px solid rgba(255,255,255,.3);background:rgba(255,255,255,.08);color:#fff;font:800 14px/1.2 var(--ui)}#destPick button:hover{border-color:#ffc13d}#destPick kbd{display:inline-block;min-width:16px;margin-right:6px;padding:1px 5px;border-radius:4px;background:#ffc13d;color:#0f1a22}#destPick small{display:block;margin-top:3px;font:700 12px/1.2 var(--ui);opacity:.8}@media (max-height:480px){#destPick{top:6px;padding:6px 8px}#destPick .dpR{margin-top:5px}}';
+    document.head.appendChild(css);
+    const el = document.createElement('div'); el.id = 'destPick'; document.body.appendChild(el);
+    let opts = null;
+    const hide = () => { opts = null; el.classList.remove('on'); window.__pick = false; };
+    function options(L) {
+      const R = DOM.runs.length, out = [], seen = new Set(), near = [];
+      for (const ru of domImportant()) { const d = Math.hypot(ru.xs[0] - L.B0.x, ru.zs[0] - L.B0.z); if (d < 500 && ru.n) near.push({ ru, d, done: DOM.done && DOM.done.has(ru.n) ? 1 : 0 }); }
+      near.sort((a, b) => a.done - b.done || a.d - b.d);
+      for (const q of near) { if (out.length >= 3) break; if (seen.has(q.ru.n)) continue; seen.add(q.ru.n); out.push({ node: DOM.runs.indexOf(q.ru), name: q.ru.n, sub: (PIST[q.ru.d] ? PIST[q.ru.d].n : 'Pista') + (q.done ? ' · ya la hiciste' : ' · nueva'), ex: q.ru.xs[q.ru.N], ez: q.ru.zs[q.ru.N], x: q.ru.xs[0], z: q.ru.zs[0], run: q.ru }); }
+      const lf = DOM.lifts.map((q, i) => ({ q, i, d: Math.hypot(q.A0.x - L.B0.x, q.A0.z - L.B0.z) })).filter(o => o.q !== L).sort((a, b) => a.d - b.d);
+      for (const o of lf) { if (out.length >= 3 || (out.length >= 2 && o.d > 500)) break; out.push({ node: R + o.i, name: o.q.l.n, sub: 'Andarivel', x: o.q.A0.x, z: o.q.A0.z, ex: o.q.A0.x, ez: o.q.A0.z }); }
+      return out.length >= 2 ? out : null;
+    }
+    function open(L) {
+      hide(); if (window.__split && window.__split.on) return; opts = options(L); if (!opts) return; window.__pick = true;
+      el.innerHTML = '¿A dónde vas al llegar arriba?<div class="dpR">' + opts.map((o, i) => '<button type="button" data-i="' + i + '"><kbd>' + (i + 1) + '</kbd>' + o.name + '<small>' + o.sub + '</small></button>').join('') + '</div>'; el.classList.add('on');
+    }
+    function choose(i) { const o = opts && opts[i]; if (!o) return; DOM.pick = o; try { SND.ui('pick'); } catch (e) {} el.innerHTML = 'Al llegar arriba te guío a <b style="color:#ffc13d">' + o.name + '</b>'; opts = null; window.__pick = false; setTimeout(() => { if (!opts) el.classList.remove('on'); }, 2200); }
+    el.addEventListener('click', e => { const b = e.target.closest && e.target.closest('button'); if (b) choose(+b.dataset.i); });
+    addEventListener('keydown', e => { if (!opts || e.repeat) return; const m = /^(?:Digit|Numpad)([123])$/.exec(e.code); if (m && +m[1] <= opts.length) { e.preventDefault(); e.stopImmediatePropagation(); choose(+m[1] - 1); } }, true);
+    return { open, hide, choose, options };
+  })();
   // "Volver a la base": al último checkpoint (la base del último andarivel que tomaste) o, si no hay, al punto de salida
   function domRespawn() {
     if (!DOM.on || !DOM.p) return;
@@ -16482,12 +16521,13 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   function domEndRide() {
     const R = DOM.ride; if (!R) return; const S = R.seam; DOM.xf = S ? null : { p: camera.position.clone(), q: camera.quaternion.clone(), t: 0, dur: 1.3 }; bdShow(''); skier.visible = true; skiVis(true); balUI(false, 0); DOM.ride = null; DOM.noAuto = { L: R.L, t: 8 }; R.L.rate = 1; document.body.classList.remove('riding'); $('rideBox').classList.add('hide'); sndSync();
     if (DOM.bd) { DOM.bd.k = 0; DOM.bd.act = false; }   // la cámara de la estación de abajo no debe tirar de la vista al llegar arriba
-    const L = R.L; let run_ = null, bd = 1e9;
+    const L = R.L; let run_ = null, bd = 1e9; DPICK.hide();
     if (S) {   // fin natural de la bajada: sigues esquiando tal cual venías, sin recolocarte ni girarte
       const E = domExit(L); for (const ru of DOM.runs) { const d = Math.hypot(ru.xs[0] - L.B0.x, ru.zs[0] - L.B0.z); if (d < bd) { bd = d; run_ = ru; } }
       Object.assign(DOM.p, { x: E.x, z: E.z, h: S.h, v: GO_V1, vPrev: GO_V1, accS: 0, spS: S.sp, effort: 0, cL: 0, cR: 0, lean: 0, pivot: 0, wedge: 0, skid: 0, tuck: 0, fallT: 0, air: false, vy: 0, spin: 0, sink: 0, sw: 0, bl: 0, bal: 0, bnk: 0, landK: 0, squash: 0, charge: 0, yy: dH(E.x, E.z), lift: S.lift, cam: { yaw: S.h, pos: camera.position.clone() } });
       snapCam = false; DOM.punch = 0;
     } else { const best = domPlaceAtTop(L, R.off ? GO_V1 : 3); if (best) { bd = best.bd; run_ = best.run; } }   // saltaste el viaje (Escape / Saltar): como antes, con fundido
+    if (DOM.pick) navSetDestQuiet(DOM.pick.node);   // la ruta se calcula desde donde quedas arriba
     // te bajas arriba, pasada la estación
     domHint(run_ && bd < 450 && run_.n ? `${run_.n} · ${L.altB.toLocaleString('es-CL')} m` : L.altB.toLocaleString('es-CL') + ' m', 6);
     DOM.trk = null; domSave();
@@ -17021,7 +17061,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     if (T && T.run && !DOM.ride && domCountable(T.run)) { const ok = DOM.done && DOM.done.has(T.run.n), pc = Math.round(100 * (T.pc || 0)); h += ok ? ' · «' + T.run.n + '» ✓ completada' : ' · «' + T.run.n + '» ' + (T.a ? pc + ' %' : 'empieza arriba'); h += '<i><u style="width:' + (ok ? 100 : pc) + '%"></u></i>'; }
     return h + '</div>';
   }
-  function navSetDest(n) { SND.ui('pick'); NAV.destPt = null; NAV.dest = n; NAV.pen = {}; NAV.tNext = 0; navPlan(); if (DOM.beam) { DOM.beam.visible = !!NAV.wp; if (NAV.wp) DOM.beam.position.set(NAV.wp.x, dH(NAV.wp.x, NAV.wp.z) + 22, NAV.wp.z); } navHud(); }
+  function navSetDest(n) { SND.ui('pick'); DOM.pick = null; NAV.destPt = null; NAV.dest = n; NAV.pen = {}; NAV.tNext = 0; navPlan(); if (DOM.beam) { DOM.beam.visible = !!NAV.wp; if (NAV.wp) DOM.beam.position.set(NAV.wp.x, dH(NAV.wp.x, NAV.wp.z) + 22, NAV.wp.z); } navHud(); }
   const CARD = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
   // Cartel del HUD: cualquier pista (también secundarias y caminos). Histéresis corta: mantiene la pista anterior 0,5 s al pasar entre dos para no parpadear.
   function navRunHyst(nr, now) {
@@ -17211,7 +17251,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     location.reload();
   });
   $('bigRm').onclick = () => { RMK(); DOM.reduce = !DOM.reduce; try { localStorage.setItem('skiReduce', DOM.reduce ? '1' : '0'); } catch (e) {} document.body.classList.toggle('rm', DOM.reduce); $('bigRm').textContent = 'Movimiento: ' + (DOM.reduce ? 'reducido' : 'normal'); };
-  $('bigClose').onclick = () => bigToggle(); $('bigClear').onclick = () => { NAV.destPt = null; NAV.dest = null; NAV.route = null; NAV.wp = null; NAV.text = ''; navArrows(true); if (DOM.beam) DOM.beam.visible = false; bigDraw(); navHud(); };
+  $('bigClose').onclick = () => bigToggle(); $('bigClear').onclick = () => { DOM.pick = null; NAV.destPt = null; NAV.dest = null; NAV.route = null; NAV.wp = null; NAV.text = ''; navArrows(true); if (DOM.beam) DOM.beam.visible = false; bigDraw(); navHud(); };
 
   // ---------- superficie de la nieve: pista pisada, polvo o costra ----------
   // ---------- trucos: giros, mortales, agarres, combos y puntos ----------
@@ -18507,7 +18547,7 @@ body.photoOn #photoUI{display:block}
       const p = DOM.p; p.fallT = 0; p.air = false; p.v = 0; p.spin = 0; p.flip = 0; DOM.trk = null; p.best = B.best || 0; p.trickScore = B.tr || 0;
       if (tom) { applySkin(B.skin, false); skier.scale.setScalar(B.sc); Object.assign(p, { x: B.x, z: B.z, h: B.h, yy: dH(B.x, B.z), cam: null }); snapCam = true; setTimeout(() => { try { VZ.say('TÚ', 'Así que eso fue… Zorro te cerró el paso. Ahora la bajo por los dos.', { now: 1 }); } catch (e) {} }, 1800); }
       else if (pl) { Object.assign(p, { x: B.x, z: B.z, h: B.h, yy: dH(B.x, B.z), cam: null }); snapCam = true; CUT.queue('pl1'); }
-      else { p.trickScore = 0; DOM.cpLast = null; domRespawn(); DOM.rc = 0; }   /* como recién llegado: primero el tutorial, después la escena de Tomás */
+      else { p.trickScore = 0; DOM.cpLast = null; domRespawn(); domFacePrado(); DOM.rc = 0; }   /* como recién llegado: primero el tutorial, después la escena de Tomás */
       setTimeout(() => { fade.style.transition = 'opacity 1.6s'; fade.style.opacity = '0'; }, 400);
     }
     function pre(dt) {
