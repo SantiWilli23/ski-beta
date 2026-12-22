@@ -2203,7 +2203,10 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
       } catch (e) { console.warn('modelo 3D no cargado, se usa la forma de reserva:', n, e && e.message); }
       finally { clearInterval(to); }
     })();
-    for (const n of all) loadNew(n);
+    // carga diferida (nota 56): los respaldos solo se bajan si falla el modelo que de verdad se usa (antes se bajaban siempre, unos 8 MB de más)
+    const spare = { car_gondola_roja: 'lift_v2_veh', car_silla: 'lift_v2_veh', car_arrastre: 'lift_v2_veh', tomas_v2: 'tomas_v3l', zorro_v2: 'zorro_v3l' };
+    for (const n of all) if (!spare[n]) loadNew(n);
+    for (const n of all) if (spare[n]) NEWP[n] = NEWP[spare[n]].then(() => NEW[spare[n]] ? undefined : loadNew(n));
     NEWLOAD = loadNew;
   }
   // Tomás y Zorro completos (v3, Ultra): se descargan solo cuando la calidad llega a Ultra (o si ya estaba guardada)
@@ -2230,8 +2233,9 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   const OLD_KEYS = ["skier","skier_real","pine","pine_small","spruce","fir","pine_tall","pine_wide","pine_heavy","pine_bare","pine_lo","pine_small_lo","spruce_lo","fir_lo","pine_tall_lo","pine_wide_lo","pine_heavy_lo","pine_bare_lo","q_pine","q_birch","q_dead","rock","q_rock","rock_flat","rock_tall","rock_group","bush","q_bush","bush_snow","shrub","chalet","aframe","hut","lift_station","spectator","real_spruce","real_spruce_lo","real_spruce_snow","real_spruce_snow_lo","real_pine","real_pine_lo","real_young","real_young_lo","real_boulder","real_outcrop","real_slab","real_shrub"];
   const oldBytes = (async () => {
     if (THREE.GLTFLoader && /^https?:/.test(location.protocol)) {
-      const got = await Promise.all(OLD_KEYS.map(k => fetch("models/old/" + k + ".wasm").then(r => r.ok ? r.arrayBuffer() : null).catch(() => null)));
-      if (got.every(Boolean)) return got;
+      // el esquiador antiguo (2 MB) es solo el respaldo del actual (skier_real): se pide aparte, más abajo, si este no carga
+      const got = await Promise.all(OLD_KEYS.map(k => k === "skier" ? false : fetch("models/old/" + k + ".wasm").then(r => r.ok ? r.arrayBuffer() : null).catch(() => null)));
+      if (got.every((g, i) => g || OLD_KEYS[i] === "skier")) return got;
     }
     if (!window.MODELS) await new Promise(res => { const sc = document.createElement("script"); sc.src = "models/models.js"; sc.onload = res; sc.onerror = res; document.head.appendChild(sc); });
     const out = [];
@@ -2252,6 +2256,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
       if (!bufs[i]) return res();
       try { loader.parse(bufs[i], "", g => { M[k] = g; res(); }, () => res()); } catch (e) { res(); }
     })));
+    if (!M.skier_real && !M.skier && /^https?:/.test(location.protocol)) { try { const r = await fetch('models/old/skier.wasm'), b = await r.arrayBuffer(); await new Promise(res => loader.parse(b, '', g => { M.skier = g; res(); }, () => res())); } catch (e) {} }
   }
 
   // Pasa los materiales del GLB a Lambert (mismo look que el resto) y corrige el color a sRGB.
