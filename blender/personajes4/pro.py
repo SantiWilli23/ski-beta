@@ -725,7 +725,7 @@ def plate(name, mat, S, chart, sd, t, W=None, bevel=0.004, res=0.006, base=None,
     top = Mesh(O + D * (base(uv) + prof(d) + ex(uv))[:, None], m.T, np.zeros((len(uv), NBN)))
     outward(top, D)
     mid = ((lo + hi) / 2)[None]
-    wts = (lambda P_: np.tile(S.w((lambda o: o[0] + o[1] * base(mid)[:, None])(chart(mid)))[0], (len(P_), 1))) if W is None else (lambda P_: S.w(P_)) if W == 'cada' else (lambda P_: bone_w(len(P_), W))
+    wts = (lambda P_: np.tile(S.w((lambda o: o[0] + o[1] * base(mid)[:, None])(chart(mid)))[0], (len(P_), 1))) if W is None else (lambda P_: S.w(P_)) if W == 'cada' else (lambda P_: W(P_) if callable(W) else bone_w(len(P_), W))
     top.W = wts(top.P)
     # canto
     ed = np.array(boundary(top.T)); a, b = ed[:, 0], ed[:, 1]
@@ -771,7 +771,7 @@ def ribbon(name, mat, S, chart, path, w, lift, base=None, W=None, h=0.0012, n=No
     V_, D_ = np.stack(V_, 1).reshape(-1, 3), np.stack(D_, 1).reshape(-1, 3)
     F = [f for i in range(m_ - 1) for j in range(k - 1) for f in ((i * k + j, i * k + j + 1, i * k + k + j + 1), (i * k + j, i * k + k + j + 1, i * k + k + j))]
     m = outward(Mesh(V_, np.array(F), np.zeros((len(V_), NBN))), D_)
-    m.W = S.w(V_) if W is None else bone_w(len(V_), W)
+    m.W = S.w(V_) if W is None else W(V_) if callable(W) else bone_w(len(V_), W)
     emit(name, mat, m)
 
 
@@ -787,7 +787,7 @@ def dome(name, mat, S, chart, c, r, h, base, W=None, seg=12):
         a, b = 1 + j * seg, 1 + (j + 1) * seg
         F += [f for i in range(seg) for f in ((a + i, b + i, b + (i + 1) % seg), (a + i, b + (i + 1) % seg, a + (i + 1) % seg))]
     m = outward(Mesh(V_, np.array(F), np.zeros((len(V_), NBN))), D)
-    m.W = S.w(V_) if W is None else bone_w(len(V_), W)
+    m.W = S.w(V_) if W is None else W(V_) if callable(W) else bone_w(len(V_), W)
     emit(name, mat, m)
 
 
@@ -814,7 +814,7 @@ def loop_strap(name, mat, S, c, axis, front, w, t, gap=0.0, W=None, n=56, tilt=0
         j = (i + 1) % n
         F += [f for q in range(k - 1) for f in ((i * k + q, i * k + q + 1, j * k + q + 1), (i * k + q, j * k + q + 1, j * k + q))]
     m = outward(Mesh(V_, np.array(F), np.zeros((len(V_), NBN))), np.repeat(D, k, 0))
-    m.W = S.w(V_) if W is None else bone_w(len(V_), W)
+    m.W = S.w(V_) if W is None else W(V_) if callable(W) else bone_w(len(V_), W)
     # aristas vivas: la cara de arriba y los cantos no comparten normal
     top = np.isin(np.arange(k), (2, 3))
     fl = np.array([all(top[i % k] for i in f) for f in m.T])
@@ -866,7 +866,7 @@ def under_glove(P, W):
 suit, _ = full.clip(lambda P, W: np.where(P[:, 1] > 1.15, np.minimum((neck_e(P) - 1.10) * 0.07, (0.42 - W[:, BI['Head']]) * 0.1), 0.05))
 suit, _ = suit.clip(lambda P, W: 1.236 - P[:, 1])
 suit, _ = suit.clip(under_glove)
-suit, _ = suit.clip(lambda P, W: np.where(wsum(W, ARMS) > 0.4, 1.0, P[:, 1] - 0.27))
+suit, _ = suit.clip(lambda P, W: np.where(wsum(W, ARMS) > 0.4, 1.0, P[:, 1] - 0.185))
 armw = wsum(suit.W, ARMS)
 offs = np.where(armw > 0.5, 0.008, 0.009)
 offset_layer(suit, offs, 7, 0.85, np.where(armw > 0.5, 0.5, 0.9))
@@ -949,6 +949,21 @@ def decim(m, ratio):
 
 
 BOOT = []
+
+
+def bota_corta(m):
+    """la bota del v5 llegaba a media pierna: caña más baja y todo un 12 % más angosto. La suela no cambia de largo ni de altura, así calza en la fijación"""
+    P_ = m.P.copy(); y0 = 0.120
+    for s, k in ((1, 'L'), (-1, 'R')):
+        i = P_[:, 0] * s > 0; p = P_[i]; K_, F_ = JT['Shin' + k], JT['Foot' + k]
+        eje = lambda y: F_[None] + (K_ - F_)[None] * ((y - F_[1]) / (K_[1] - F_[1]))[:, None]      # centro de la pierna a esa altura
+        t = np.clip((p[:, 1] - y0) / 0.06, 0, 1); t = t * t * (3 - 2 * t)
+        y1 = np.where(p[:, 1] > y0, y0 + (p[:, 1] - y0) * 0.62, p[:, 1])
+        c0, c1 = eje(np.maximum(p[:, 1], y0)), eje(np.maximum(y1, y0))
+        P_[i] = np.c_[c1[:, 0] + (p[:, 0] - c0[:, 0]) * 0.88, y1, c1[:, 2] + (p[:, 2] - c0[:, 2]) * (1 - 0.10 * t)]
+    return Mesh(P_, m.T, m.W)
+
+
 near_hand = lambda p: (np.linalg.norm(p - JT['HandL'], axis=1) < 0.125) | (np.linalg.norm(p - JT['HandR'], axis=1) < 0.125)
 for nm, mat, rt in (('Gloves', 'Guante', 0.8), ('GloveSeam', 'GuanteN', 0.6)):
     m = pick(weld(src_mesh(src[nm])), near_hand)
@@ -957,7 +972,7 @@ for nm, mat, rt in (('Gloves', 'Guante', 0.8), ('GloveSeam', 'GuanteN', 0.6)):
 for nm, mat, rt in (('Boots', 'Bota', 0.7), ('BootSole', 'Suela', 0.3), ('BootStrap', 'BotaN', 0.75), ('Metal', 'Metal', 0.7)):
     m = pick(weld(src_mesh(src[nm])), lambda p: p[:, 1] < 0.42)
     if m:
-        m = decim(m, rt); BOOT.append(m)
+        m = bota_corta(decim(m, rt)); BOOT.append(m)
         emit('b_' + nm, mat, m)
 S1 = Surf(suit, BOOT[0])                              # mono + caña de la bota: la canillera monta por encima
 S_T = Surf(suit.clip(lambda P, W: 0.5 - wsum(W, ARMS))[0])      # tronco sin brazos
@@ -997,14 +1012,17 @@ for s, k in ((1, 'L'), (-1, 'R')):
     ch = sph_chart(sc, A3(s * 0.74, 0.67, -0.03), A3(0, 0, -1), 0.088)
     fl_sd = poly([(-0.068, 0.020), (0.068, 0.020), (0.075, 0.090), (0.036, 0.121), (-0.036, 0.121), (-0.075, 0.090)], 0.012)
     plate(f'faldon{k}', 'CarbonoB', S0, ch, fl_sd, 0.0085, {'UpperArm' + k: 0.85, 'Chest': 0.15}, bevel=0.005, order=(4, 3))
+    def W_h(P_, k=k):                                 # el borde de adentro va pegado al pecho y solo el de afuera sigue al brazo: no se levanta al adelantarlo
+        a = np.interp(np.abs(P_[:, 0]), [0.095, 0.205], [0.0, 0.42]); W_ = np.zeros((len(P_), NBN)); W_[:, BI['UpperArm' + k]] = a; W_[:, BI['Chest']] = 1 - a
+        return W_
     cap_sd = poly([(-0.062, -0.078), (0.062, -0.078), (0.093, -0.016), (0.088, 0.066), (-0.088, 0.066), (-0.093, -0.016)], 0.020)
     cb = fit_base(S0, ch, cap_sd, 0.0)
     cbase = lambda q, cb=cb: cb(q) + 0.010
     cbase.raw = cb.raw
-    ct = plate(f'hombrera{k}', 'Carbono', S0, ch, cap_sd, 0.017, {'UpperArm' + k: 0.38, 'Chest': 0.62}, bevel=0.009, base=cbase, extra=lambda q: 0.008 * np.clip(1 - (q[:, 0] / 0.095) ** 2, 0, 1) * np.clip(1 - (q[:, 1] / 0.095) ** 2, 0, 1), sink=0.004)
+    ct = plate(f'hombrera{k}', 'Carbono', S0, ch, cap_sd, 0.017, W_h, bevel=0.009, base=cbase, extra=lambda q: 0.008 * np.clip(1 - (q[:, 0] / 0.095) ** 2, 0, 1) * np.clip(1 - (q[:, 1] / 0.095) ** 2, 0, 1), sink=0.004)
     a_ = np.linspace(-1, 1, 25)
     for f_ in (1, -1):                                # arco naranjo que sube por el lomo: uno se ve de frente y otro de atrás
-        ribbon(f'arco{k}', 'PNaranja', S0, ch, np.c_[f_ * (0.034 + 0.022 * (1 - a_ ** 2)), a_ * 0.056 - 0.010], 0.0100, 0.0016, base=ct, W={'UpperArm' + k: 0.38, 'Chest': 0.62})
+        ribbon(f'arco{k}', 'PNaranja', S0, ch, np.c_[f_ * (0.034 + 0.022 * (1 - a_ ** 2)), a_ * 0.056 - 0.010], 0.0100, 0.0016, base=ct, W=W_h)
 
     # ---- antebrazo: placa por fuera con línea naranja y dos remaches
     E_, H_ = JT['Forearm' + k], JT['Hand' + k]
@@ -1023,9 +1041,9 @@ for s, k in ((1, 'L'), (-1, 'R')):
     # ---- canillera con filo de acero, y rodillera naranja con marco
     K_, F_ = JT['Shin' + k], JT['Foot' + k]
     cs = cyl_chart(K_, F_, A3(s * 0.10, 0.0, -1), 0.055)
-    s_sd = poly([(-0.036, 0.012), (0.036, 0.012), (0.041, 0.055), (0.033, 0.150), (0.024, 0.178), (-0.024, 0.178), (-0.033, 0.150), (-0.041, 0.055)], 0.010)
+    s_sd = poly([(-0.036, 0.012), (0.036, 0.012), (0.041, 0.060), (0.034, 0.195), (0.025, 0.228), (-0.025, 0.228), (-0.034, 0.195), (-0.041, 0.060)], 0.010)
     st = plate(f'canillera{k}', 'Carbono', S1, cs, s_sd, 0.013, {'Shin' + k: 1}, bevel=0.005, order=(4, 4), extra=lambda q: 0.007 * np.clip(1 - np.abs(q[:, 0]) / 0.034, 0, 1))
-    ribbon(f'canillera_l{k}', 'Acero', S1, cs, [(0, 0.052), (0, 0.166)], 0.0055, 0.0012, base=st, W={'Shin' + k: 1}, n=20)
+    ribbon(f'canillera_l{k}', 'Acero', S1, cs, [(0, 0.056), (0, 0.214)], 0.0055, 0.0012, base=st, W={'Shin' + k: 1}, n=20)
     ck = sph_chart(K_ + A3(0, 0.0, 0.03), A3(s * 0.08, 0.10, -1), A3(1, 0, 0), 0.075)
     kw = {'Shin' + k: 0.6, 'Thigh' + k: 0.4}
     k_sd = poly([(-0.034, -0.056), (0.034, -0.056), (0.047, -0.030), (0.044, 0.030), (0.028, 0.050), (-0.028, 0.050), (-0.044, 0.030), (-0.047, -0.030)], 0.010)
@@ -1033,10 +1051,10 @@ for s, k in ((1, 'L'), (-1, 'R')):
     o_sd = poly([(-0.022, -0.042), (0.022, -0.042), (0.033, -0.024), (0.029, 0.022), (0.017, 0.036), (-0.017, 0.036), (-0.029, 0.022), (-0.033, -0.024)], 0.007)
     plate(f'rodilla_n{k}', 'PNaranja', S0, ck, o_sd, 0.0042, kw, bevel=0.0032, base=kt, sink=0.002)
     # correas de la canillera
-    for i_, v in enumerate((0.058, 0.108)):
+    for i_, v in enumerate((0.070, 0.150)):
         loop_strap(f'correa{k}{i_}', 'Correa', S0, K_ + nz(F_ - K_) * v, F_ - K_, A3(s * 0.1, 0, -1), 0.0125, 0.0035, arc=(0.62, 2 * math.pi - 0.62), n=40, far=0.12, W={'Shin' + k: 1} if i_ else None)
     cb2 = cyl_chart(K_, F_, A3(s * 0.75, 0.0, 0.65), 0.055)
-    plate(f'hebilla{k}', 'Acero', S0, cb2, poly([(-0.008, 0.050), (0.008, 0.050), (0.008, 0.066), (-0.008, 0.066)], 0.002), 0.0065, bevel=0.002, res=0.004)
+    plate(f'hebilla{k}', 'Acero', S0, cb2, poly([(-0.008, 0.062), (0.008, 0.062), (0.008, 0.078), (-0.008, 0.078)], 0.002), 0.0065, bevel=0.002, res=0.004)
     # costura lateral del pantalón
     dashes(f'hilo_p{k}', cyl_chart(JT['Thigh' + k], K_, A3(s, 0, 0.1), 0.08), [(0, 0.03), (0, 0.30)])
 
@@ -1170,7 +1188,7 @@ SHF = Surf(fullshell)
 stripe_w = lambda P: np.interp(P[:, 2], [-0.24, -0.10, 0.03], [0.0165, 0.0175, 0.0215])
 up_ = lambda P, W: np.maximum(P[:, 1] - 1.32, P[:, 2] + 0.08)
 st_ = lambda g, d: [up_, lambda P, W: stripe_w(P) + d - P[:, 0], lambda P, W: stripe_w(P) + d + P[:, 0]]
-jawseam = lambda P, W: np.where(P[:, 2] < -0.02, (P[:, 1] - np.interp(P[:, 2], [-0.20, -0.11, -0.03], [1.352, 1.338, 1.300])), 0.02)
+jawseam = lambda P, W: P[:, 1] - np.interp(P[:, 2], [-0.20, -0.11, -0.03, 0.03], [1.352, 1.338, 1.300, 1.215])      # sale por el borde de abajo, sin cortarse
 paint(shell, 'Casco', [('CascoN', st_(0, 0)), ('Goma', st_(0, 0.0022)), ('Goma', edge(jawseam, 0.0011))], 'casco')
 # forro oscuro por dentro y goma en los bordes
 inner = sphere(48, 34, -0.011)
