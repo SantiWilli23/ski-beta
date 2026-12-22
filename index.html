@@ -12855,6 +12855,22 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       // normales suaves: pendiente del terreno medida a 5 m (así la cinta no se ve como parches angulosos claros y oscuros)
       { const nm = new Float32Array(pos.length), e = 5; for (let v = 0; v < pos.length; v += 3) { const x = pos[v], z = pos[v + 2], gx = (dH(x + e, z) - dH(x - e, z)) / (2 * e), gz = (dH(x, z + e) - dH(x, z - e)) / (2 * e), l = Math.hypot(gx, 1, gz); nm[v] = -gx / l; nm[v + 1] = 1 / l; nm[v + 2] = -gz / l; } g.setAttribute('normal', new THREE.BufferAttribute(nm, 3)); }
       const mesh = new THREE.Mesh(g, pm); mesh.receiveShadow = true; mesh.frustumCulled = false; DOM.group.add(mesh); pm.userData.piste = true; SNOWC.apply(pm); snowSparkle(pm); DOM.mats.push({ o: mesh, styl: pm, snow: 0.85 });
+      // (2026-12-22, nota 47) Retorno Bajo quedó plana pero vacía: balizas a los dos lados (también con señalización plana) y una línea en S pintada que invita a girar
+      for (const ru of runs) {
+        if (ru.n !== 'Retorno Bajo') continue;
+        const cum = [0]; for (let i = 1; i <= ru.N; i++) cum.push(cum[i - 1] + Math.hypot(ru.xs[i] - ru.xs[i - 1], ru.zs[i] - ru.zs[i - 1]));
+        const L = cum[ru.N], at = (s, i) => { const f = Math.max(0, Math.min(1, (s - cum[i]) / Math.max(1e-6, cum[i + 1] - cum[i]))), mix = a => a[i] + (a[i + 1] - a[i]) * f; return { x: mix(ru.xs), z: mix(ru.zs), tx: mix(ru.tx), tz: mix(ru.tz), w: mix(ru.hws) }; };
+        const libre = (x, z) => !PLAT.some(P => Math.hypot(P.x - x, P.z - z) < P.r + 4) && !runs.some(q => q !== ru && !q.free && q.xs.some((qx, j) => Math.hypot(qx - x, q.zs[j] - z) < q.hws[j] + 1));   // ni en una explanada ni en medio de otra pista
+        if (FLAT) for (let s = 14, i = 0; s < L - 10; s += 18) { while (i < ru.N - 1 && cum[i + 1] < s) i++; const q = at(s, i);
+          for (const sd of [-1, 1]) { const x = q.x - q.tz * sd * (q.w + 0.8), z = q.z + q.tx * sd * (q.w + 0.8); if (libre(x, z)) poleSpots.push([x, dH(x, z), z, ru.d, Math.atan2(q.tx, q.tz), 1.3, 1.8]); } }
+        const line = []; for (let s = 0, i = 0; s <= L; s += 2) { while (i < ru.N - 1 && cum[i + 1] < s) i++; const q = at(s, i), k = smr(15, 75, s) * smr(15, 75, L - s), e = 0.42 * q.w * k * Math.sin(s * 2 * Math.PI / 100); line.push([q.x - q.tz * e, q.z + q.tx * e, k]); }   // S suave: 100 m por onda, a 40 % del medio ancho
+        const P3 = [], C3 = [], I3 = [], col = new THREE.Color(PC(ru.d)), white = new THREE.Color(0xf4f7fc), c = new THREE.Color();
+        line.forEach(([x, z, k], n) => { const a = line[Math.max(0, n - 1)], b = line[Math.min(line.length - 1, n + 1)], dl = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / dl, uz = (b[1] - a[1]) / dl;
+          c.copy(white).lerp(col, 0.82 * k); for (const t of [-0.5, 0.5]) { const px = x - uz * t, pz = z + ux * t; P3.push(px, dH(px, pz) + 0.13, pz); C3.push(c.r, c.g, c.b); }
+          if (n && n % 6 !== 0) I3.push(n * 2 - 2, n * 2 - 1, n * 2, n * 2, n * 2 - 1, n * 2 + 1); });   // a trazos largos: 10 m pintados y 2 m sin pintar (se lee la curva y se nota la velocidad)
+        const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(P3, 3)); gg.setAttribute('color', new THREE.Float32BufferAttribute(C3, 3)); gg.setIndex(I3); gg.computeVertexNormals();
+        const gm = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -12, polygonOffsetUnits: -12 }), gmesh = new THREE.Mesh(gg, gm); gmesh.frustumCulled = false; gmesh.userData.hud = 1; DOM.group.add(gmesh); DOM.mats.push({ o: gmesh, styl: gm });
+      }
       // ---- huellas por defecto del dominio: el MISMO pincel que usa el jugador (SNOWC.brush), guardadas en una rejilla de 32 m y repintadas al entrar en el mapa de compresión
       if (SNOWC.ok) {
         const TAUc = Math.PI * 2, trace = (ru, i0, Ltr, f0, amp, wl, ph, soft, carve) => {
@@ -12979,7 +12995,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         const gA = THREE.BufferGeometryUtils.mergeBufferGeometries([cyl(0.04, 0.05, 2.3, 1.15), new THREE.BoxGeometry(0.34, 0.4, 0.03).translate(0, 1.95, 0), new THREE.BoxGeometry(0.03, 0.4, 0.34).translate(0, 1.95, 0)]),
           gB = THREE.BufferGeometryUtils.mergeBufferGeometries([cyl(0.058, 0.058, 0.28, 1.35), cyl(0.058, 0.058, 0.25, 0.55), new THREE.SphereGeometry(0.07, 8, 6).translate(0, 2.35, 0)]);
         const iA = mk(gA, PS.length, 0xffffff), iB = mk(gB, PS.length, 0xffffff); o.rotation.order = 'YXZ';
-        PS.forEach((q, k) => { o.position.set(q[0], q[1], q[2]); o.rotation.set(0, q[4] || 0, 0); o.scale.set(1, q[5] || 1, 1); o.updateMatrix(); iA.setMatrixAt(k, o.matrix); iB.setMatrixAt(k, o.matrix); iA.setColorAt(k, new THREE.Color(PC(q[3]))); });
+        PS.forEach((q, k) => { o.position.set(q[0], q[1], q[2]); o.rotation.set(0, q[4] || 0, 0); o.scale.set(q[6] || 1, q[5] || 1, q[6] || 1); o.updateMatrix(); iA.setMatrixAt(k, o.matrix); iB.setMatrixAt(k, o.matrix); iA.setColorAt(k, new THREE.Color(PC(q[3]))); });
         iA.instanceColor.needsUpdate = true; (DOM.archIM = DOM.archIM || []).push([iA, PS.map(q => q[3])]); o.scale.set(1, 1, 1); }
       for (const p of hitP) { const kk = Math.floor(p[1] / 20) * 10000 + Math.floor(p[0] / 20); if (!DOM.rocks.has(kk)) DOM.rocks.set(kk, []); DOM.rocks.get(kk).push({ x: p[0], z: p[1], s: 0.25 }); }
     }
