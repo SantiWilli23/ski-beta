@@ -1425,6 +1425,18 @@
 </head>
 <body>
 <script>
+// ?probar (2026-12-22): probar el clímax, los recuerdos y los finales sin tocar la partida: lo que el juego guarde va a una copia de la pestaña y se pierde al cerrarla
+(function () {
+  if (!/[?&]probar/.test(location.search)) return; window.__probar = true;
+  var P = Storage.prototype, g = P.getItem, st = P.setItem, rm = P.removeItem, cl = P.clear, mem = new Map(), ss = window.sessionStorage;
+  try { mem = new Map(JSON.parse(g.call(ss, 'skiProbar') || '[]')); } catch (e) {}   // sobrevive a las recargas del propio juego
+  var keep = function () { try { st.call(ss, 'skiProbar', JSON.stringify(Array.from(mem))); } catch (e) {} };
+  var mine = function (o) { try { return o === window.localStorage; } catch (e) { return false; } };
+  P.getItem = function (k) { return mine(this) && mem.has(String(k)) ? mem.get(String(k)) : g.call(this, k); };
+  P.setItem = function (k, v) { if (mine(this)) { mem.set(String(k), String(v)); keep(); } else st.call(this, k, v); };
+  P.removeItem = function (k) { if (mine(this)) { mem.set(String(k), null); keep(); } else rm.call(this, k); };
+  P.clear = function () { if (!mine(this)) cl.call(this); };
+})();
 // Siempre la última versión sin Ctrl+F5 (ver sw.js). Solo en la web publicada (en local serve.mjs ya no guarda nada); ?sw=1 para probarlo.
 try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) || /[?&]sw=1/.test(location.search))) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(function () {}); } catch (e) {}
 // Guardado seguro y registro de errores (antes de todo lo demás): copia de respaldo `bak:<clave>` del valor anterior para las claves JSON críticas (progreso, partida, récords, reto diario, puntajes) y, si una de ellas queda ilegible, se restaura sola. Errores y avisos quedan en `skiErr` (últimos 30; botón «Copiar informe de errores» en Pausa → Partida). Quitar este bloque no afecta nada más.
@@ -20907,6 +20919,7 @@ body.photoOn #photoUI{display:block}
     // cómo termina depende de cómo actuaste en toda la historia (respuestas y gestos) y en el duelo; no se muestra ningún medidor.
     // «rabia» (Tomás te pide basta) es el final por defecto; los otros dos solo salen si tus decisiones los marcan claramente.
     function outcome() {
+      if (E.force) return E.force;
       const c = DEC.all(); let calma = 0, verdad = 0;
       if (c.zorro === 'peace') calma += 2; if (c.zorro === 'rival') calma -= 2; if (c.zorro === 'cold') calma--;
       if (c.zend === 'forgive') calma += 2; if (c.zend === 'cold') calma--; if (c.tregua === 'share') calma++; if (c.tregua === 'space') calma--;
@@ -21019,14 +21032,14 @@ body.photoOn #photoUI{display:block}
       E.av = Math.min(E.zd, me) - 40;
     }
     function win() {
-      const r = ri(); r.clx = 1; r.zfd = 1; r.fc = E.fc || outcome(); try { PROG.save(); SND.ui('cp'); } catch (_) {} stop(true); delete r.fin; delete r.fd; CUT.queue(r.fc === 'rabia' ? 'cx1r' : r.fc === 'verdad' ? 'cx1v' : 'cx1s'); try { LGR.check(); LGR.goalRefresh(); } catch (_) {}
+      const r = ri(); r.clx = 1; r.zfd = 1; r.fc = E.fc || outcome(); try { PROG.save(); SND.ui('cp'); } catch (_) {} const id = r.fc === 'rabia' ? 'cx1r' : r.fc === 'verdad' ? 'cx1v' : 'cx1s'; stop(true); if (window.__probar) { CUT.replay(id); return; } delete r.fin; delete r.fd; CUT.queue(id); try { LGR.check(); LGR.goalRefresh(); } catch (_) {}
     }
     function memDone() {
       const r = ri(), n = E.m; if ((r.dia | 0) <= n) r.dia = n + 1;
       if (r.dia >= 4) { const s = PROG.d.sec || (PROG.d.sec = {}); for (let i = 0; i < 4; i++) if (!s['s' + i]) s['s' + i] = Date.now(); }   // la medalla queda entera
       try { PROG.save(); SND.ui('cp'); } catch (_) {} stop(true);
       toast(MEM[n].t, ['Iba ganando. Algo la detuvo.', 'Alguien le dijo que no iba a ganar.', 'Una sombra morada cortó por fuera de la pista.', 'Zorro mintió: estuvo ahí.'][n] + ' (' + Math.min(4, r.dia) + ' de 4)');
-      try { LGR.check(); LGR.goalRefresh(); } catch (_) {}
+      if (!window.__probar) try { LGR.check(); LGR.goalRefresh(); } catch (_) {}
     }
     function tickMem(dt, p, me) {
       const R = E.R, M = MEM[E.m], len = E.s1 - E.s0, f = (me - E.s0) / len;
@@ -21052,7 +21065,7 @@ body.photoOn #photoUI{display:block}
     }
     // ---- se dispara solo: recuerdo al llegar a su largada; clímax tras su escena
     function watch(dt, p) {
-      if (E.on) return; E.cool -= dt;
+      if (E.on || window.__probar) return; E.cool -= dt;
       if (!p || PROG.all || !DOM.on || CUT.on || paused || window.__prolOn || DOM.ride || DOM.big || DOM.shop || p.air || p.fallT > 0 || (CUT.S.pend && CUT.S.pend.length)) return;
       let st = null; try { st = ENDG.cur(); } catch (_) {}
       const fin = st === ENDG.CLXS, mem = !fin && PROG.d.sx === STORY.length - 1 && !!(PROG.d.cs && PROG.d.cs.c4) && !!ri().pl && count() < 4;
@@ -21065,6 +21078,31 @@ body.photoOn #photoUI{display:block}
       if (fin && (!E.tried || (near && E.left))) { E.tried = true; E.left = false; E.cool = 8; start('fin'); }
       else if (mem && near && E.left !== false) { E.left = false; E.cool = 8; start('mem'); }
     }
+    // ?probar: botones para entrar directo a cada parte (cada uno recarga la página, así parte limpio)
+    function probar() {
+      const q = (/[?&]probar=([a-z0-9-]+)/.exec(location.search) || [])[1];
+      const L = [['climax', 'Clímax entero'], ['recuerdo1', 'Recuerdo 1'], ['recuerdo2', 'Recuerdo 2'], ['recuerdo3', 'Recuerdo 3'], ['recuerdo4', 'Recuerdo 4'], ['basta', 'Final · Basta'], ['sacaste', 'Final · Lo sacaste'], ['verdad', 'Final · La verdad']];
+      const box = mk('div', 'cxTry'); box.style.cssText = 'position:fixed;right:10px;top:90px;z-index:200;background:#000c;color:#fff;border-radius:12px;padding:10px;font:600 13px system-ui;max-width:200px';
+      const head = document.createElement('button'), list = document.createElement('div'); head.style.cssText = 'all:unset;cursor:pointer;font-weight:800;display:block'; head.textContent = 'Modo prueba ▾'; box.appendChild(head); box.appendChild(list); head.onclick = () => { list.style.display = list.style.display === 'none' ? 'block' : 'none'; };
+      for (const [k, n] of L) { const b = document.createElement('button'); b.textContent = n; b.style.cssText = 'display:block;width:100%;margin-top:5px;padding:6px 8px;border-radius:8px;border:1px solid #fff8;background:' + (k === q ? '#2b7be0' : '#222') + ';color:#fff;cursor:pointer;font:inherit'; b.onclick = () => { const u = new URL(location.href); u.searchParams.set('probar', k); location.href = u.href; }; list.appendChild(b); }
+      const note = document.createElement('div'); note.textContent = 'No toca tu partida.'; note.style.cssText = 'margin-top:6px;opacity:.7;font-weight:400'; list.appendChild(note);
+      if (!q) return; list.style.display = 'none';
+      let started = false, waitScene = 0, asked = 0; const iv = setInterval(() => {
+        const g = window.__ski; if (!g) return;
+        if (!DOM.on || DOM.hold) { if (asked++ % 40 === 0) { try { const m = document.getElementById('msg'); if (m) m.classList.add('hide'); document.body.classList.remove('menuBg'); g.startDomain(); } catch (_) {} } return; }
+        if (!DOM.p || !PROL.vals()) return;
+        const d = PROG.d, cs = d.cs || (d.cs = {}), r = ri();
+        if (!started) { started = true; try { TUT.stop(true); WHO.tutDone = true; } catch (_) {} for (const k of ['intro', 'prol', 'c0', 'c1', 'c2', 'c3', 'c4', 'cx0', 'epi', 'pl0', 'pl1']) cs[k] = 1; r.pl = 1; r.yt = 1; d.sx = STORY.length - 1; d.wq = []; E.cool = 1e9;
+          if (q === 'climax') { waitScene = 6; CUT.replay('cx0'); started = 'scene'; return; } }
+        if (started === 'scene') { if (CUT.on) { waitScene = 0; return; } if (waitScene > 0) { waitScene--; return; } }
+        if (CUT.on || E.on) return;
+        const mem = /^recuerdo([1-4])$/.exec(q);
+        if (mem) { r.dia = mem[1] - 1; if (!start('mem', mem[1] - 1)) return; }
+        else { E.force = { basta: 'rabia', sacaste: 'salvar', verdad: 'verdad' }[q] || ''; if (!start('fin')) return; if (E.force) { phase(4); E.over = true; } }
+        clearInterval(iv);
+      }, 700);
+    }
+    if (window.__probar) { if (document.readyState === 'complete') setTimeout(probar, 0); else addEventListener('load', () => setTimeout(probar, 300)); }
     return { E, MEM, start, stop, tick, watch, spot, count, fire, phase };
   })();
   window.__clx = CLX;
