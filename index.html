@@ -16752,7 +16752,24 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   function bdSpot(L) {   // punto de embarque de la línea: donde la silla pasa 2 m después de la rueda de abajo
     if (L.bdS) return L.bdS;
     const tauB = L.tauOf(2), v = L.pose(L.uOf(tauB)), q = v.q, off = L.type === 'percha' ? PL.off : 0;
-    return (L.bdS = { tauB, x: v.x + q.lx * off, z: v.z + q.lz * off, ux: q.ux, uz: q.uz, lx: q.lx, lz: q.lz });
+    let x = v.x + q.lx * off, z = v.z + q.lz * off, door = 0;
+    if (L.type === 'gondola') {   // la cabina pasa dentro de la caseta: la marca va afuera, delante de la pared (antes quedaba dentro y no se podía llegar)
+      let a = 0; while (a > -20 && stationHit(x + q.ux * a, z + q.uz * a, 0.9)) a -= 0.25;
+      if (a < 0) { door = 0.4 - a; x -= q.ux * door; z -= q.uz * door; }
+    }
+    return (L.bdS = { tauB, x, z, door, ux: q.ux, uz: q.uz, lx: q.lx, lz: q.lz });
+  }
+  // ¿hay una pared de estación en (x, z)? (m = holgura alrededor)
+  function stationHit(x, z, m) {
+    const kx = Math.floor(x / 20), kz = Math.floor(z / 20);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const l = DOM.rocks && DOM.rocks.get((kz + a) * 10000 + kx + b); if (!l) continue;
+      for (const q of l) { if (!q.hw) continue; const dx = x - q.x, dz = z - q.z; if (Math.abs(dx * q.cs - dz * q.sn) < q.hw + m && Math.abs(dx * q.sn + dz * q.cs) < q.hd + m) return true; } }
+    return false;
+  }
+  // los arrastres se toman pasando bajo el marco de la estación: en el pasillo que lleva a la marca no se choca
+  function laneOpen(x, z) {
+    for (const L of DOM.lifts) { const S = L.type === 'percha' && L.bdS; if (!S) continue; const dx = x - S.x, dz = z - S.z, al = dx * S.ux + dz * S.uz, la = dx * S.lx + dz * S.lz; if (al > -16 && al < 4 && Math.abs(la) < 1.25) return true; }
+    return false;
   }
   function bdEl() { let e = $('bdP'); if (!e) { e = document.createElement('div'); e.id = 'bdP'; e.innerHTML = '<b></b><span></span>'; document.body.appendChild(e); } return e; }
   function bdShow(t, sub, cls) { const e = bdEl(); if (!t) { e.className = ''; return; } e.className = 'on ' + (cls || ''); if (e.firstChild.textContent !== t) e.firstChild.textContent = t; if (e.lastChild.textContent !== sub) e.lastChild.textContent = sub || ''; }
@@ -16832,6 +16849,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         camera.fov += (48 - camera.fov) * k; camera.updateProjectionMatrix(); } }
     if (typeof AVAL !== 'undefined' && AVAL.E.cm && AVAL.E.cm.k > 0.004 || (typeof AVAL !== 'undefined' && AVAL.E.cm && AVAL.E.cm.act)) AVAL.camFx(dt, p);
     if (PROL.S.fin) PROL.camFx(dt, p);
+    const sq = DOM.seamQ; if (sq && !DOM.ride) { sq.t += dt; const k = sm01(sq.t / 0.45); if (k >= 1) DOM.seamQ = null; else { camQ.copy(sq.q).slerp(skier.quaternion, k); skier.quaternion.copy(camQ); } }
     const xf = DOM.xf; if (xf) { xf.t += dt; const sb = sm01(xf.t / xf.dur); camera.position.lerpVectors(xf.p, camera.position, sb); camQ.copy(xf.q).slerp(camera.quaternion, sb); camera.quaternion.copy(camQ); if (xf.t >= xf.dur) DOM.xf = null; }
   }
   const RIDE_END = 1.5;   // ritmo de la línea en los últimos 35 m (antes 1: el final se hacía eterno)
@@ -16902,8 +16920,38 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   // llegada: te levantas y sales deslizando hasta pasada la estación
   const GO_V0 = 2.2, GO_V1 = 6;   // velocidad de la silla al soltarte y velocidad con que sales de la rampa
   const domExit = L => ({ x: L.B0.x + L.p1.ux * 14 + L.p1.lx * (L.gap + 1.5), z: L.B0.z + L.p1.uz * 14 + L.p1.lz * (L.gap + 1.5) });
+  // prueba varios encuadres lanzando rayos contra la estación de arriba durante la salida y se queda con el más despejado
+  function exitShot(R, E) {
+    const L = R.L, S = [{ u: -6, l: 5, h: 2.6 }, { u: -6, l: -5, h: 2.6 }, { u: -3, l: 6, h: 2.2 }, { u: -3, l: -6, h: 2.2 }, { u: 1, l: 7, h: 2.4 }, { u: 1, l: -7, h: 2.4 }, { u: 6, l: 5, h: 2.6 }, { u: 6, l: -5, h: 2.6 }, { u: -6, l: 1.5, h: 5.5 }, { u: 9, l: 1.5, h: 3 }];
+    // lo que puede tapar: los triángulos cercanos a la llegada que sobresalen del suelo (la estación y la caseta están fundidas en mallas grandes, por eso se filtran uno a uno)
+    const tri = [], mx = E.x, mz = E.z, va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3(), bb = new THREE.Box3(), area = new THREE.Box3(new THREE.Vector3(mx - 24, -1e5, mz - 24), new THREE.Vector3(mx + 24, 1e5, mz + 24));
+    DOM.group.updateMatrixWorld(true);
+    DOM.group.traverse(o => {
+      if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || !o.visible || !o.geometry || !o.geometry.attributes.position) return; const m = [].concat(o.material)[0]; if (m && (m.transparent || !m.visible)) return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); bb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld); if (!bb.intersectsBox(area) || (bb.max.x - bb.min.x) * (bb.max.z - bb.min.z) > 4e7) return;
+      const P_ = o.geometry.attributes.position, I = o.geometry.index, n = I ? I.count : P_.count; if (n > 600000) return;
+      for (let t = 0; t + 2 < n && tri.length < 4000; t += 3) {
+        va.fromBufferAttribute(P_, I ? I.getX(t) : t).applyMatrix4(o.matrixWorld); if (Math.abs(va.x - mx) > 20 || Math.abs(va.z - mz) > 20) continue;
+        vb.fromBufferAttribute(P_, I ? I.getX(t + 1) : t + 1).applyMatrix4(o.matrixWorld); vc.fromBufferAttribute(P_, I ? I.getX(t + 2) : t + 2).applyMatrix4(o.matrixWorld);
+        const g = dH(va.x, va.z) + 0.7; if (va.y < g && vb.y < g && vc.y < g) continue;
+        if (va.distanceTo(vb) + vb.distanceTo(vc) < 0.5) continue;
+        tri.push(va.clone(), vb.clone(), vc.clone());
+      }
+    });
+    const st = L.sts && L.sts[1], V2 = st && st.userData.v2;   // la estación de arriba se dibuja por módulos instanciados: su geometría va aparte, en el marco de la estación
+    if (V2 && V2.comp) { st.updateMatrixWorld(true); for (const k in V2.comp.hi) { if (k === 'gl' || k === 'lit' || k === 'sn') continue; const g_ = V2.comp.hi[k], P_ = g_.attributes.position, I = g_.index, n = I ? I.count : P_.count;
+        for (let t = 0; t + 2 < n && tri.length < 30000; t += 3) { va.fromBufferAttribute(P_, I ? I.getX(t) : t).applyMatrix4(st.matrixWorld); vb.fromBufferAttribute(P_, I ? I.getX(t + 1) : t + 1).applyMatrix4(st.matrixWorld); vc.fromBufferAttribute(P_, I ? I.getX(t + 2) : t + 2).applyMatrix4(st.matrixWorld);
+          const gy = dH(va.x, va.z) + 0.7; if (va.y < gy && vb.y < gy && vc.y < gy) continue; if (va.distanceTo(vb) + vb.distanceTo(vc) < 0.35) continue; tri.push(va.clone(), vb.clone(), vc.clone()); } } }
+    let best = S[0], bs = 1e9; const ray = new THREE.Ray(), from = new THREE.Vector3(), to = new THREE.Vector3(), hit = new THREE.Vector3();
+    for (let i = 0; i < S.length; i++) { const c = S[i]; let n = i * 0.05;
+      for (const w of [0.1, 0.35, 0.6, 0.85]) for (const dy of [0.7, 1.4]) { const x = R.off.x + (E.x - R.off.x) * w, z = R.off.z + (E.z - R.off.z) * w, y = dH(x, z) + dy; to.set(x, y, z); from.set(x + L.p1.ux * c.u + L.p1.lx * c.l, y + c.h - dy + 0.8, z + L.p1.uz * c.u + L.p1.lz * c.l);
+        const len = from.distanceTo(to); ray.origin.copy(from); ray.direction.copy(to).sub(from).normalize();
+        for (let k = 0; k < tri.length; k += 3) if (ray.intersectTriangle(tri[k], tri[k + 1], tri[k + 2], false, hit) && from.distanceTo(hit) < len - 0.5) { n += 1; break; } }
+      if (n < bs) { bs = n; best = c; } }
+    R.shotScore = bs; DOM.shotDbg = [S.indexOf(best), bs, tri.length / 3]; return best;
+  }
   function domGetOff(R, dt) {
-    const L = R.L, s = skier.position; if (!R.off) { R.off = { x: s.x, y: s.y, z: s.z }; L.rate = 1; skiVis(true); balUI(false, 0); const E0 = domExit(L); R.dist = Math.hypot(E0.x - s.x, E0.z - s.z); R.T = 2 * R.dist / (GO_V0 + GO_V1); } R.on = false; skier.visible = true;
+    const L = R.L, s = skier.position; if (!R.off) { R.off = { x: s.x, y: s.y, z: s.z }; R.t0 = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).multiplyScalar(camera.position.distanceTo(s)).add(camera.position); L.rate = 1; skiVis(true); balUI(false, 0); const E0 = domExit(L); R.dist = Math.hypot(E0.x - s.x, E0.z - s.z); R.T = 2 * R.dist / (GO_V0 + GO_V1); } R.on = false; skier.visible = true;
     // te pones de pie, los esquís tocan el andén (0,45 s) y sales deslizando por la rampa acelerando de la velocidad de la silla a la de salida.
     // (2026-12-21) la cámara termina exactamente donde va la cámara de esquí, así el paso a esquiar no se nota (mismo sitio, rumbo, velocidad, postura y encuadre)
     R.out += dt; const E = domExit(L), t = Math.min(R.out, R.T), sd = GO_V0 * t + (GO_V1 - GO_V0) * t * t / (2 * R.T), w = R.out >= R.T ? 1 : Math.min(1, sd / Math.max(0.1, R.dist)), x = R.off.x + (E.x - R.off.x) * w, z = R.off.z + (E.z - R.off.z) * w, d = sm01(R.out / 0.45), v = GO_V0 + (GO_V1 - GO_V0) * t / R.T;
@@ -16914,13 +16962,16 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     domAnim(dt, { phase: 'ski', hdg: h, up: [-gx, 1, -gz], gy: dS, turn: 0, v, speedK: Math.min(1, v / VREF), squat: Math.max(0, 0.55 - R.out / 0.9), pt: R.t });
     // cámara: parte de lado (como antes) y en el último tramo se coloca detrás, en el mismo encuadre de la cámara de esquí
     const sp = Math.max(0, Math.min(1, (v * 3.6 - 10) / 85)), CK = camK(), dist = 3.1 - 0.3 * sp, hgt = 1.4 - 0.3 * sp * RMK(), m = sm01((R.out / R.T - 0.3) / 0.7);
-    dv.a.set(x - L.p1.ux * 6 + L.p1.lx * 5, y + 2.6, z - L.p1.uz * 6 + L.p1.lz * 5); dv.a.y = Math.max(dv.a.y, dH(dv.a.x, dv.a.z) + 1.5);
+    if (!R.shot) R.shot = exitShot(R, E);   // desde qué lado mirar la bajada sin que la caseta tape al esquiador
+    dv.a.set(x + L.p1.ux * R.shot.u + L.p1.lx * R.shot.l, y + R.shot.h, z + L.p1.uz * R.shot.u + L.p1.lz * R.shot.l); dv.a.y = Math.max(dv.a.y, dH(dv.a.x, dv.a.z) + 1.5);
     const dc = dist * CK.m + v * 0.127;   // + el retraso con que la cámara de esquí sigue a esa velocidad: así no frena ni acelera al pasar el mando
     dv.b.set(x - fx * dc, 0, z - fz * dc); dv.b.y = Math.max(y + hgt + CK.h, dS(dv.b.x, dv.b.z) + 1.2);
-    dv.a.lerp(dv.b, m); camera.position.lerp(dv.a, Math.max(1 - Math.exp(-dt * 5), m * m * m)); camera.up.set(0, 1, 0);
-    const lx = x + fx * CK.l, lz = z + fz * CK.l; v3b.set(x, y + 1, z).lerp(v3c.set(lx, Math.max(dH(lx, lz), y - 2) + 1 - CK.t, lz), m); camera.lookAt(v3b);
+    dv.a.lerp(dv.b, m); dv.a.y += 4 * Math.sin(Math.PI * Math.min(1, R.out / 1.5));   // pasa por encima de la caseta, no a través
+    camera.position.lerp(dv.a, Math.max(1 - Math.exp(-dt * 7 * sm01(R.out / 0.7)), m * m * m)); camera.up.set(0, 1, 0);
+    const lx = x + fx * CK.l, lz = z + fz * CK.l; v3b.set(x, y + 1, z).lerp(v3c.set(lx, Math.max(dH(lx, lz), y - 2) + 1 - CK.t, lz), m); if (R.t0 && R.out < 0.8) { const k_ = sm01(R.out / 0.8); v3b.set(R.t0.x + (v3b.x - R.t0.x) * k_, R.t0.y + (v3b.y - R.t0.y) * k_, R.t0.z + (v3b.z - R.t0.z) * k_); }   /* la vista pasa suave de donde miraba en la silla al esquiador */
+    camera.lookAt(v3b);
     camera.fov = 58 + (60 + 20 * sp * RMK() - 58) * m; camera.updateProjectionMatrix(); domBackground(); placeSun(x, y, z, 150);
-    if (R.out >= R.T) { R.seam = { h, sp, lift }; domEndRide(); }
+    if (R.out >= R.T) { R.seam = { h, sp, lift }; DOM.seamQ = { q: skier.quaternion.clone(), t: 0 }; domEndRide(); }
   }
   // deja al esquiador arriba de un andarivel, pasada la estación y mirando a la pista más cercana que sale de ahí (la usan bajarse del andarivel, Iniciar y Continuar)
   function domPlaceAtTop(L, v0) {
@@ -16930,8 +16981,13 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     DOM.p.h = best && bd < 450 ? Math.atan2(best.xs[Math.min(8, best.N)] - DOM.p.x, -(best.zs[Math.min(8, best.N)] - DOM.p.z)) : Math.atan2(hx, -hz); snapCam = true;
     return { run: best, bd };
   }
+  // fundido a negro de la góndola
+  function liftFade(on) {
+    let e = DOM.fadeEl; if (!e) { e = DOM.fadeEl = document.createElement('div'); e.id = 'liftFade'; e.style.cssText = 'position:fixed;inset:0;background:#0f1a22;opacity:0;pointer-events:none;z-index:4;transition:opacity .35s'; document.body.appendChild(e); }
+    const o = on ? '1' : '0'; if (e.style.opacity !== o) e.style.opacity = o;
+  }
   function domEndRide() {
-    const R = DOM.ride; if (!R) return; const S = R.seam; DOM.xf = S ? null : { p: camera.position.clone(), q: camera.quaternion.clone(), t: 0, dur: 1.3 }; bdShow(''); skier.visible = true; skiVis(true); balUI(false, 0); DOM.ride = null; DOM.noAuto = { L: R.L, t: 8 }; R.L.rate = 1; document.body.classList.remove('riding'); $('rideBox').classList.add('hide'); sndSync();
+    const R = DOM.ride; if (!R) return; const S = R.seam; if (DOM.fadeEl) liftFade(false); DOM.xf = S ? null : { p: camera.position.clone(), q: camera.quaternion.clone(), t: 0, dur: 1.3 }; bdShow(''); skier.visible = true; skiVis(true); balUI(false, 0); DOM.ride = null; DOM.noAuto = { L: R.L, t: 8 }; R.L.rate = 1; document.body.classList.remove('riding'); $('rideBox').classList.add('hide'); sndSync();
     if (DOM.bd) { DOM.bd.k = 0; DOM.bd.act = false; }   // la cámara de la estación de abajo no debe tirar de la vista al llegar arriba
     const L = R.L; let run_ = null, bd = 1e9; DPICK.hide();
     if (S) {   // fin natural de la bajada: sigues esquiando tal cual venías, sin recolocarte ni girarte
@@ -17260,6 +17316,11 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     if (R.on) { if (R.relReq && !R.rel) bdShow('Listo', 'Te bajas al llegar al andén', 'go'); else if (R.sRem <= REL_M) bdShow('Bájate', perch ? 'Espacio: suelta el platillo' : 'Espacio cuando quieras', 'go'); else if (R.sRem < 90) bdShow('Llegando', 'Prepárate para bajar con Espacio', ''); else bdShow(''); }
     const pOff = perch ? PL.off : 0, cx_ = v.x + q.lx * pOff, cz_ = v.z + q.lz * pOff, gy = dH(cx_, cz_) + (perch && SNOWP.ok ? 0.06 : 0), cy = v.y;   // percha: el platillo va PL.off hacia afuera del cable
     let py, pitch = 0, roll = 0, balT = 0; const B_ = perch ? R.b : null;
+    if (gond) {   // la cabina cruza las casetas de abajo y de arriba: ahí se funde a negro (la cámara ya no atraviesa paredes) y te bajas fuera
+      const low = !R.on || v.s < 38, high = R.on && R.sRem < 42; liftFade(low || high);
+      if (low && R.on) L.rate = Math.max(L.rate, R.k);
+      if (high) { R.gOut = (R.gOut || 0) + dt; if (R.gOut > 0.45) { domEndRide(); DOM.xf = null; snapCam = true; return; } }
+    }
     if (gond && R.on && !R.sk) { R.sk = 1; skiVis(false); }   /* en la cabina los esquís van guardados afuera */
     if (perch && R.on) {   /* arrastre: hay que mantener los pies rectos con A / D; si te inclinas demasiado, te caes */
       // cada esquí (dL, dR) se desvía solo (ruido distinto en cada uno, más una parte común) y A / D los corrige; si cualquiera pasa del límite más de 0,4 s, te caes
@@ -17293,9 +17354,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     if (sit && L.l.seats >= 3 && R.on && wb >= 1) RAFAC.ride(dt, px, py, pz, skier.rotation.y, [Math.cos(v.yaw), -Math.sin(v.yaw)], cy - CHAIR.seat); else RAFAC.rideEnd();
     if (perch && R.on) { skier.updateMatrixWorld(true); skiMark(dS, false, 0, 0, 0, false); }   // el arrastre también deja sus dos surcos
     if (perch) {   // arrastre: la cámara va en los pies, detrás y a poca altura, mirando las puntas de los esquís
-      dv.a.set(cx_ - q.ux * 1.5, py + 0.75, cz_ - q.uz * 1.5); dv.a.y = Math.max(dv.a.y, dH(dv.a.x, dv.a.z) + 0.55);
-      v3b.set(cx_ + q.ux * 3.2, py + 0.12, cz_ + q.uz * 3.2); lkStep(R, dt, false); lkApply(dv.a, v3b, cx_, py, cz_, dH);
-      camera.position.copy(dv.a); camera.up.set(0, 1, 0); camera.lookAt(v3b); camera.fov = 72; camera.updateProjectionMatrix();
+      dv.a.set(cx_ - q.ux * 3.3 + sx * 0.7, py + 1.55, cz_ - q.uz * 3.3 + sz * 0.7); dv.a.y = Math.max(dv.a.y, dH(dv.a.x, dv.a.z) + 1.0);   // (2026-12-22) más atrás: se ve el esquiador entero (antes la cámara iba pegada a la espalda y le cortaba la cabeza)
+      v3b.set(cx_ + q.ux * 3.2, py + 0.15, cz_ + q.uz * 3.2); lkStep(R, dt, false); lkApply(dv.a, v3b, cx_, py, cz_, dH);
+      camera.position.copy(dv.a); camera.up.set(0, 1, 0); camera.lookAt(v3b); camera.fov = 64; camera.updateProjectionMatrix();
     } else {
     const ang = Math.sin(R.t * 0.18) * 0.45, back = 4.6, sd = 6 + Math.cos(R.t * 0.13) * 1.5;
     dv.a.set(cx_, py + 1.4, cz_); dv.a.x += -q.ux * back * Math.cos(ang) + sx * (sd + back * Math.sin(ang)); dv.a.z += -q.uz * back * Math.cos(ang) + sz * (sd + back * Math.sin(ang));
@@ -19346,7 +19407,7 @@ body.photoOn #photoUI{display:block}
       const kx = Math.floor(p.x / 20), kz = Math.floor(p.z / 20);
       for (let a1 = -1; a1 <= 1; a1++) for (let b1 = -1; b1 <= 1; b1++) { const list = DOM.rocks.get((kz + a1) * 10000 + kx + b1); if (!list) continue;
         for (const q of list) {
-          if (q.hw) { const dx = p.x - q.x, dz = p.z - q.z, lx = dx * q.cs - dz * q.sn, lz = dx * q.sn + dz * q.cs, ix = q.hw + 0.35 - Math.abs(lx), iz = q.hd + 0.35 - Math.abs(lz); if (ix <= 0 || iz <= 0) continue;
+          if (q.hw) { if (laneOpen(p.x, p.z)) continue; const dx = p.x - q.x, dz = p.z - q.z, lx = dx * q.cs - dz * q.sn, lz = dx * q.sn + dz * q.cs, ix = q.hw + 0.35 - Math.abs(lx), iz = q.hd + 0.35 - Math.abs(lz); if (ix <= 0 || iz <= 0) continue;
             if (p.v > PH.ROCK_FALL_V) { p.fallT = 2.8; p.fallWhy = 'rock'; p.v *= 0.2; } else p.v *= 0.6; const ax = ix < iz ? Math.sign(lx || 1) * (ix + 0.01) : 0, az = ix < iz ? 0 : Math.sign(lz || 1) * (iz + 0.01); p.x += ax * q.cs + az * q.sn; p.z += -ax * q.sn + az * q.cs; continue; }
           const d = Math.hypot(p.x - q.x, p.z - q.z); if (d < q.s * 1.1 + 0.35) { if (p.v > PH.ROCK_FALL_V) { p.fallT = 2.8; p.fallWhy = 'rock'; p.v *= 0.2; } else p.v *= 0.6; const k = (q.s * 1.1 + 0.36) / Math.max(0.01, d); p.x = q.x + (p.x - q.x) * k; p.z = q.z + (p.z - q.z) * k; } } }
     }
@@ -19728,7 +19789,7 @@ body.photoOn #photoUI{display:block}
   else if (DOMAIN) { showMenu(); try { domMenuBg(); } catch (e) { console.warn('fondo del menú', e); } }   // el dominio entero: menú y "Empezar", con el esquiador arriba del último andarivel de fondo
   else vnOpen();                                           // carrera sin pista elegida: el mapa
 
-  window.__ski = { IKS, XPL, domRunFinish, domRepeat, domRetry, setLvl: i => setLvl(i), speedProps, SPD, emitSpray, demH, SKI, CULL, SLIM, FRZ, DYN, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderFull: () => { const ac = activeComp(); if (ac) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; ac.render(); } else renderer.render(scene, camera); }, renderer, scene, world, sun, camera,
+  window.__ski = { get skier() { return skier; }, IKS, XPL, domRunFinish, domRepeat, domRetry, setLvl: i => setLvl(i), speedProps, SPD, emitSpray, demH, SKI, CULL, SLIM, FRZ, DYN, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderFull: () => { const ac = activeComp(); if (ac) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; ac.render(); } else renderer.render(scene, camera); }, renderer, scene, world, sun, camera,
                    applyMode, get mode() { return MODE; }, setPause };
   // dificultad (jugabilidad): se recuerda la última elegida
   let savedDiff = null;
