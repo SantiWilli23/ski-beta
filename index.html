@@ -4534,7 +4534,9 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
     g.setTransform(1, 0, 0, 2, 0, -64); g.fillStyle = r; g.fillRect(0, 0, 64, 128);
     const m = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 2.1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, fog: false,
       polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
-    m.position.y = 0.035; m.renderOrder = 2; skier.add(m);
+    m.position.y = 0.035; m.renderOrder = 2; m.frustumCulled = false; skier.add(m);
+    // 2026-12-22: la mancha iba pegada a los esquís y en la silla, los saltos y las caídas quedaba flotando en el aire: ahora se queda en la nieve y se apaga con la altura
+    m.onBeforeRender = () => { let h = 0; try { h = skier.position.y - (DOM.p ? dH : bank)(skier.position.x, skier.position.z); } catch (e) {} h = isFinite(h) ? Math.max(0, h) : 0; m.material.opacity = Math.max(0, 1 - Math.max(0, h - 0.1) / 1.6); m.matrixWorld.elements[13] -= h; };
   }
 
   // Esquiador modelado en Blender: ya viene agachado, con esquís, botas y bastones.
@@ -7567,7 +7569,7 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
     const W = { idle: 0, start: 0, finish: 0, lose: 0, down: 0, getup: 0 };   // peso de cada fase de animación
     // Fase 3.1: todas las entradas pasan por muelles críticamente amortiguados (solución exacta, estable con cualquier dt)
     const SP = {};
-    const damp = (k, tgt, w, dt, init) => { const s = SP[k] || (SP[k] = { x: init != null ? init : tgt, v: 0 }); const d = s.x - tgt, e = Math.exp(-w * dt), t = (s.v + w * d) * dt; s.x = tgt + (d + t) * e; s.v = (s.v - w * t) * e; return s.x; };
+    const damp = (k, tgt, w, dt, init) => { const s = SP[k] || (SP[k] = { x: init != null ? init : tgt, v: 0 }); if (!isFinite(s.x + s.v)) { s.x = isFinite(tgt) ? tgt : 0; s.v = 0; } const d = s.x - tgt, e = Math.exp(-w * dt), t = (s.v + w * d) * dt; s.x = tgt + (d + t) * e; s.v = (s.v - w * t) * e; return s.x; };
     const clampN = (x, a, b) => Math.max(a, Math.min(b, x));
     const AB = { x: 0, v: 0 }; let prevVy = 0, prevL = 0;   // absorción: muelle subamortiguado de la pelvis
     const LD = { x: 0, v: 0 };                    // aterrizaje: las rodillas absorben el golpe (muelle amortiguado, hasta 0,32 m)
@@ -7848,7 +7850,7 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
             const pp = t1.copy(restM.Pelvis); pp.x = s * 0.05; pp.y += s > 0 ? 0.36 : 0.26 + Math.sin(idleT * 1.7) * 0.004; pp.z -= 0.12 - (s > 0 ? 0.02 : 0);
             hand.lerp(pp, perchS); }
           if (sitS > 0.001) {   // sentado: manos sobre la barra de seguridad, delante de los muslos; el brazo de fuera baja a cada lado
-            const l1 = LEG[S][0] / worldScale, sp = t1.copy(restM.Pelvis); sp.x = s * 0.17; sp.y += 0.13 + Math.sin(sitP * 0.8 + s) * 0.004 - 0.05 * sitQ; sp.z -= l1 * (0.78 + 0.12 * sitQ);
+            const l1 = LEG[S][0] / worldScale, sp = t1.copy(restM.Pelvis); sp.x = s * 0.185; sp.y += 0.13 + Math.sin(sitP * 0.8 + s) * 0.004 - 0.05 * sitQ; sp.z -= l1 * (0.78 + 0.12 * sitQ);
             hand.lerp(sp, sitS); }
           if (b['Clavicle' + S]) {   // el hombro acompaña al brazo: sube cuando la mano sube y se adelanta cuando la mano va delante
             const reach = (ARM[S][0] + ARM[S][1]) / worldScale, el = (hand.y - restM['UpperArm' + S].y) / reach, fw = (hand.z - restM['UpperArm' + S].z) / reach;
@@ -7866,7 +7868,7 @@ float rfB(float v, float c, float h){ return 1.0 - smoothstep(h - 0.0018, h + 0.
           ik(b['UpperArm' + S], b['Forearm' + S], b['Hand' + S], hW, modelDir(v().set(s * (0.45 + (s > 0 ? rShake * 0.6 : 0)), -0.75, 0.55 - (s > 0 ? rShake * 0.4 : 0))), ARM[S][0], ARM[S][1]);   // codos hacia abajo y atrás, no abiertos ni levantados
           for (const nm of ['UpperArm', 'Forearm']) limitBone(nm + S, b[nm + S], fallM ? 0.22 : 0.075);   // límite de velocidad angular: al despegar, aterrizar, cambiar de pose o caer el brazo no «salta» de golpe (antes hasta 80° en un fotograma)
           // el bastón se inclina con la mano: punta adelante al clavar, hacia atrás en posición de huevo, abajo al empujar
-          setModelQ(b['Hand' + S], qa.setFromAxisAngle(X, 0.55 * plant * (1 - 0.6 * Math.min(1, aL_ * 1.4)) - 0.2 * st.speedK - 0.62 * aL_ * (1 - airS) - tuckS * 0.45 + W.start * 0.6 * pushC - pushUp * 0.5 - 0.45 * airS - 0.3 * rampS - 0.7 * sitS).multiply(restMQ['Hand' + S]));
+          setModelQ(b['Hand' + S], qa.setFromAxisAngle(X, 0.55 * plant * (1 - 0.6 * Math.min(1, aL_ * 1.4)) - 0.2 * st.speedK - 0.62 * aL_ * (1 - airS) - tuckS * 0.45 + W.start * 0.6 * pushC - pushUp * 0.5 - 0.45 * airS - 0.3 * rampS + 0.25 * sitS).multiply(restMQ['Hand' + S]));
           const straight = clampN(airS * 1.3, 0, 1) * airN;   // en el salto la muñeca queda recta (la mano sigue al antebrazo) y el bastón apunta atrás y abajo
           if (straight > 0.01) { model.getWorldQuaternion(qm); b['Forearm' + S].getWorldQuaternion(qb); qa.copy(qm).invert().multiply(qb).multiply(qc.copy(restMQ['Forearm' + S]).invert()).multiply(restMQ['Hand' + S]);
             qb.setFromAxisAngle(X, -0.2); qa.premultiply(qb); const hq0 = b['Hand' + S].getWorldQuaternion(t4q).premultiply(qc.copy(qm).invert()); setModelQ(b['Hand' + S], hq0.slerp(qa, straight)); }
@@ -19828,7 +19830,7 @@ body.photoOn #photoUI{display:block}
     skier.position.set(p.x, y, p.z); skier.rotation.order = 'YXZ';
     const BANKS = -1;
     if (p.air) skier.rotation.set(p.apit != null ? p.apit : -Math.atan2(p.vy, Math.max(4, p.v)) * 0.8, -p.h - p.spin, 0);
-    else skier.rotation.set(-Math.atan(along) - 0.12 * pw * smr(3, 12, p.v), -p.h - (p.sw || 0), Math.atan(lat) * 0.8 + p.lean * 0.1 + p.bl * 0.35 + p.bal * 0.12 + BANKS * p.bnk);
+    else skier.rotation.set(-Math.atan(along) - 0.12 * pw * smr(3, 12, p.v), -p.h - (p.sw || 0), Math.atan(lat) * 0.8 + p.lean * 0.1 + p.bl * 0.35 + p.bal * 0.12 + BANKS * (p.bnk || 0));   // en el primer cuadro bnk no existe: daba NaN y el esquiador podía quedar sin brazos o invisible
     { const bt_ = p.fallT > 0 || p.v < 2 ? 0 : clamp(om * p.v / GRAV, -0.7, 0.7) * 0.6 * (1 - 0.6 * Math.max(p.skid || 0, p.wedge || 0)); p.bnk = (p.bnk || 0) + (bt_ - (p.bnk || 0)) * (1 - Math.exp(-dt * 7)); }   /* el cuerpo entero se inclina hacia dentro de la curva (en diagonal), no solo las caderas */
     { const sq_ = MODE === 'real' ? 0 : p.squash || 0; skier.scale.set(1 + 0.07 * sq_, 1 - 0.16 * sq_, 1 + 0.07 * sq_); }   /* estilizado: se comprime al aterrizar; hiperrealista: lo absorben las rodillas (domAnim, land) */
     if (!fallRotOn) { flipG.rotation.set(-0.3 * downK - (p.air ? (p.flip || 0) : (p.flipR || 0)), 0, 1.45 * downK - (p.air ? (p.roll || 0) : (p.rollR || 0))); flipG.position.y = 0.85 - 0.5 * downK; }

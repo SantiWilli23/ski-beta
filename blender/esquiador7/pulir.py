@@ -42,8 +42,19 @@ class Glb:
         p['indices'] = s._acc(m['F'].reshape(-1, 1), 'SCALAR', 5125, 34963)
     def imagen(s, im, jpg=True):
         from PIL import Image
-        f = io.BytesIO(); Image.fromarray(im).save(f, 'JPEG', quality=92, subsampling=0); s.j['images'].append(dict(mimeType='image/jpeg', bufferView=s._vista(f.getvalue()), name='chaqueta'))
+        f = io.BytesIO(); Image.fromarray(im).save(f, 'PNG'); s.j['images'].append(dict(mimeType='image/png', bufferView=s._vista(f.getvalue()), name='chaqueta'))
         s.j['textures'].append(dict(source=len(s.j['images']) - 1, sampler=0)); return len(s.j['textures']) - 1
+    def webp(s):
+        """texturas a WebP (menos de la mitad del peso) y, en los mapas de relieve, tapa los texeles que el horneado dejó sin dato: se veían como manchas grises"""
+        from PIL import Image
+        nm = {s.j['textures'][m['normalTexture']['index']]['source'] for m in s.j['materials'] if 'normalTexture' in m}
+        for i, d in enumerate(s.j['images']):
+            v = s.j['bufferViews'][d['bufferView']]; o = v.get('byteOffset', 0); T = np.array(Image.open(io.BytesIO(bytes(s.bin[o:o + v['byteLength']]))).convert('RGB')); cara = 'head' in d['name']
+            if i in nm and not cara:
+                m = ndi.binary_dilation(T[..., 2] < 150, iterations=2); T[m] = (128, 127, 254); print(d['name'], 'texeles malos', round(float(m.mean()) * 100, 2), '%')
+            f = io.BytesIO(); Image.fromarray(T).save(f, 'WEBP', quality=93 if cara else 89, method=6); d.update(mimeType='image/webp', bufferView=s._vista(f.getvalue()))
+        for t in s.j['textures']: t['extensions'] = dict(EXT_texture_webp=dict(source=t.pop('source')))
+        for k in ('extensionsUsed', 'extensionsRequired'): s.j[k] = sorted(set(s.j.get(k, [])) | {'EXT_texture_webp'})
     def guardar(s, f):
         while len(s.bin) % 4: s.bin.append(0)
         s.j['buffers'][0]['byteLength'] = len(s.bin); t = json.dumps(s.j, separators=(',', ':')).encode(); t += b' ' * (-len(t) % 4)
@@ -186,7 +197,7 @@ def main(alta, bajaf, out, nivel):
     # franja blanca del pecho y de las mangas (solo por delante)
     ax, y, z = X(); reg = cortar(M, reg, y - 1.030, 0, 4); ax, y, z = X(); reg = cortar(M, reg, y - 1.047, 4, 0); ax, y, z = X(); reg = cortar(M, reg, z + .085, 4, 0)
     D = lambda: ch.sdf_partes(M['PR'], *ctx); d = D(); reg = cortar(M, reg, np.where(d[2] * ch.L1 > .02, d[0] - d[1], -1.), 4, 0)      # la del pecho termina en la axila
-    reg = cortar(M, reg, T1() - .100, 0, 5); reg = cortar(M, reg, T1() - .117, 5, 0); eb = nrm(np.array([0, .45, 1.])); pb = ch.S + .108 * nrm(ctx[1] - ch.S)
+    reg = cortar(M, reg, T1() - .107, 0, 5); reg = cortar(M, reg, T1() - .124, 5, 0); eb = nrm(np.array([0, .45, 1.])); pb = ch.S + .108 * nrm(ctx[1] - ch.S)
     reg = cortar(M, reg, (M['PR'] - pb) @ eb + .022, 5, 0); d = D(); reg = cortar(M, reg, d[1] - d[0], 5, 0)                              # la de la manga, solo por delante
     reg[reg >= 4] = 3
     M['NR'] = nrm(M['NR']); M['WH'] = M['WH'] / M['WH'].sum(1, keepdims=True)
@@ -218,20 +229,44 @@ def main(alta, bajaf, out, nivel):
     # ---------- 5. botas (asomaban trozos blancos por la pierna del pantalón) y cadera
     b = G.leer('Boots'); q = b['P']; f = b; k = ss((q[:, 1] - .245) / .05) + .35 * ss((q[:, 1] - .305) / .03); c = np.array([.1165, 0, -.105])
     c_ = np.where(f['P'][:, :1] > 0, c, c * MIR); f['P'][:, [0, 2]] += ((c_ - f['P']) * (.13 * k)[:, None])[:, [0, 2]]; G.poner('Boots', f)
-    for n in ('Pants', 'PantSeam', 'Zipper', 'Metal', 'Strap'):   # un pelito: 5 % en la cadera, se funde hacia la rodilla
-        m = G.leer(n) if n in ('Pants', 'PantSeam') else None
-        if m is None: continue
-        y = m['P'][:, 1]; m['P'][:, 0] *= 1 - .05 * ss((y - .48) / .2)
-        if n == 'Pants': m = unir([m, cintura(m, pieza['Shirt'])])
+    for n in ('Pants', 'PantSeam'):   # cadera un pelito más angosta: 5 %, se funde hacia la rodilla
+        m = G.leer(n)
+        if n == 'PantSeam': m = quitar_islas(m, lambda a, b, h: b[2] > -.08 and b[1] > .39, jn); m['P'] = m['P'] + m['N'] * .0008
+        y = m['P'][:, 1]; m['P'][:, 0] *= 1 - .05 * ss((y - .48) / .2); m = pesos_cadera(m, jn, pieza['Shirt'])
+        if n == 'Pants': pant = m; m = unir([m, cintura(m, pieza['Shirt'])])
+        else: m = unir([m] + [plano(c, neutro.get('PantSeam', m['UV'][0])) for c in costuras_atras(pant)])
         G.poner(n, m)
-    tot = sum(len(G.acc(p['indices'])) // 3 for p in G.prim.values()); print('TRIS total', tot); G.guardar(out)
+    tot = sum(len(G.acc(p['indices'])) // 3 for p in G.prim.values()); print('TRIS total', tot); G.webp(); G.guardar(out)
+
+
+def costuras_atras(p):
+    """líneas celestes de atrás: se proyectan sobre el pantalón ya alisadas (antes seguían cada arruga y salían con escalones y cortes)"""
+    S = ch.muestras(p['P'], p['F'], .0025); S = S[S[:, 2] > -.125]; T = cKDTree(S[:, :2]); N0 = p['N']; k0 = N0[:, 2] > .2; Tv = cKDTree(p['P'][k0]); Nv = N0[k0]; Wv = p['W'][k0]; uv0 = p['UV'][:1]; R = []
+    suave = lambda a, s: ndi.gaussian_filter1d(a, s, axis=0, mode='nearest')
+    for pts in ([(0, .822), (0, .738)], [(.046, .590), (.075, .583), (.107, .582), (.140, .590), (.166, .604)], [(-.046, .590), (-.075, .583), (-.107, .582), (-.140, .590), (-.166, .604)], [(.1065, .584), (.111, .49), (.1125, .405)], [(-.1065, .584), (-.111, .49), (-.1125, .405)]):
+        q = np.array(pts, float); d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]; n = int(d[-1] / .005) + 2; t = np.linspace(0, d[-1], n)
+        from scipy.interpolate import PchipInterpolator
+        xy = PchipInterpolator(d, q)(t); z = np.array([np.percentile(S[i, 2], 95) if len(i) else np.nan for i in T.query_ball_point(xy, .006)]); ok = np.isfinite(z); z = np.interp(t, t[ok], z[ok]); z = np.maximum(z, suave(z, 5.)); z = np.maximum(suave(z, 2.5), z - .0015)
+        c = np.c_[xy, z]; vec = Tv.query(c, k=24)[1]; nn = nrm(suave(nrm(Nv[vec].mean(1)), 3)); w = suave(Wv[vec].mean(1), 2); g = nrm(np.gradient(c, axis=0)); la = nrm(np.cross(nn, g)); r = np.stack([c + la * o * .0095 + nn * a for o, a in ((-.5, -.005), (-.45, .0034), (.45, .0034), (.5, -.005))], 1)
+        i = np.arange(n - 1)[:, None] * 4 + np.arange(3); a, b, e, f = i, i + 1, i + 5, i + 4; F = np.vstack([np.stack([a, b, e], -1).reshape(-1, 3), np.stack([a, e, f], -1).reshape(-1, 3)]); P = r.reshape(-1, 3); N = ch.normales(P, F)
+        if (N * np.repeat(nn, 4, 0)).sum(1).mean() < 0: F = F[:, ::-1]; N = -N
+        W = np.repeat(w, 4, 0); R.append(dict(P=P, N=N, F=F, W=W / W.sum(1, keepdims=True), UV=np.zeros((len(P), 2))))
+    return R
+
+
+def pesos_cadera(m, jn, sh):
+    """el muslo mandaba entero hasta la pretina y todo el pliegue de la cadera se estiraba en 2 cm: ahora se reparte en 17 cm alrededor de la articulación"""
+    P = m['P']; y = P[:, 1]; k = ss((P[:, 2] + .10) / .16); t = ss((.805 - .02 * k - y) / .17); l = ss((P[:, 0] + .06) / .12); a = ss((y - .60) / .06)[:, None]; sp = ss((y - .755) / .05) * .45 * (1 - t); N = np.zeros_like(m['W'])
+    for n, w in (('ThighL', t * l), ('ThighR', t * (1 - l)), ('Spine', sp), ('Pelvis', 1 - t - sp)): N[:, jn.index(n)] = w
+    W = m['W'] * (1 - a) + N * a; t = ss((y - .735) / .05)[:, None]; m['W'] = W * (1 - t) + sh['W'][cKDTree(sh['P']).query(P)[1]] * t   # arriba sigue a la chaqueta: el borde no se asoma
+    k = 1 - .05 * ss((y - .75) / .03); P[:, 0] *= k; P[:, 2] = (P[:, 2] + .02) * k - .02; return m
 
 
 def cintura(p, sh, n=48):
     """la pretina sigue hacia arriba por dentro de la chaqueta: al agacharse se veía el interior vacío del pantalón"""
     P = p['P']; c = np.array([0, 0, -.02]); th = np.linspace(0, 2 * np.pi, n, endpoint=False); d = np.stack([np.sin(th), 0 * th, np.cos(th)], 1); k = (P[:, 1] > .715) & (P[:, 1] < .765); q = P[k] - c; an = np.arctan2(q[:, 0], q[:, 2]); r = np.hypot(q[:, 0], q[:, 2])
     dif = np.abs((an[None] - th[:, None] + np.pi) % (2 * np.pi) - np.pi); R0 = np.array([np.percentile(r[f], 15) if (f := e < .12).any() else np.nan for e in dif]); R0 = np.interp(np.arange(n), np.where(np.isfinite(R0))[0], R0[np.isfinite(R0)]); R0 = (R0 + np.roll(R0[::-1], 1)) / 2; R0 = ndi.gaussian_filter1d(R0, 1.5, mode='wrap')
-    ys = [.715, .745, .775, .805, .835, .840]; ks = [.80, .90, .94, .93, .90, .02]; P2, F = loft(np.array([c + d * (R0 * k_)[:, None] + [0, y, 0] for y, k_ in zip(ys, ks)]))
+    ys = [.715, .745, .775, .805, .835, .840]; ks = [.80, .92, .95, .94, .90, .02]; P2, F = loft(np.array([c + d * (R0 * k_)[:, None] + [0, y, 0] for y, k_ in zip(ys, ks)]))
     wa = p['W'][cKDTree(P).query(P2)[1]]; wb = sh['W'][cKDTree(sh['P']).query(P2)[1]]; t = ss((P2[:, 1] - .745) / .07)[:, None]; W = wa * (1 - t) + wb * t
     return dict(P=P2, N=ch.normales(P2, F), F=F, UV=np.tile(p['UV'][np.argmin(np.abs(P[:, 1] - .73) + np.abs(P[:, 0]) + (P[:, 2] < 0))], (len(P2), 1)), W=W / W.sum(1, keepdims=True))
 
@@ -257,7 +292,7 @@ def piezas(G, jn, j, reg, uv, size, nivel):
         P = A[:, :3]; N = ch.normales(P, F)
         if N[:, 2].mean() > 0: F = F[:, ::-1]; N = -N
         return dict(P=P, N=N, F=F, W=A[:, 3:] / A[:, 3:].sum(1, keepdims=True), UV=np.tile(uS, (len(P), 1)))
-    out['Zipper'].append(cinta([(0, .782), (0, 1.205)], .0135, .0024, .004)); out['Strap'].append(cinta([(0, .784), (0, 1.203)],   .0024, .0050, .004))
+    out['Zipper'].append(cinta([(0, .782), (0, 1.205)], .0135, .0024, .004)); out['Strap'].append(cinta([(0, .784), (0, 1.203)],   .0034, .0056, .004))
     for s in (1, -1):
         out['JacketSeam'] += [cinta([(s * .012, .803), (s * .012, 1.09)], .0024, .0012)]                                      # vivo junto al cierre
         out['Zipper'].append(cinta([(s * .098, .860), (s * .128, .935)], .0070, .0018, .004)); out['Strap'].append(cinta([(s * .0988, .862), (s * .1272, .933)], .0016, .0034, .004))   # bolsillos
