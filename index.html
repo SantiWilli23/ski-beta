@@ -1768,7 +1768,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
             <div class="gm" data-gm="candonga" role="button" tabindex="0"><b>Candonga · sesión de parque</b><small>5 bajadas por el Snow Park, un objetivo por bajada, puntaje y medalla. Empiezas arriba de Candonga.</small></div>
             <div class="gm gmMore" data-gm="slalom" role="button" tabindex="0"><b>Slalom en la montaña</b><small>12 puertas en la pista que elijas: cada puerta fallada suma 2 s a tu tiempo</small></div>
             <div class="gm gmMore" data-gm="ciclo" role="button" tabindex="0"><b>Contrarreloj de andarivel</b><small>Al bajarte de la silla parte el reloj: elige la ruta hasta una META y corre contra tu fantasma</small></div>
-            <div class="gm gmMore" data-gm="freeride" role="button" tabindex="0"><b>Freeride</b><small>Baja fuera de pista: puntos por metros en nieve virgen y por velocidad; una caída los pierde</small></div>
+            <div class="gm gmMore" data-gm="freeride" role="button" tabindex="0"><b>Freeride</b><small>3 líneas marcadas fuera de pista, cada una con premio; la nieve virgen además suma puntos</small></div>
             <div class="gm gmMore" data-gm="patrulla" role="button" tabindex="0"><b>Patrulla de rescate</b><small>Llega rápido a un caído y bájalo en trineo sin sacudirlo ni pasar por los baches</small></div>
             <div class="gm gmMore" data-gm="escape" role="button" tabindex="0"><b>Escape</b><small>Empiezas en la cima más alta con un perseguidor detrás: llega a la base antes de que te alcance</small></div>
           </div>
@@ -13597,7 +13597,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (Ll) { const r = domPlaceAtTop(Ll, 0); lastTopRun = r.run && r.bd < 450 ? r.run.n || '' : ''; DOM.lastTop = Ll.l.n; }
     }
     if (PSN.mode() && !restored) { const Lc = DOM.lifts.find(q => /Candonga/.test(q.l.n)); if (Lc) { domPlaceAtTop(Lc, 0); DOM.lastTop = Lc.l.n; } }   // modo parque: sales arriba de Candonga
-    domHide(); applyTOD(); snapCam = true; PSN.draw(); if (!restored) ESC.start(); PAT.start(); try { PROL.maybe(restored); } catch (_) {}
+    domHide(); applyTOD(); snapCam = true; PSN.draw(); if (!restored) { ESC.start(); FRL.go(); } PAT.start(); try { PROL.maybe(restored); } catch (_) {}
     domHint(document.body.classList.contains('touch') && !window.__phone ? 'Mantén ▲ para avanzar · SALTAR salta · Andarivel: párate en la marca' : 'Mantén W para avanzar · Espacio salta · Andarivel: párate en la marca', 10);
     if (restored) domHint(DOM.lastTop ? 'Arriba de ' + DOM.lastTop + (lastTopRun ? ' · listo para bajar ' + lastTopRun : ' · listo para bajar') : 'Partida recuperada · sigues donde lo dejaste', 7);
   }
@@ -19043,8 +19043,52 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const nr = domNearRun(p.x, p.z), soft = p.pow > 0, off = soft || (m && (!nr || !nr.any)), back = !soft && !!nr && nr.any;
       if (off && p.v > 4) { const g = slopeXZ(p.x, p.z); F.k = 0.6 + Math.min(1.5, g * 5); if (!F.off) { F.off = true; if (!F.told) { F.told = true; domHint('Nieve polvo: frena un poco, pero da puntos de freeride. No te caigas y vuelve a la pisada para cobrarlos', 6); } } }
       else if (back && F.off) { F.off = false; hide(); if (F.acc > 150) { const pts = Math.round(F.acc); PARTE.free(pts); const k = XPL.std ? 'freeE' : 'free', rc = domRec(), nb = pts > (rc[k] || 0); if (nb) rc[k] = pts; XPL.add(Math.min(120, Math.round(pts / 40)), 'run', 'Freeride'); trickRes('FREERIDE · COBRADO', nb ? '¡RÉCORD!' : 'récord ' + (rc[k] || 0).toLocaleString('es-CL'), '', { pts, chips: [['EN EL POLVO', pts.toLocaleString('es-CL')]] }); domSave(); } F.acc = 0; }
-      const e = F.off && (m || F.acc > 60) ? hud() : null; if (e) { F.shown = true; document.body.classList.add('psOn'); e.innerHTML = '<b>Freeride</b><small>' + Math.round(F.acc).toLocaleString('es-CL') + ' pts sin cobrar · vuelve a la pisada</small>'; } };
+      const e = F.off && (m || F.acc > 60) && !(window.__frl && window.__frl.cur) ? hud() : null; if (e) { F.shown = true; document.body.classList.add('psOn'); e.innerHTML = '<b>Freeride</b><small>' + Math.round(F.acc).toLocaleString('es-CL') + ' pts sin cobrar · vuelve a la pisada</small>'; } };
     window.__fre = F; window.__nearRun = (x, z) => domNearRun(x, z); return F;
+  })();
+  // ---------- LÍNEAS DE FREERIDE (2026-12-22, nota 40): 3 bajadas fuera de pista marcadas, cada una con premio ----------
+  const FRL = (() => {
+    const F = { lines: null, cur: null, i: 0, t0: 0, grp: null, q: 0 }, N = ['El Debut', 'El Embudo', 'La Pared'], XP = [80, 130, 200];
+    const recs = () => { try { return JSON.parse(localStorage.getItem('skiFreeLines') || '{}'); } catch (e) { return {}; } };
+    const rock = (x, z) => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const l = DOM.rocks && DOM.rocks.get((Math.floor(z / 20) + a) * 10000 + Math.floor(x / 20) + b); if (l) for (const q of l) if (Math.hypot(q.x - x, q.z - z) < (q.s || 0.5) + 3) return true; } return false; };
+    // cada línea se traza cuesta abajo desde cerca de la cima de un andarivel, siempre por la máxima pendiente
+    function trace(x, z) { const pts = [[x, z]]; let dx = 0, dz = 0, off = 0, len = 0;
+      for (let k = 0; k < 45; k++) { const gx = dH(x + 6, z) - dH(x - 6, z), gz = dH(x, z + 6) - dH(x, z - 6), g = Math.hypot(gx, gz) / 12; if (g < 0.22) break;
+        let ux = -gx / (g * 12), uz = -gz / (g * 12); if (k) { ux = ux * 0.6 + dx * 0.4; uz = uz * 0.6 + dz * 0.4; const m = Math.hypot(ux, uz) || 1; ux /= m; uz /= m; }
+        const nx = x + ux * 10, nz = z + uz * 10; if (dH(nx, nz) >= dH(x, z) - 0.5 || rock(nx, nz) || dCell(nx, nz) < 0) break;
+        x = nx; z = nz; dx = ux; dz = uz; len += 10; pts.push([x, z]); const nr = domNearRun(x, z); if (!nr || !nr.any) off++; }
+      if (len < 180 || off < (pts.length - 1) * 0.75) return null; const drop = dH(pts[0][0], pts[0][1]) - dH(x, z), sl = drop / len; if (drop < 45 || sl < 0.26 || sl > 0.64) return null;
+      { const u = pts[1][0] - pts[0][0], w = pts[1][1] - pts[0][1], fine = [[pts[0][0] - u, pts[0][1] - w]]; for (let k = 0; k < pts.length - 1; k++) fine.push(pts[k], [(pts[k][0] + pts[k + 1][0]) / 2, (pts[k][1] + pts[k + 1][1]) / 2]);
+        for (let k = 2; k < fine.length; k++) { const h0 = dH(fine[k - 2][0], fine[k - 2][1]), h1 = dH(fine[k - 1][0], fine[k - 1][1]), h2 = dH(fine[k][0], fine[k][1]); if (((h1 - h2) - (h0 - h1)) / 5 > 0.24) return null; } }   /* sin quiebres que te lancen al aire (tampoco justo en la salida) */ return { pts, len, drop, sl }; }
+    F.build = () => { if (F.lines) return F.lines; const all = [];
+      for (const L of DOM.lifts) for (const r of [40, 80, 130, 190]) for (let a = 0; a < 12; a++) { const x = L.B0.x + Math.cos(a / 12 * 6.2832) * r, z = L.B0.z + Math.sin(a / 12 * 6.2832) * r; if (dCell(x, z) < 0 || rock(x, z)) continue; const nr = domNearRun(x, z); if (nr && nr.on) continue; const t = trace(x, z); if (t) { t.lift = L.l.n; all.push(t); } }
+      all.sort((a, b) => b.len - a.len); const out = [], far = t => out.every(o => Math.hypot(o.pts[0][0] - t.pts[0][0], o.pts[0][1] - t.pts[0][1]) > 250 && o.pts.every(q => Math.hypot(q[0] - t.pts[t.pts.length >> 1][0], q[1] - t.pts[t.pts.length >> 1][1]) > 60));
+      for (const [lo, hi] of [[0.26, 0.4], [0.4, 0.5], [0.5, 0.65]]) { const t = all.find(t => t.sl >= lo && t.sl < hi && far(t)) || all.find(t => !out.includes(t) && far(t)); if (t) out.push(t); }
+      out.sort((a, b) => a.sl - b.sl); out.forEach((l, i) => { l.n = N[i]; l.xp = XP[i]; l.cp = []; for (let k = 5; k < l.pts.length - 1; k += 5) l.cp.push(l.pts[k]); l.cp.push(l.pts[l.pts.length - 1]); }); return (F.lines = out); };
+    function mk() { if (F.grp) return; const g = F.grp = new THREE.Group(); g.name = 'lineas-freeride'; const L = F.lines, n = L.reduce((s, l) => s + (l.cp.length + 1) * 2, 0);
+      const pole = new THREE.CylinderGeometry(0.09, 0.09, 3, 6).translate(0, 1.5, 0), flag = new THREE.BoxGeometry(0.9, 0.6, 0.05).translate(0.45, 2.7, 0), geo = THREE.BufferGeometryUtils.mergeBufferGeometries([pole, flag]);
+      const mesh = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), n), m = new THREE.Matrix4(), c = new THREE.Color(); mesh.frustumCulled = false; let j = 0;
+      const lin = renderer.outputEncoding === THREE.sRGBEncoding;
+      for (const l of L) { const marks = [l.pts[0], ...l.cp]; marks.forEach((q, k) => { const a = l.pts[Math.max(0, l.pts.indexOf(q) - 1)], b = l.pts[Math.min(l.pts.length - 1, l.pts.indexOf(q) + 1)], ux = b[0] - a[0], uz = b[1] - a[1], d = Math.hypot(ux, uz) || 1, w = k === 0 || k === marks.length - 1 ? 7 : 9;
+          for (const sd of [-1, 1]) { const x = q[0] - uz / d * w * sd, z = q[1] + ux / d * w * sd; m.makeRotationY(Math.atan2(-ux, -uz)).setPosition(x, dH(x, z), z); mesh.setMatrixAt(j, m); c.setHex(k === 0 ? 0x12a150 : k === marks.length - 1 ? 0xd61212 : 0xff7a00); if (lin) c.convertSRGBToLinear(); mesh.setColorAt(j, c); j++; } });
+        const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128; const x = cv.getContext('2d'); x.fillStyle = 'rgba(11,27,51,.9)'; x.fillRect(0, 0, 512, 128); x.fillStyle = '#fff'; x.textAlign = 'center'; x.font = '800 56px system-ui'; x.fillText(l.n, 256, 60); x.fillStyle = '#ffd27d'; x.font = '700 36px system-ui'; x.fillText('FREERIDE · ' + Math.round(l.len) + ' m · +' + l.xp + ' XP', 256, 108);
+        const tx = new THREE.CanvasTexture(cv); if (lin) tx.encoding = THREE.sRGBEncoding; const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, toneMapped: false })); sp.scale.set(10, 2.5, 1); sp.position.set(l.pts[0][0], dH(l.pts[0][0], l.pts[0][1]) + 6.5, l.pts[0][1]); g.add(sp); }
+      g.add(mesh); DOM.group.add(g); g.traverse(o => { o.updateMatrix(); }); g.updateMatrixWorld(true); }
+    const hud = h => { let e = document.getElementById('psHud'); if (!e) { e = document.createElement('div'); e.id = 'psHud'; document.body.appendChild(e); } if (h) { F.shown = true; document.body.classList.add('psOn'); e.innerHTML = h; } else if (F.shown) { F.shown = false; document.body.classList.remove('psOn'); e.innerHTML = ''; } };
+    const mode = () => { try { return localStorage.getItem('skiGM') === 'freeride'; } catch (e) { return false; } };
+    F.go = () => { if (!mode() || !DOM.lifts.length || !F.build().length) return; mk(); const rc = recs(), l = F.lines.find(q => !rc[q.n]) || F.lines[0], a = l.pts[0], b = l.pts[2], p = DOM.p, ux = b[0] - a[0], uz = b[1] - a[1], d = Math.hypot(ux, uz) || 1, x = a[0] - ux / d * 8, z = a[1] - uz / d * 8;
+      Object.assign(p, { x, z, h: Math.atan2(ux, -uz), v: 0, fallT: 0, air: false, vy: 0, yy: dH(x, z), cam: null }); snapCam = true; F.cur = null;
+      domHint('Freeride: ' + F.lines.length + ' líneas marcadas. Estás arriba de «' + l.n + '»: pasa por todas sus banderas sin caerte', 9); };
+    F.tick = p => { if (!mode()) { if (F.grp) F.grp.visible = false; F.cur = null; hud(''); return; } if (window.__prolOn) return; if (--F.q > 0) return; F.q = 4; if (!F.build().length) return; mk(); F.grp.visible = true;
+      const near = (q, r) => Math.hypot(q[0] - p.x, q[1] - p.z) < r;
+      if (!F.cur) { if (DOM.ride || p.fallT > 0) return; for (const l of F.lines) if (near(l.pts[0], 14)) { F.cur = l; F.i = 0; F.t0 = DOM.rc; SND.ui('cp'); domHint('«' + l.n + '»: ¡baja! ' + l.cp.length + ' banderas', 3); break; }
+        if (!F.cur) { let best = null, bd = 1e9; for (const l of F.lines) { const d = Math.hypot(l.pts[0][0] - p.x, l.pts[0][1] - p.z); if (d < bd) { bd = d; best = l; } } const rc = recs(); hud('<b>Líneas ' + F.lines.filter(l => rc[l.n]).length + '/' + F.lines.length + '</b><small>«' + best.n + '» a ' + Math.round(bd) + ' m · bandera verde</small>'); } return; }
+      const l = F.cur, q = l.cp[F.i];
+      if (p.fallT > 0 || DOM.ride || Math.hypot(q[0] - p.x, q[1] - p.z) > 130) { F.cur = null; hud(''); domHint('«' + l.n + '»: ' + (p.fallT > 0 ? 'te caíste' : 'saliste de la línea') + ' · vuelve a la bandera verde (Retroceso te devuelve unos segundos)', 5); return; }
+      if (near(q, 14)) { F.i++; if (SND.ctx) SND.tick(); if (F.i >= l.cp.length) { const t = DOM.rc - F.t0, rc = recs(), prev = rc[l.n], nb = !prev || t < prev; if (nb) { rc[l.n] = +t.toFixed(1); try { localStorage.setItem('skiFreeLines', JSON.stringify(rc)); } catch (e) {} } const xp = !prev ? l.xp : nb ? 20 : 0; if (xp) XPL.add(xp, 'run', 'Línea ' + l.n); F.cur = null; hud('');
+          trickRes('LÍNEA COMPLETA · ' + l.n.toUpperCase(), !prev ? '¡PRIMERA VEZ! +' + l.xp + ' XP' : nb ? '¡MEJOR TIEMPO!' : 'mejor ' + prev.toFixed(1) + ' s', '', { pts: Math.round(l.len * l.sl * 10), chips: [['TIEMPO', t.toFixed(1) + ' s'], ['LÍNEAS', F.lines.filter(k => rc[k.n]).length + '/' + F.lines.length]] }); return; } }
+      hud('<b>«' + l.n + '» · bandera ' + F.i + '/' + l.cp.length + '</b><small>' + (DOM.rc - F.t0).toFixed(0) + ' s · siguiente a ' + Math.round(Math.hypot(l.cp[F.i][0] - p.x, l.cp[F.i][1] - p.z)) + ' m</small>'); };
+    window.__frl = F; return F;
   })();
   // ---------- PARTE DE NIEVE (2026-12-22, 5A): según la fecha, polvo, hielo o pista pisada. Cambia algo del juego y pone un objetivo del día. Para probar: ?parte=polvo|hielo|pisada ----------
   const PARTE = (() => {
@@ -20475,7 +20519,7 @@ body.photoOn #photoUI{display:block}
     domAnim(dt, { rest: PS.rest, restT: PS.restT, fest: PS.fest, hdg: p.h, up: [-gx, 1, -gz], gy: dS, ikL: IKS.L, ikR: IKS.R, turn, speedK, v: p.v, brake: p.skid > 0.3 || p.wedge > 0.3, fall: downK, hrel: p.skid * 0.9, squat, fallPhase, phase: p.fallT > 0 ? (fallPhase === 'getup' ? 'getup' : 'fall') : PS.cel ? 'finish' : 'ski',
       pt: p.fallT > 0 ? fallPt : PS.cel ? PS.pt : 2.8 - p.fallT, fallStyle: fallSty === 'split' ? 'split' : p.fallT > 0 ? 'side' : '', bal: p.bal, skiL: DIFF === 'real' ? p.aL : PH.WEDGE_ANG * p.wedge, skiR: DIFF === 'real' ? p.aR : -PH.WEDGE_ANG * p.wedge, lean: p.lean, om, body: DIFF === 'real' ? p.body : 0, dL: DIFF === 'real' ? p.dL : 0, dR: DIFF === 'real' ? p.dR : 0, wedgeK: p.wedge, vy: p.vy, real: DIFF === 'real', tuck: p.air ? 0.4 * p.tuck : p.tuck * (1 - (p.poleK || 0)), slope: along, ramp: p.ramp || 0, pop: p.popT > 0 ? p.popT / 0.3 : 0, landHit: p.landHit || 0, tLand: p.air && !p.grind ? p.tLand : 9, airT: p.air && !p.grind ? p.airT : 0,
       spinV: p.air ? (p.spinV || 0) / 8.4 : 0, flipV: p.air ? (p.flipV || 0) / 7.4 : 0, airErr: p.air ? Math.min(Math.abs(p.spin - Math.round(p.spin / Math.PI) * Math.PI), 2) : 0, skate: p.poling ? 1 + 0.5 * p.effort : 0, effort: p.effort, deep: pw, bump: chat * Math.sin(time * 38) * 0.35, air: p.air && !p.grind ? 1 : 0, grab: p.air ? (p.grab || 0) : 0, grabK: p.grabK || '', pose: p.air ? (p.pose || 0) : 0, poseK: p.poseK || '' });
-    p.landHit = 0; domLine(p); SLM.tick(p); CIC.tick(p); FRE.tick(p); ZONAS.tick(p); PARTE.tick(p); XPL.sync(DOM.trk && DOM.trk.run); ESC.tick(p, Math.min(0.1, (performance.now() - (ESC.l || performance.now())) / 1000)); ESC.l = performance.now(); SIG.tick(p); PAT.tick(p, dt); trickLive(p);
+    p.landHit = 0; domLine(p); SLM.tick(p); CIC.tick(p); FRE.tick(p); FRL.tick(p); ZONAS.tick(p); PARTE.tick(p); XPL.sync(DOM.trk && DOM.trk.run); ESC.tick(p, Math.min(0.1, (performance.now() - (ESC.l || performance.now())) / 1000)); ESC.l = performance.now(); SIG.tick(p); PAT.tick(p, dt); trickLive(p);
     // nada del cuerpo bajo la nieve: se mide cada hueso con la pose de este fotograma y, si hace falta, se sube el esquiador
     CLK = p.fallT > 0 ? 1.5 : 1; clDig = p.fallT > 0 ? 0.01 : p.dig + 0.02;   // 2026-12-19: caído el cuerpo apoya SOBRE la nieve (antes se hundía 0,28 m)
     { const cl = domClear(p.fallT > 0 || p.air ? 0 : (p.sink || 0), Math.min(1, Math.hypot(gx, gz)), clOn); DOM.cl = cl; if (clOn && cl.lift > 0.001) { skier.position.y += cl.lift; skier.updateMatrixWorld(true); } if (p.fallT > 0) armFree(dt); else AF.on = false; }
