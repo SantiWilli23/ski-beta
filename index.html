@@ -12534,7 +12534,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       const ms = now - last, dt = Math.min(0.2, ms / 1000); last = now; perfFrame(ms); slimTick(); MOCHI.frame(); MEDP.frame();
       if (window.__split && window.__split.on) { window.__split.frame(dt); errN = 0; if (++okN > 90) { okN = 90; hideCrash(); } return; }   // pantalla dividida: dos mundos de cámara, un solo bucle
       if (quality === 0 && ++outlN >= 120) { outlN = 0; syncOutlines(); }   // contornos creados después (cambio de traje o de estilo) también se apagan en Baja
-      if (!paused && !window.__skiFreeze) { if (ms <= 250 && !document.hidden) adapt(ms); if (RP.on) RP.tick(dt); else { const nSub = Math.max(1, Math.ceil(dt / 0.05)), dts = dt / nSub; if (DOM.on) { if (CUT.on) CUT.tick(dt); else for (let i = 0; i < nSub; i++) { if (DOM.hold) { const q = DOM.p, sv = { x: q.x, z: q.z, h: q.h, yy: q.yy }; domainStep(dts); Object.assign(q, sv, { v: 0, vy: 0, air: false, fallT: 0 }); if (DOM.menuCam) DOM.menuCam(dts); } else domainStep(dts); } } else if (state === 'ride') rideStep(dt); else for (let i = 0; i < nSub; i++) step(dts); RP.rec(dt); } }   // pasos de física de <=50 ms: bajo 20 fps ya no hay cámara lenta   // __skiFreeze: congela la imagen para pruebas desde la consola
+      if (!paused && !window.__skiFreeze) { if (ms <= 250 && !document.hidden) adapt(ms); if (RP.on) RP.tick(dt); else { const nSub = Math.max(1, Math.ceil(dt / 0.05)), dts = dt / nSub; if (DOM.on) { PRES.pre(); if (CUT.on) CUT.tick(dt); else for (let i = 0; i < nSub; i++) { if (DOM.hold) { const q = DOM.p, sv = { x: q.x, z: q.z, h: q.h, yy: q.yy }; domainStep(dts); Object.assign(q, sv, { v: 0, vy: 0, air: false, fallT: 0 }); if (DOM.menuCam) DOM.menuCam(dts); } else domainStep(dts); } PRES.post(dt); } else if (state === 'ride') rideStep(dt); else for (let i = 0; i < nSub; i++) step(dts); RP.rec(dt); } }   // pasos de física de <=50 ms: bajo 20 fps ya no hay cámara lenta   // __skiFreeze: congela la imagen para pruebas desde la consola
       { const sp = DOM.on ? DOM.p : P; if (SNOWC.on && sp && Number.isFinite(sp.x) && Number.isFinite(sp.z)) { const rd = DOM.on && DOM.ride, nm = DOM.on ? 'dom' : 'race', x = rd ? skier.position.x : sp.x, z = rd ? skier.position.z : sp.z; SNOWC.update(nm, x, z); SNOWP.update(nm, x, z, rd ? -skier.rotation.y : sp.h || 0); } }   // mapa de compresión: solo se redibuja con trazos nuevos o desplazamiento
       if (!paused) speedProps(dt);
       pasoApply(); twTick(); freezeTick(now);
@@ -15571,6 +15571,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     return { say, stop, sub: showSub, tomOn };
   })();
   // 2026-12-22 (notas 16 y 24): en escenas y prólogo no se ven carteles, haces de luz ni marcas del juego (todo lo que lleva userData.hud)
+  const PJW = [];   // los Zorro y Tomás que esquían en la montaña (los anota mkTomas, los ordena PRES)
   const HUD3D = (() => { let list = null; return {
     hide() { if (!list) { list = []; DOM.group.traverse(o => { if (o.userData && o.userData.hud) list.push([o, o.visible]); }); } for (const q of list) q[0].visible = false; },
     restore() { if (!list) return; for (const q of list) q[0].visible = q[1]; list = null; } }; })();
@@ -15789,7 +15790,14 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       g.visible = false; return T;
     }
     const TOMS = [];   // todos los Tomás creados (no Zorro ni recoloreados): la mochila se vacía si hay otro a la vista
-    function mkTomas(C, lite) {
+    // 2026-12-23 (PRES): los muñecos del juego (lite) quedan anotados para el director de apariciones; pr = qué tan importante es la interacción del módulo que lo arma
+    // (0 = no lo toca: prólogo, clímax, fantasmas, el de la silla vista, el de la mochila; 1 espera o acompaña; 2 por defecto; 3 guía o carrera del capítulo; 4 duelo, evento o carrera especial)
+    function mkTomas(C, lite, pr) {
+      const T = mkTomas0(C, lite); C = C || {};
+      if (lite && pr !== 0 && !C.mochi) { const k = C.ears ? 'zor' : !C.j ? 'tom' : ''; if (k) { T.pk = k; T.pr = pr == null ? 2 : pr; PJW.push(T); } }
+      return T;
+    }
+    function mkTomas0(C, lite) {
       C = C || {};
       const reg = T => { if (!C.ears && !C.j) TOMS.push(T); return T; };
       { const z = !!C.ears, ok = z || !C.j, hi = quality >= 3, src = PJ2 && ok && ((hi && NEW[z ? 'zorro_v3' : 'tomas_v3']) || NEW[z ? 'zorro_v3l' : 'tomas_v3l'] || NEW[z ? 'zorro_v2' : 'tomas_v2']); if (src) return reg(mkPJ(src, z, lite, C.mochi)); }
@@ -16566,9 +16574,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (!S.replay && S.id.startsWith('tj_') && !trajesLibres() && (!LINEA.includes(S.id.slice(3)) || LINEA.indexOf(storySkin()) > LINEA.indexOf(S.id.slice(3)))) try { applySkin(storySkin(), true, true); gearSum(); } catch (e) {}   // te lo probaste en la escena; queda guardado
       fade.style.transition = 'none'; fade.style.background = '#000'; fade.style.opacity = 1; void fade.offsetWidth; fade.style.transition = 'opacity .6s'; fade.style.opacity = 0;
       show(false); askHide(); skip.style.display = 'none'; sub.style.display = 'none'; title.style.display = 'none'; sep.style.display = 'none'; medH.style.display = 'none'; try { AVAL.cutCat(null); } catch (e) {} { const cd = document.getElementById('cutCard'); if (cd) cd.classList.remove('on'); }
+      if (!S.home && !S.replay) try { PRES.handoff(S.tom, 'tom'); PRES.handoff(S.riv, 'zor'); } catch (e) {}   // 2026-12-23: Tomás y Zorro no se esfuman al terminar la escena (PRES los deja irse o pasar a su lugar)
       if (S.tom) S.tom.g.visible = false; if (S.riv) S.riv.g.visible = false; if (S.raf) S.raf.g.visible = false; if (S.bru) S.bru.g.visible = false; if (S.med) S.med.w.visible = false; if (S.bea) S.bea.visible = false; S.tpos = null;
       volver(); snapCam = true; if (DOM.p) { DOM.p.cam = null; DOM.p.jumpTap = false; DOM.p.jumpReq = 0; }
-      S.gap = 2.2; if (!S.replay) setTimeout(() => { if (typeof LGR !== 'undefined') LGR.check(); }, 900);
+      S.gap = 4.5;   /* 2026-12-23 (Willy: «se ponen dos seguidas»): entre una escena y la siguiente, 4,5 s de juego (antes 2,2) */ if (!S.replay) setTimeout(() => { if (typeof LGR !== 'undefined') LGR.check(); }, 900);
       if (!S.replay) { seen()[S.id] = 1; if (sc.after) sc.after(); PROG.save(); if (window.__chapterFx) { const id_ = S.id; setTimeout(() => window.__chapterFx(id_), 500); } }
       const g = $('lgGoal'); g.classList.remove('pulse'); void g.offsetWidth; g.classList.add('pulse');
       if (typeof LGR !== 'undefined') LGR.goalRefresh();
@@ -16586,7 +16595,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (c === 'ArrowRight' || c === 'KeyD') { e.preventDefault(); e.stopImmediatePropagation(); S.ai = (S.ai + 1) % n; askMark(); return; }
       if (c === 'Enter' || c === 'Space' || c === 'KeyE') { e.preventDefault(); e.stopImmediatePropagation(); askAnswer(S.ai); }
     }, true);
-    addEventListener('keydown', e => { if (!S.on) return; if (['Enter', 'NumpadEnter', 'Escape'].includes(e.code) && !e.repeat && S.t > 1.2 && !S.ask) { e.preventDefault(); e.stopImmediatePropagation(); finish(); } }, true);
+    addEventListener('keydown', e => { if (!S.on) return; if (['Enter', 'NumpadEnter', 'Escape'].includes(e.code) && !e.repeat && S.t > 2.5 && !S.ask) { e.preventDefault(); e.stopImmediatePropagation(); finish(); } }, true);
     skip.onclick = () => { if (S.on) finish(); };
     return {
       get on() { return S.on; }, VOX, S, tick, begin, finish, GEST, mkTomas, TOMS, applyPose, P0, zorroEtapa: (T, e) => { if (T && T.zor) T.zauto = 0; ZAD.etapa(T, e); }, ZAD, tension, say: say_, face: face_, FACES, faceFor,
@@ -16594,14 +16603,143 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       poll(p, dt) {   // cada fotograma desde LGR.tick: espera a que sea seguro (en el aire, caído o con el cronómetro corriendo no)
         if (!S.pend.length) { S.wait = 0; return; }
         if (S.gap > 0) { S.gap -= dt; return; }
-        if (!safe(p)) return; S.wait += dt; const now = /^(tj_glaciar|hel0|cx|hfin)/.test(S.pend[0]); if (VOX.speaking() && S.wait < (now ? 1.2 : 9)) return;
-        if (p.v < 5 || S.wait > (now ? 1 : 6)) { S.wait = 0; const id = S.pend.shift(); if (!seen()[id]) begin(id); }
+        if (!safe(p)) return; S.wait += dt; const id0 = S.pend[0], now = /^(hel0|cx|hfin)/.test(id0), tj = /^tj_/.test(id0); if (VOX.speaking() && S.wait < (now ? 1.2 : 9)) return;
+        // 2026-12-23 (Willy: «cinemáticas que se empiezan a salir solas porque ya hiciste unos saltos en Candonga»): la escena de un traje ganado (Glaciar por volar 1,5 s, Cóndor por 30 m…) espera a que frenes; la de la historia, a que frenes o 9 s. Antes salían a toda velocidad en medio de los saltos
+        if (S.wait > 2.5 && S.hint !== id0 && !now) { S.hint = id0; try { domHint(tj ? 'Traje nuevo: frena para ver su escena' : 'Frena un momento: viene una escena', 4); } catch (e) {} }
+        if (p.v < (tj ? 3 : 5) || (!tj && S.wait > (now ? 1 : 9))) { S.wait = 0; const id = S.pend.shift(); if (!seen()[id]) begin(id); }
       },
       play(id, replay) { const p = DOM.p; if (!p) return false; return begin(id, replay); },
       replay(id) { if (!DOM.on) return false; setPause(false); setTimeout(() => { const p = DOM.p; if (safe(p)) begin(id, true); }, 350); return true; },
       seen, SCENES: null,
     };
   })();
+  // ---------- PRES (2026-12-23, pedido de Willy: «aparece el zorro en la nada… estás corriendo con Tomás, después está escapando el zorro, después desaparecen todos. No se entienden las interacciones»).
+  // Unos 15 módulos arman su propio Zorro o Tomás para esquiar en la montaña y cada uno los mostraba y escondía de golpe, sin saber de los otros. Este director los ordena sin tocar su lógica:
+  // 1) uno solo de cada personaje a la vez: gana la interacción más importante (duelo, evento o carrera especial > guía o carrera del capítulo > el que espera o acompaña); a igual importancia, la más nueva. Los demás se van esquiando.
+  // 2) nadie aparece ni desaparece a la vista: el que llega baja esquiando desde arriba (o desde donde estaba) hasta su lugar; el que se va se aleja cuesta abajo y recién fuera de cuadro se esconde.
+  // 3) en una escena no se ven los muñecos del juego (antes quedaban congelados al lado de los de la escena: dos Zorro), y al terminar la escena el personaje se va esquiando o camina a su lugar del juego, en vez de esfumarse.
+  // 4) cuando empieza una interacción, un cartel dice qué es (carrera contra Zorro, bajada con Tomás que no es carrera, persecución…) y la línea «Ahora:» queda en el objetivo.
+  // PRES.pre() deja cada muñeco como lo dejó su módulo (posición, giro y si se ve) y PRES.post() corrige solo lo que se dibuja. ?pres=0 lo apaga. Prólogo, clímax, la bajada de Rafa, la silla y la pantalla dividida quedan como están.
+  const PRES = (() => {
+    const OFF = /[?&]pres=0\b/.test(location.search);
+    const v3 = new THREE.Vector3();
+    const yawOf = (dx, dz) => Math.atan2(-dx, -dz), wr = a => Math.atan2(Math.sin(a), Math.cos(a)), out3 = t => { t = Math.max(0, Math.min(1, t)); return 1 - Math.pow(1 - t, 3); };
+    const E = { ho: [], gone: {}, now: 0, ik: '', bnU: 0, line: '', n: { arr: 0, lv: 0, dup: 0, ho: 0, cut: 0 } };   // n: contadores (para las pruebas)
+    { const c = document.createElement('style'); c.textContent = '#presBn{position:fixed;left:50%;top:17%;transform:translateX(-50%);z-index:57;pointer-events:none;text-align:center;color:#fff;text-shadow:0 2px 8px #000,0 0 2px #000;opacity:0;transition:opacity .35s;max-width:92vw}#presBn.on{opacity:1}#presBn b{display:block;font:900 30px/1.1 var(--ui,system-ui),sans-serif;letter-spacing:.4px}#presBn span{display:block;margin-top:5px;font:700 17px/1.25 var(--ui,system-ui),sans-serif}#presBn.zr b{color:#e0b0ff}#presBn.tm b{color:#ffd24a}body.cut #presBn,body.split #presBn,body.rbaj #presBn{display:none}'; document.head.appendChild(c); }
+    const bn = document.createElement('div'); bn.id = 'presBn'; document.body.appendChild(bn);
+    const st = T => T.ps || (T.ps = { want: false, wasWant: false, since: 0, rx: 0, ry: 0, rz: 0, ryaw: 0, rrx: 0, mod: false, shown: false, arr: null, lv: null, dx: 0, dz: 0, vx: 0, vz: 0, tk: false });
+    function special() { try { return !!(window.__prolOn || (window.__clx && window.__clx.E && window.__clx.E.on) || RBAJ.E.on || window.__demoOn || DOM.ride || (window.__split && window.__split.on)); } catch (e) { return false; } }
+    function seen(x, y, z, far) { const c = camera.position; if (Math.hypot(x - c.x, z - c.z) > (far || 140)) return false; v3.set(x, y + 1, z).project(camera); return v3.z < 1 && Math.abs(v3.x) < 1.2 && Math.abs(v3.y) < 1.2; }
+    const near = (x, z, r) => Math.hypot(x - camera.position.x, z - camera.position.z) < r;
+    function up(x, z) {   // cuesta arriba (o, en plano, alejándose de la cámara)
+      const gx = dS(x + 2, z) - dS(x - 2, z), gz = dS(x, z + 2) - dS(x, z - 2), l = Math.hypot(gx, gz); if (l > 0.05) return { x: gx / l, z: gz / l };
+      const ax = x - camera.position.x, az = z - camera.position.z, m = Math.hypot(ax, az) || 1; return { x: ax / m, z: az / m };
+    }
+    function disp(T, s, x, y, z, yaw) { T.g.position.set(x, y, z); if (yaw != null) T.g.rotation.y = yaw; T.g.visible = true; s.mod = true; }
+    function track(s, T, dt) { const x = T.g.position.x, z = T.g.position.z; if (s.tk && dt > 1e-4) { const k = 1 - Math.exp(-dt * 8), cl = v => Math.max(-25, Math.min(25, v)); s.vx += (cl((x - s.dx) / dt) - s.vx) * k; s.vz += (cl((z - s.dz) / dt) - s.vz) * k; } else { s.vx = s.vz = 0; } s.tk = true; s.dx = x; s.dz = z; }
+    // llega: desde donde terminó la escena, desde donde se estaba yendo, desde donde lo dejó el otro muñeco del mismo personaje (silla → pista) o bajando desde 42 m más arriba
+    function arrive(T, s) {
+      let sx, sz, from = 'arriba';
+      const h = E.ho.find(q => q.k === T.pk && !q.used && q.age < 2 && Math.hypot(q.dx - s.rx, q.dz - s.rz) < 90), g = E.gone[T.pk];
+      if (h) { sx = h.dx; sz = h.dz; h.used = true; h.T.g.visible = false; h.mod = false; from = 'escena'; E.n.ho++; }
+      else if (s.lv) { sx = s.dx; sz = s.dz; from = 'vuelve'; }
+      else if (g && E.now - g.t < 1.2 && Math.hypot(g.x - s.rx, g.z - s.rz) < 70) { sx = g.x; sz = g.z; from = 'relevo'; }
+      else { const u = up(s.rx, s.rz); sx = s.rx + u.x * 42; sz = s.rz + u.z * 42; }
+      s.lv = null; const ox = sx - s.rx, oz = sz - s.rz, d = Math.hypot(ox, oz); if (d < 0.6) { s.arr = null; return; }
+      s.arr = { ox, oz, t: 0, dur: Math.max(0.9, Math.min(3.6, d / 12)), from }; E.n.arr++;
+    }
+    // se va: sigue hacia donde iba; si estaba quieto, cuesta abajo y nunca hacia ti
+    function leave(T, s) {
+      let sp = Math.hypot(s.vx, s.vz), dx, dz;
+      if (sp > 3) { dx = s.vx / sp; dz = s.vz / sp; }
+      else {
+        const u = up(s.dx, s.dz), p = DOM.p; dx = -u.x; dz = -u.z; sp = 4;
+        if (p) { const ax = s.dx - p.x, az = s.dz - p.z, m = Math.hypot(ax, az) || 1; if ((dx * ax + dz * az) / m < -0.2) { const lx = -dz, lz = dx; if (lx * ax + lz * az >= 0) { dx = lx; dz = lz; } else { dx = -lx; dz = -lz; } } }
+      }
+      s.lv = { t: 0, dx, dz, sp, yaw: T.g.rotation.y }; s.arr = null; E.n.lv++;
+    }
+    function leaveStep(T, s, dt) {
+      const L = s.lv; L.t += dt; L.sp = Math.min(17, L.sp + 7 * dt); s.dx += L.dx * L.sp * dt; s.dz += L.dz * L.sp * dt;
+      const y = dS(s.dx, s.dz); L.yaw += wr(yawOf(L.dx, L.dz) - L.yaw) * (1 - Math.exp(-dt * 6));
+      if (L.t > 4.5 || (L.t > 0.7 && !seen(s.dx, y, s.dz, 170))) { s.lv = null; return false; }
+      disp(T, s, s.dx, y, s.dz, L.yaw); return true;
+    }
+    // escena → juego: el personaje de la escena se queda donde estaba; si el juego muestra al suyo cerca, ese parte desde ahí; si no, el de la escena se va esquiando
+    function handoff(T, k) { try { if (OFF || !T || !T.g.visible || T.g.parent !== DOM.group) return; E.ho.push({ T, k, age: 0, used: false, dx: T.g.position.x, dz: T.g.position.z, vx: 0, vz: 0, lv: null, mod: false }); E.n.cut++; } catch (e) {} }
+    function hoStep(dt) {
+      E.ho = E.ho.filter(h => {
+        if (h.used) return false; h.age += dt;
+        if (h.age < 0.35) { h.T.g.visible = true; h.mod = true; return true; }   // un momento para que el juego muestre a su muñeco: si lo hay, toma el relevo desde aquí
+        if (!h.lv) { if (!seen(h.dx, dS(h.dx, h.dz), h.dz, 150)) { h.T.g.visible = false; return false; } leave(h.T, h); }
+        if (leaveStep(h.T, h, dt)) return true; h.T.g.visible = false; h.mod = false; return false;
+      });
+    }
+    function pre() {
+      if (OFF) return;
+      for (const T of PJW) { const s = T.ps; if (!s || !s.mod) continue; s.mod = false; T.g.position.set(s.rx, s.ry, s.rz); T.g.rotation.x = s.rrx; T.g.rotation.y = s.ryaw; T.g.visible = s.want; }
+      for (const h of E.ho) if (h.mod) { h.mod = false; h.T.g.visible = false; }
+    }
+    // qué interacción hay ahora (para el cartel y la línea «Ahora:»)
+    function interact() {
+      try {
+        const D = DUEL.E; if (D.st !== 'idle' && D.d) { const d = D.d;
+          if (d.who === 'ZORRO') return ['zr', d.leg ? 'Carrera contra Zorro' : 'Duelo final contra Zorro', 'gana el que llegue abajo primero'];
+          if (d.race) return ['tm', 'Carrera contra Tomás', 'gana el que llegue abajo primero'];
+          return ['tm', 'Bajada con ' + (d.who === 'RAFA' ? 'Rafa' : 'Tomás'), 'no es carrera: lleguen juntos']; }
+        const ev = window.__evx && window.__evx.S.ev; if (ev) {
+          if (ev.k === 'persecucion') return ['zr', 'Zorro te persigue', 'escapa: agáchate (W) y no frenes'];
+          if (ev.k === 'escondite') return ['zr', 'Escóndete de Zorro', 'métete en el círculo verde y quédate quieto'];
+          if (ev.k === 'bolas') return ['zr', 'Guerra de bolas con Zorro', 'aguanta y lánzale con G'];
+          if (ev.k === 'clase') return ['tm', 'Clase con Tomás', 'mira lo que hace y cópialo']; }
+        if (AVAL.E.st === 'warn' || AVAL.E.st === 'run') return ['zr', 'Avalancha de Zorro', 'baja sin parar, agachado (W)'];
+        if (PACER.busy() && PACER.E.st !== 'idle') return PACER.E.who === 'zor' ? ['zr', 'Carrera contra Zorro', 'llega abajo antes que él'] : ['tm', 'Bajada con Tomás', 'no es carrera: síguelo y copia su línea'];
+      } catch (e) {}
+      return null;
+    }
+    function banner(I) {
+      const key = I ? I[0] + I[1] : '';
+      E.line = I ? '<div class="gm">' + (I[0] === 'zr' ? '🦊' : '🎿') + ' <b>Ahora: ' + I[1] + '</b> · ' + I[2] + '</div>' : '';
+      if (key !== E.ik) { E.ik = key; if (I) { bn.className = I[0]; bn.innerHTML = '<b>' + I[1] + '</b><span>' + I[2] + '</span>'; void bn.offsetWidth; bn.classList.add('on'); E.bnU = E.now + 4.2; } else { bn.classList.remove('on'); E.bnU = 0; } }
+      else if (E.bnU && E.now > E.bnU) { E.bnU = 0; bn.classList.remove('on'); }
+    }
+    function post(dt) {
+      if (OFF || !DOM.on) return;
+      dt = Math.min(dt || 0, 0.05); E.now += dt;
+      const list = [];
+      for (const T of PJW) { if (T.g.parent !== DOM.group) continue; const s = st(T);
+        s.want = T.g.visible; s.rx = T.g.position.x; s.ry = T.g.position.y; s.rz = T.g.position.z; s.ryaw = T.g.rotation.y; s.rrx = T.g.rotation.x;
+        if (s.want && !s.wasWant) s.since = E.now; s.wasWant = s.want; list.push(T); }
+      if (CUT.on) {   // en escena no se ve ningún muñeco del juego
+        E.ho.length = 0;
+        for (const T of list) { const s = T.ps; if (T.g.visible) { T.g.visible = false; s.mod = true; } s.shown = false; s.arr = s.lv = null; s.tk = false; }
+        banner(null); return;
+      }
+      const p = DOM.p;
+      if (special() || !p || !Number.isFinite(p.x)) { for (const T of list) { const s = T.ps; s.arr = s.lv = null; s.shown = s.want; s.tk = false; if (s.want) { s.dx = s.rx; s.dz = s.rz; } } hoStep(dt); banner(special() ? null : interact()); return; }
+      const win = {};
+      for (const T of list) { const s = T.ps; if (!s.want || Math.hypot(s.rx - p.x, s.rz - p.z) > 900) continue; const w = win[T.pk]; if (!w || T.pr > w.pr || (T.pr === w.pr && s.since > w.ps.since)) win[T.pk] = T; }
+      for (const T of list) {
+        const s = T.ps, ok = s.want && (win[T.pk] === T || Math.hypot(s.rx - p.x, s.rz - p.z) > 900);
+        if (ok) {
+          if (!s.shown) { s.tk = false; if (seen(s.rx, s.ry, s.rz) || near(s.rx, s.rz, 45)) arrive(T, s); else { s.lv = null; s.arr = null; } }
+          if (s.arr) { const A = s.arr; A.t += dt; const m = A.t / A.dur, k = 1 - out3(m);
+            if (k <= 0.002) s.arr = null;
+            else { const x = s.rx + A.ox * k, z = s.rz + A.oz * k, y = dS(x, z) + (s.ry - dS(s.rx, s.rz)), ty = yawOf(-A.ox, -A.oz); disp(T, s, x, y, z, m < 0.75 ? ty : ty + wr(s.ryaw - ty) * (m - 0.75) / 0.25); } }
+          s.shown = true; track(s, T, dt);
+        } else {
+          if (s.want && s.shown) E.n.dup++;
+          if (s.shown && !s.lv) { if (seen(s.dx, dS(s.dx, s.dz), s.dz, 150)) leave(T, s); else E.gone[T.pk] = { x: s.dx, z: s.dz, t: E.now }; }
+          s.shown = false; s.arr = null;
+          if (s.lv && leaveStep(T, s, dt)) continue;
+          if (T.g.visible) { T.g.visible = false; s.mod = true; }
+        }
+      }
+      hoStep(dt); banner(interact());
+    }
+    window.__presLine = () => E.line;
+    return { pre, post, handoff, interact, E, PJW };
+  })();
+  window.__pres = PRES;
   // ---------- globos de Tomás sin tapar el cartel de capítulo ni el objetivo: cada 150 ms se corren (con `translate`, sin tocar su posición) hasta un hueco libre ----------
   const BALLOON_AVOID = (() => {
     const vis = e => e && getComputedStyle(e).display !== 'none' && e.offsetWidth > 0;
@@ -16979,7 +17117,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const pick = a => a[Math.floor(Math.random() * a.length)], yawOf = (dx, dz) => Math.atan2(-dx, -dz);
     const enabled = () => !PACER.busy() && !RAFA.busy() && !ENC.E.who && !PROG.d.nb && PROG.d.sx < STORY.length && PROG.d.cs && PROG.d.cs.intro && !(window.__split && window.__split.on);
     const enabled2 = () => !PACER.busy() && !RAFA.busy() && !ENC.E.who && !PROG.d.nb && PROG.d.cs && PROG.d.cs.intro && !(window.__split && window.__split.on);   // para esquiar contigo: también después de la historia
-    function build() { if (E.T) return; E.T = CUT.mkTomas({}, true); E.cur = Object.assign({}, CUT.P0); E.T.g.rotation.order = 'YXZ'; DOM.group.add(E.T.g); }
+    function build() { if (E.T) return; E.T = CUT.mkTomas({}, true, 1); E.cur = Object.assign({}, CUT.P0); E.T.g.rotation.order = 'YXZ'; DOM.group.add(E.T.g); }
     function hide() { if (E.T && E.T.g.visible) E.T.g.visible = false; E.hid = true; if (typeof tag !== 'undefined' && tag.style.display !== 'none') tag.style.display = 'none'; if (el.style.display !== 'none') el.style.display = 'none'; E.pT = 0; }
     function say(t, d, delay, ex, g) { if (window.__mom && window.__mom.charlando()) return; if (delay) { E.pend = { t, d, at: delay, ex, g }; return; } d = d || Math.max(3.6, t.length * 0.06 + 1.8); el.textContent = t; el.innerHTML = '<small>TOMÁS</small>' + el.innerHTML; el.style.display = 'block'; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); E.pT = d; E.cool = 5; E.sayT = 0;
       const TT = DOM.ride && RD.T ? RD.T : E.T; if (TT) { CUT.say(TT, t, d * 0.8); if (ex && ex !== 'n') CUT.face(TT, ex, d * 0.8); } if (g) { if (DOM.ride) RD.g = g; else gest(g, Math.min(d, 2.6)); } }
@@ -17184,7 +17322,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       // (2026-12-21) una vez sentado no se baja de la silla porque cambie el paso de la historia; sube si venía contigo en la fila o hay objetivo
       const lch = RD.t > 0.5 && !PROG.d.nb && PROG.d.cs && PROG.d.cs.intro && !(window.__split && window.__split.on);
       if (window.__noTomasRide || !(lch || (enabled2() && E.qJoin) || (enabled() && st0 && st0.t))) { rideEnd(); return; }   // con la historia terminada también se sienta si venía contigo en la fila
-      if (!RD.T) { RD.T = CUT.mkTomas({}, true); RD.cur = Object.assign({}, CUT.P0); RD.T.g.rotation.order = 'YXZ'; DOM.group.add(RD.T.g); }
+      if (!RD.T) { RD.T = CUT.mkTomas({}, true, 1); RD.cur = Object.assign({}, CUT.P0); RD.T.g.rotation.order = 'YXZ'; DOM.group.add(RD.T.g); }
       RD.t += dt; const T = RD.T; T.g.visible = !MOCHI.E.on; if (T.bl) T.bl.visible = false;   // si ya lo llevas en la mochila no se sienta otro al lado (la charla sigue)
       // embarque: llega por el costado y por atrás con un saltito y se sienta a tu lado (0,9 s)
       const bu = Math.min(1, RD.t / 0.9), be = 1 - (1 - bu) * (1 - bu), fwx = -Math.sin(rot + (RD.fix || 0)), fwz = -Math.cos(rot + (RD.fix || 0)), sw = 1.8 * (1 - be), bk = 1.7 * (1 - be);
@@ -17349,7 +17487,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const yawOf = (dx, dz) => Math.atan2(-dx, -dz);
     const cfg = () => (!PROG.d.nb && PROG.d.cs && PROG.d.cs.intro && PROG.d.sx < STORY.length && !(window.__split && window.__split.on)) ? (CFG[PROG.d.sx] ? Object.assign({}, CFG[PROG.d.sx], { v: CFG[PROG.d.sx].v * DEC.pace(CFG[PROG.d.sx].who) * XPL.npc(CFG[PROG.d.sx].who).k }) : null) : null;
     function target() { const G = LGR.GD; if (!G || G.k !== PROG.d.sx || G.node < 0 || !DOM.graph || G.node >= DOM.graph.R) return null; return DOM.runs[G.node] || null; }
-    function actor(w) { if (!E.A[w]) { const T = CUT.mkTomas(w === 'zor' ? FOX : {}, true); T.g.rotation.order = 'YXZ'; T.g.visible = false; DOM.group.add(T.g); E.A[w] = T; E.cur[w] = Object.assign({}, CUT.P0); } return E.A[w]; }
+    function actor(w) { if (!E.A[w]) { const T = CUT.mkTomas(w === 'zor' ? FOX : {}, true, 3); T.g.rotation.order = 'YXZ'; T.g.visible = false; DOM.group.add(T.g); E.A[w] = T; E.cur[w] = Object.assign({}, CUT.P0); } return E.A[w]; }
     function hide() { for (const w of ['tom', 'zor']) { const T = E.A[w]; if (T && T.g.visible) T.g.visible = false; } if (el.style.display !== 'none') el.style.display = 'none'; E.pT = 0; E.act = false; E.st = 'idle'; E.run = null; }
     function saySt(t, d) { if (!t) return; const zr = E.who === 'zor'; el.className = zr ? 'zr' : ''; el.innerHTML = '<small>' + (zr ? 'ZORRO ' + ZT.em() : 'TOMÁS') + ' · NIV ' + XPL.npc(zr ? 'zor' : 'tom').lvl + '</small>' + t; el.style.display = 'block'; el.style.visibility = 'visible'; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); E.pT = d || 4; E.cool = 8; }
     const zl = (c, k) => c.who === 'zor' ? ZT.line(k, c.say[k]) : c.say[k];   // frase de Zorro según su tono (ZT); Tomás no cambia
@@ -17476,7 +17614,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const el = (() => { const e = document.createElement('div'); e.id = 'encSay'; document.body.appendChild(e); return e; })();
     const ri = () => PROG.d.ri || (PROG.d.ri = {});
     const yawOf = (dx, dz) => Math.atan2(-dx, -dz), SHAKE = () => DOM.runs && DOM.runs.find(q => q.n === 'Momia');
-    function actor(w) { if (!A[w]) { const T = CUT.mkTomas(w === 'zor' ? FOX : {}, true); T.g.rotation.order = 'YXZ'; T.g.visible = false; DOM.group.add(T.g); A[w] = T; cur[w] = Object.assign({}, CUT.P0); } return A[w]; }
+    function actor(w) { if (!A[w]) { const T = CUT.mkTomas(w === 'zor' ? FOX : {}, true, 1); T.g.rotation.order = 'YXZ'; T.g.visible = false; DOM.group.add(T.g); A[w] = T; cur[w] = Object.assign({}, CUT.P0); } return A[w]; }
     function hide() { for (const w of ['tom', 'zor']) { const T = A[w]; if (T && T.g.visible) T.g.visible = false; } if (el.style.display !== 'none') el.style.display = 'none'; E.pT = 0; E.who = ''; }
     function gest(g, d) { E.g = g; E.t0 = E.now; E.gu = d ? E.now + d : 0; }
     function say(t, d, g, gd) { if (!t) return; const zr = E.who === 'zor'; el.className = zr ? 'zr pop' : 'pop'; el.innerHTML = '<small>' + (zr ? 'ZORRO ' + ZT.em() : 'TOMÁS') + ' · NIV ' + XPL.npc(zr ? 'zor' : 'tom').lvl + '</small>' + t; el.style.display = 'block'; el.style.visibility = 'visible'; void el.offsetWidth; E.pT = d || 4; E.cool = (d || 4) + 3; if (g) gest(g, gd || d || 3); try { SND.ui('cp'); } catch (_) {} }
@@ -17615,7 +17753,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (E.im) return; const g = new THREE.SphereGeometry(1, 7, 5), m = new THREE.MeshBasicMaterial({ color: 0xf2f7ff, transparent: true, opacity: 0.92 });
       E.im = new THREE.InstancedMesh(g, m, N); E.im.frustumCulled = false; E.im.visible = false; DOM.group.add(E.im);
       E.cat = mkCat(); E.cat.scale.setScalar(1.5); DOM.group.add(E.cat); E.lb = new THREE.PerspectiveCamera(); E.cm = { k: 0, act: false };
-      { const z = CUT.mkTomas({ j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 }, true); z.g.rotation.order = 'YXZ'; z.g.position.set(0, 2.1, 0.95); z.g.rotation.y = Math.PI; z.g.scale.multiplyScalar(0.78); E.cat.add(z.g); z.g.visible = true; E.zor = z; E.zcur = Object.assign({}, CUT.P0); }
+      { const z = CUT.mkTomas({ j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 }, true, 0); z.g.rotation.order = 'YXZ'; z.g.position.set(0, 2.1, 0.95); z.g.rotation.y = Math.PI; z.g.scale.multiplyScalar(0.78); E.cat.add(z.g); z.g.visible = true; E.zor = z; E.zcur = Object.assign({}, CUT.P0); }
       E.hud = document.createElement('div'); E.hud.id = 'pnWarn'; E.hud.style.cssText = 'position:fixed;top:92px;left:50%;transform:translateX(-50%);z-index:7;padding:6px 16px;border-radius:12px;background:rgba(190,25,20,.9);color:#fff;font:800 20px/1.1 var(--ui);letter-spacing:.06em;display:none;pointer-events:none;box-shadow:0 3px 12px rgba(0,0,0,.4)'; document.body.appendChild(E.hud);
       for (let i = 0; i < N; i++) E.ph.push({ u: Math.random() * 2 - 1, d: Math.pow(Math.random(), 1.4) * 34, s: 2.2 + Math.random() * 4.2, w: Math.random() * 6.28, y: Math.random() * 3.5 });
     }
@@ -17719,7 +17857,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       [6.6, 'ZORRO', 'Disfruten la vista. La medalla se ve mejor conmigo'],
       [8.6, 'TOMÁS', 'Se prendió otra vez. Zorro siempre huye cuando alguien lo mira'],
     ];
-    function build() { if (E.T) return; const T = CUT.mkTomas(FOX, true); T.g.rotation.order = 'YXZ'; T.g.visible = false; DOM.group.add(T.g); E.T = T; E.cur = Object.assign({}, CUT.P0); }
+    function build() { if (E.T) return; const T = CUT.mkTomas(FOX, true, 3); T.g.rotation.order = 'YXZ'; T.g.visible = false; DOM.group.add(T.g); E.T = T; E.cur = Object.assign({}, CUT.P0); }
     function ok(R, L) { const r = ri(); return !PROG.all && !PROG.d.nb && !r.ls && PROG.d.sx === 4 && PROG.d.cs && PROG.d.cs.intro && R.on && L.len > 350 && R.sRem > 140 && R.sRem < L.len * 0.7 && !(window.__split && window.__split.on); }
     function tick(dt, R, L, v) {
       if (E.st === 'idle') { if (!ok(R, L)) return; E.st = 'stop'; E.t = 0; E.ln = 0; build(); try { SND.thud(); } catch (e) {} }
@@ -17811,7 +17949,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     function fire() { if (E.on !== 'silla' || E.shot) return; E.shot = E.t; E.hit = Math.abs(34 - 8 * E.t) < 11; btn.style.display = 'none'; try { SND.whoosh(); } catch (_) {} }
     btn.addEventListener('click', fire);
     document.addEventListener('keydown', e => { if (e.code === 'KeyG' && !e.repeat) fire(); });
-    function show(x, z, fx, fz, dt, g) { if (!E.T) { const T = CUT.mkTomas({ j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 }, true); T.g.rotation.order = 'YXZ'; T.g.scale.multiplyScalar(1.35); DOM.group.add(T.g); E.T = T; E.cur = Object.assign({}, CUT.P0); }
+    function show(x, z, fx, fz, dt, g) { if (!E.T) { const T = CUT.mkTomas({ j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 }, true, 3); T.g.rotation.order = 'YXZ'; T.g.scale.multiplyScalar(1.35); DOM.group.add(T.g); E.T = T; E.cur = Object.assign({}, CUT.P0); }
       E.T.g.visible = true; E.T.g.position.set(x, dH(x, z), z); E.T.g.rotation.set(0, Math.atan2(-fx, -fz), 0); CUT.applyPose((CUT.GEST[g] || CUT.GEST.stand)(E.t), dt, E.T, E.cur); }
     function hide() { if (E.T) E.T.g.visible = false; if (E.ball) E.ball.visible = false; btn.style.display = 'none'; E.on = ''; E.t = 0; E.said = false; E.shot = 0; E.hit = false; }
     function tick(dt, p) {
@@ -17876,7 +18014,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (T.bl) { const bl = T.bl.clone(); bl.scale.multiply(T.g.scale); bl.position.multiply(T.g.scale); out.add(bl); }
       out.rotation.order = 'YXZ'; return out;
     }
-    function actor(who) { let A = E.sk[who]; if (!A) { const T = CUT.mkTomas(who === 'zorro' ? FOX : OTRO, true); A = E.sk[who] = { g: bake(T) }; A.g.scale.setScalar(1.15); DOM.group.add(A.g); } return A; }
+    function actor(who) { let A = E.sk[who]; if (!A) { const T = CUT.mkTomas(who === 'zorro' ? FOX : OTRO, true, 0); A = E.sk[who] = { g: bake(T) }; A.g.scale.setScalar(1.15); DOM.group.add(A.g); } return A; }
     function hideSk() { for (const k in E.sk) E.sk[k].g.visible = false; }
     function hide() { if (!E.L) return; E.L = null; E.run = null; if (E.bird) E.bird.visible = false; hideSk(); }
     function tick(dt, R, p) {
@@ -17913,7 +18051,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     function actor(who) {
       let T = E.T[who]; if (T) return T;
       if (who === 'RAFA') T = RAFAM.ready() ? RAFAM.actor() : null;
-      else T = CUT.mkTomas(who === 'ZORRO' ? { j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 } : {}, true);
+      else T = CUT.mkTomas(who === 'ZORRO' ? { j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 } : {}, true, 4);
       if (!T) return null; T.g.rotation.order = 'YXZ'; DOM.group.add(T.g); E.T[who] = T; return T;
     }
     function hide() { for (const k in E.T) E.T[k].g.visible = false; if (E.gate) E.gate.visible = false; E.st = 'idle'; E.t = 0; window.__duel = false; }
@@ -18357,7 +18495,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         }
       }
     }
-    window.__coachLine = () => duelLine() + (window.__pacerLine ? window.__pacerLine() : '') + (window.__encLine ? window.__encLine() : '') + (window.__rafaLine ? window.__rafaLine() : '');
+    window.__coachLine = () => (window.__presLine ? window.__presLine() : '') + duelLine() + (window.__pacerLine ? window.__pacerLine() : '') + (window.__encLine ? window.__encLine() : '') + (window.__rafaLine ? window.__rafaLine() : '');
     // Lección de trucos en el aire (Capítulo 3, desde el paso de los puntos): backflip, frontflip, mortal con giro, pose T con WASD+flecha y agarre Q. PROG.d.tl = paso (0..5)
     const TL = [
       { id: 'bf', an: AN.flB, txt: '<b>Backflip</b>: ya en el aire, mantén <b>S</b> y das una vuelta hacia atrás. Después endereza y aterriza recto.' },
@@ -21944,6 +22082,8 @@ body.photoOn #photoUI{display:block}
       window.__amb = E.amb = { k: E.k, m: now_ || (k ? (q.k === 'alba' && Date.now() < E.alivio ? 'alivio' : q.m || k.m) : 'calma'), ph: E.ph };
       if (window.__split && window.__split.on) return;
       if (!DOM.on) return;
+      // 2026-12-23 (Willy: «se pone más de noche y después va la animación y es de día, y corta todo»): la luz no cambia durante una escena ni mientras espera para salir; la escena se ve con la luz de lo que venías jugando y el cambio llega al volver al juego
+      try { if (E.key && (CUT.on || CUT.S.pend.length)) return; } catch (e) {}
       if (k && !k.cut && k.rank > E.rank && E.rank >= 0 && !paused) { try { SND.sting(); } catch (e) {} }
       if (k && !k.cut) E.rank = k.rank;
       const light = k && (E.on || E.force) ? [k.tod, q.wx || k.wx] : null, key = (ni ? 'n' : '') + (light ? light.join() : 'u');
@@ -22140,7 +22280,7 @@ body.photoOn #photoUI{display:block}
     const btn = document.createElement('button'); btn.id = 'evBtn'; btn.textContent = '❄'; document.body.appendChild(btn); btn.addEventListener('click', () => throwBall());
     addEventListener('keydown', e => { if (e.code === 'KeyG' && !e.repeat) throwBall(); });
     let html = ''; const show = h => { if (h === html) return; html = h; hud.innerHTML = h; hud.classList.toggle('on', !!h); };
-    function zorro() { if (!S.Z) { const T = CUT.mkTomas(FOX, true); T.g.rotation.order = 'YXZ'; DOM.group.add(T.g); S.Z = T; } S.Z.g.visible = true; return S.Z; }
+    function zorro() { if (!S.Z) { const T = CUT.mkTomas(FOX, true, 4); T.g.rotation.order = 'YXZ'; DOM.group.add(T.g); S.Z = T; } S.Z.g.visible = true; return S.Z; }
     const place = (x, z, fx, fz) => { const T = zorro(); T.g.position.set(x, dH(x, z), z); T.g.rotation.y = Math.atan2(-fx, -fz); };
     const fwd = p => ({ x: Math.sin(p.h), z: -Math.cos(p.h) });
     function clear() { if (S.T) S.T.g.visible = false; window.__demoOn = false; if (S.Z) S.Z.g.visible = false; for (const b of S.balls) DOM.group.remove(b.m); S.balls = []; if (S.mark) { DOM.group.remove(S.mark); S.mark = null; } btn.classList.remove('on'); document.body.classList.remove('bolas'); show(''); S.trail = []; }
@@ -22179,7 +22319,7 @@ body.photoOn #photoUI{display:block}
       if (e.u > 14) { if (!e.again) { e.again = true; e.ph = 'demo'; e.u = 0; say('TOMÁS', 'Te lo muestro otra vez. Mira bien.'); } else { say('TOMÁS', 'Ya te va a salir. Sigamos.'); endLesson(false); } }
     }
     function endLesson(ok) { const e = S.ev, r = ri(), m = r.les || (r.les = {}); m[LES[e.i].id] = ok ? 1 : 2; try { PROG.save(); } catch (_) {} clear(); S.ev = null; S.cool = 14; }
-    function toddler() { if (!S.T) { const T = CUT.mkTomas({}, true); T.g.rotation.order = 'YXZ'; DOM.group.add(T.g); S.T = T; } S.T.g.visible = true; window.__demoOn = true; return S.T; }
+    function toddler() { if (!S.T) { const T = CUT.mkTomas({}, true, 0); T.g.rotation.order = 'YXZ'; DOM.group.add(T.g); S.T = T; } S.T.g.visible = true; window.__demoOn = true; return S.T; }
     function beginLesson(i) { if (S.ev) return false; clear(); S.ev = { k: 'clase', i, t: 0, u: 0, ph: 'demo' }; say('TOMÁS', LES[i].say); return true; }
     function begin(k) {
       const p = DOM.p; if (!p || S.ev) return false; clear(); S.ev = { k, t: 0, cd: 0, a: 0, b: 0, n: 0, end: 0 }; const e = S.ev, f = fwd(p);
@@ -22464,14 +22604,14 @@ body.photoOn #photoUI{display:block}
       if (S.mode === 'tom') {
         if (tt > 2.2) say('t1', 'Yo. Tomás. La mejor persona chica de esta montaña.', 'TOMÁS'); if (f > 0.3) say('t2', '¡Mira cómo bajo! Ni los grandes van así.', 'TOMÁS');
         if (f > 0.66) say('t3', '¡Quítate, enano!', 'ZORRO'); setHint(tt < 6 ? ['A', 'D'] : [], tt < 6 ? 'Eres Tomás: baja Momia' : '');
-        if (f > 0.6) { if (!S.Z) { const T = CUT.mkTomas({ j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 }, true); T.g.rotation.order = 'YXZ'; DOM.group.add(T.g); S.Z = T; }
+        if (f > 0.6) { if (!S.Z) { const T = CUT.mkTomas({ j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 }, true, 0); T.g.rotation.order = 'YXZ'; DOM.group.add(T.g); S.Z = T; }
           const u = clamp((f - 0.6) / 0.22, 0, 1), j = Math.min(vr.N, i + 3 + Math.round((1 - u) * 3)), side = 12 * (1 - 2 * u), zx = vr.xs[j] - vr.tz[j] * side, zz = vr.zs[j] + vr.tx[j] * side; S.Z.g.visible = true; S.Z.g.position.set(zx, dH(zx, zz), zz); S.Z.g.rotation.y = Math.atan2(-vr.tx[j], -vr.tz[j]); }
         if (f >= 0.82 && !p.air) { S.crash = 0.001; p.fallT = 2.8; p.fallWhy = 'rock'; p.v = Math.max(p.v, 16); DOM.trauma = 1; DOM.hitStop = 0.1; setHint([], ''); say('tx', '¡Ay! ¡Me cerraste el paso!', 'TOMÁS'); }
         pushKeys(); return true;
       }
       if (S.mode === 'pl') {   // El Plomo: el recuerdo de Rafa baja delante de ti y Zorro se le cruza
         const at = (m, side) => { let j = i; while (j < vr.N && vr.cum[j] < m) j++; return { x: vr.xs[j] - vr.tz[j] * side, z: vr.zs[j] + vr.tx[j] * side, h: Math.atan2(vr.tx[j], -vr.tz[j]) }; };
-        const mk = C => { const T = CUT.mkTomas(C, true); T.g.rotation.order = 'YXZ'; DOM.group.add(T.g); return T; };
+        const mk = C => { const T = CUT.mkTomas(C, true, 0); T.g.rotation.order = 'YXZ'; DOM.group.add(T.g); return T; };
         const put = (T, q, roll) => { T.g.visible = true; T.g.position.set(q.x, dH(q.x, q.z), q.z); T.g.rotation.set(0, -q.h, roll || 0); };
         if (!S.G && (S.G = RAFAM.ghost(0.6))) DOM.group.add(S.G.g);
         if (!S.G) { S.G = mk({ j: 0xff8a2a, p: 0x2b2438, h: 0xffe3b8, gl: 0xffd7a8, sc: 0xff8a2a }); S.G.g.scale.multiplyScalar(1.35); S.G.g.traverse(o => { if (o.material) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.6; } }); }
@@ -22517,7 +22657,7 @@ body.photoOn #photoUI{display:block}
       stop(); const R = PROL.mkRoute(tom ? 'tomr' : undefined); if (!R) return false; if (DOM.ride) domEndRide(); if (DOM.shop) shopClose(); E.R = PROL.S.R = R;
       Object.assign(p, { x: R.xs[0], z: R.zs[0], h: Math.atan2(R.tx[0], -R.tz[0]), v: 0, fallT: 0, air: false, vy: 0, yy: dH(R.xs[0], R.zs[0]), spin: 0, flip: 0, lean: 0, cam: null }); snapCam = true; DOM.trk = null;
       if (tom) {
-        if (!E.GT) { const T = CUT.mkTomas({}, true); T.g.rotation.order = 'YXZ'; DOM.group.add(T.g); E.GT = T; E.cur = Object.assign({}, CUT.P0); }
+        if (!E.GT) { const T = CUT.mkTomas({}, true, 0); T.g.rotation.order = 'YXZ'; DOM.group.add(T.g); E.GT = T; E.cur = Object.assign({}, CUT.P0); }
       } else {
         if (!E.GR && (E.GR = RAFAM.ghost(0.55))) DOM.group.add(E.GR.g);
         if (!E.GR) { const T = CUT.mkTomas({ j: 0xff8a2a, p: 0x2b2438, h: 0xffe3b8, gl: 0xffd7a8, sc: 0xff8a2a }, true); T.g.rotation.order = 'YXZ'; T.g.scale.multiplyScalar(1.35); T.g.traverse(o => { if (o.material) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.55; } }); DOM.group.add(T.g); E.GR = T; }
@@ -22589,7 +22729,7 @@ body.photoOn #photoUI{display:block}
     // flecha morada sobre Zorro cuando es de noche: de lejos se perdía contra la montaña
     function marcaZorro(g) { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); x.beginPath(); x.moveTo(8, 14); x.lineTo(56, 14); x.lineTo(32, 52); x.closePath(); x.lineJoin = 'round'; x.lineWidth = 7; x.strokeStyle = '#1a0b2e'; x.stroke(); x.fillStyle = '#c98bff'; x.fill();
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), sizeAttenuation: false, depthTest: false, depthWrite: false, transparent: true, fog: false, toneMapped: false })); s.scale.setScalar(0.05); s.center.set(0.5, 0); s.position.y = 2.15; s.renderOrder = 20; g.add(s); return s; }
-    function actor(k, C, sc) { E.A = E.A || {}; let T = E.A[k]; if (!T) { T = CUT.mkTomas(C, true); T.g.rotation.order = 'YXZ'; if (sc) T.g.scale.multiplyScalar(sc); DOM.group.add(T.g); E.A[k] = T; T.cur = Object.assign({}, CUT.P0); if (k === 'zor' && CUT.zorroEtapa) CUT.zorroEtapa(T, 3); } if (nightU.value > 0) { if (!(Math.abs(E.t - T.nlAt) < 1)) { T.nlAt = E.t; T.g.traverse(o => { if (o.isMesh) [].concat(o.material).forEach(nightLift); }); } } if (k === 'zor') { if (!T.marca) T.marca = marcaZorro(T.g); T.marca.visible = nightU.value > 0.15; } return T; }
+    function actor(k, C, sc) { E.A = E.A || {}; let T = E.A[k]; if (!T) { T = CUT.mkTomas(C, true, 0); T.g.rotation.order = 'YXZ'; if (sc) T.g.scale.multiplyScalar(sc); DOM.group.add(T.g); E.A[k] = T; T.cur = Object.assign({}, CUT.P0); if (k === 'zor' && CUT.zorroEtapa) CUT.zorroEtapa(T, 3); } if (nightU.value > 0) { if (!(Math.abs(E.t - T.nlAt) < 1)) { T.nlAt = E.t; T.g.traverse(o => { if (o.isMesh) [].concat(o.material).forEach(nightLift); }); } } if (k === 'zor') { if (!T.marca) T.marca = marcaZorro(T.g); T.marca.visible = nightU.value > 0.15; } return T; }
     function rafa() { if (!E.G && (E.G = RAFAM.ghost(0.65))) DOM.group.add(E.G.g); if (!E.G) { E.G = actor('rafa', { j: 0xff8a2a, p: 0x2b2438, h: 0xffe3b8, gl: 0xffd7a8, sc: 0xff8a2a }, 1.35); E.G.pose = true; } return E.G; }
     function put(T, x, z, h, g, dt, up, roll) { if (!T) return; T.g.visible = true; T.g.position.set(x, dH(x, z) + (up || 0), z); T.g.rotation.set(0, -h, roll || 0); if (T.cur) CUT.applyPose((CUT.GEST[g] || CUT.GEST.stand)(E.t), dt, T, T.cur); else if (T.glide) T.glide(E.t, dt); }
     function hideAll() { if (E.hid) { for (const m of E.hid) m.visible = true; E.hid = null; } if (E.A) for (const k in E.A) E.A[k].g.visible = false; if (E.G) E.G.g.visible = false; if (E.W) E.W.visible = false; if (E.lamp) E.lamp.intensity = 0; if (E.ball) E.ball.visible = false; if (E.sh) E.sh.g.visible = false; if (E.bd) E.bd.visible = false; warn.style.display = 'none'; white.style.opacity = 0; btn.style.display = 'none'; }
@@ -22787,7 +22927,7 @@ body.photoOn #photoUI{display:block}
       for (let k = 0; k < M.say.length; k++) if (f >= M.say[k][0]) once('m' + k, M.say[k][1], M.say[k][2]);
       E.gs = Math.min(R.tot - 2, E.gs + clamp(p.v + (M.g - (E.gs - me)) * 0.4, p.fallT > 0 ? 0 : 6, 20) * dt); const q = at(R, E.gs, Math.sin(E.gs * 0.04) * 4); put(rafa(), q.x, q.z, q.h, 'glide', dt);
       if (M.streak) { const k = (f - M.streak) / 0.17;
-        if (!E.sh) { E.sh = CUT.mkTomas(ZC, true); E.sh.g.rotation.order = 'YXZ'; E.sh.g.scale.multiplyScalar(1.45); const mt = new THREE.MeshBasicMaterial({ color: 0x2a0d4a }); E.sh.g.traverse(o => { if (o.isMesh) o.material = mt; }); E.sh.cur = Object.assign({}, CUT.P0); DOM.group.add(E.sh.g); }
+        if (!E.sh) { E.sh = CUT.mkTomas(ZC, true, 0); E.sh.g.rotation.order = 'YXZ'; E.sh.g.scale.multiplyScalar(1.45); const mt = new THREE.MeshBasicMaterial({ color: 0x2a0d4a }); E.sh.g.traverse(o => { if (o.isMesh) o.material = mt; }); E.sh.cur = Object.assign({}, CUT.P0); DOM.group.add(E.sh.g); }
         E.sh.g.visible = k > 0 && k < 1; if (E.sh.g.visible) { const a = at(R, E.gs + 1.5, 9 - 18 * k); put(E.sh, a.x, a.z, a.h - Math.PI / 2, 'glide', dt, 0, 0.3); try { if (Math.hypot(a.x - camera.position.x, a.z - camera.position.z) > 16) emitSpray(a.x, a.z, 0, 0, 2, 0.8); } catch (_) {} if (!E.shd) { E.shd = 1; try { SND.whoosh(); SND.thud(); } catch (_) {} } } }
       // la tabla: la de él, clavada al lado de la huella
       if (M.board) { if (!E.bd) { E.bd = new THREE.Group(); const L = c => new THREE.MeshLambertMaterial(c), deck = L({ color: 0x4b2a8c, emissive: 0x22104a }), edge = L({ color: 0xc9d2e0, emissive: 0x404a5c }), art = L({ color: 0xc58bff, emissive: 0x6a2fc0 }), strap = L({ color: 0x17131f }), t = new THREE.Group();
@@ -22988,7 +23128,7 @@ body.photoOn #photoUI{display:block}
     function actor(k) {
       let a = E.A[k]; if (a) return a;
       if (k === 'rafa') { try { a = RAFAM.ready() ? RAFAM.actor() : null; } catch (_) {} if (!a) a = CUT.mkTomas({ j: 0x17151c, p: 0x17151c, h: 0xd6a93a, gl: 0xd6a93a, sc: 0xd6a93a }, true); }
-      else a = CUT.mkTomas(k === 'zor' ? ZC : {}, true);
+      else a = CUT.mkTomas(k === 'zor' ? ZC : {}, true, 1);
       a.g.rotation.order = 'YXZ'; if (k === 'tom') a.g.scale.multiplyScalar(0.9); if (k === 'zor') a.g.scale.multiplyScalar(1.35); if (k === 'rafa' && !a.rafa) a.g.scale.multiplyScalar(1.3);
       if (k === 'rafa') { const osc = {}; a.g.traverse(o => { if (!o.isMesh) return; const sk = !!o.isSkinnedMesh; o.material = osc[sk] || (osc[sk] = new THREE.MeshBasicMaterial({ color: 0x15131c, skinning: sk })); o.onBeforeRender = () => {}; }); }   // silueta: de cerca se vería quién es
       a.cur = Object.assign({}, CUT.P0); a.gt = 0; a.gn = ''; a.g.visible = false; DOM.group.add(a.g); return (E.A[k] = a);
