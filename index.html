@@ -4263,6 +4263,8 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   await vnYield("cielo");
   // cielo físico (dispersión de Rayleigh/Mie) con el mismo sol; también ilumina la escena como mapa de entorno
   let skyReal = null, envReal = null, envScene = null, envSky = null;
+  // ambiente: cielo y nubes se pueden tapar (nublado, anochecer, tormenta) solo cambiando uniforms
+  const skyTint = { uSkyC: { value: new THREE.Color(0x8e9aae) }, uSkyK: { value: 0 } }, cloudTint = { uTint: { value: new THREE.Color(1, 1, 1) }, uCov: { value: 0 } };
   if (THREE.Sky) {
     const setSky = s => {
       const U = s.material.uniforms;
@@ -4270,10 +4272,10 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
       U.sunPosition.value.copy(SUN_DIR).multiplyScalar(1000);
     };
     // cielo de día despejado: azul intenso arriba y horizonte claro (el cielo físico solo quedaba gris con la exposición del juego)
-    const brightSky = m => { m.fragmentShader = m.fragmentShader.replace('gl_FragColor = vec4( retColor, 1.0 );',
+    const brightSky = m => { Object.assign(m.uniforms, skyTint); m.fragmentShader = 'uniform vec3 uSkyC; uniform float uSkyK;\n' + m.fragmentShader.replace('gl_FragColor = vec4( retColor, 1.0 );',
       'gl_FragColor = vec4( retColor, 1.0 ); { vec3 dSky = normalize( vWorldPosition - cameraPosition ); float hS = max( dSky.y, 0.0 );' +
       ' gl_FragColor.rgb = mix( gl_FragColor.rgb * 1.25, vec3( 0.13, 0.36, 0.92 ) * 1.25, smoothstep( -0.03, 0.24, hS ) * 0.92 * smoothstep( 0.0, 0.35, vSunDirection.y ) ) + vec3( 0.06, 0.08, 0.1 ) * ( 1.0 - smoothstep( 0.0, 0.12, hS ) );' +
-      ' float sd = max( dot( dSky, vSunDirection ), 0.0 ); gl_FragColor.rgb += vec3( 1.0, 0.8, 0.52 ) * ( pow( sd, 14.0 ) * 0.22 + pow( sd, 90.0 ) * 0.5 + pow( sd, 900.0 ) * 12.0 ); gl_FragColor.rgb *= 0.82; }'); m.needsUpdate = true; };
+      ' float sd = max( dot( dSky, vSunDirection ), 0.0 ); gl_FragColor.rgb += vec3( 1.0, 0.8, 0.52 ) * ( pow( sd, 14.0 ) * 0.22 + pow( sd, 90.0 ) * 0.5 + pow( sd, 900.0 ) * 12.0 ); gl_FragColor.rgb *= 0.82; gl_FragColor.rgb = mix( gl_FragColor.rgb, uSkyC * ( 1.3 - 0.75 * smoothstep( 0.0, 0.6, hS ) ), uSkyK ); }'); m.needsUpdate = true; };
     skyReal = new THREE.Sky(); skyReal.scale.setScalar(420); setSky(skyReal); brightSky(skyReal.material); skyReal.frustumCulled = false; skyReal.renderOrder = 1000;
     SKYG.real.add(skyReal);
     envScene = new THREE.Scene(); envSky = new THREE.Sky(); envSky.scale.setScalar(100); setSky(envSky); brightSky(envSky.material); envScene.add(envSky);
@@ -4286,9 +4288,9 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   // nubes volumétricas (ruido en el shader) proyectadas en una cúpula, iluminadas por el sol
   const cloudsReal = new THREE.Mesh(new THREE.SphereGeometry(400, 64, 24, 0, Math.PI * 2, 0, Math.PI * 0.52), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.BackSide, fog: false,
-    uniforms: { sunDir: { value: SUN_DIR }, time: { value: 0 } },
+    uniforms: { sunDir: { value: SUN_DIR }, time: { value: 0 }, uTint: cloudTint.uTint, uCov: cloudTint.uCov },
     vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `varying vec3 vD; uniform vec3 sunDir; uniform float time;
+    fragmentShader: `varying vec3 vD; uniform vec3 sunDir; uniform float time, uCov; uniform vec3 uTint;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
@@ -4297,14 +4299,14 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
         if (vD.y < 0.0) discard;
         vec2 p = vD.xz / (vD.y + 0.18) * 2.2 + vec2(time * 0.006, time * 0.002);
         float d = fb(p) + 0.5 * fb(p * 2.7 + 3.1) - 0.62;
-        float cov = smoothstep(0.08, 0.5, d);
+        float cov = smoothstep(0.08 - uCov, 0.5 - uCov * 0.5, d);
         float thick = smoothstep(0.1, 0.9, d);
         float sunAmt = pow(max(dot(vD, sunDir), 0.0), 6.0);
         vec3 lit = vec3(1.0, 0.98, 0.95), shade = vec3(0.62, 0.68, 0.78);
         vec3 c = mix(lit, shade, thick * 0.75) + vec3(1.0, 0.9, 0.75) * sunAmt * (1.0 - thick) * 0.35;
-        cov *= 0.55;   // cielo más despejado: más sol y más brillo
+        cov *= mix(0.55, 1.0, min(1.0, uCov * 2.0));   // cielo despejado: nubes finas; tapado: densas
         float a = cov * smoothstep(0.0, 0.12, vD.y) * 0.92;
-        gl_FragColor = vec4(c, a);
+        gl_FragColor = vec4(c * uTint, a);
       }`
   }));
   cloudsReal.frustumCulled = false; cloudsReal.renderOrder = -1; SKYG.real.add(cloudsReal);
@@ -9838,42 +9840,82 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
   const TOD = { mediodia: null,
     manana: { sun: 0xffd6c4, sunK: 0.92, hemi: 0xa9bde8, fog: 0xc9d6ee, mix: 0.35, el: 24, horT: [1, 0.78, 0.66], horK: 0.35, fillK: 0.85, rimK: 1.15, exp: 1.02, hi: [0.02, 0.008, -0.012], lo: [-0.01, 0, 0.022], soft: 1.2 },
     dorada: { sun: 0xffb06a, sunK: 0.95, hemi: 0xa7b2dc, fog: 0xf0d2b8, mix: 0.42, el: 12, horT: [1, 0.66, 0.38], horK: 0.55, fillK: 0.6, rimK: 1.6, exp: 1.1, hi: [0.045, 0.018, -0.03], lo: [-0.014, -0.004, 0.03], soft: 1.5 },
-    ocaso: { sun: 0xff8a50, sunK: 0.85, hemiK: 1.45, fogK: 1.8, hemi: 0xa2afd6, fog: 0xefc6b2, mix: 0.4, el: 5, horT: [1, 0.45, 0.3], horK: 0.7, fillK: 0.45, rimK: 1.8, exp: 1.18, hi: [0.055, 0.012, -0.03], lo: [-0.012, -0.006, 0.036], soft: 1.9 } };
+    ocaso: { sun: 0xff8a50, sunK: 0.85, hemiK: 1.45, fogK: 1.8, hemi: 0xa2afd6, fog: 0xefc6b2, mix: 0.4, el: 5, horT: [1, 0.45, 0.3], horK: 0.7, fillK: 0.45, rimK: 1.8, exp: 1.18, hi: [0.055, 0.012, -0.03], lo: [-0.012, -0.006, 0.036], soft: 1.9 },
+    // horas de la historia (2026-12-23, ambiente): sky/skyK tapan el cielo, cov/tint las nubes, sat apaga el color, part los copos
+    nublado: { sun: 0xdfe4ee, sunK: 0.5, hemi: 0xb3bfd6, hemiK: 1.35, fog: 0xb4bed0, mix: 0.75, el: 30, horT: [0.8, 0.82, 0.86], horK: 0, fillK: 0.9, rimK: 0.4, exp: 0.86, hi: [0, 0, 0.004], lo: [-0.008, 0, 0.018], soft: 2.6, sky: 0x8d99ae, skyK: 0.84, cov: 0.35, tint: 0xc0c7d4, sat: 0.84, part: 0.85 },
+    plomizo: { sun: 0xd8ae98, sunK: 0.36, hemi: 0x8490b4, hemiK: 1.25, fog: 0x78839e, mix: 0.82, el: 11, horT: [1, 0.55, 0.36], horK: 0.25, fillK: 0.7, rimK: 0.6, exp: 0.74, hi: [0.022, 0.004, -0.012], lo: [-0.012, -0.002, 0.032], soft: 2.2, sky: 0x505a76, skyK: 0.9, cov: 0.45, tint: 0x868ea4, sat: 0.8, part: 0.7 },
+    anochecer: { sun: 0xa6b4ec, sunK: 0.3, hemi: 0x5f74b8, hemiK: 1.45, fog: 0x34456e, mix: 0.86, el: 15, horT: [1, 0.42, 0.3], horK: 0.3, fillK: 0.6, rimK: 0.8, exp: 0.56, hi: [-0.004, 0, 0.014], lo: [-0.014, -0.004, 0.045], soft: 2, sky: 0x1b2a56, skyK: 0.92, cov: 0.3, tint: 0x55618a, sat: 0.82, part: 0.55 },
+    tormenta: { sun: 0x93a2da, sunK: 0.24, hemi: 0x58679f, hemiK: 1.4, fog: 0x232d4c, mix: 0.9, el: 22, horT: [0.4, 0.45, 0.6], horK: 0, fillK: 0.55, rimK: 0.9, exp: 0.48, hi: [-0.006, -0.002, 0.012], lo: [-0.016, -0.006, 0.048], soft: 2, sky: 0x0e1632, skyK: 0.95, cov: 0.55, tint: 0x333c5e, sat: 0.76, part: 0.45 },
+    helada: { sun: 0xbcd4ff, sunK: 0.55, hemi: 0x8fb4f0, hemiK: 1.4, fog: 0x9db8e4, mix: 0.78, el: 16, horT: [0.55, 0.75, 1], horK: 0.35, fillK: 0.8, rimK: 0.9, exp: 0.8, hi: [-0.014, 0, 0.022], lo: [-0.022, 0, 0.055], soft: 2.2, sky: 0x5472b4, skyK: 0.86, cov: 0.2, tint: 0xa6bcea, sat: 0.55, part: 0.8 },
+    // luz para momentos de escena (window.__luz): la nieve se ve crema en una mañana feliz y azul grisácea cuando algo sale mal (no se pinta: es la luz)
+    calida: { sun: 0xff8a30, sunK: 1.0, hemi: 0xf4b890, fog: 0xf8c8a0, mix: 0.5, el: 13, horT: [1, 0.62, 0.34], horK: 0.7, fillK: 0.6, rimK: 1.3, exp: 0.86, hi: [0.085, 0.03, -0.06], lo: [0.014, -0.002, -0.014], soft: 1.4 },
+    fria: { sun: 0xaebfee, sunK: 0.4, hemi: 0x8ea4dc, hemiK: 1.4, fog: 0x8fa2c8, mix: 0.78, el: 24, horT: [0.7, 0.8, 1], horK: 0, fillK: 0.85, rimK: 0.6, exp: 0.76, hi: [-0.014, 0, 0.018], lo: [-0.022, -0.002, 0.052], soft: 2.5, sky: 0x60719a, skyK: 0.88, cov: 0.42, tint: 0x93a0c2, sat: 0.72, part: 0.75 } };
   const GRADE0 = { hi: [0.014, 0.005, -0.012], lo: [-0.012, 0, 0.022] };
   const todBase = { styl: fogStyl.color.clone(), bg: bgStyl.clone(), real: fogReal.color.clone() }, domBase = new THREE.Color(0xa9c7ee), SUN0 = SUN_DIR.clone();
   let todName = 'mediodia', envTod = 'mediodia'; try { todName = localStorage.getItem('skiTOD') || 'mediodia'; } catch (e) {}
   if (TOD[todName] === undefined) todName = 'mediodia';
+  let todFade = null, todTm = 0;   // valores intermedios mientras cambia la hora
+  function todParams(n) {
+    const t = TOD[n], real = MODE === 'real', C = h => new THREE.Color(h), g = t || GRADE0;
+    return { sun: C(t ? t.sun : 0xffffff), sunMix: t ? (real ? 0.85 : 0.7) : 0, sunK: t ? t.sunK : 1, hemi: C(t ? t.hemi : 0xffffff), hemiMix: t ? 0.6 : 0, hemiK: t && t.hemiK || 1,
+      fog: C(t ? t.fog : 0xffffff), mix: t ? t.mix : 0, fogK: t && t.fogK || 1, el: t && t.el ? t.el * Math.PI / 180 : Math.asin(SUN0.y), horT: (t ? t.horT : [1, 0.6, 0.4]).slice(), horK: t ? t.horK : 0,
+      fillK: t ? t.fillK : 1, rimK: t ? t.rimK : 1, rim: C(t ? t.sun : 0xfff1dc), rimMix: t ? 0.6 : 0, exp: t ? t.exp : 1, hi: g.hi.slice(), lo: g.lo.slice(), soft: t ? t.soft : 1,
+      sky: C(t && t.sky || 0x8e9aae), skyK: t && t.skyK || 0, cov: t && t.cov || 0, tint: C(t && t.tint || 0xffffff), sat: t && t.sat || 1, part: t && t.part || 1 };
+  }
+  const todNow = () => todFade || todParams(todName);
+  function todLerp(a, b, k) {
+    const o = {};
+    for (const n in a) { const x = a[n], y = b[n]; o[n] = x.isColor ? x.clone().lerp(y, k) : Array.isArray(x) ? x.map((v, i) => v + (y[i] - v) * k) : x + (y - x) * k; }
+    return o;
+  }
   // niebla del clima (idempotente: se puede llamar sola al cambiar de clima, sin recompilar nada)
   function applyFog() {
-    const dom = domOn(), t = TOD[todName], b = dom ? domBase : todBase.styl, k = WX.fog;
+    const dom = domOn(), t = todNow(), b = dom ? domBase : todBase.styl, k = WX.fog;
     fogStyl.color.copy(b); bgStyl.copy(todBase.bg); fogReal.color.copy(dom ? domBase : todBase.real);
-    fogReal.density = (dom ? 0.00009 : 0.00065) * (t && t.fogK || 1);
-    if (t) { const fc = new THREE.Color(t.fog); fogReal.color.lerp(fc, t.mix); fogStyl.color.lerp(fc, t.mix); bgStyl.lerp(fc, t.mix); }
+    fogReal.density = (dom ? 0.00009 : 0.00065) * t.fogK;
+    if (t.mix > 0) { fogReal.color.lerp(t.fog, t.mix); fogStyl.color.lerp(t.fog, t.mix); bgStyl.lerp(t.fog, t.mix); }
     fogStyl.near = dom ? 2500 : 110; fogStyl.far = dom ? 22000 : 560;
-    if (k > 0) { const g = new THREE.Color(0xe3e9f0); fogStyl.color.lerp(g, k * 0.6); fogReal.color.lerp(g, k * 0.6); bgStyl.lerp(g, k * 0.45);
+    if (k > 0) { const g = new THREE.Color(0xe3e9f0); if (t.skyK > 0) g.lerp(t.fog, t.skyK); fogStyl.color.lerp(g, k * 0.6); fogReal.color.lerp(g, k * 0.6); bgStyl.lerp(g, k * 0.45);
       fogStyl.near = dom ? 2500 - 2440 * k : 110 - 95 * k; fogStyl.far = dom ? 22000 - 19800 * k : 560 - 330 * k; fogReal.density += k * (dom ? 0.0012 : 0.0028); }
   }
   function setWeather(n, nosave) { if (!WXS[n]) n = 'normal'; wxName = n; Object.assign(WX, WXS[n]); if (!nosave) try { localStorage.setItem('skiWX', n); } catch (e) {}
     applyFog(); fxQuality(quality); if (SND.ag && SND.ctx) SND.ag.gain.setTargetAtTime(SND.ambK(), SND.ctx.currentTime, 0.8); }
   window.__setWX = setWeather;
   function applyTOD() {
-    const dom = domOn(), t = TOD[todName];
-    const hz = Math.hypot(SUN0.x, SUN0.z), e = t && t.el ? t.el * Math.PI / 180 : Math.asin(SUN0.y);   // el sol conserva su rumbo y cambia de altura
+    const dom = domOn(), t = todNow();
+    const hz = Math.hypot(SUN0.x, SUN0.z), e = t.el;   // el sol conserva su rumbo y cambia de altura
     SUN_DIR.set(SUN0.x / hz * Math.cos(e), Math.sin(e), SUN0.z / hz * Math.cos(e));
-    const hk = t ? t.horK : 0, ht = t ? t.horT : [1, 0.6, 0.4]; sky.material.uniforms.horK.value = hk; sky.material.uniforms.horT.value.set(ht[0], ht[1], ht[2]);
-    if (envTod !== todName) { envTod = todName; rebuildEnv(); }   // reflejos de la hora (el cielo y el mapa se rehacen solo al cambiar de hora)
+    sky.material.uniforms.horK.value = t.horK; sky.material.uniforms.horT.value.fromArray(t.horT);
+    skyTint.uSkyC.value.copy(t.sky); skyTint.uSkyK.value = t.skyK; cloudTint.uTint.value.copy(t.tint); cloudTint.uCov.value = t.cov;
+    if (!todFade && envTod !== todName) { envTod = todName; rebuildEnv(); }   // reflejos de la hora (el cielo y el mapa se rehacen solo al cambiar de hora)
     // paso 5: relleno más débil y contraluz más fuerte (y del color del sol) cuanto más bajo está el sol; exposición y gradación de la hora
     const real = MODE === 'real';
-    fill.intensity = (real ? 0.34 : 0.1) * (t ? t.fillK : 1); rim.intensity = (real ? 0.9 : 0.18) * (t ? t.rimK : 1);
-    rim.color.setHex(0xfff1dc); if (t) rim.color.lerp(new THREE.Color(t.sun), 0.6);
-    if (real) renderer.toneMappingExposure = REAL_EXP * (t ? t.exp : 1);
-    try { if (grade) { const g = t || GRADE0; grade.uniforms.hiT.value.fromArray(g.hi); grade.uniforms.loT.value.fromArray(g.lo); } } catch (e) {}   // grade se crea más abajo
-    sun.shadow.radius = (real ? 2 : 3) * (t ? t.soft : 1);   // paso 6: con el sol bajo, sombras largas y de borde más suave
+    fill.intensity = (real ? 0.34 : 0.1) * t.fillK; rim.intensity = (real ? 0.9 : 0.18) * t.rimK;
+    rim.color.setHex(0xfff1dc).lerp(t.rim, t.rimMix);
+    if (real) renderer.toneMappingExposure = REAL_EXP * t.exp;
+    try { if (grade) { grade.uniforms.hiT.value.fromArray(t.hi); grade.uniforms.loT.value.fromArray(t.lo); grade.uniforms.sat.value = lookOf()[1] * t.sat; } } catch (e) {}   // grade se crea más abajo
+    try { for (const pm of [spray.material, flakes.material, dustMat, wdMat, drift.material]) pm.color.setScalar((real ? 1.7 : 1) * t.part); } catch (e) {}   // de noche los copos no brillan como de día
+    sun.shadow.radius = (real ? 2 : 3) * t.soft;   // paso 6: con el sol bajo, sombras largas y de borde más suave
     applyFog();   // incluye el ocaso: más bruma cálida a lo lejos (las montañas del fondo no quedan negras)
-    if (!t) return;
-    sun.color.lerp(new THREE.Color(t.sun), real ? 0.85 : 0.7); sun.intensity *= t.sunK; hemi.color.lerp(new THREE.Color(t.hemi), 0.6); if (t.hemiK) hemi.intensity *= t.hemiK;   // ocaso: con el sol a 5° las laderas a contraluz quedaban casi negras
+    sun.color.lerp(t.sun, t.sunMix); sun.intensity *= t.sunK; hemi.color.lerp(t.hemi, t.hemiMix); hemi.intensity *= t.hemiK;   // ocaso: con el sol a 5° las laderas a contraluz quedaban casi negras
   }
-  window.__setTOD = n => { todName = TOD[n] !== undefined ? n : 'mediodia'; try { localStorage.setItem('skiTOD', todName); } catch (e) {} applyMode(MODE, false); };
+  // vuelve a la luz base y aplica la hora encima (sin recompilar materiales, al contrario de applyMode)
+  function relight() {
+    const real = MODE === 'real', dom = domOn();
+    hemi.color.setHex(real ? 0x8fb0e6 : dom ? 0xb4cbf6 : 0x93b8f6); hemi.intensity = dom ? (real ? 0.4 : 0.8) : (real ? 0.44 : 0.56);
+    sun.color.setHex(dom ? 0xffe6c6 : real ? 0xffe3c4 : 0xffeedd); sun.intensity = dom ? (real ? 3.0 : 1.1) : (real ? 3.3 : 0.92);
+    applyTOD();
+  }
+  // cambia la hora de a poco (secs segundos): el cielo se va tapando mientras juegas
+  function fadeTOD(n, secs) {
+    if (TOD[n] === undefined) n = 'mediodia';
+    if (n === todName && !todFade) return;
+    const from = todNow(), to = todParams(n), t0 = performance.now(); todName = n; clearInterval(todTm);
+    if (!secs) { todFade = null; relight(); return; }
+    todFade = from;
+    todTm = setInterval(() => { const k = Math.min(1, (performance.now() - t0) / (secs * 1000)); todFade = k < 1 ? todLerp(from, to, k * k * (3 - 2 * k)) : null; relight(); if (k >= 1) clearInterval(todTm); }, 100);
+  }
+  window.__setTOD = n => { clearInterval(todTm); todFade = null; todName = TOD[n] !== undefined ? n : 'mediodia'; try { localStorage.setItem('skiTOD', todName); } catch (e) {} applyMode(MODE, false); };
   function applyMode(mode, save) {
     MODE = 'real';   // el estilo estilizado se eliminó: siempre hiperrealista
     const real = MODE === 'real';
@@ -10281,9 +10323,11 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         this.buf = buf;
         const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
         const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1800; f.Q.value = 0.7; this.f = f;
-        this.out = ctx.createGain(); this.out.gain.value = this.muted ? 0 : 1; this.out.connect(ctx.destination);   // salida general (silencio total)
+        this.out = ctx.createGain(); this.out.gain.value = this.muted ? 0 : 1; this.muf = ctx.createBiquadFilter(); this.muf.type = 'lowpass'; this.muf.frequency.value = 20000; this.out.connect(this.muf); this.muf.connect(ctx.destination);   // salida general (silencio total)
         this.master = ctx.createGain(); this.master.gain.value = this.volS; this.master.connect(this.out);   // efectos
-        this.musG = ctx.createGain(); this.musG.gain.value = 0; this.musG.connect(this.out);   // música (bus aparte)
+        this.musG = ctx.createGain(); this.musG.gain.value = 0; { const cp = ctx.createDynamicsCompressor(); cp.threshold.value = -16; cp.ratio.value = 4; this.musG.connect(cp); cp.connect(this.out); }   // música (bus aparte, con compresor para que el clímax no sature)
+        { const hs = ctx.createBufferSource(); hs.buffer = buf; hs.loop = true; hs.playbackRate.value = 0.7; const hf = ctx.createBiquadFilter(); hf.type = 'bandpass'; hf.frequency.value = 520; hf.Q.value = 7; this.hg = ctx.createGain(); this.hg.gain.value = 0; hs.connect(hf).connect(this.hg).connect(this.master); hs.start();   // aullido del viento (tensión): el tono sube y baja solo
+          const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 0.11; lg.gain.value = 190; lfo.connect(lg).connect(hf.frequency); lfo.start(); }
         { const as = ctx.createBufferSource(); as.buffer = buf; as.loop = true; as.playbackRate.value = 0.8; const af = ctx.createBiquadFilter(); af.type = 'lowpass'; af.frequency.value = 520; this.ag = ctx.createGain(); this.ag.gain.value = 0; as.connect(af).connect(this.ag).connect(this.master); as.start();   // ambiente: viento lejano que sopla con rachas (según el clima)
           const ls = ctx.createBufferSource(); ls.buffer = buf; ls.loop = true; ls.playbackRate.value = 0.5; const lf = ctx.createBiquadFilter(); lf.type = 'lowpass'; lf.frequency.value = 160; this.lg = ctx.createGain(); this.lg.gain.value = 0; ls.connect(lf).connect(this.lg).connect(this.master); ls.start();   // rumor del cable del andarivel
           this.ambT = setInterval(() => { if (this.ctx && this.ag) this.ag.gain.setTargetAtTime(this.ambK() * (0.55 + 0.9 * Math.random()), this.ctx.currentTime, 1.4); }, 1800); }
@@ -10295,37 +10339,92 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     },
     update(k) { if (this.g && !this.q) this.g.gain.setTargetAtTime(0.16 * k, this.ctx.currentTime, 0.05); },
     // silencia el bucle de nieve (pausa, mapa, taller, andarivel, pestaña oculta); los avisos cortos no se tocan
-    quiet(on) { this.q = !!on; if (on && this.g && this.ctx) this.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03); if (on && this.wg && this.ctx) this.wg.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03); },
+    quiet(on) { this.q = !!on; if (on && this.g && this.ctx) this.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03); if (on && this.wg && this.ctx) this.wg.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03); if (on && this.hg && this.ctx) this.hg.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1); },
+    howl(k) { if (this.hg && this.ctx) this.hg.gain.setTargetAtTime(this.q ? 0 : k, this.ctx.currentTime, 1.2); },
+    muffle(on) { if (this.muf && this.ctx) this.muf.frequency.setTargetAtTime(on ? 1300 : 20000, this.ctx.currentTime, 1.5); },   // helada negra: todo suena lejano
+    // efectos de tensión (bus de efectos): trueno, avalancha lejana y golpe cuando la historia se oscurece
+    boom(vol, dur, f0, f1) { if (!this.ctx || !this.master || this.muted) return; const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.buf; s.loop = true; s.playbackRate.value = 0.55; f.type = 'lowpass'; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.06); for (let k = 1; k < 5; k++) g.gain.linearRampToValueAtTime(vol * (1 - k / 5) * (0.5 + Math.random()), t + dur * k / 6); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.connect(f).connect(g).connect(this.master); s.start(t); s.stop(t + dur + 0.1); },
+    thunder(k = 1) { this.boom(0.9 * k, 3.4, 900, 60); },
+    rumble() { this.boom(0.55, 4.5, 170, 55); },
+    sting() { if (!this.ctx || !this.musG || !this.musicOn) return; const t = this.ctx.currentTime; this.drum(t, 80, 26, 1.6, 0.6); this.tone(t, 43.65, 3, 0.2, 'sawtooth', 260, 0.03); this.tone(t, 46.25, 3, 0.14, 'sawtooth', 260, 0.03); this.boom(0.35, 2.2, 1400, 90); },
     wind(k) { if (!this.wg || !this.wf || this.q) return; const t = this.ctx.currentTime; this.wf.frequency.setTargetAtTime(250 + 900 * k, t, 0.1); this.wg.gain.setTargetAtTime(0.20 * k * k, t, 0.1); },
     setMute(on) { this.muted = !!on; try { localStorage.setItem('skiMute', on ? '1' : '0'); } catch (e) {} if (this.out) this.out.gain.value = on ? 0 : 1; },
     setVol(kind, v) { v = Math.max(0, Math.min(1, v)); try { localStorage.setItem(kind === 'm' ? 'skiVolM' : 'skiVolS', String(v)); } catch (e) {}
-      if (kind === 'm') { this.volM = v; if (this.musG && this.musicOn) this.musG.gain.setTargetAtTime(0.5 * v, this.ctx.currentTime, 0.1); } else { this.volS = v; if (this.master) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05); } },
-    // música generativa (sin archivos, sin licencias). 2026-12-22 (Willy: «que se sienta la vibra»): nada de campanitas; tensión en menor, y cambia con Zorro, en los duelos y al caer
-    //   calma = pad grave en La menor y un latido de bajo · zorro = zumbido disonante y corazón · duelo = bajo en corcheas, bombo y platillo · caída = golpe grave y casi silencio
+      if (kind === 'm') { this.volM = v; if (this.musG && this.musicOn) this.musG.gain.setTargetAtTime(0.9 * v, this.ctx.currentTime, 0.1); } else { this.volS = v; if (this.master) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05); } },
+    // música generativa (sin archivos, sin licencias). 2026-12-22 (Willy: «que se sienta la vibra»): nada de campanitas; tensión en menor, y cambia con Zorro, en los duelos y al caer.
+    // 2026-12-23 (ambiente): además sube con la historia. El módulo de ambiente (ENVX) deja en window.__amb el momento:
+    //   dia = claro y con esperanza · calma = como antes · nublado = entra un pulso · plomo = bajo y timbal · noche = corazón y cuerdas que tiemblan
+    //   recuerdo = caja lejana · climax = persecución · quieto = Zorro caído, casi silencio · alivio = por primera vez resuelve en mayor
+    //   y encima: zorro = zumbido disonante y corazón · duelo = bajo en corcheas, bombo y platillo · caída = golpe grave y casi silencio
     musicSet(on) { this.musicOn = !!on; try { localStorage.setItem('skiMus', on ? '1' : '0'); } catch (e) {}
       if (!this.ctx || !this.musG) return; const c = this.ctx, t = c.currentTime;
-      if (on) { this.musG.gain.setTargetAtTime(0.5 * this.volM, t, 1.5); if (!this.musT) { this.mStep = 0; this.mNext = t + 0.1; this.musT = setInterval(() => this.musTick(), 120); } }
+      if (on) { this.musG.gain.setTargetAtTime(0.9 * this.volM, t, 1.5); if (!this.musT) { this.mStep = 0; this.mNext = t + 0.1; this.musT = setInterval(() => this.musTick(), 120); } }
       else { this.musG.gain.setTargetAtTime(0, t, 0.4); clearInterval(this.musT); this.musT = 0; } },
     mood: 'calma', zorroT: 0,
     scare() { this.zorroT = Date.now() + 9000; if (!this.ctx || !this.musG || !this.musicOn) return; const t = this.ctx.currentTime; this.tone(t, 36.7, 2.6, 0.3, 'sawtooth', 220, 0.02); this.tone(t, 38.9, 2.6, 0.22, 'sawtooth', 220, 0.02); this.drum(t, 60, 28, 1.2, 0.5); },
-    moodNow() { try { const p = DOM.p; if (DOM.on && p && p.fallT > 0) return 'caida'; if (window.__duel) return 'duelo'; if (Date.now() < this.zorroT) return 'zorro'; } catch (e) {} return 'calma'; },
+    moodNow() { try { const p = DOM.p; if (DOM.on && p && p.fallT > 0) return 'caida'; } catch (e) {} const a = window.__amb || {}; if (a.m === 'climax') return a.ph === 5 ? 'quieto' : 'climax'; if (a.m === 'recuerdo' || a.m === 'alivio' || a.m === 'helada' || a.m === 'hielo') return a.m; if (window.__duel) return 'duelo'; if (Date.now() < this.zorroT) return 'zorro'; return a.m || 'calma'; },
     tone(t, f, dur, vol, type, lp, att) { const c = this.ctx, o = c.createOscillator(), g = c.createGain(), fl = c.createBiquadFilter(); o.type = type; o.frequency.value = f; fl.type = 'lowpass'; fl.frequency.value = lp || 900;
       g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + (att || 0.02)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(fl).connect(g).connect(this.musG); o.start(t); o.stop(t + dur + 0.05); },
     drum(t, f0, f1, dur, vol) { const c = this.ctx, o = c.createOscillator(), g = c.createGain(); o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur * 0.7); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); o.connect(g).connect(this.musG); o.start(t); o.stop(t + dur + 0.05); },
     hat(t, vol) { const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.buf; f.type = 'highpass'; f.frequency.value = 6000; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05); s.connect(f).connect(g).connect(this.musG); s.start(t); s.stop(t + 0.06); },
-    musTick() { if (!this.ctx || !this.musicOn || this.ctx.state !== 'running') return; const c = this.ctx, mf = m => 440 * Math.pow(2, (m - 69) / 12);
-      const md = this.moodNow(); if (md !== this.mood) { if (md === 'caida') { this.drum(c.currentTime, 90, 30, 0.9, 0.55); this.tone(c.currentTime, mf(34), 2.2, 0.2, 'sawtooth', 300, 0.01); } this.mood = md; this.mStep = 0; this.mNext = c.currentTime + (md === 'caida' ? 1.6 : 0.05); }
+    musTick() { if (!this.ctx || !this.musicOn || this.ctx.state !== 'running') return; const c = this.ctx;
+      { let v = 0.9 * this.volM; try { if (document.hidden) v = 0; else if (document.body.classList.contains('cut')) v *= 0.6; } catch (e) {}   // en las escenas baja para que se oigan las voces
+        this.musG.gain.setTargetAtTime(v, c.currentTime, 0.4); }
+      const md = this.moodNow(); if (md !== this.mood) { if (md === 'caida') { this.drum(c.currentTime, 90, 30, 0.9, 0.55); this.tone(c.currentTime, 58.27, 2.2, 0.2, 'sawtooth', 300, 0.01); } else if (md === 'climax') this.sting(); this.mood = md; this.mStep = 0; this.mNext = c.currentTime + (md === 'caida' ? 1.6 : md === 'climax' ? 0.9 : 0.05); }
       if (this.mNext < c.currentTime) this.mNext = c.currentTime + 0.05;
-      while (this.mNext < c.currentTime + 0.35) { const t = this.mNext, n = this.mStep++;
-        if (md === 'duelo') { const bar = Math.floor(n / 8) % 4, root = [33, 33, 29, 31][bar];   // 150 pulsos por minuto en corcheas
-          this.tone(t, mf(root + (n % 8 === 6 ? 12 : 0)), 0.18, 0.16, 'sawtooth', 500); if (n % 4 === 0) this.drum(t, 130, 40, 0.18, 0.5); if (n % 4 === 2) this.hat(t, 0.14); else this.hat(t, 0.05);
-          if (n % 16 === 0) for (const m of [root + 24, root + 27, root + 31]) this.tone(t, mf(m), 3.0, 0.035, 'sawtooth', 1400, 0.4);
-          this.mNext += 0.2; }
-        else if (md === 'zorro') { if (n % 16 === 0) { this.tone(t, mf(26), 7, 0.14, 'sawtooth', 240, 1.5); this.tone(t, mf(27), 7, 0.1, 'sawtooth', 240, 2); } if (n % 4 === 0 || n % 4 === 1) this.drum(t, 70, 32, 0.22, n % 4 ? 0.22 : 0.4); if (n % 32 === 20) this.tone(t, mf(75), 2.5, 0.025, 'sine', 3000, 1.2); this.mNext += 0.24; }
-        else { const bar = Math.floor(n / 16) % 4, ch = [[33, 57, 60, 64], [29, 57, 60, 65], [26, 57, 62, 65], [28, 56, 59, 64]][bar];   // La menor, Fa, Re menor, Mi: nunca termina de resolver
-          if (n % 16 === 0 && md !== 'caida') ch.forEach((m, i) => this.tone(t, mf(m), 7.5, i ? 0.03 : 0.08, i ? 'sawtooth' : 'sine', i ? 700 : 400, 2));
-          if (n % 8 === 0) this.tone(t, mf(ch[0] + 12), 0.9, 0.09, 'triangle', 400); if (n % 8 === 3) this.tone(t, mf(ch[0] + 12), 0.5, 0.05, 'triangle', 400);
-          this.mNext += 0.4; } } },
+      while (this.mNext < c.currentTime + 0.35) this.mNext += this.musStep(md, this.mStep++, this.mNext); },
+    // programa el paso n del momento md a la hora t y devuelve cuánto dura
+    musStep(md, n, t) {
+      const mf = m => 440 * Math.pow(2, (m - 69) / 12), pad = (ch, dur, v, v0) => ch.forEach((m, i) => this.tone(t, mf(m), dur, i ? v : v0, i ? 'sawtooth' : 'sine', i ? 700 : 400, 2));
+      if (md === 'duelo') { const bar = Math.floor(n / 8) % 4, root = [33, 33, 29, 31][bar];   // 150 pulsos por minuto en corcheas
+        this.tone(t, mf(root + (n % 8 === 6 ? 12 : 0)), 0.18, 0.16, 'sawtooth', 500); if (n % 4 === 0) this.drum(t, 130, 40, 0.18, 0.5); if (n % 4 === 2) this.hat(t, 0.14); else this.hat(t, 0.05);
+        if (n % 16 === 0) for (const m of [root + 24, root + 27, root + 31]) this.tone(t, mf(m), 3.0, 0.035, 'sawtooth', 1400, 0.4);
+        return 0.2; }
+      if (md === 'zorro') { if (n % 16 === 0) { this.tone(t, mf(26), 7, 0.14, 'sawtooth', 240, 1.5); this.tone(t, mf(27), 7, 0.1, 'sawtooth', 240, 2); } if (n % 4 === 0 || n % 4 === 1) this.drum(t, 70, 32, 0.22, n % 4 ? 0.22 : 0.4); if (n % 32 === 20) this.tone(t, mf(75), 2.5, 0.025, 'sine', 3000, 1.2); return 0.24; }
+      if (md === 'climax') {   // re menor, 160 por minuto; cada fase suma una capa
+        const ph = (window.__amb && window.__amb.ph) || 1, i = n % 8, root = [26, 26, 26, 22][Math.floor(n / 16) % 4];
+        this.tone(t, mf(root + [0, 0, 3, 0, 5, 0, 3, 2][i]), 0.17, 0.17, 'sawtooth', 620);
+        if (i === 0 || i === 3 || i === 4 || (ph >= 3 && i % 2 === 0)) this.drum(t, i ? 110 : 150, 36, 0.2, i ? 0.34 : 0.55);
+        this.hat(t, i % 4 === 2 ? 0.12 : 0.035);
+        if (n % 16 === 0) for (const m of [50, 53, 57]) this.tone(t, mf(m), 1.1, 0.06, 'sawtooth', 1600, 0.04);   // golpe de metales
+        if (n % 16 === 10) for (const m of [51, 54]) this.tone(t, mf(m), 0.4, 0.05, 'sawtooth', 1600, 0.02);
+        if (ph >= 3 && i % 2 === 0) this.tone(t, mf([74, 77, 76, 73][Math.floor(n / 2) % 4]), 0.34, 0.028, 'sawtooth', 2600, 0.02);   // cuerdas que se desesperan
+        if (ph === 4 && n % 32 === 0) { this.tone(t, mf(62), 5.8, 0.05, 'sawtooth', 1200, 5); this.tone(t, mf(63), 5.8, 0.04, 'sawtooth', 1200, 5); }
+        return 0.1875; }
+      if (md === 'quieto') { if (n % 16 === 0) this.tone(t, mf(26), 8, 0.12, 'sine', 200, 2); if (n % 8 === 0 || n % 8 === 1) this.drum(t, 62, 30, 0.3, n % 8 ? 0.18 : 0.34); if (n % 24 === 12) this.tone(t, mf(74), 3.5, 0.018, 'sine', 3000, 1.5); return 0.17; }
+      if (md === 'noche') { if (n % 16 === 0) { this.tone(t, mf(21), 9, 0.1, 'sawtooth', 160, 2.5); this.tone(t, mf(33), 9, 0.08, 'sine', 300, 3); }
+        if (n % 6 === 0 || n % 6 === 1) this.drum(t, 66, 30, 0.3, n % 6 ? 0.16 : 0.3);   // corazón
+        if (n % 24 === 8) for (const m of [76, 77]) for (let k = 0; k < 14; k++) this.tone(t + k * 0.22, mf(m), 0.24, 0.007 + 0.009 * Math.sin(Math.PI * k / 13), 'sawtooth', 2400, 0.08);   // cuerdas que tiemblan (segunda menor)
+        if (n % 8 === 4) this.tone(t, mf([69, 68, 64, 63][Math.floor(n / 8) % 4]), 2.6, 0.045, 'triangle', 1500, 0.01);
+        return 0.42; }
+      if (md === 'plomo') { const bar = Math.floor(n / 16) % 4, root = [33, 33, 29, 28][bar];
+        this.tone(t, mf(root + (n % 16 === 14 ? 1 : 0)), 0.26, n % 4 ? 0.07 : 0.12, 'sawtooth', 280);
+        if (n % 16 === 0 || n % 16 === 10) this.drum(t, 85, 38, 0.6, n % 16 ? 0.24 : 0.4);
+        if (n % 16 === 0) pad([root + 12, root + 24, root + 31], 5, 0.025, 0.06);
+        if (n % 32 === 16) for (const m of [64, 65]) this.tone(t, mf(m), 4.4, 0.022, 'sawtooth', 1100, 2.5);
+        return 0.28; }
+      if (md === 'recuerdo') { const m = [76, 72, 69, 72, 74, 71, 68, 0, 76, 72, 69, 72, 71, 68, 69, 0][n % 16]; if (m) this.tone(t, mf(m), 1.7, 0.095, 'triangle', 1800, 0.008);
+        if (n % 8 === 0) pad([[33, 57, 60], [28, 56, 59]][Math.floor(n / 8) % 2], 4.6, 0.022, 0.06); return 0.45; }
+      if (md === 'dia' || md === 'alivio') { const al = md === 'alivio', bar = Math.floor(n / 16) % 4,
+          ch = (al ? [[38, 62, 66, 69], [43, 59, 62, 67], [45, 61, 64, 69], [38, 62, 66, 69]] : [[33, 57, 60, 64], [29, 57, 60, 65], [36, 55, 60, 64], [31, 55, 59, 62]])[bar];
+        if (n % 16 === 0) pad(ch, 6.6, 0.045, 0.13);
+        const k = [0, 3, 6, 10].indexOf(n % 16); if (k >= 0) this.tone(t, mf(ch[[1, 2, 3, 2][k]] + 12), 1.1, 0.085, 'triangle', 1300, 0.015);
+        return al ? 0.42 : 0.36; }
+      if (md === 'helada') { if (n % 16 === 0) { this.tone(t, mf(33), 8, 0.07, 'sine', 300, 3); this.tone(t, mf(88), 7, 0.01, 'sine', 4000, 3); } if (n % 12 === 6) this.tone(t, mf([81, 80, 76, 75][Math.floor(n / 12) % 4]), 3.2, 0.032, 'sine', 2500, 0.3); return 0.5; }   // casi nada: aire helado y notas sueltas
+      if (md === 'hielo') {   // empieza eufórico y cada vez queda más solo
+        const full = n < 96, half = n < 192, bar = Math.floor(n / 16) % 4, ch = [[38, 62, 66, 69], [35, 62, 66, 71], [31, 62, 67, 71], [33, 61, 64, 69]][bar];
+        if (n % 16 === 0 && half) pad(ch, 4, 0.022, 0.07);
+        if (full) { if (n % 4 === 0) this.drum(t, 120, 40, 0.18, 0.4); if (n % 2 === 0) this.hat(t, 0.05); }
+        if (full || (half ? n % 4 === 0 : n % 16 === 0)) this.tone(t, mf(ch[[1, 2, 3, 2][n % 4]] + 12), full ? 0.4 : 2.4, full ? 0.05 : 0.035, 'triangle', full ? 2200 : 1200, 0.012);
+        if (!half && n % 32 === 0) this.tone(t, mf(26), 7, 0.08, 'sine', 200, 2);
+        return 0.21; }
+      // calma y nublado: La menor, Fa, Re menor, Mi: nunca termina de resolver
+      const nb = md === 'nublado', bar = Math.floor(n / 16) % 4, ch = [[33, 57, 60, 64], [29, 57, 60, 65], [26, 57, 62, 65], [28, 56, 59, 64]][bar];
+      if (n % 16 === 0 && md !== 'caida') pad(ch, 7.5, 0.045, 0.12);
+      if (n % 8 === 0) this.tone(t, mf(ch[0] + 12), 0.9, 0.13, 'triangle', 400); if (n % 8 === 3) this.tone(t, mf(ch[0] + 12), 0.5, 0.075, 'triangle', 400);
+      if (nb) { if (n % 2 === 0) this.hat(t, n % 8 ? 0.012 : 0.028); if (n % 64 === 0) this.tone(t, mf(21), 12, 0.07, 'sawtooth', 150, 4); if (n % 32 === 24) this.tone(t, mf(70), 3, 0.022, 'sine', 3000, 1.4); }
+      return 0.4; },
     lift(on) { if (this.lg && this.ctx) this.lg.gain.setTargetAtTime(on ? 0.16 : 0, this.ctx.currentTime, on ? 0.6 : 0.3); },
     clack() { if (!this.ctx) return; const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.buf; f.type = 'bandpass'; f.frequency.value = 700; f.Q.value = 1.5;
       g.gain.setValueAtTime(0.0001, c.currentTime); g.gain.linearRampToValueAtTime(0.2, c.currentTime + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.22); s.connect(f).connect(g).connect(this.master); s.start(); s.stop(c.currentTime + 0.25); },
@@ -10356,7 +10455,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
   };
   // el audio arranca con la primera interacción (clic, toque o tecla)
   addEventListener('pointerdown', () => { if (!SND.ctx) SND.init(); if (SND.ctx && SND.ctx.state === 'suspended') SND.ctx.resume(); }, { passive: true });
-  function sndSync() { try { if (SND.musG && SND.musicOn) SND.musG.gain.setTargetAtTime(document.hidden ? 0 : 0.5 * SND.volM, SND.ctx.currentTime, 0.3); } catch (e) {}
+  function sndSync() { try { if (SND.musG && SND.musicOn) SND.musG.gain.setTargetAtTime(document.hidden ? 0 : 0.9 * SND.volM, SND.ctx.currentTime, 0.3); } catch (e) {}
     try { SND.quiet(paused || document.hidden || (DOM.on && (DOM.big || DOM.shop || !!DOM.ride))); } catch (e) { SND.quiet(document.hidden); } }
   // ¿la esfera de la cámara (0,5 m) toca el suelo, una copa o una roca?
   function camBlocked(p) {
@@ -20729,39 +20828,112 @@ body.photoOn #photoUI{display:block}
     window.__photo = { X, start, stop, shoot, can, dbg: () => [DOM.on, paused, CUT.on, RP.on, DOM.ride, DOM.big, DOM.shop, window.__split && window.__split.on, window.__loading, window.__skiFreeze] };
     return { X, start, stop, shoot, can };
   })();
-  // ---------- hora y clima de la historia ----------
+  // ---------- ambiente de la historia: luz, clima, música y efectos (2026-12-23) ----------
+  // Willy: «al inicio sea todo de día y después más oscuro... que hay un ambiente y tensión». Solo LEE el estado de la historia (no toca escenas ni el clímax):
+  // decide el momento y de ahí salen la hora y el clima (ENVX.K), la música (window.__amb → SND.moodNow), el viento, los truenos y los bordes oscuros.
+  // ?ambiente abre un panel para probar cada momento sin avanzar la historia (no toca la partida).
   const ENVX = (() => {
     const chip = document.createElement('div'); chip.id = 'envChip'; document.body.appendChild(chip);
-    const NAMES = { mediodia: ['☀', 'Mediodía'], manana: ['🌄', 'Mañana'], dorada: ['🌇', 'Hora dorada'], ocaso: ['🌆', 'Ocaso'] }, WN = { normal: '', despejado: 'despejado', niebla: 'niebla', nevada: 'nevada', ventisca: 'ventisca' };
+    const css = document.createElement('style');
+    css.textContent = '#tVig,#tBolt{position:fixed;inset:0;pointer-events:none;opacity:0}#tVig{transition:opacity 2.5s;background:radial-gradient(ellipse at 50% 55%,transparent 48%,rgba(2,4,16,.88) 100%)}#tVig.beat{animation:tbeat 1.05s infinite}#tBolt{background:linear-gradient(#cfdcff,#8ea2dd 60%,transparent)}#tBolt.on{animation:tbolt .9s ease-out}' +
+      '@keyframes tbeat{0%,100%{filter:none;transform:scale(1.06)}12%{transform:scale(1)}24%{transform:scale(1.05)}36%{transform:scale(1.01)}}@keyframes tbolt{0%{opacity:0}6%{opacity:.34}14%{opacity:.05}24%{opacity:.26}100%{opacity:0}}body.split #tVig,body.split #tBolt,body.replay #tVig,body.replay #tBolt{display:none}';
+    document.head.appendChild(css);
+    const vg = document.createElement('div'); vg.id = 'tVig'; const bolt = document.createElement('div'); bolt.id = 'tBolt';
+    { const v = document.getElementById('vig'); if (v) v.after(bolt, vg); }
+    const NAMES = { mediodia: ['☀', 'Mediodía'], manana: ['🌄', 'Mañana'], dorada: ['🌇', 'Hora dorada'], ocaso: ['🌆', 'Ocaso'], nublado: ['☁', 'Se está nublando'], plomizo: ['🌥', 'Tarde plomiza'], anochecer: ['🌘', 'Anochece'], tormenta: ['⛈', 'Noche de tormenta'] }, WN = { normal: '', despejado: 'despejado', niebla: 'niebla', nevada: 'nevada', ventisca: 'ventisca' };
+    // momento → hora, clima, música, aullido del viento, bordes oscuros; rank = cuánta tensión hay (al subir suena un golpe)
+    const K = {
+      dia: { tod: 'manana', wx: 'despejado', m: 'dia', howl: 0, vig: 0, rank: 0 },
+      tarde: { tod: 'mediodia', wx: 'normal', m: 'calma', howl: 0, vig: 0, rank: 1 },
+      nublado: { tod: 'nublado', wx: 'normal', m: 'nublado', howl: 0.05, vig: 0, rank: 2 },
+      nieve: { tod: 'nublado', wx: 'nevada', m: 'nublado', howl: 0.09, vig: 0.12, rank: 2 },
+      plomo: { tod: 'plomizo', wx: 'nevada', m: 'plomo', howl: 0.14, vig: 0.26, rank: 3 },
+      ventisca: { tod: 'plomizo', wx: 'ventisca', m: 'plomo', howl: 0.3, vig: 0.34, rank: 3 },
+      noche: { tod: 'anochecer', wx: 'nevada', m: 'noche', howl: 0.2, vig: 0.38, rank: 4 },
+      recuerdo: { tod: 'anochecer', wx: 'nevada', m: 'recuerdo', howl: 0.12, vig: 0.42, rank: 4 },
+      climax: { tod: 'tormenta', wx: 'ventisca', m: 'climax', howl: 0.45, vig: 0.5, rank: 5 },
+      helada: { tod: 'helada', wx: 'normal', m: 'helada', howl: 0.02, vig: 0.3, rank: 3, muf: 1 },
+      hielo: { tod: 'helada', wx: 'despejado', m: 'hielo', howl: 0.04, vig: 0.22, rank: 3, muf: 1 },
+      libre: { tod: 'manana', wx: 'despejado', m: 'alivio', howl: 0, vig: 0, rank: 0 },
+      calida: { tod: 'calida', wx: 'despejado', m: 'dia', howl: 0, vig: 0, rank: 0, cut: 1 },
+      fria: { tod: 'fria', wx: 'nevada', m: 'nublado', howl: 0.12, vig: 0.24, rank: 2, cut: 1 },
+      alba: { tod: 'manana', wx: 'despejado', m: 'dia', howl: 0, vig: 0, rank: 0 },
+    };
     const ls = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
-    const E = { key: '', on: ls('skiStoryEnv', '1') !== '0', forced: false };
-    // paso de STORY → [hora, clima]; Cap. 1 mañana despejada, Cap. 2 mediodía, Cap. 3 ocaso en el parque, Cap. 4 hora dorada con nevada y ventisca en Momia, epílogo mañana
-    function want() {
-      const sx = PROG.d.sx, q = STORY[sx]; if (!q) return null;
-      const c = q.c, g = k => DEC.get(k);   // tus respuestas (DEC) cambian la hora y el clima de cada capítulo
-      if (/^Cap.tulo 1/.test(c)) return g('why') === 'win' ? ['mediodia', 'despejado'] : g('why') === 'rafa' ? ['manana', 'niebla'] : ['manana', 'despejado'];
-      if (/^Cap.tulo 2/.test(c)) return g('rafa') === 'search' ? ['dorada', 'niebla'] : g('rafa') === 'trust' ? ['mediodia', 'despejado'] : ['mediodia', 'normal'];
-      if (/^Cap.tulo 3/.test(c)) return g('park') === 'audaz' ? ['ocaso', 'nevada'] : g('park') === 'cauto' || g('zorro') === 'peace' ? ['dorada', 'despejado'] : ['ocaso', 'despejado'];
-      if (/^Cap.tulo 4/.test(c)) { if (g('ruta') === 'risk' || g('momia') === 'fear' && sx > 11) return ['ocaso', 'ventisca']; return sx <= 11 ? ['dorada', 'nevada'] : g('momia') === 'team' ? ['dorada', 'nevada'] : ['dorada', 'ventisca']; }
-      return g('medal') === 'give' ? ['dorada', 'despejado'] : g('medal') === 'share' ? ['mediodia', 'despejado'] : ['manana', 'despejado'];
+    const qs = new URLSearchParams(location.search).get('ambiente');
+    const E = { key: '', on: ls('skiStoryEnv', '1') !== '0', forced: false, k: '', force: qs && K[qs] ? qs : '', rank: -1, ph: 0, clx: null, alivio: 0, bolt: 0, rum: 0, amb: null };
+    // qué momento toca: primero el prólogo y el clímax (cambian mientras juegas), después el paso de la historia
+    function moment() {
+      if (E.force) return { k: E.force, ph: E.force === 'climax' ? 3 : 0 };
+      if (window.__luz && K[window.__luz]) return { k: window.__luz };   // una escena o carrera pide su luz: 'calida', 'fria' o cualquier momento de K (se suelta con null)
+      let C = null, P = null; try { C = window.__clx && window.__clx.E; } catch (e) {} try { P = PROL.S; } catch (e) {}
+      if (C && C.on) return C.mode === 'fin' ? { k: 'climax', ph: C.ph } : C.mode === 'hielo' ? { k: 'hielo' } : C.mode === 'libre' ? { k: 'libre' } : { k: 'recuerdo' };
+      if (window.__hielo) return { k: 'helada' };   // helada negra: frío azul y sonido apagado
+      if (P && P.on) return P.mode === 'pl' ? { k: 'noche' } : P.mode === 'tom' ? null : { k: 'dia', m: P.crash || P.end ? 'noche' : '' };   // el comienzo suena y se ve de día; se oscurece al caer
+      if (PROG.all) return null;   // «Jugar libre» y ?todo=1: sin historia, manda lo que elegiste
+      const d = PROG.d, sx = d.sx | 0, r = d.ri || {}, g = k => DEC.get(k);
+      let st = null; try { st = ENDG.cur(); } catch (e) { return null; }
+      if (st && (st === ENDG.PLS || st === ENDG.CLXS)) return { k: 'noche' };
+      if (st && st === ENDG.C1S) return { k: 'dia' };
+      if (sx < STORY.length) {
+        const c = STORY[sx].c;   // tus respuestas (DEC) cambian el clima dentro de cada capítulo, sin salirse del momento
+        if (/^Cap.tulo 1/.test(c)) return { k: 'dia', wx: g('why') === 'rafa' ? 'niebla' : '' };
+        if (/^Cap.tulo 2/.test(c)) return { k: sx < 4 ? 'tarde' : 'nublado', wx: g('rafa') === 'search' ? 'niebla' : '' };
+        if (/^Cap.tulo 3/.test(c)) return { k: 'nieve', wx: g('park') === 'cauto' ? 'normal' : '' };
+        if (/^Cap.tulo 4/.test(c)) return { k: sx <= 11 ? 'plomo' : 'ventisca', wx: sx > 11 && g('momia') === 'team' ? 'nevada' : '' };
+        return { k: 'noche' };
+      }
+      if (!r.clx && !r.fd) return { k: 'noche' };
+      return { k: 'alba' };
     }
-    function setAll(tod, wx, say) {
-      const t0 = todName, w0 = wxName; if (TOD[tod] === undefined) tod = 'mediodia'; if (!WXS[wx]) wx = 'normal'; if (t0 === tod && w0 === wx) return;
-      if (t0 !== tod) { try { whiteout(); } catch (e) {} setTimeout(() => { todName = tod; applyMode(MODE, false); if (w0 !== wx) setWeather(wx, true); }, 120); } else setWeather(wx, true);
-      if (say) { const n = NAMES[tod]; chip.textContent = n[0] + ' ' + n[1] + (WN[wx] ? ' · ' + WN[wx] : ''); chip.classList.remove('on'); void chip.offsetWidth; chip.classList.add('on'); clearTimeout(chip._t); chip._t = setTimeout(() => chip.classList.remove('on'), 4100); }
-    }
+    function say(tod, wx) { const n = NAMES[tod]; chip.textContent = n[0] + ' ' + n[1] + (WN[wx] ? ' · ' + WN[wx] : ''); chip.classList.remove('on'); void chip.offsetWidth; chip.classList.add('on'); clearTimeout(chip._t); chip._t = setTimeout(() => chip.classList.remove('on'), 4100); }
     function sync() {
-      if (!DOM.on || window.__split && window.__split.on) return;
-      const ni = SIDE.act() === 'ni', w = E.on && !PROG.all ? want() : null, k = (ni ? 'n' : '') + (w ? w.join() : 'u');
-      if (k === E.key) return; const first = E.key === ''; E.key = k;
-      if (w || ni) { E.forced = true; setAll(w ? w[0] : ls('skiTOD', 'mediodia'), ni ? 'niebla' : w[1], !first || true); }
-      else if (E.forced) { E.forced = false; setAll(ls('skiTOD', 'mediodia'), ls('skiWX', 'normal'), true); }
+      if (window.__split && window.__split.on) return;
+      const ni = SIDE.act() === 'ni'; let q = null; try { q = moment(); } catch (e) {}
+      const clx = !!(PROG.d.ri && PROG.d.ri.clx); if (E.clx === false && clx) E.alivio = Date.now() + 60000; E.clx = clx;   // recién ganado el clímax: la música por fin resuelve
+      const k = q && K[q.k]; E.k = k ? q.k : ''; E.ph = q && q.ph || 0;
+      window.__amb = E.amb = { k: E.k, m: k ? (q.k === 'alba' && Date.now() < E.alivio ? 'alivio' : q.m || k.m) : 'calma', ph: E.ph };
+      if (!DOM.on) return;
+      if (k && !k.cut && k.rank > E.rank && E.rank >= 0 && !paused) { try { SND.sting(); } catch (e) {} }
+      if (k && !k.cut) E.rank = k.rank;
+      const light = k && (E.on || E.force) ? [k.tod, q.wx || k.wx] : null, key = (ni ? 'n' : '') + (light ? light.join() : 'u');
+      if (key === E.key) return; const first = E.key === ''; E.key = key;
+      if (light || ni) {
+        const tod = light ? light[0] : ls('skiTOD', 'mediodia'), wx = ni ? 'niebla' : light[1];
+        E.forced = true; const change = tod !== todName; const cut = k && k.cut || E.cut; E.cut = !!(k && k.cut); fadeTOD(tod, first ? 0 : cut ? 0.6 : q && q.k === 'climax' ? 2.5 : 6); setWeather(wx, true); if ((change || !first) && !cut) say(tod, wx);
+      } else if (E.forced) { E.forced = false; fadeTOD(ls('skiTOD', 'mediodia'), 2); setWeather(ls('skiWX', 'normal'), true); }
     }
+    // efectos: viento que aúlla, truenos con relámpago en la tormenta, avalanchas lejanas y los bordes que se cierran cuando hay peligro
+    function fx() {
+      if (window.__split && window.__split.on) return;
+      const k = K[E.k], live = DOM.on && !paused && !document.hidden, now = Date.now();
+      let zorro = false; try { zorro = window.__duel || now < SND.zorroT; } catch (e) {}
+      const v = live ? Math.min(0.75, (k ? k.vig : 0) + (zorro ? 0.28 : 0)) : 0; vg.style.opacity = v;
+      vg.classList.toggle('beat', !!(live && (zorro || E.k === 'climax')));
+      try { SND.howl(live && k ? k.howl : 0); SND.muffle(!!(live && k && k.muf)); } catch (e) {}
+      if (!live || !k) return;
+      if (E.k === 'climax' && now > E.bolt) {
+        if (E.bolt) { if (!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) { bolt.classList.remove('on'); void bolt.offsetWidth; bolt.classList.add('on'); } setTimeout(() => { try { SND.thunder(); } catch (e) {} }, 350 + Math.random() * 1100); }
+        E.bolt = now + 9000 + Math.random() * 9000; }
+      if (k.rank >= 3 && now > E.rum) { if (E.rum) { try { SND.rumble(); } catch (e) {} } E.rum = now + 22000 + Math.random() * 26000; }
+    }
+    setInterval(() => { try { sync(); fx(); } catch (e) {} }, 500);
     function ui() {
       document.querySelectorAll('#pSEnv button').forEach(b => { b.classList.toggle('on', (b.dataset.senv === '1') === E.on); b.onclick = () => { E.on = b.dataset.senv === '1'; try { localStorage.setItem('skiStoryEnv', E.on ? '1' : '0'); } catch (e) {} E.key = ''; sync(); ui(); }; });
     }
+    // panel de prueba (?ambiente): salta entre los momentos sin avanzar la historia
+    if (qs !== null) {
+      const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:8px;top:50%;transform:translateY(-50%);z-index:200;background:#000c;color:#fff;border-radius:12px;padding:8px;font:600 12px system-ui;width:150px';
+      box.innerHTML = '<b>Probar ambiente</b>';
+      for (const [k, n] of [['', 'Según la historia'], ['dia', '1 · Día (cap. 1)'], ['nublado', '2 · Se nubla (Zorro)'], ['nieve', '3 · Nieve (cap. 3)'], ['plomo', '4 · Plomizo (cap. 4)'], ['ventisca', '4b · Ventisca (Momia)'], ['noche', '5 · Anochece'], ['climax', '6 · Clímax'], ['helada', 'Helada negra'], ['calida', 'Mañana cálida'], ['fria', 'Fría (empujón)']]) {
+        const b = document.createElement('button'); b.textContent = n; b.dataset.k = k; b.style.cssText = 'display:block;width:100%;margin-top:4px;padding:5px 7px;border-radius:8px;border:1px solid #fff8;background:#222;color:#fff;cursor:pointer;font:inherit;text-align:left';
+        b.onclick = e => { e.stopPropagation(); b.blur(); E.force = k; E.key = ''; if (!SND.ctx) SND.init(); sync(); box.querySelectorAll('button').forEach(x => { x.style.background = x.dataset.k === k ? '#2b7be0' : '#222'; }); };
+        box.appendChild(b);
+      }
+      document.body.appendChild(box);
+    }
     ui(); window.__envx = E;
-    return { E, sync, want, ui };
+    return { E, K, sync, ui, moment };
   })();
   // ---------- encargos de Tomás ----------
   const SIDE = (() => {
