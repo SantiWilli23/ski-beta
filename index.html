@@ -16565,6 +16565,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       S.cur = Object.assign({}, P0); S.cam0 = { fov: camera.fov };
       DOM.runRes = null; try { runHud(''); const ra = $('runAgain'); if (ra) ra.classList.remove('on'); } catch (e) {}
       show(true); skip.style.display = 'block'; try { SND.whoosh(); } catch (e) {}
+      if (!(sc.shots[0] && sc.shots[0].fade)) { fade.style.transition = 'none'; fade.style.background = '#000'; fade.style.opacity = 1; void fade.offsetWidth; fade.style.transition = 'opacity .55s ease-out'; fade.style.opacity = 0; }   // 2026-12-23: sale del negro (sin el fundido el primer plano y sus personajes aparecían de golpe)
       if (typeof BUD !== 'undefined') BUD.hide();
       if (typeof RAFAC !== 'undefined') RAFAC.hide();
       ZAD.cid = id; ZAD.etapa(S.riv, id); shotStart(); return true;
@@ -16572,7 +16573,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     function finish() {
       if (!S.on) return; S.on = false; const sc = S.sc; VOX.stop(); HUD3D.restore(); S.dc = null; soltar(S.tom); soltar(S.riv); soltar(S.raf); tuSoltar(); window.__nicoMix = null; S.tuV = S.tuW = S.tuK = S.tuC = null; if (S.copos) { S.copos.forEach(coposFuera); S.copos = null; }
       if (!S.replay && S.id.startsWith('tj_') && !trajesLibres() && (!LINEA.includes(S.id.slice(3)) || LINEA.indexOf(storySkin()) > LINEA.indexOf(S.id.slice(3)))) try { applySkin(storySkin(), true, true); gearSum(); } catch (e) {}   // te lo probaste en la escena; queda guardado
-      fade.style.transition = 'none'; fade.style.background = '#000'; fade.style.opacity = 1; void fade.offsetWidth; fade.style.transition = 'opacity .6s'; fade.style.opacity = 0;
+      // 2026-12-23 (Willy: «en las animaciones cambia la cámara al final para que sea más fluido»): si la escena pasó donde estabas, la cámara vuelve sola y suave a tu espalda (1,4 s) y tu esquiador gira despacio a su rumbo; solo si la escena te llevó a otro lugar (o es repetición) hay un fundido a negro
+      if (S.home || S.replay) { fade.style.transition = 'none'; fade.style.background = '#000'; fade.style.opacity = 1; void fade.offsetWidth; fade.style.transition = 'opacity .6s'; fade.style.opacity = 0; }
+      else { fade.style.transition = 'opacity .3s'; fade.style.opacity = 0; try { PRES.camFrom(1.4); PRES.skFrom(0.7); } catch (e) {} }
       show(false); askHide(); skip.style.display = 'none'; sub.style.display = 'none'; title.style.display = 'none'; sep.style.display = 'none'; medH.style.display = 'none'; try { AVAL.cutCat(null); } catch (e) {} { const cd = document.getElementById('cutCard'); if (cd) cd.classList.remove('on'); }
       if (!S.home && !S.replay) try { PRES.handoff(S.tom, 'tom'); PRES.handoff(S.riv, 'zor'); } catch (e) {}   // 2026-12-23: Tomás y Zorro no se esfuman al terminar la escena (PRES los deja irse o pasar a su lugar)
       if (S.tom) S.tom.g.visible = false; if (S.riv) S.riv.g.visible = false; if (S.raf) S.raf.g.visible = false; if (S.bru) S.bru.g.visible = false; if (S.med) S.med.w.visible = false; if (S.bea) S.bea.visible = false; S.tpos = null;
@@ -16601,12 +16604,13 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       get on() { return S.on; }, VOX, S, tick, begin, finish, GEST, mkTomas, TOMS, applyPose, P0, zorroEtapa: (T, e) => { if (T && T.zor) T.zauto = 0; ZAD.etapa(T, e); }, ZAD, tension, say: say_, face: face_, FACES, faceFor,
       queue(id) { if (id && !S.pend.includes(id)) S.pend.push(id); },
       poll(p, dt) {   // cada fotograma desde LGR.tick: espera a que sea seguro (en el aire, caído o con el cronómetro corriendo no)
+        if (S.dip) { S.dip.t += dt; if (S.dip.t >= 0.38) { const id = S.dip.id; S.dip = null; if (!begin(id)) { fade.style.transition = 'opacity .4s'; fade.style.opacity = 0; } } return; }   // 2026-12-23 (Willy: «que sea más fluido»): la escena entra con un fundido corto a negro mientras sigues esquiando, no de golpe
         if (!S.pend.length) { S.wait = 0; return; }
         if (S.gap > 0) { S.gap -= dt; return; }
         if (!safe(p)) return; S.wait += dt; const id0 = S.pend[0], now = /^(hel0|cx|hfin)/.test(id0), tj = /^tj_/.test(id0); if (VOX.speaking() && S.wait < (now ? 1.2 : 9)) return;
         // 2026-12-23 (Willy: «cinemáticas que se empiezan a salir solas porque ya hiciste unos saltos en Candonga»): la escena de un traje ganado (Glaciar por volar 1,5 s, Cóndor por 30 m…) espera a que frenes; la de la historia, a que frenes o 9 s. Antes salían a toda velocidad en medio de los saltos
         if (S.wait > 2.5 && S.hint !== id0 && !now) { S.hint = id0; try { domHint(tj ? 'Traje nuevo: frena para ver su escena' : 'Frena un momento: viene una escena', 4); } catch (e) {} }
-        if (p.v < (tj ? 3 : 5) || (!tj && S.wait > (now ? 1 : 9))) { S.wait = 0; const id = S.pend.shift(); if (!seen()[id]) begin(id); }
+        if (p.v < (tj ? 3 : 5) || (!tj && S.wait > (now ? 1 : 9))) { S.wait = 0; const id = S.pend.shift(); if (!seen()[id] && SCENES[id]) { S.dip = { id, t: 0 }; fade.style.background = '#000'; fade.style.transition = 'opacity .36s ease-in'; fade.style.opacity = 1; } }
       },
       play(id, replay) { const p = DOM.p; if (!p) return false; return begin(id, replay); },
       replay(id) { if (!DOM.on) return false; setPause(false); setTimeout(() => { const p = DOM.p; if (safe(p)) begin(id, true); }, 350); return true; },
@@ -16674,8 +16678,19 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         if (leaveStep(h.T, h, dt)) return true; h.T.g.visible = false; h.mod = false; return false;
       });
     }
+    // cámara y esquiador al salir de una escena: se dibuja una mezcla entre cómo quedó la escena y lo que calcula el juego; pre() devuelve lo del juego para que su seguimiento no cambie
+    const CB = { on: false, t: 0, d: 1, p: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 50, rp: new THREE.Vector3(), rq: new THREE.Quaternion(), rfov: 50, mod: false }, SB = { on: false, t: 0, d: 1, y: 0, ry: 0, mod: false };
+    function camFrom(d) { if (OFF) return; CB.p.copy(camera.position); CB.q.copy(camera.quaternion); CB.fov = camera.fov; CB.t = 0; CB.d = d || 1.2; CB.on = true; }
+    function skFrom(d) { if (OFF || typeof skier === 'undefined' || !skier) return; SB.y = skier.rotation.y; SB.t = 0; SB.d = d || 0.6; SB.on = true; }
+    function blends(dt) {
+      if (CB.on) { CB.rp.copy(camera.position); CB.rq.copy(camera.quaternion); CB.rfov = camera.fov; CB.t += dt; const u = Math.min(1, CB.t / CB.d), k = u * u * (3 - 2 * u);
+        camera.position.lerpVectors(CB.p, CB.rp, k); camera.quaternion.copy(CB.q).slerp(CB.rq, k); camera.fov = CB.fov + (CB.rfov - CB.fov) * k; camera.updateProjectionMatrix(); CB.mod = true; if (u >= 1) CB.on = false; }
+      if (SB.on) { SB.ry = skier.rotation.y; SB.t += dt; const u = Math.min(1, SB.t / SB.d), k = u * u * (3 - 2 * u); skier.rotation.y = SB.y + wr(SB.ry - SB.y) * k; SB.mod = true; if (u >= 1) SB.on = false; }
+    }
     function pre() {
       if (OFF) return;
+      if (CB.mod) { CB.mod = false; camera.position.copy(CB.rp); camera.quaternion.copy(CB.rq); camera.fov = CB.rfov; camera.updateProjectionMatrix(); }
+      if (SB.mod) { SB.mod = false; skier.rotation.y = SB.ry; }
       for (const T of PJW) { const s = T.ps; if (!s || !s.mod) continue; s.mod = false; T.g.position.set(s.rx, s.ry, s.rz); T.g.rotation.x = s.rrx; T.g.rotation.y = s.ryaw; T.g.visible = s.want; }
       for (const h of E.ho) if (h.mod) { h.mod = false; h.T.g.visible = false; }
     }
@@ -16705,6 +16720,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     function post(dt) {
       if (OFF || !DOM.on) return;
       dt = Math.min(dt || 0, 0.05); E.now += dt;
+      if (CUT.on) CB.on = SB.on = false; else blends(dt);
       const list = [];
       for (const T of PJW) { if (T.g.parent !== DOM.group) continue; const s = st(T);
         s.want = T.g.visible; s.rx = T.g.position.x; s.ry = T.g.position.y; s.rz = T.g.position.z; s.ryaw = T.g.rotation.y; s.rrx = T.g.rotation.x;
@@ -16737,7 +16753,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       hoStep(dt); banner(interact());
     }
     window.__presLine = () => E.line;
-    return { pre, post, handoff, interact, E, PJW };
+    return { pre, post, handoff, interact, camFrom, skFrom, CB, SB, E, PJW };
   })();
   window.__pres = PRES;
   // ---------- globos de Tomás sin tapar el cartel de capítulo ni el objetivo: cada 150 ms se corren (con `translate`, sin tocar su posición) hasta un hueco libre ----------
