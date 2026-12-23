@@ -1911,7 +1911,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
       <p id="mText"><kbd>Espacio</kbd> empezar · <kbd>1</kbd> <kbd>2</kbd> dificultad · <kbd>M</kbd> mapa · <kbd>Esc</kbd> pausa</p>
     </footer>
   </div>
-  <small class="credits">Modelos 3D: hechos en Blender para este juego · árboles extra de Quaternius (CC0) · Datos de pistas y andariveles © OpenStreetMap contributors (ODbL)</small>
+  <small class="credits">Modelos 3D: hechos en Blender para este juego · árboles extra de Quaternius (CC0) · Datos de pistas y andariveles © OpenStreetMap contributors (ODbL)<span id="credMus"></span></small>
 </div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="a11yCb" color-interpolation-filters="sRGB"><feColorMatrix id="a11yCbM" type="matrix" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0"/></filter></svg>
 <div id="needPad" role="dialog" aria-label="Conecta un control"><div class="npBox"><div class="npI">🎮</div><h2>Conecta un control para jugar</h2>
@@ -1989,6 +1989,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
     <div class="cfgRow"><span class="cfgLbl">Ayuda en Experta</span><div class="seg" id="pAsst" role="radiogroup" aria-label="Ayuda en Experta"><button data-as="1" role="radio" title="El cuerpo se inclina solo hacia la curva y los esquís se desvían la mitad">Asistida</button><button data-as="0" role="radio" title="Q/E y desvío completos">Sin ayuda</button></div></div>
     <div class="cfgRow"><span class="cfgLbl">Liga de tiempos</span><div class="seg" id="pLeague" role="radiogroup" aria-label="Liga de tiempos"><button data-lg="e" role="radio" title="Física igual para todos: tus récords, fantasma y puntajes no dependen de tu nivel">Estándar</button><button data-lg="l" role="radio" title="Con los bonos de tu nivel (giro, velocidad, aterrizaje)">Libre (con mi nivel)</button></div></div>
     <div class="cfgRow"><span class="cfgLbl">Hora y clima de la historia</span><div class="seg" id="pSEnv" role="radiogroup" aria-label="Hora y clima de la historia"><button data-senv="1" role="radio" title="Cada capítulo cambia la hora y el clima solo">Automático</button><button data-senv="0" role="radio" title="Usa solo lo que elegiste arriba">Mis ajustes</button></div></div>
+    <p class="sNote" id="credMusL"></p>
     <div class="cfgRow"><span class="cfgLbl">Señalización</span><div class="seg" id="pFlat" role="radiogroup" aria-label="Señalización"><button data-flat="1" role="radio" title="Sin postes ni pórticos: bordes de color y META pintada en el piso">Plana</button><button data-flat="0" role="radio" title="Pórticos, balizas, banderolas y carteles en 3D">En 3D</button></div></div>
     <div class="cfgRow"><span class="cfgLbl">Estaciones</span><div class="seg" id="pSt" role="radiogroup" aria-label="Estaciones"><button data-st="new" role="radio">Nuevas</button><button data-st="old" role="radio">Clásicas</button></div></div>
   </div>
@@ -10568,6 +10569,17 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
   const v3a = new THREE.Vector3(), v3b = new THREE.Vector3(), v3c = new THREE.Vector3(), v3d = new THREE.Vector3();
   let snapCam = true;
   // sonido: ruido filtrado (raspado de la nieve al derrapar y whoosh al cruzar la meta) y dos pitidos cortos para las puertas
+  // música grabada (2026-12-23, elegida por Willy): [archivo, título, autor, licencia]. Detalle en audio/musica/CREDITOS.md.
+  // Para cambiar un momento a la otra opción, cambia `usa` a 'b'. ?musica=b prueba todas las B sin tocar el código.
+  const PISTAS = {
+    carrera: { usa: 'a', a: ['nebu_battle2', 'Nebu Battle 2', 'Nikola Whallon', 'CC BY 3.0'], b: ['combat2', 'Combat 2', 'Askyel', 'CC BY-SA 3.0'] },
+    baile: { usa: 'a', a: ['kart_grand_prix', 'Kart Grand Prix', 'Weirwood', 'CC BY-SA 3.0'], b: ['snowy', 'Snowy', 'Chris Leutwyler', 'CC BY-SA 3.0'] },
+    zorro: { usa: 'a', a: ['dark_city', 'Dark City', 'Muncheybobo', 'CC BY 3.0'], b: ['tension', 'Tension', 'Nikola Whallon', 'CC BY 3.0'] },
+    climax: { usa: 'a', a: ['imminent_threat', 'Imminent Threat', 'Matthew Pablo', 'CC BY 3.0'], b: ['pirates_orchestra', 'Pirates Orchestra', 'Dizzy Crow', 'CC0'] },
+  };
+  const DESDE = { kart_grand_prix: 4, dark_city: 52 };   // segundo donde entra: que no parta por la intro suave
+  const PISTA_DE = { carrera: 'carrera', baile: 'baile', zorro: 'zorro', duelo: 'zorro', climax: 'climax' };   // el resto de los momentos lo toca el sintetizador
+  const pistaElegida = g => PISTAS[g][/[?&]musica=b/.test(location.search) ? 'b' : PISTAS[g].usa];
   const SND = {
     ctx: null, g: null, master: null, q: false,
     volS: (() => { try { const v = parseFloat(localStorage.getItem('skiVolS')); return isNaN(v) ? 1 : Math.max(0, Math.min(1, v)); } catch (e) { return 1; } })(),
@@ -10620,8 +10632,19 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     musicSet(on) { this.musicOn = !!on; try { localStorage.setItem('skiMus', on ? '1' : '0'); } catch (e) {}
       if (!this.ctx || !this.musG) return; const c = this.ctx, t = c.currentTime;
       if (on) { this.musG.gain.setTargetAtTime(0.9 * this.volM, t, 1.5); if (!this.musT) { this.mStep = 0; this.mNext = t + 0.1; this.musT = setInterval(() => this.musTick(), 120); } }
-      else { this.musG.gain.setTargetAtTime(0, t, 0.4); clearInterval(this.musT); this.musT = 0; } },
+      else { this.musG.gain.setTargetAtTime(0, t, 0.4); clearInterval(this.musT); this.musT = 0; this.suena(null, t); } },
     mood: 'calma', zorroT: 0,
+    pistas: {}, sonando: null,   // un <audio> por archivo, creado la primera vez que le toca
+    pista(md) { const g = PISTA_DE[md]; if (!g || !this.ctx || !this.ctx.createMediaElementSource) return null; const f = pistaElegida(g)[0]; let x = this.pistas[f];
+      if (!x) { try { const el = new Audio('audio/musica/' + f + '.mp3'); el.loop = true; el.preload = 'auto'; const gn = this.ctx.createGain(); gn.gain.value = 0; this.ctx.createMediaElementSource(el).connect(gn); gn.connect(this.musG);
+        x = this.pistas[f] = { el, gn, off: 0, parado: 0, desde: DESDE[f] || 0, vol: g === 'carrera' ? 0.7 : 0.5 /* la carrera va más fuerte: compite con el viento y los esquís */ }; el.onerror = () => { x.mal = true; }; } catch (e) { return null; } }
+      return x.mal ? null : x; },   // si el archivo no carga, ese momento vuelve al sintetizador
+    // entra una pista (o ninguna) y la que sonaba se apaga sin corte; al volver pronto sigue donde iba
+    suena(x, t, sube) { const old = this.sonando;
+      if (old && old !== x) { old.gn.gain.cancelScheduledValues(t); old.gn.gain.setTargetAtTime(0.0001, t, 0.6); old.parado = Date.now(); clearTimeout(old.off); old.off = setTimeout(() => old.el.pause(), 3500); }
+      this.sonando = x; if (!x) return; clearTimeout(x.off);
+      if (x !== old) { if (Date.now() - x.parado > 20000) try { x.el.currentTime = x.desde; } catch (e) {} x.gn.gain.cancelScheduledValues(t); x.gn.gain.setTargetAtTime(x.vol, t, sube / 3); }
+      if (x.el.paused) { const p = x.el.play(); if (p) p.catch(() => {}); } },
     scare() { this.zorroT = Date.now() + 9000; if (!this.ctx || !this.musG || !this.musicOn) return; const t = this.ctx.currentTime; this.tone(t, 36.7, 2.6, 0.3, 'sawtooth', 220, 0.02); this.tone(t, 38.9, 2.6, 0.22, 'sawtooth', 220, 0.02); this.drum(t, 60, 28, 1.2, 0.5); },
     moodNow() { try { const p = DOM.p; if (DOM.on && p && p.fallT > 0) return 'caida'; } catch (e) {} return (window.__amb && window.__amb.m) || 'calma'; },   // el momento lo decide ENVX
     // pedidos de música de cualquier momento: window.__musica('quien', 'carrera' | 'baile' | 'charla' | 'consejo' | 'incomodo' | 'quieto' | 'helada', segundos?) y window.__musica('quien', null) para soltar. Gana el último.
@@ -10641,12 +10664,16 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     musTick() { if (!this.ctx || !this.musicOn || this.ctx.state !== 'running') return; const c = this.ctx;
       { let v = 0.9 * this.volM; try { if (document.hidden) v = 0; else if (document.body.classList.contains('cut')) v *= 0.6; } catch (e) {}   // en las escenas baja para que se oigan las voces
         this.musG.gain.setTargetAtTime(v, c.currentTime, 0.4); }
+      if (document.hidden) { this.suena(null, c.currentTime); return; }
       let md = this.moodNow();
       if (md !== this.mood && !(md === 'caida' || md === 'climax' || md === 'duelo' || md === 'zorro')) {   // lo demás espera un instante, para no saltar de una a otra
         if (this.pend !== md) { this.pend = md; this.pendT = c.currentTime; }
         if (c.currentTime - this.pendT < 0.7 && this.bus) md = this.mood; }
       if (md !== this.mood || !this.bus) { if (md === 'caida') { this.drum(c.currentTime, 90, 30, 0.9, 0.55); this.tone(c.currentTime, 58.27, 2.2, 0.2, 'sawtooth', 300, 0.01); } else if (md === 'climax') this.sting();
         this.cambia(md, c.currentTime); this.mNext = c.currentTime + (md === 'caida' ? 1.6 : md === 'climax' ? 0.9 : 0.05); }
+      const grabada = this.pista(md); this.suena(grabada, c.currentTime, md === 'climax' || md === 'duelo' ? 0.4 : md === 'zorro' ? 1 : 1.6);
+      // si todavía está cargando (o el navegador no la dejó sonar), mientras tanto sigue el sintetizador; cuando entra, lo que quedó sonando de él se apaga
+      if (grabada && !grabada.el.paused && grabada.el.readyState >= 3) { this.bus.gain.setTargetAtTime(0.0001, c.currentTime, 0.6); return; }
       if (this.mNext < c.currentTime) this.mNext = c.currentTime + 0.05;
       this.mdest = this.bus;
       try { while (this.mNext < c.currentTime + 0.35) this.mNext += this.musStep(md, this.mStep++, this.mNext); } finally { this.mdest = null; } },
@@ -10683,7 +10710,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         return 0.28; }
       if (md === 'recuerdo') { const m = [76, 72, 69, 72, 74, 71, 68, 0, 76, 72, 69, 72, 71, 68, 69, 0][n % 16]; if (m) this.tone(t, mf(m), 1.7, 0.095, 'triangle', 1800, 0.008);
         if (n % 8 === 0) pad([[33, 57, 60], [28, 56, 59]][Math.floor(n / 8) % 2], 4.6, 0.022, 0.06); return 0.45; }
-      if (md === 'dia' || md === 'alivio') { const al = md === 'alivio', bar = Math.floor(n / 16) % 4,
+      if (md === 'alivio') { const al = true, bar = Math.floor(n / 16) % 4,
           ch = (al ? [[38, 62, 66, 69], [43, 59, 62, 67], [45, 61, 64, 69], [38, 62, 66, 69]] : [[33, 57, 60, 64], [29, 57, 60, 65], [36, 55, 60, 64], [31, 55, 59, 62]])[bar];
         if (n % 16 === 0) pad(ch, 6.6, 0.045, 0.13);
         const k = [0, 3, 6, 10].indexOf(n % 16); if (k >= 0) this.tone(t, mf(ch[[1, 2, 3, 2][k]] + 12), 1.1, 0.085, 'triangle', 1300, 0.015);
@@ -10727,10 +10754,10 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         if (n % 16 === 6) this.tone(t, mf([69, 68][Math.floor(n / 16) % 2]), 2.8, 0.05, 'triangle', 1100, 0.01);
         if (n % 32 === 26) this.tone(t, mf(70), 2.4, 0.022, 'triangle', 900, 0.4);
         return 0.45; }
-      // calma y nublado: La menor, Fa, Re menor, Mi: nunca termina de resolver
-      const nb = md === 'nublado', bar = Math.floor(n / 16) % 4, ch = [[33, 57, 60, 64], [29, 57, 60, 65], [26, 57, 62, 65], [28, 56, 59, 64]][bar];
-      if (n % 16 === 0 && md !== 'caida') pad(ch, 7.5, 0.045, 0.12);
-      if (n % 8 === 0) this.tone(t, mf(ch[0] + 12), 0.9, 0.13, 'triangle', 400); if (n % 8 === 3) this.tone(t, mf(ch[0] + 12), 0.5, 0.075, 'triangle', 400);
+      // día, calma y nublado: La menor, Fa, Re menor, Mi: nunca termina de resolver. Día y calma son la música original del juego (mismas notas y mismo volumen; Willy la pidió de vuelta)
+      const nb = md === 'nublado', og = !nb, bar = Math.floor(n / 16) % 4, ch = [[33, 57, 60, 64], [29, 57, 60, 65], [26, 57, 62, 65], [28, 56, 59, 64]][bar];
+      if (n % 16 === 0 && md !== 'caida') pad(ch, 7.5, og ? 0.0167 : 0.045, og ? 0.044 : 0.12);
+      if (n % 8 === 0) this.tone(t, mf(ch[0] + 12), 0.9, og ? 0.05 : 0.13, 'triangle', 400); if (n % 8 === 3) this.tone(t, mf(ch[0] + 12), 0.5, og ? 0.028 : 0.075, 'triangle', 400);
       if (nb) { if (n % 8 === 0 || n % 8 === 5) this.drum(t, 70, 38, 0.3, n % 8 ? 0.11 : 0.2); if (n % 2 === 0) this.hat(t, n % 8 ? 0.012 : 0.028); if (n % 64 === 0) this.tone(t, mf(21), 12, 0.07, 'sawtooth', 150, 4); if (n % 32 === 24) this.tone(t, mf(70), 3, 0.022, 'sine', 3000, 1.4); }
       return 0.4; },
     lift(on) { if (this.lg && this.ctx) this.lg.gain.setTargetAtTime(on ? 0.16 : 0, this.ctx.currentTime, on ? 0.6 : 0.3); },
@@ -10761,6 +10788,10 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       s.connect(f).connect(g).connect(this.master || c.destination); s.start(); s.stop(c.currentTime + 0.9);
     },
   };
+  // los créditos salen de la misma tabla: si cambias de pista, cambian solos
+  { const lic = l => l === 'CC0' ? l : '<a href="https://creativecommons.org/licenses/' + (l.includes('SA') ? 'by-sa' : 'by') + '/3.0/" target="_blank" rel="noopener" style="color:inherit">' + l + '</a>', L = Object.keys(PISTAS).map(pistaElegida);
+    const a = document.getElementById('credMus'), b = document.getElementById('credMusL'); if (a) a.textContent = ' · Música: ' + L.map(x => x[2] + ' (' + x[3] + ')').join(', ');
+    if (b) b.innerHTML = 'Música: ' + L.map(x => '«' + x[1] + '» de ' + x[2] + ', ' + lic(x[3])).join(' · ') + '. El resto la genera el juego.'; }
   window.__musica = (quien, tipo, segs) => { SND.pide(quien, tipo, segs); try { window.__envx && window.__envx.now(); } catch (e) {} };
   // el audio arranca con la primera interacción (clic, toque o tecla)
   addEventListener('pointerdown', () => { if (!SND.ctx) SND.init(); if (SND.ctx && SND.ctx.state === 'suspended') SND.ctx.resume(); }, { passive: true });
