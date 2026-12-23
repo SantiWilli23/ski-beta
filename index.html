@@ -4643,6 +4643,22 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
     g.computeVertexNormals();
     o.geometry = g;
   }
+  // de noche los personajes se aclaran y ganan un borde claro, para no quedar como siluetas negras (lo mueve applyTOD; 0 de día)
+  const nightU = { value: 0 };
+  function nightLift(m) {
+    if (!m || m.nlOn || !(m.isMeshLambertMaterial || m.isMeshPhongMaterial || m.isMeshStandardMaterial)) return;
+    m.nlOn = 1; const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey, borde = !m.isMeshLambertMaterial;
+    m.onBeforeCompile = function (sh, r) {
+      if (prev) prev.call(this, sh, r);
+      sh.uniforms.uNight = nightU;
+      sh.fragmentShader = 'uniform float uNight;\n' + sh.fragmentShader.replace('#include <output_fragment>', `
+        outgoingLight = outgoingLight * (1.0 + 1.5 * uNight) + diffuseColor.rgb * 0.55 * uNight + vec3(0.04, 0.04, 0.07) * uNight;
+        ${borde ? 'outgoingLight += vec3(0.42, 0.55, 0.95) * pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 2.5) * 0.45 * uNight;' : ''}
+        #include <output_fragment>`);
+    };
+    m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + 'noche'; };
+    m.needsUpdate = true;
+  }
   // borde de luz fría (luz del cielo que rodea la silueta): da forma y volumen a la ropa sin añadir piezas
   function rimLight(m, color, power, k) {
     const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;   // encadena lo que ya hubiera (tela ondeante, viento)
@@ -4655,6 +4671,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
     };
     m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + 'rim' + power + k + color.join(','); };
     m.needsUpdate = true;
+    nightLift(m);
   }
   if (M.skier) {
     const model = M.skier.scene;
@@ -10073,9 +10090,9 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     ocaso: { sun: 0xff8a50, sunK: 0.85, hemiK: 1.45, fogK: 1.8, hemi: 0xa2afd6, fog: 0xefc6b2, mix: 0.4, el: 5, horT: [1, 0.45, 0.3], horK: 0.7, fillK: 0.45, rimK: 1.8, exp: 1.18, hi: [0.055, 0.012, -0.03], lo: [-0.012, -0.006, 0.036], soft: 1.9 },
     // horas de la historia (2026-12-23, ambiente): sky/skyK tapan el cielo, cov/tint las nubes, sat apaga el color, part los copos
     nublado: { sun: 0xdfe4ee, sunK: 0.5, hemi: 0xb3bfd6, hemiK: 1.35, fog: 0xb4bed0, mix: 0.75, el: 30, horT: [0.8, 0.82, 0.86], horK: 0, fillK: 0.9, rimK: 0.4, exp: 0.86, hi: [0, 0, 0.004], lo: [-0.008, 0, 0.018], soft: 2.6, sky: 0x8d99ae, skyK: 0.84, cov: 0.35, tint: 0xc0c7d4, sat: 0.84, part: 0.85 },
-    plomizo: { sun: 0xd8ae98, sunK: 0.36, hemi: 0x8490b4, hemiK: 1.25, fog: 0x78839e, mix: 0.82, el: 11, horT: [1, 0.55, 0.36], horK: 0.25, fillK: 0.7, rimK: 0.6, exp: 0.74, hi: [0.022, 0.004, -0.012], lo: [-0.012, -0.002, 0.032], soft: 2.2, sky: 0x505a76, skyK: 0.9, cov: 0.45, tint: 0x868ea4, sat: 0.8, part: 0.7 },
-    anochecer: { sun: 0xa6b4ec, sunK: 0.3, hemi: 0x5f74b8, hemiK: 1.45, fog: 0x34456e, mix: 0.86, el: 15, horT: [1, 0.42, 0.3], horK: 0.3, fillK: 0.6, rimK: 0.8, exp: 0.56, hi: [-0.004, 0, 0.014], lo: [-0.014, -0.004, 0.045], soft: 2, sky: 0x1b2a56, skyK: 0.92, cov: 0.3, tint: 0x55618a, sat: 0.82, part: 0.55 },
-    tormenta: { sun: 0x93a2da, sunK: 0.24, hemi: 0x58679f, hemiK: 1.4, fog: 0x232d4c, mix: 0.9, el: 22, horT: [0.4, 0.45, 0.6], horK: 0, fillK: 0.55, rimK: 0.9, exp: 0.48, hi: [-0.006, -0.002, 0.012], lo: [-0.016, -0.006, 0.048], soft: 2, sky: 0x0e1632, skyK: 0.95, cov: 0.55, tint: 0x333c5e, sat: 0.76, part: 0.45 },
+    plomizo: { sun: 0xd8ae98, sunK: 0.36, hemi: 0x8490b4, hemiK: 1.25, fog: 0x78839e, mix: 0.82, el: 11, horT: [1, 0.55, 0.36], horK: 0.25, fillK: 0.7, rimK: 0.6, exp: 0.82, hi: [0.022, 0.004, -0.012], lo: [-0.012, -0.002, 0.032], soft: 2.2, sky: 0x505a76, skyK: 0.9, cov: 0.45, tint: 0x868ea4, sat: 0.8, part: 0.7 },
+    anochecer: { sun: 0xa6b4ec, sunK: 0.3, hemi: 0x5f74b8, hemiK: 1.45, fog: 0x34456e, mix: 0.86, el: 15, horT: [1, 0.42, 0.3], horK: 0.3, fillK: 0.6, rimK: 0.8, exp: 0.64, hi: [-0.004, 0, 0.014], lo: [-0.014, -0.004, 0.045], soft: 2, sky: 0x1b2a56, skyK: 0.92, cov: 0.3, tint: 0x55618a, sat: 0.82, part: 0.55 },
+    tormenta: { sun: 0x93a2da, sunK: 0.24, hemi: 0x58679f, hemiK: 1.4, fog: 0x232d4c, mix: 0.9, el: 22, horT: [0.4, 0.45, 0.6], horK: 0, fillK: 0.55, rimK: 0.9, exp: 0.58, hi: [-0.006, -0.002, 0.012], lo: [-0.016, -0.006, 0.048], soft: 2, sky: 0x0e1632, skyK: 0.95, cov: 0.55, tint: 0x333c5e, sat: 0.76, part: 0.45 },
     helada: { sun: 0xbcd4ff, sunK: 0.55, hemi: 0x8fb4f0, hemiK: 1.4, fog: 0x9db8e4, mix: 0.78, el: 16, horT: [0.55, 0.75, 1], horK: 0.35, fillK: 0.8, rimK: 0.9, exp: 0.8, hi: [-0.014, 0, 0.022], lo: [-0.022, 0, 0.055], soft: 2.2, sky: 0x5472b4, skyK: 0.86, cov: 0.2, tint: 0xa6bcea, sat: 0.55, part: 0.8 },
     // luz para momentos de escena (window.__luz): la nieve se ve crema en una mañana feliz y azul grisácea cuando algo sale mal (no se pinta: es la luz)
     calida: { sun: 0xff8a30, sunK: 1.0, hemi: 0xf4b890, fog: 0xf8c8a0, mix: 0.5, el: 13, horT: [1, 0.62, 0.34], horK: 0.7, fillK: 0.6, rimK: 1.3, exp: 0.86, hi: [0.085, 0.03, -0.06], lo: [0.014, -0.002, -0.014], soft: 1.4 },
@@ -10123,6 +10140,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     fill.intensity = (real ? 0.34 : 0.1) * t.fillK; rim.intensity = (real ? 0.9 : 0.18) * t.rimK;
     rim.color.setHex(0xfff1dc).lerp(t.rim, t.rimMix);
     if (real) renderer.toneMappingExposure = REAL_EXP * t.exp;
+    nightU.value = Math.max(0, Math.min(1.1, 1 / t.exp - 1));
     try { if (grade) { grade.uniforms.hiT.value.fromArray(t.hi); grade.uniforms.loT.value.fromArray(t.lo); grade.uniforms.sat.value = lookOf()[1] * t.sat; } } catch (e) {}   // grade se crea más abajo
     try { for (const pm of [spray.material, flakes.material, dustMat, wdMat, drift.material]) pm.color.setScalar((real ? 1.7 : 1) * t.part); } catch (e) {}   // de noche los copos no brillan como de día
     sun.shadow.radius = (real ? 2 : 3) * t.soft;   // paso 6: con el sol bajo, sombras largas y de borde más suave
@@ -21173,7 +21191,7 @@ body.photoOn #photoUI{display:block}
     const chip = document.createElement('div'); chip.id = 'envChip'; document.body.appendChild(chip);
     const css = document.createElement('style');
     css.textContent = '#tVig,#tBolt{position:fixed;inset:0;pointer-events:none;opacity:0}#tVig{transition:opacity 2.5s;background:radial-gradient(ellipse at 50% 55%,transparent 48%,rgba(2,4,16,.88) 100%)}#tVig.beat{animation:tbeat 1.05s infinite}#tBolt{background:linear-gradient(#cfdcff,#8ea2dd 60%,transparent)}#tBolt.on{animation:tbolt .9s ease-out}' +
-      '@keyframes tbeat{0%,100%{filter:none;transform:scale(1.06)}12%{transform:scale(1)}24%{transform:scale(1.05)}36%{transform:scale(1.01)}}@keyframes tbolt{0%{opacity:0}6%{opacity:.34}14%{opacity:.05}24%{opacity:.26}100%{opacity:0}}body.split #tVig,body.split #tBolt,body.replay #tVig,body.replay #tBolt{display:none}';
+      'body.cut #envChip{display:none}@keyframes tbeat{0%,100%{filter:none;transform:scale(1.06)}12%{transform:scale(1)}24%{transform:scale(1.05)}36%{transform:scale(1.01)}}@keyframes tbolt{0%{opacity:0}6%{opacity:.34}14%{opacity:.05}24%{opacity:.26}100%{opacity:0}}body.split #tVig,body.split #tBolt,body.replay #tVig,body.replay #tBolt{display:none}';
     document.head.appendChild(css);
     const vg = document.createElement('div'); vg.id = 'tVig'; const bolt = document.createElement('div'); bolt.id = 'tBolt';
     { const v = document.getElementById('vig'); if (v) v.after(bolt, vg); }
@@ -21186,9 +21204,9 @@ body.photoOn #photoUI{display:block}
       nieve: { tod: 'nublado', wx: 'nevada', m: 'nublado', howl: 0.09, vig: 0.12, rank: 2 },
       plomo: { tod: 'plomizo', wx: 'nevada', m: 'plomo', howl: 0.14, vig: 0.26, rank: 3 },
       ventisca: { tod: 'plomizo', wx: 'ventisca', m: 'plomo', howl: 0.3, vig: 0.34, rank: 3 },
-      noche: { tod: 'anochecer', wx: 'nevada', m: 'noche', howl: 0.2, vig: 0.38, rank: 4 },
-      recuerdo: { tod: 'anochecer', wx: 'nevada', m: 'recuerdo', howl: 0.12, vig: 0.42, rank: 4 },
-      climax: { tod: 'tormenta', wx: 'ventisca', m: 'climax', howl: 0.45, vig: 0.5, rank: 5 },
+      noche: { tod: 'anochecer', wx: 'nevada', m: 'noche', howl: 0.2, vig: 0.26, rank: 4 },
+      recuerdo: { tod: 'anochecer', wx: 'nevada', m: 'recuerdo', howl: 0.12, vig: 0.32, rank: 4 },
+      climax: { tod: 'tormenta', wx: 'ventisca', m: 'climax', howl: 0.45, vig: 0.3, rank: 5 },
       helada: { tod: 'helada', wx: 'normal', m: 'helada', howl: 0.02, vig: 0.3, rank: 3, muf: 1 },
       hielo: { tod: 'helada', wx: 'despejado', m: 'hielo', howl: 0.04, vig: 0.22, rank: 3, muf: 1 },
       libre: { tod: 'manana', wx: 'despejado', m: 'alivio', howl: 0, vig: 0, rank: 0 },
@@ -21253,7 +21271,7 @@ body.photoOn #photoUI{display:block}
       if (key === E.key) return; const first = E.key === ''; E.key = key;
       if (light || ni) {
         const tod = light ? light[0] : ls('skiTOD', 'mediodia'), wx = ni ? 'niebla' : light[1];
-        E.forced = true; const change = tod !== todName; const cut = k && k.cut || E.cut; E.cut = !!(k && k.cut); fadeTOD(tod, first ? 0 : cut ? 0.6 : q && q.k === 'climax' ? 2.5 : 6); setWeather(wx, true); if ((change || !first) && !cut) say(tod, wx);
+        E.forced = true; const change = tod !== todName; const cut = k && k.cut || E.cut; E.cut = !!(k && k.cut); const secs = first ? 0 : cut ? 0.6 : q && q.k === 'climax' ? 2.5 : 6; fadeTOD(tod, secs); setWeather(wx, true); chip.classList.remove('on'); clearTimeout(E.sayT); if ((change || !first) && !cut) E.sayT = setTimeout(() => { if (todName === tod && !CUT.on && !(window.__clx && window.__clx.E.on)) say(tod, wx); }, secs * 1000 + 300);
       } else if (E.forced) { E.forced = false; fadeTOD(ls('skiTOD', 'mediodia'), 2); setWeather(ls('skiWX', 'normal'), true); }
     }
     // efectos: viento que aúlla, truenos con relámpago en la tormenta, avalanchas lejanas y los bordes que se cierran cuando hay peligro
@@ -21886,7 +21904,10 @@ body.photoOn #photoUI{display:block}
     function at(R, s, off) { s = clamp(s, 0, R.tot); const i = idx(R, s), f = (s - R.cum[i]) / Math.max(0.01, R.cum[i + 1] - R.cum[i]), x = R.xs[i] + (R.xs[i + 1] - R.xs[i]) * f, z = R.zs[i] + (R.zs[i + 1] - R.zs[i]) * f, tx = R.tx[i], tz = R.tz[i]; return { x: x - tz * (off || 0), z: z + tx * (off || 0), tx, tz, h: Math.atan2(tx, -tz), i }; }
     // dónde empieza lo que toca (para la guía de ruta del objetivo)
     function spot(k) { const R = route(); if (!R) return null; const s = R.cum[0] + R.tot * (k === 'fin' ? 0 : MEM[Math.min(3, count())].a); const q = at(R, s, 0); return { x: q.x, z: q.z }; }
-    function actor(k, C, sc) { E.A = E.A || {}; let T = E.A[k]; if (!T) { T = CUT.mkTomas(C, true); T.g.rotation.order = 'YXZ'; if (sc) T.g.scale.multiplyScalar(sc); DOM.group.add(T.g); E.A[k] = T; T.cur = Object.assign({}, CUT.P0); if (k === 'zor' && CUT.zorroEtapa) CUT.zorroEtapa(T, 3); } return T; }
+    // flecha morada sobre Zorro cuando es de noche: de lejos se perdía contra la montaña
+    function marcaZorro(g) { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); x.beginPath(); x.moveTo(8, 14); x.lineTo(56, 14); x.lineTo(32, 52); x.closePath(); x.lineJoin = 'round'; x.lineWidth = 7; x.strokeStyle = '#1a0b2e'; x.stroke(); x.fillStyle = '#c98bff'; x.fill();
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), sizeAttenuation: false, depthTest: false, depthWrite: false, transparent: true, fog: false, toneMapped: false })); s.scale.setScalar(0.05); s.center.set(0.5, 0); s.position.y = 2.15; s.renderOrder = 20; g.add(s); return s; }
+    function actor(k, C, sc) { E.A = E.A || {}; let T = E.A[k]; if (!T) { T = CUT.mkTomas(C, true); T.g.rotation.order = 'YXZ'; if (sc) T.g.scale.multiplyScalar(sc); DOM.group.add(T.g); E.A[k] = T; T.cur = Object.assign({}, CUT.P0); if (k === 'zor' && CUT.zorroEtapa) CUT.zorroEtapa(T, 3); } if (nightU.value > 0) { if (!(Math.abs(E.t - T.nlAt) < 1)) { T.nlAt = E.t; T.g.traverse(o => { if (o.isMesh) [].concat(o.material).forEach(nightLift); }); } } if (k === 'zor') { if (!T.marca) T.marca = marcaZorro(T.g); T.marca.visible = nightU.value > 0.15; } return T; }
     function rafa() { if (!E.G && (E.G = RAFAM.ghost(0.65))) DOM.group.add(E.G.g); if (!E.G) { E.G = actor('rafa', { j: 0xff8a2a, p: 0x2b2438, h: 0xffe3b8, gl: 0xffd7a8, sc: 0xff8a2a }, 1.35); E.G.pose = true; } return E.G; }
     function put(T, x, z, h, g, dt, up, roll) { if (!T) return; T.g.visible = true; T.g.position.set(x, dH(x, z) + (up || 0), z); T.g.rotation.set(0, -h, roll || 0); if (T.cur) CUT.applyPose((CUT.GEST[g] || CUT.GEST.stand)(E.t), dt, T, T.cur); else if (T.glide) T.glide(E.t, dt); }
     function hideAll() { if (E.A) for (const k in E.A) E.A[k].g.visible = false; if (E.G) E.G.g.visible = false; if (E.W) E.W.visible = false; if (E.ball) E.ball.visible = false; if (E.streak) E.streak.visible = false; warn.style.display = 'none'; white.style.opacity = 0; btn.style.display = 'none'; }
