@@ -6785,7 +6785,8 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
       if (!E || E.n !== Object.keys(S.lv).length) { const L = []; model.traverse(o => { if (o.userData && o.userData.nk) { L.push(o); if (o.onBeforeRender !== antes) o.onBeforeRender = antes; } }); E = Object.assign({ v: [0, 0, 0, 0, 0], t: 0, bl: 2, air: 0, gozo: 0 }, E, { L, n: Object.keys(S.lv).length }); EST.set(model, E); }
       E.t += dt; const T = [0.10, 0, 0, 0, 0], ph = st.phase || 'ski', pt = st.pt || 0, v = Math.abs(st.v || 0);
       if (ph === 'fall') { E.gozo = 0; E.air = 0; if (pt < 1.3) T[2] = 1; else { T[0] = 0; T[3] = 0.75; } }
-      else if (ph === 'getup') { T[3] = 0.35; T[0] = 0.3; }
+      else if (ph === 'getup') { const ef = sm(0.15, 0.45, pt) * (1 - sm(1.0, 1.35, pt)); T[3] = 0.5 + 0.5 * ef; T[0] = 0; T[2] = 0.45 * (1 - sm(0.05, 0.35, pt)); }   // aturdido → cara de fuerza
+      else if (st.react != null && v < 4) { if (st.react === 0) { T[0] = 0.4; T[1] = st.reactT > 0.5 ? 0.6 : 0; } else if (st.react === 1) T[3] = 1; else { T[2] = 0.35; T[3] = 0.75; } }   // se ríe, se enoja o le duele
       else if (ph === 'finish') { const k = st.fest || 'oro'; if (k === 'oro') T[1] = 0.85 + 0.15 * Math.sin(E.t * 5); else if (k === 'caida') { T[0] = 0; T[3] = 0.6; } else T[0] = k === 'plata' ? 1 : 0.65; }
       else if (st.air) { E.air += dt; if (st.airErr > 1.1 && st.tLand < 0.6) T[2] = 0.9; else if (E.air > 0.3) { T[0] = 0.6; T[1] = sm(0.5, 1.2, E.air) * 0.7; } }
       else { if (E.air > 0.9) E.gozo = 1.4; E.air = 0; E.gozo -= dt;   // un buen salto deja una risa al aterrizar
@@ -8428,6 +8429,35 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     const ARM = { L: [len('UpperArmL', 'ForearmL'), len('ForearmL', 'HandL')], R: [len('UpperArmR', 'ForearmR'), len('ForearmR', 'HandR')] };
     const armPrev = {}; let fallM = false, curDt = 1 / 60;
     const fVec = v(), fUp = v(), fR = v(), fNeg = v(), fMat = new THREE.Matrix4(), qBas = qq(), qInv = qq(), qM0 = modelQ0.clone().invert(), hPlant = { L: null, R: null };   // pie plano y manos plantadas (caída/levantarse con IK)
+    // 2026-12-23: levantarse por fases (st.gu): apoyar manos y bastones, pasar el peso, empujar y erguirse
+    const GUP = { on: false, H1: {}, T1: {}, H2: {}, T2: {} }, gA = v(), gB = v(), gC = v(), gQ = qq(), gQ2 = qq(), gQ3 = qq(), gIdQ = qq();
+    const kfr = (x, K) => { if (x <= K[0][0]) return K[0][1]; for (let i = 1; i < K.length; i++) if (x <= K[i][0]) { const a = K[i - 1], c = K[i]; let u = (x - a[0]) / (c[0] - a[0]); u = u * u * (3 - 2 * u); return a[1] + (c[1] - a[1]) * u; } return K[K.length - 1][1]; };
+    const pulse = (x, a, c) => x > a && x < c ? Math.sin(Math.PI * (x - a) / (c - a)) : 0;
+    let poleTips;   // punta de cada bastón en el espacio del hueso de la mano (se mide una vez)
+    const findTips = () => { poleTips = {}; model.traverse(o => { if (!o.isSkinnedMesh || [].concat(o.material)[0].name !== 'Poles') return; const P_ = o.geometry.attributes.position, SI = o.geometry.attributes.skinIndex, bones = o.skeleton.bones;
+      for (const S of 'LR') { const bi = bones.indexOf(b['Hand' + S]); if (bi < 0) continue; const m4 = new THREE.Matrix4().multiplyMatrices(o.skeleton.boneInverses[bi], o.bindMatrix); let best = poleTips[S] ? poleTips[S].lengthSq() : 0;
+        for (let i = 0; i < P_.count; i++) { if (SI.getX(i) !== bi) continue; gA.fromBufferAttribute(P_, i).applyMatrix4(m4); if (gA.lengthSq() > best) { best = gA.lengthSq(); poleTips[S] = gA.clone(); } } } }); };
+    // inclina la mano para que el bastón apunte a `tip` (o solo para que no atraviese la nieve), con la punta siempre sobre la superficie
+    const aimPole = (S, tip, w, gy) => { const tl = poleTips[S], hb = b['Hand' + S]; if (!tl) return; hb.updateMatrixWorld(true);
+      const hp = hb.getWorldPosition(gB), cur = gA.copy(tl).applyMatrix4(hb.matrixWorld).sub(hp), len = cur.length(); if (len < 0.3) return;
+      const want = gC.copy(cur); if (tip && w > 0.001) want.lerp(t1.subVectors(tip, hp), w).setLength(len);
+      const minY = gy(hp.x + want.x, hp.z + want.z) + 0.02 - hp.y;
+      if (want.y < minY) { const y = Math.max(minY, -len), hh = Math.hypot(want.x, want.z), k = Math.sqrt(Math.max(0, len * len - y * y)); if (hh > 1e-4) { want.x *= k / hh; want.z *= k / hh; } else want.x = k; want.y = y; }
+      gQ.setFromUnitVectors(cur.normalize(), want.normalize()); const ang = 2 * Math.acos(Math.min(1, Math.abs(gQ.w))); if (ang < 0.001) return; if (ang > 2.2) gQ.slerp(gIdQ.identity(), 1 - 2.2 / ang);
+      hb.getWorldQuaternion(gQ2).premultiply(gQ); hb.parent.getWorldQuaternion(gQ3).invert(); hb.quaternion.copy(gQ3.multiply(gQ2)); hb.updateMatrixWorld(true); };
+    // puntos de apoyo (mundo): se fijan al empezar a levantarse, según hacia qué lado quedó tendido el cuerpo
+    const planGetup = (st) => { const wp = bn => v().setFromMatrixPosition(bn.matrixWorld);   /* se llama antes de mover ningún hueso y no toca matrices: refrescarlas aquí descuadraba la cadera un fotograma */
+      const P0 = wp(b.Pelvis), C = wp(b.Chest), F = wp(b.FootL).add(wp(b.FootR)).multiplyScalar(0.5);
+      const hd = st.hdg || 0, f = v().set(Math.sin(hd), 0, -Math.cos(hd)), r = v().set(Math.cos(hd), 0, Math.sin(hd));
+      const L = v().set(C.x - F.x, 0, C.z - F.z); if (L.length() < 0.12) L.copy(f); L.normalize(); const per = v().set(-L.z, 0, L.x), back = L.dot(f) < -0.45, front = L.dot(f) > 0.55;
+      const sideOf = S => (wp(b['Hand' + S]).sub(wp(b['Hand' + (S === 'L' ? 'R' : 'L')]))).dot(r) >= 0 ? 1 : -1;
+      let sL = sideOf('L'); const sgn = { L: sL, R: -sL };
+      for (const S of 'LR') { const k = sgn[S], pk = per.dot(r) >= 0 ? k : -k;
+        GUP.H1[S] = P0.clone().addScaledVector(L, front ? 0.55 : 0.45).addScaledVector(per, pk * 0.26);
+        GUP.T1[S] = GUP.H1[S].clone().addScaledVector(L, back ? 0.55 : 0.2).addScaledVector(per, pk * 0.7);
+        GUP.H2[S] = P0.clone().lerp(F, 0.6).addScaledVector(r, k * 0.44).addScaledVector(f, back ? -0.12 : 0.22);
+        GUP.T2[S] = P0.clone().lerp(F, 0.6).addScaledVector(r, k * 0.72).addScaledVector(f, back ? -0.75 : -0.3); }
+      GUP.side = !back && !front; GUP.lead = per.dot(r) >= 0 ? 'L' : 'R'; GUP.on = true; };
     function limitBone(key, bn, mx) {   // limita cuánto puede girar un hueso (local) de un fotograma al siguiente; mx en rad a 60 fps
       const pr = armPrev[key]; mx *= curDt * 60;
       if (pr && curDt < 0.1) { const ang = 2 * Math.acos(Math.min(1, Math.abs(pr.dot(bn.quaternion)))); if (ang > mx) { bn.quaternion.copy(qa.copy(pr).slerp(bn.quaternion, mx / ang)); bn.updateMatrixWorld(true); } }
@@ -8505,7 +8535,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         model.updateMatrixWorld(true);
         // perfil de animación de la skin: postura, soltura de brazos, rebote, peso y celebración
         const pr = st.prof || {}, pFlex = (pr.flex || 1) * (isReal ? 1.2 : 1), pArms = (pr.arms || 1) * (isReal ? 0.85 : 1), pBounce = (pr.bounce || 1) * (isReal ? 0.7 : 1), heavy = pr.heavy ? 1 : 0;
-        const phase = st.phase || 'ski', pt = st.pt || 0, sq = st.squat || 0;
+        const phase = st.phase || 'ski', pt = st.pt || 0, sq = st.squat || 0, ptD = phase === 'getup' ? pt + 0.95 : pt;   // reloj de «en el suelo»: sigue corriendo al empezar a levantarse (antes volvía a 0 y piernas y manos daban un salto)
         const amp = 1 - st.fall;                      // al caer, la animación de esquiar se apaga
         curDt = dt; fallM = amp < 0.7 || W.lose > 0.2 || W.down > 0.2;
         const turn = st.turn, aturn = Math.abs(turn);
@@ -8569,7 +8599,9 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         let gx_ = 0, gy_ = 0, gz_ = 0, ragK = 0;
         if (RAG_ON && (W.down > 0.01 || W.lose > 0.01)) { model.updateWorldMatrix(true, false); model.getWorldQuaternion(qRag).invert(); vRag.set(0, -1, 0).applyQuaternion(qRag);
           gx_ = damp('rgx', vRag.x, 6, dt); gy_ = damp('rgy', vRag.y, 6, dt); gz_ = damp('rgz', vRag.z, 6, dt); ragK = Math.max(W.down, W.lose * 0.5); }
-        const FT = {}, fkW = st.up && st.gy ? clampN(W.down + W.getup * (1 - sm01(Math.max(0, pt) / 1.6)), 0, 1) : 0;   // peso de «esquí acostado»
+        const gu = phase === 'getup' && st.gu && st.gy ? st.gu : null, gg = gu ? clampN(pt / 1.6, 0, 1) : 0;
+        if (gu && !GUP.on) planGetup(st); else if (!gu) GUP.on = false;
+        const FT = {}, fkW = st.up && st.gy ? clampN(W.down + W.getup * (gu ? 1 - sm01((gg - 0.68) / 0.3) : 1 - sm01(Math.max(0, pt) / 1.6)), 0, 1) : 0;   // peso de «esquí acostado»
         for (const S of ['L', 'R']) {
           const s = S === 'L' ? 1 : -1;                     // L está en +x del modelo = esquí DERECHO del jugador
           const a = hasSki ? (s > 0 ? st.skiR : st.skiL) : (st.brake ? -s * 0.22 : 0);   // + = punta a la derecha
@@ -8580,9 +8612,11 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
           // perdiendo el equilibrio una pierna se despega; tumbado, las piernas se abren un poco
           foot.y += W.lose * Math.max(0, Math.sin(pt * 13 + (s > 0 ? 0 : 2))) * 0.12;
           foot.x += s * 0.06 * W.down;
+          if (gu) {   // piernas algo abiertas mientras se apoya
+            foot.x += s * kfr(gg, [[0, 0], [0.3, 0.07], [0.7, 0.07], [0.95, 0]]); }
           foot.y += ((S === 'L' ? st.ikL : st.ikR) || 0) * amp * (1 - airS);   // IK por esquí: el pie baja hasta la nieve de su esquí
-          if (ragK > 0) { const ph = 0.85 + 0.15 * Math.sin(pt * 5 + s * 2); foot.x += gx_ * 0.2 * ragK * ph; foot.y += gy_ * 0.2 * ragK * ph; foot.z += gz_ * 0.2 * ragK * ph; }
-          if (W.down > 0.01) { const dd = Math.exp(-Math.max(0, pt) * 0.35); foot.y += W.down * (0.1 + 0.09 * Math.max(0, Math.sin(pt * 7.5 + (s > 0 ? 0 : 2.2))) * dd); foot.z += W.down * 0.07 * Math.sin(pt * 6 + s) * dd; }   // en el suelo: rodillas dobladas y piernas que patalean hasta quedarse quietas
+          if (ragK > 0) { const ph = 0.85 + 0.15 * Math.sin(ptD * 5 + s * 2); foot.x += gx_ * 0.2 * ragK * ph; foot.y += gy_ * 0.2 * ragK * ph; foot.z += gz_ * 0.2 * ragK * ph; }
+          if (W.down > 0.01) { const dd = Math.exp(-Math.max(0, ptD) * 0.35); foot.y += W.down * (0.1 + 0.09 * Math.max(0, Math.sin(ptD * 7.5 + (s > 0 ? 0 : 2.2))) * dd); foot.z += W.down * 0.07 * Math.sin(ptD * 6 + s) * dd; }   // en el suelo: rodillas dobladas y piernas que patalean hasta quedarse quietas
           if (st.fallStyle === 'split') foot.x += s * 0.24 * Math.max(W.down, W.lose * 0.7);   // esquís cruzados: piernas abiertas
           // patinar en el llano: cada pierna empuja hacia fuera y atrás por turnos y la otra se recoge (más marcado al subir con esfuerzo)
           const sk = Math.sin(skP + (s > 0 ? 0 : Math.PI)), skE = 1 + 0.4 * eff;
@@ -8612,7 +8646,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         { dbg.drop = 0;
           for (let it = 0; it < 3; it++) { let worst = 0;
             for (const S of ['L', 'R']) { const cap = LEG_CAP * (LEG[S][0] + LEG[S][1]) / worldScale; worst = Math.max(worst, t1.copy(restM['Thigh' + S]).sub(restM.Pelvis).add(pel).distanceTo(FT[S].foot) - cap); }
-            if (worst <= 0) break; pel.y -= worst; dbg.drop += worst; } }   // cadera al interior de la curva pel.z += flex * 0.03 + tuckS * 0.03 + sq * 0.12;
+            if (worst <= 0) break; if (gu) worst *= 1 - sm01((gg - 0.04) / 0.3) * W.getup; pel.y -= worst; dbg.drop += worst; } }   // cadera al interior de la curva pel.z += flex * 0.03 + tuckS * 0.03 + sq * 0.12;
         pel.z -= foreS * 0.07; pel.y -= Math.max(0, -foreS) * 0.06;                     // adelante sobre las puntas / atrás sentado
         pel.y += Math.abs(Math.sin(deepP)) * 0.04 * deepW;                              // nieve honda: el cuerpo rebota
         if (W.finish && pr.celebrate === 'pecho' && (!st.fest || st.fest === 'oro')) pel.y += Math.abs(Math.sin(pt * 6)) * 0.03 * W.finish;   // el yeti bota de alegría
@@ -8636,7 +8670,15 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         // al perder el equilibrio el torso se agita; al terminar de levantarse, se sacude la nieve
         if (W.down > 0.01) { const dd = Math.exp(-Math.max(0, pt) * 0.35); rotModel(b.Spine, X, (0.22 + Math.sin(pt * 8) * 0.1 * dd) * W.down); rotModel(b.Chest, Z, Math.sin(pt * 7 + 1) * 0.16 * dd * W.down); rotModel(b.Head, X, -0.28 * W.down + Math.sin(pt * 9) * 0.07 * dd * W.down); }   // en el suelo: tronco encogido y cabeza recogida
         if (W.lose > 0.01) { rotModel(b.Spine, X, Math.sin(pt * 21) * 0.18 * W.lose); rotModel(b.Chest, Z, Math.sin(pt * 17 + 1) * 0.22 * W.lose); }
-        if (W.getup > 0.01 && pt > 1.15) { const k = Math.sin((pt - 1.15) * 30) * 0.12 * Math.max(0, 1 - (pt - 1.15) / 0.45); rotModel(b.Chest, Y, k); rotModel(b.Head, Z, k * 1.3); }
+        const rcK = st.react != null ? st.react : GUP.rk, rct = st.react != null ? st.reactT : (GUP.rt || 0), rcW = damp('react', st.react != null ? amp : 0, 7, dt), rAng = rcK === 1 ? rcW : 0, rPain = rcK === 2 ? rcW : 0;   // reacción al quedar de pie
+        if (st.react != null) { GUP.rk = st.react; GUP.rt = st.reactT; }
+        if (rAng > 0.01) { rotModel(b.Head, Y, Math.sin(rct * 13) * 0.45 * pulse(rct, 0.5, 1.4) * rAng); rotModel(b.Head, X, -0.22 * pulse(rct, 0.4, 1.35) * rAng); rotModel(b.Spine, X, (0.14 * pulse(rct, 0.05, 0.5) - 0.3 * pulse(rct, 0.45, 0.95)) * rAng); }
+        if (rPain > 0.01) { rotModel(b.Spine, X, -(0.3 + 0.05 * Math.sin(rct * 7.5)) * pulse(rct, 0, 1.9) * rPain); rotModel(b.Head, X, -0.28 * pulse(rct, 0.05, 1.9) * rPain); rotModel(b.Head, Y, Math.sin(rct * 5.5) * 0.22 * pulse(rct, 0.6, 1.7) * rPain); rotModel(b.Head, Z, 0.2 * pulse(rct, 0.1, 1.5) * rPain); }
+        if (W.getup > 0.01 && pt > 1.3) { const k = Math.sin((pt - 1.3) * 30) * 0.11 * Math.max(0, 1 - (pt - 1.3) / 0.3); rotModel(b.Chest, Y, k); rotModel(b.Head, Z, k * 1.3); }
+        if (gu) { const bend = kfr(gg, [[0, 0], [0.2, 0.22], [0.44, 0.62], [0.58, 0.7], [0.78, 0.22], [0.92, -0.08], [1, 0]]) * W.getup, strain = kfr(gg, [[0.36, 0], [0.48, 1], [0.62, 1], [0.74, 0]]) * Math.sin(pt * 34) * 0.035;
+          rotModel(b.Spine, X, -bend * 0.75); rotModel(b.Chest, Z, strain); rotModel(b.Head, Z, strain * 1.6);
+          rotModel(b.Head, X, kfr(gg, [[0, 0], [0.12, -0.3], [0.3, 0.1], [0.5, 0.28], [0.7, -0.12], [0.85, -0.25], [1, 0]]) * W.getup);   // levanta la cabeza para ubicarse, la baja al empujar y mira adelante
+          rotModel(b.Head, Y, (gu.sd || 1) * 0.5 * pulse(gg, 0.04, 0.3)); }
         const look = W.idle * Math.sin(idleT * 0.6) * 0.45;                            // en la salida mira la pista
         rotModel(b.Head, Y, -(turn * 0.18 + st.hrel * 0.2) * amp + look);
         // reposo en la montaña (quieto y sin tocar nada): mirar alrededor, sacudirse la nieve, apoyarse en los bastones
@@ -8656,7 +8698,13 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
           const { foot, a, s } = FT[S], dS = s > 0 ? dRf : dLf;
           // rodillas: hacia dentro en cuña, hacia el interior de la curva al angular y siguiendo la deriva del esquí (corrección)
           const pole = modelDir(v().set(s * (0.15 - 0.6 * wk) + Math.sin(L) * 0.9 + dS * 2.2, 0, -1));
+          if (gu) { const hd = st.hdg || 0; pole.lerp(gA.set(Math.sin(hd) * 0.75, 0.66, -Math.cos(hd) * 0.75), W.getup * (1 - sm01((gg - 0.8) / 0.2))).normalize(); }   // rodillas adelante y arriba: sin esto la pierna se daba vuelta
           const target = toWorld(foot), rootW = b['Thigh' + S].getWorldPosition(t2), tot = LEG[S][0] + LEG[S][1];
+          if (gu) { const i = S === 'L' ? 0 : 1, hd = st.hdg || 0, rx = Math.cos(hd), rz = Math.sin(hd), fx = Math.sin(hd), fz = -Math.cos(hd), pw = b.Pelvis.getWorldPosition(gA);   // al levantarse los pies vienen a la nieve, bajo la cadera (no quedan colgando en el aire)
+            const out = s * kfr(gg, [[0, 0.16], [0.4, 0.22], [0.9, 0.15]]), px = pw.x + rx * out + fx * 0.08, pz = pw.z + rz * out + fz * 0.08, k = kfr(gg, [[0.04, 0], [0.34, 1], [0.86, 1], [1, 0]]) * W.getup;
+            const lift = 0.1 * pulse(gg, 0.08 + i * 0.11, 0.3 + i * 0.11) + (gu.lost && gu.lost[i] ? 0.2 * pulse(gg, 0.38 + i * 0.1, 0.54 + i * 0.1) : 0) + 0.07 * pulse(gg, 0.76 + i * 0.1, 0.88 + i * 0.1);
+            target.lerp(gC.set(px, st.gy(px, pz) + restM['Foot' + S].y * worldScale + 0.06 + lift, pz), k);
+            const hip = b['Thigh' + S].getWorldPosition(gB), dv = gC.subVectors(target, hip), dl = dv.length(), mn = 0.5 * (LEG[S][0] + LEG[S][1]); if (dl > 1e-3 && dl < mn) target.copy(hip).addScaledVector(dv, mn / dl); }
           const dist = t3.subVectors(target, rootW).length(); dbg.reach[s > 0 ? 0 : 1] = dist / tot; dbg.cap[s > 0 ? 0 : 1] = LEG_CAP;
           if (dist > LEG_CAP * tot) target.copy(rootW).addScaledVector(t3, LEG_CAP * tot / dist);   // última red: nunca se estira del todo
           ik(b['Thigh' + S], b['Shin' + S], b['Foot' + S], target, pole, LEG[S][0], LEG[S][1]);
@@ -8675,6 +8723,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         }
 
         // ---- brazos
+        const hb_tip = {}, hb_tipK = {};
         // 2026-12-22: en la curva la cadera y el pecho se van hasta medio metro hacia dentro y las manos se quedaban en el sitio de antes: el brazo de dentro atravesaba el pecho (hombro hundido) y el de fuera quedaba estirado. Ahora las manos viajan con el pecho.
         const chN = model.worldToLocal(b.Chest.getWorldPosition(v())).sub(restM.Chest), chX = chN.x * 0.92 * amp, chY = Math.min(0, chN.y) * Math.min(1, 0.55 * Math.min(1, aL_ * 1.6) + 0.4 * tuckS) * amp;   // en huevo también bajan con el pecho (antes quedaban a la altura de los ojos)
         for (const S of ['L', 'R']) {
@@ -8702,9 +8751,9 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
           // pierde el equilibrio: brazos que aspan; en el suelo: brazos abiertos; al levantarse: manos a la nieve y empujar
           hand.y += W.lose * (0.28 + Math.sin(pt * 22 + s) * 0.12); hand.x += s * W.lose * 0.25; hand.z += W.lose * Math.sin(pt * 17 + s * 2) * 0.12;
           hand.y += W.down * 0.12; hand.x += s * W.down * 0.32;
-          if (ragK > 0) { const ph = 0.85 + 0.15 * Math.sin(pt * 6 + s * 1.3); hand.x += gx_ * 0.3 * ragK * ph; hand.y += gy_ * 0.3 * ragK * ph; hand.z += gz_ * 0.3 * ragK * ph; }
-          if (W.down > 0.01) { const dd = Math.exp(-Math.max(0, pt) * 0.35); hand.y += W.down * 0.13 * Math.sin(pt * 9 + s * 1.8) * dd; hand.z += W.down * 0.14 * Math.sin(pt * 7 + s * 1.7) * dd; }   // brazos que aspan y se van soltando
-          const pushUp = W.getup * (pt < 1.1 ? 1 : Math.max(0, 1 - (pt - 1.1) / 0.3));
+          if (ragK > 0) { const ph = 0.85 + 0.15 * Math.sin(ptD * 6 + s * 1.3); hand.x += gx_ * 0.3 * ragK * ph; hand.y += gy_ * 0.3 * ragK * ph; hand.z += gz_ * 0.3 * ragK * ph; }
+          if (W.down > 0.01) { const dd = Math.exp(-Math.max(0, ptD) * 0.35); hand.y += W.down * 0.13 * Math.sin(ptD * 9 + s * 1.8) * dd; hand.z += W.down * 0.14 * Math.sin(ptD * 7 + s * 1.7) * dd; }   // brazos que aspan y se van soltando
+          const pushUp = gu ? 0 : W.getup * (pt < 1.1 ? 1 : Math.max(0, 1 - (pt - 1.1) / 0.3));
           hand.y -= pushUp * 0.3; hand.x += s * pushUp * 0.16; hand.z += pushUp * 0.06;
           // celebración en la meta (según la skin)
           if (W.finish > 0.01) {
@@ -8717,6 +8766,8 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
             else if (cel === 'giro') { hand.y += f * 0.45; hand.x += s * f * 0.3; }
             else if (cel === 'pecho') { const beat = Math.max(0, Math.sin(pt * 9 + (s > 0 ? 0 : Math.PI))); hand.y += f * (0.18 + 0.05 * beat); hand.x -= s * f * 0.12; hand.z -= f * (0.12 - 0.1 * beat); }
           }
+          if (rAng > 0.01 && s < 0) { const up = pulse(rct, 0.02, 0.72), hit = pulse(rct, 0.45, 1.05); hand.lerp(t1.copy(restM.Chest).add(t2.set(s * 0.3, 0.32 * up - 0.42 * hit, -0.28)), rAng * sm01(rct / 0.25) * (1 - sm01((rct - 1.0) / 0.35))); }   // rabia: puño arriba y golpe al aire
+          if (rPain > 0.01) { const k = rPain * sm01(rct / 0.35) * (1 - sm01((rct - 1.25) / 0.45)); if (s > 0) hand.lerp(t1.copy(restM.Chest).add(t2.set(0.17, 0.34 + Math.sin(rct * 9) * 0.015, -0.16)), k); else hand.lerp(t1.copy(restM.Pelvis).add(t2.set(-0.2, -0.16, -0.3)), k); }   // golpe fuerte: una mano al casco, la otra apoyada en la pierna
           if (rShake > 0.01 && s > 0) hand.lerp(t1.copy(restM.Chest).add(t2.set(0.1, -0.04 + Math.sin(rt * 13) * 0.09, -0.34)), rShake);   // una mano sacude la nieve del pecho (sin cruzar al otro hombro: el brazo se hundía en el torso)
           if (rLean > 0.01) hand.lerp(t1.copy(restM.Chest).add(t2.set(s * 0.13, -0.1, -0.42)), rLean);   // las dos manos adelante, cargadas en los bastones
           hand.y += 0.02 * airS; hand.x += s * 0.17 * airS; hand.z -= 0.04 * airS;     // en el aire los brazos se abren a los lados (antes quedaban pegados con los codos atrás)
@@ -8745,22 +8796,31 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
             rotModel(b['Clavicle' + S], Y, ang * Math.max(-0.1, Math.min(0.2, (restM['UpperArm' + S].z - hand.z) / reach * 0.25)));
           }
           const hW = toWorld(hand);
+          let tipW = null, tipK = 0;
           // 2026-12-21: caído, la mano que queda cerca se apoya en la nieve a la altura REAL del terreno (según la pendiente); al levantarse las dos manos quedan clavadas en la nieve mientras el cuerpo sube empujando
           if (st.gy && (W.down > 0.02 || W.getup > 0.02)) { const gnd = st.gy(hW.x, hW.z) + 0.055, dh_ = hW.y - gnd;
-            if (W.down > 0.02) { hW.y = Math.max(hW.y, gnd - 0.01); const kk = W.down * clampN((0.5 - dh_) / 0.35, 0, 1) * (0.55 + 0.25 * Math.sin(pt * 3 + s)); hW.y += (gnd - hW.y) * kk; }
-            if (W.getup > 0.02 && pt < 1.25) { if (!hPlant[S]) hPlant[S] = v().set(hW.x, gnd, hW.z); else hPlant[S].y = st.gy(hPlant[S].x, hPlant[S].z) + 0.055; const kp = W.getup * (pt < 0.95 ? 1 : Math.max(0, 1 - (pt - 0.95) / 0.3)); hW.lerp(hPlant[S], kp); } }
+            if (W.down > 0.02) { hW.y = Math.max(hW.y, gnd - 0.01); const kk = W.down * clampN((0.5 - dh_) / 0.35, 0, 1) * (0.55 + 0.25 * Math.sin(ptD * 3 + s)); hW.y += (gnd - hW.y) * kk; }
+            if (!gu && W.getup > 0.02 && pt < 1.25) { if (!hPlant[S]) hPlant[S] = v().set(hW.x, gnd, hW.z); else hPlant[S].y = st.gy(hPlant[S].x, hPlant[S].z) + 0.055; const kp = W.getup * (pt < 0.95 ? 1 : Math.max(0, 1 - (pt - 0.95) / 0.3)); hW.lerp(hPlant[S], kp); } }
           else if (W.getup < 0.02 && W.down < 0.02) hPlant[S] = null;
           if (W.getup > 0.02 && pt >= 1.25) hPlant[S] = null;
+          if (gu && GUP.on) {   // 1) apoyo junto al cuerpo tendido  2) cambio al apoyo de empuje junto a las botas  3) suelta
+            const lag = GUP.side && S !== GUP.lead ? 0.07 : 0, x = gg - lag, m = sm01((x - 0.26) / 0.34), arc = pulse(x, 0.26, 0.6), kp = kfr(x, [[0.01, 0], [0.2, 1], [0.72, 1], [0.9, 0]]);
+            const px = GUP.H1[S].x + (GUP.H2[S].x - GUP.H1[S].x) * m, pz = GUP.H1[S].z + (GUP.H2[S].z - GUP.H1[S].z) * m;
+            gA.set(px, st.gy(px, pz) + kfr(x, [[0, 0.07], [0.26, 0.08], [0.46, 0.34], [0.6, 0.45], [0.78, 0.7]]) + 0.08 * arc, pz); hW.lerp(gA, kp);
+            const tx = GUP.T1[S].x + (GUP.T2[S].x - GUP.T1[S].x) * m, tz = GUP.T1[S].z + (GUP.T2[S].z - GUP.T1[S].z) * m;
+            tipW = GUP['tip' + S] || (GUP['tip' + S] = v()); tipW.set(tx, st.gy(tx, tz) + 0.02 + 0.3 * arc, tz); tipK = kp; }
           ik(b['UpperArm' + S], b['Forearm' + S], b['Hand' + S], hW, modelDir(v().set(s * (0.45 + (s > 0 ? rShake * 0.6 : 0)), -0.75, 0.55 - (s > 0 ? rShake * 0.4 : 0))), ARM[S][0], ARM[S][1]);   // codos hacia abajo y atrás, no abiertos ni levantados
           for (const nm of ['UpperArm', 'Forearm']) limitBone(nm + S, b[nm + S], fallM ? 0.22 : 0.075);   // límite de velocidad angular: al despegar, aterrizar, cambiar de pose o caer el brazo no «salta» de golpe (antes hasta 80° en un fotograma)
           // el bastón se inclina con la mano: punta adelante al clavar, hacia atrás en posición de huevo, abajo al empujar
+          hb_tip[S] = tipW; hb_tipK[S] = tipK;
           setModelQ(b['Hand' + S], qa.setFromAxisAngle(X, 0.55 * plant * (1 - 0.6 * Math.min(1, aL_ * 1.4)) - 0.2 * st.speedK - 0.62 * aL_ * (1 - airS) - tuckS * 0.45 + W.start * 0.6 * pushC - pushUp * 0.5 - 0.45 * airS - 0.3 * rampS + 0.25 * sitS).multiply(restMQ['Hand' + S]));
           const straight = clampN(airS * 1.3, 0, 1) * airN;   // en el salto la muñeca queda recta (la mano sigue al antebrazo) y el bastón apunta atrás y abajo
           if (straight > 0.01) { model.getWorldQuaternion(qm); b['Forearm' + S].getWorldQuaternion(qb); qa.copy(qm).invert().multiply(qb).multiply(qc.copy(restMQ['Forearm' + S]).invert()).multiply(restMQ['Hand' + S]);
             qb.setFromAxisAngle(X, -0.2); qa.premultiply(qb); const hq0 = b['Hand' + S].getWorldQuaternion(t4q).premultiply(qc.copy(qm).invert()); setModelQ(b['Hand' + S], hq0.slerp(qa, straight)); }
         }
         // muñeca humana: la mano se desvía como mucho ~40° de la línea del antebrazo (~62° en huevo); antes llegaba a 96° y el guante quedaba separado de la manga. El resto lo toma el bastón, que se inclina
-        for (const S of 'LR') { const mx = 0.7 + 0.38 * tuckS, hb = b['Hand' + S], ang = 2 * Math.acos(Math.min(1, Math.abs(hb.quaternion.dot(rest['Hand' + S].q))));
+        if (st.gy && (W.down > 0.02 || W.getup > 0.02 || W.lose > 0.3)) { if (poleTips === undefined) findTips(); for (const S of 'LR') aimPole(S, hb_tip[S], hb_tipK[S], st.gy); }   // bastones apoyados en la nieve, nunca bajo ella
+        for (const S of 'LR') { const mx = 0.7 + 0.38 * tuckS + 1.2 * Math.max(W.down, W.getup), hb = b['Hand' + S], ang = 2 * Math.acos(Math.min(1, Math.abs(hb.quaternion.dot(rest['Hand' + S].q))));
           if (ang > mx) { qa.copy(rest['Hand' + S].q).slerp(hb.quaternion, mx / ang); hb.quaternion.copy(qa); hb.updateMatrixWorld(true); } }
         for (const S of 'LR') {   // torsión de la muñeca repartida a medias en el antebrazo (sin «caramelo» en el puño)
           const tw = b['ForearmTw' + S]; if (!tw) continue;
@@ -19390,6 +19450,11 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     if (t > 0) { t %= RESTS.reduce((a, r) => a + r[1] + 2.5, 0); for (const [n, d] of RESTS) { if (t < d) { o.rest = n; o.restT = t; break; } if ((t -= d + 2.5) < 0) break; } }
     return o;
   }
+  // 2026-12-23: inclinación y agachada al levantarse, por familia de caída (0 de boca, 1 de espaldas, 2 de lado)
+  const GU = (() => { const kf = (x, K) => { if (x <= K[0][0]) return K[0][1]; for (let i = 1; i < K.length; i++) if (x <= K[i][0]) { const a = K[i - 1], c = K[i]; let u = (x - a[0]) / (c[0] - a[0]); u = u * u * (3 - 2 * u); return a[1] + (c[1] - a[1]) * u; } return K[K.length - 1][1]; };
+    const TILT = [[[0, 1], [0.14, 0.97], [0.34, 0.62], [0.52, 0.36], [0.72, 0.1], [0.86, 0]], [[0, 1], [0.12, 1.02], [0.34, 0.46], [0.52, 0.27], [0.72, 0.08], [0.86, 0]], [[0, 1], [0.16, 0.95], [0.34, 0.7], [0.52, 0.34], [0.72, 0.08], [0.86, 0]]];
+    const SQ = [[[0, 0], [0.2, 0.55], [0.4, 1.02], [0.56, 1.1], [0.78, 0.45], [0.92, 0.04], [1, 0]], [[0, 0], [0.24, 0.85], [0.42, 1.15], [0.56, 1.15], [0.78, 0.45], [0.92, 0.04], [1, 0]], [[0, 0], [0.22, 0.6], [0.42, 1.05], [0.56, 1.12], [0.78, 0.45], [0.92, 0.04], [1, 0]]];
+    return { tilt: (g, f) => kf(g, TILT[f]), squat: (g, f) => kf(g, SQ[f]) }; })();
   function domAnim(dt, o) {
     const anim = MODE === 'real' && skierAnimReal ? skierAnimReal : skierAnim;
     if (anim) window.__skiAnim = anim;
@@ -19405,6 +19470,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   const CL_CH = { ArmL: ['UpperArmL', 'ForearmL', 'HandL'], ArmR: ['UpperArmR', 'ForearmR', 'HandR'], LegL: ['ThighL', 'ShinL', 'FootL'], LegR: ['ThighR', 'ShinR', 'FootR'] };
   const CL_SEG = [['Pelvis', 'Spine'], ['Spine', 'Chest'], ['Chest', 'Head'], ['Pelvis', 'ThighL'], ['Pelvis', 'ThighR'], ['Chest', 'UpperArmL'], ['Chest', 'UpperArmR']];
   const clBones = new Map(), clV = new THREE.Vector3(), clA = new THREE.Vector3(), clAx = new THREE.Vector3(), clQ = new THREE.Quaternion(), clQ2 = new THREE.Quaternion(), UPV = new THREE.Vector3(0, 1, 0);
+  let clNoLeg = false;   /* levantándose las piernas ya van puestas sobre la nieve por la animación: girarlas desde la cadera las daba vuelta */
   let CLK = 1, clOn = true, clSink = 0, clSec = 1, clSlope = 0;
   let clDig = 0.3; const clNeed = (n, v, r) => dH(v.x, v.z) + (SNOWP.ok ? Math.max(0, dV(v.x, v.z) - clDig) : 0) + (n === 'Head' && CLK > 1 ? 0.5 : r * CLK) * clSec + (CLK > 1 ? 0.06 : 0.012) - (n.startsWith('Foot') ? clSink - (CLK > 1 ? 0.05 : 0) : 0);
   const clBn = () => { const m = MODE === 'real' && skierReal ? skierReal : skierStyl; if (!m) return null; let bn = clBones.get(m); if (!bn) { bn = {}; for (const n in CL_R) bn[n] = m.getObjectByName(n); clBones.set(m, bn); } return bn; };
@@ -19420,7 +19486,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   const clSm = {};   // ángulo suavizado por cadena: el salto discreto (pasos de 0,13 rad) hacía girar el muslo 23° de golpe al tocar la nieve
   function clLimb(bn, ch, key) {
     const root = bn[ch[0]], end = bn[ch[2]]; if (!root || !end) return 0;
-    const free = clChainMin(bn, ch).min >= 0; let sm0 = clSm[key] || 0;
+    const free = (clNoLeg && key[0] === 'L') || clChainMin(bn, ch).min >= 0; let sm0 = clSm[key] || 0;
     if (free && sm0 < 0.002) { clSm[key] = 0; return 0; }
     const q0 = root.quaternion.clone(); root.getWorldPosition(clA); end.getWorldPosition(clV); clAx.copy(clV).sub(clA).normalize();
     // eje: perpendicular al brazo y a la vertical (el brazo sube hacia la superficie); si cuelga recto, gira hacia el lado
@@ -19431,7 +19497,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     if (!free) { let bestMin = clChainMin(bn, ch).min;
       for (let k = 1; k <= 16; k++) { const th = k * 0.13; root.quaternion.copy(q0).premultiply(clQ.setFromAxisAngle(axL, th)); root.updateMatrixWorld(true);
         const c = clChainMin(bn, ch).min; if (c > bestMin) { bestMin = c; best = th; } if (c >= 0) break; } }
-    const sm = sm0 + (best - sm0) * (best > sm0 ? 0.5 : 0.18); clSm[key] = Math.abs(best - sm) < 0.004 ? best : sm;   // sube rápido, baja despacio
+    const sm = sm0 + (best - sm0) * (best > sm0 ? 0.5 : clNoLeg && key[0] === 'L' ? 0.05 : 0.18); clSm[key] = Math.abs(best - sm) < 0.004 ? best : sm;   // sube rápido, baja despacio
     root.quaternion.copy(q0).premultiply(clQ.setFromAxisAngle(axL, clSm[key])); root.updateMatrixWorld(true);
     return clSm[key];
   }
@@ -23087,13 +23153,15 @@ body.photoOn #photoUI{display:block}
       } else if (p.fs.rolling) { p.fs.rolling = 0; p.fs.settle = 1; }
       if (!p.fs.rolling && p.fs.ra) { const w = Math.atan2(Math.sin(p.fs.ra), Math.cos(p.fs.ra)); p.fs.ra = w * Math.exp(-dt * 6); if (Math.abs(p.fs.ra) < 0.01) p.fs.ra = 0; }
       const ft = 2.8 - p.fallT, lose = p.fs.lose, upAt = 1.2, sty = p.fs.sty, sd = p.fs.sd;
-      if (LSK.any) { if (ft > upAt + 0.12) LSK.ret(); LSK.tick(dt); }   // esquís sueltos: ruedan, se acuestan y al levantarte vuelan a tus pies
+      if (LSK.any) { if (ft > upAt + 0.02) LSK.ret(); LSK.tick(dt); }   // esquís sueltos: ruedan, se acuestan y al levantarte vuelan a tus pies
       fallSty = sty; fallSide = sd; fallRotOn = true;
-      if (!p.fs.hit && ft >= lose) { p.fs.hit = 1; if (p.fs.sev >= 1) { const s0 = p.fs.sd > 0 ? 0 : 1; try { LSK.detach(s0, p, p.fs.sev > 1); if (p.fs.sev > 1) LSK.detach(1 - s0, p, true); } catch (e) { console.error(e); } } const v_ = p.v; p.v *= v_ > 14 ? 0.3 : v_ > 8 ? 0.45 : 0.7;   /* choque fuerte: a mucha velocidad pierdes casi la mitad de golpe */ const nn_ = Math.min(140, Math.round(v_ * 6)); if (nn_ > 8) emitSpray(p.x, p.z, Math.sin(p.h) * v_ * 0.25, -Math.cos(p.h) * v_ * 0.25, nn_, 1.3); }   // 2026-12-19: el cuerpo golpea la nieve: nube de nieve y pierdes velocidad en el impacto
+      if (!p.fs.hit && ft >= lose) { p.fs.hit = 1; if (p.fs.sev >= 1) { const s0 = p.fs.sd > 0 ? 0 : 1; p.fs.lost = [s0 === 0 || p.fs.sev > 1, s0 === 1 || p.fs.sev > 1]; try { LSK.detach(s0, p, p.fs.sev > 1); if (p.fs.sev > 1) LSK.detach(1 - s0, p, true); } catch (e) { console.error(e); } } const v_ = p.v; p.v *= v_ > 14 ? 0.3 : v_ > 8 ? 0.45 : 0.7;   /* choque fuerte: a mucha velocidad pierdes casi la mitad de golpe */ const nn_ = Math.min(140, Math.round(v_ * 6)); if (nn_ > 8) emitSpray(p.x, p.z, Math.sin(p.h) * v_ * 0.25, -Math.cos(p.h) * v_ * 0.25, nn_, 1.3); }   // 2026-12-19: el cuerpo golpea la nieve: nube de nieve y pierdes velocidad en el impacto
       let roll = 0;
       if (ft < lose) { downK = (ft / lose) * 0.35; fallPhase = 'lose'; fallPt = ft; }
       else if (ft < upAt) { downK = 0.35 + 0.65 * sm01((ft - lose) / 0.3); fallPhase = 'down'; fallPt = ft - lose; }
-      else { const gg = (ft - upAt) / 1.6; downK = 1 - sm01(gg / 0.5); squat = gg < 0.3 ? sm01(gg / 0.3) : 1 - sm01((gg - 0.45) / 0.4); fallPhase = 'getup'; fallPt = ft - upAt; }
+      else { const gg = clamp((ft - upAt) / 1.6, 0, 1), fam = sty === 'forward' || sty === 'tumble' ? 0 : sty === 'back' || sty === 'spinback' ? 1 : 2;   // 2026-12-23: cada caída se levanta distinto (antes el cuerpo giraba entero como una tabla)
+        downK = GU.tilt(gg, fam); squat = GU.squat(gg, fam); fallPhase = 'getup'; fallPt = ft - upAt;
+        if (!p.fs.puf && gg > 0.16) { p.fs.puf = 1; emitSpray(p.x, p.z, 0, 0, 5, 0.35); } }   // un poco de nieve al apoyar las manos
       const wob = ft < lose ? Math.sin(ft * 30) * 0.12 : 0, dk = ft < lose ? 0 : sm01((ft - lose) / 0.9), gp = fallPhase === 'getup' ? sm01((ft - upAt) / 1.6) : 0;
       flipG.rotation.order = sty === 'spinback' ? 'YXZ' : 'XYZ';
       if (sty === 'forward') flipG.rotation.set(-1.25 * downK, 0, sd * (0.35 * downK + wob));
@@ -23107,7 +23175,7 @@ body.photoOn #photoUI{display:block}
       flipG.position.y = 0.85 - (sty === 'back' || sty === 'spinback' ? 0.6 : 0.5) * downK + (p.fs.rolling ? 0.12 * Math.abs(Math.sin(p.fs.ra)) : 0);
       if (p.fs.rolling) { fallPhase = 'down'; fallPt = 1 + (p.fs.rollT || 0); }
       if ((fallPhase === 'down') && p.v > 2.5) { p.fsAcc = (p.fsAcc || 0) + dt * Math.min(40, p.v * 3); const nn = Math.floor(p.fsAcc); if (nn > 0) { p.fsAcc -= nn; emitSpray(p.x, p.z, Math.sin(p.h) * p.v * 0.3 + (Math.random() - 0.5) * 2, -Math.cos(p.h) * p.v * 0.3 + (Math.random() - 0.5) * 2, nn, 0.9); } }   // se desliza levantando nieve
-    } else if (p.fs) { p.fs = null; p.fellBy = null; p.fallWhy = null; flipG.rotation.order = 'XYZ'; LSK.end(); }
+    } else if (p.fs) { p.react = { t: 0, k: p.fs.sev || 0 }; p.fs = null; p.fellBy = null; p.fallWhy = null; flipG.rotation.order = 'XYZ'; LSK.end(); }
     else if (LSK.any) LSK.end();
     if (p.chg) squat = Math.max(squat, sm01(Math.min(1, (p.charge || 0) / 0.5)) * 0.85);   // agachado cargando el salto
     // altura visible: los esquís apoyados en la nieve (no la atraviesan) menos lo que se hunden en el polvo
@@ -23127,21 +23195,26 @@ body.photoOn #photoUI{display:block}
     const speedK = Math.min(1, p.v / VREF), chat = sf.kind === 'crust' ? Math.min(1, p.v / 14) : 0;
     if (p.grind || p.trk) squat = Math.max(squat, 0.5);   // sobre el riel: agachado
     const PS = domPose(dt, p);
+    // 2026-12-23: reacción corta al quedar de pie (se sacude y se ríe / rabia / le duele). No frena nada: se corta apenas partes
+    if (p.react) { p.react.t += dt; if (p.react.t > [1.3, 1.45, 1.9][p.react.k] || p.fallT > 0 || p.air || p.v > 4 || DOM.ride || (p.react.t > 0.25 && (keys.KeyW || keys.ArrowUp || keys.Space))) p.react = null; else if (p.react.k === 0) { PS.rest = 'sacudir'; PS.restT = p.react.t; } }
     // empujando con W en plano o subida el cuerpo va de pie y patinando (la postura de huevo es solo para bajar); a velocidad o cuesta abajo vuelve
     p.poleK = app(p.poleK || 0, p.poling && !p.air ? 1 - smr(-0.04, 0.06, along) : 0, 4);
     if (PS.cel && PS.fest === 'oro' && !fallRotOn) { if (SKIN.anim.celebrate === 'giro') flipG.rotation.y = Math.PI * 2 * sm01(clamp((PS.pt - 0.5) / 0.9, 0, 1)); if (!p.air) flipG.position.y += Math.abs(Math.sin(clamp(PS.pt - 0.3, 0, 1.4) * Math.PI / 0.7)) * 0.28; }
-    domAnim(dt, { rest: PS.rest, restT: PS.restT, fest: PS.fest, hdg: p.h, up: [-gx, 1, -gz], gy: dS, ikL: IKS.L, ikR: IKS.R, turn, speedK, v: p.v, brake: p.skid > 0.3 || p.wedge > 0.3, fall: downK, hrel: p.skid * 0.9, squat, fallPhase, phase: p.fallT > 0 ? (fallPhase === 'getup' ? 'getup' : 'fall') : PS.cel ? 'finish' : 'ski',
+    domAnim(dt, { rest: PS.rest, restT: PS.restT, fest: PS.fest, hdg: p.h, up: [-gx, 1, -gz], gy: dS, ikL: IKS.L, ikR: IKS.R, turn, speedK, v: p.v, brake: p.skid > 0.3 || p.wedge > 0.3, fall: downK, hrel: p.skid * 0.9, squat, fallPhase, phase: p.fallT > 0 ? (fallPhase === 'getup' ? 'getup' : 'fall') : PS.cel ? 'finish' : 'ski', gu: p.fs && fallPhase === 'getup' ? { sd: p.fs.sd, lost: p.fs.lost } : null, react: p.react && p.fallT <= 0 && p.react.k > 0 ? p.react.k : p.react && p.fallT <= 0 ? 0 : null, reactT: p.react ? p.react.t : 0,
       pt: p.fallT > 0 ? fallPt : PS.cel ? PS.pt : 2.8 - p.fallT, fallStyle: fallSty === 'split' ? 'split' : p.fallT > 0 ? 'side' : '', bal: p.bal, skiL: DIFF === 'real' ? p.aL : PH.WEDGE_ANG * p.wedge, skiR: DIFF === 'real' ? p.aR : -PH.WEDGE_ANG * p.wedge, lean: window.__prolOn ? p.lean * 0.22 : p.lean, om: window.__prolOn ? om * 0.25 : om, body: DIFF === 'real' ? p.body : 0, dL: DIFF === 'real' ? p.dL : 0, dR: DIFF === 'real' ? p.dR : 0, wedgeK: p.wedge, vy: p.vy, real: DIFF === 'real', tuck: p.air ? 0.4 * p.tuck : p.tuck * (1 - (p.poleK || 0)), slope: along, ramp: p.ramp || 0, pop: p.popT > 0 ? p.popT / 0.3 : 0, landHit: p.landHit || 0, tLand: p.air && !p.grind ? p.tLand : 9, airT: p.air && !p.grind ? p.airT : 0,
       spinV: p.air ? (p.spinV || 0) / 8.4 : 0, flipV: p.air ? (p.flipV || 0) / 7.4 : 0, airErr: p.air ? Math.min(Math.abs(p.spin - Math.round(p.spin / Math.PI) * Math.PI), 2) : 0, skate: p.poling ? 1 + 0.5 * p.effort : 0, effort: p.effort, deep: pw, bump: chat * Math.sin(time * 38) * 0.35, air: p.air && !p.grind ? 1 : 0, grab: p.air ? (p.grab || 0) : 0, grabK: p.grabK || '', pose: p.air ? (p.pose || 0) : 0, poseK: p.poseK || '' });
     p.landHit = 0; domLine(p); SLM.tick(p); CIC.tick(p); FRE.tick(p); FRL.tick(p); ZONAS.tick(p); PARTE.tick(p); XPL.sync(DOM.trk && DOM.trk.run); ESC.tick(p, Math.min(0.1, (performance.now() - (ESC.l || performance.now())) / 1000)); ESC.l = performance.now(); SIG.tick(p); PAT.tick(p, dt); trickLive(p);
     // nada del cuerpo bajo la nieve: se mide cada hueso con la pose de este fotograma y, si hace falta, se sube el esquiador
     CLK = p.fallT > 0 ? 1.5 : 1; clDig = p.fallT > 0 ? 0.01 : p.dig + 0.02;   // 2026-12-19: caído el cuerpo apoya SOBRE la nieve (antes se hundía 0,28 m)
-    { const cl = domClear(p.fallT > 0 || p.air ? 0 : (p.sink || 0), Math.min(1, Math.hypot(gx, gz)), clOn); DOM.cl = cl; if (clOn && cl.lift > 0.001) { skier.position.y += cl.lift; skier.updateMatrixWorld(true); } if (p.fallT > 0) armFree(dt); else AF.on = false; }
+    clNoLeg = fallPhase === 'getup';
+    { const yCl = skier.position.y, cl = domClear(p.fallT > 0 || p.air ? 0 : (p.sink || 0), Math.min(1, Math.hypot(gx, gz)), clOn); DOM.cl = cl; if (clOn && cl.lift > 0.001) { skier.position.y += cl.lift; skier.updateMatrixWorld(true); } if (p.fallT > 0) armFree(dt); else AF.on = false;
+      /* 2026-12-23: al levantarte, lo que se sube al esquiador para que nada quede bajo la nieve cambia de a poco (antes daba saltos de 20 cm en un fotograma) */
+      const d = skier.position.y - yCl; if (fallPhase === 'getup' && p.clS != null) { const n = d > p.clS ? Math.min(d, p.clS + 2.4 * dt) : Math.max(d, p.clS - 1.2 * dt); skier.position.y += n - d; skier.updateMatrixWorld(true); p.clS = n; } else p.clS = p.fallT > 0 ? d : null; }
     // 2026-12-19: caído, los bastones (largos y colgando de las manos) no atraviesan la nieve: se sueltan (se ocultan) mientras alguna punta quede bajo la superficie
     { const pm = skier.userData.polesM || (skier.userData.polesM = (() => { const L = []; skier.traverse(o => { if (o.isSkinnedMesh && /^(Poles|Grip|Strap)$/.test([].concat(o.material)[0].name)) L.push(o); }); return L; })());
       let hide = false;
-      if (p.fallT > 0 && !p.air && pm.length) { const v_ = skV; for (const m of pm) { m.skeleton.update(); const P_ = m.geometry.attributes.position, st = Math.max(1, Math.floor(P_.count / 150)); for (let i = 0; i < P_.count && !hide; i += st) { m.boneTransform(i, v_); v_.applyMatrix4(m.matrixWorld); if (v_.y < dS(v_.x, v_.z) - 0.03) hide = true; } if (hide) break; } }
-      if (hide && !p.polesOff) { p.polesOff = 1; p.polesWas = pm.filter(m => m.visible); for (const m of p.polesWas) m.visible = false; } else if (p.polesOff && p.fallT <= 0) { p.polesOff = 0; for (const m of p.polesWas || []) m.visible = true; p.polesWas = null; } }
+      if (p.fallT > 0 && !p.air && pm.length) { const v_ = skV; for (const m of pm) { m.skeleton.update(); const P_ = m.geometry.attributes.position, st = Math.max(1, Math.floor(P_.count / 150)); for (let i = 0; i < P_.count && !hide; i += st) { m.boneTransform(i, v_); v_.applyMatrix4(m.matrixWorld); if (v_.y < dS(v_.x, v_.z) - (p.polesOff ? 0.02 : 0.12)) hide = true; } if (hide) break; } }
+      if (hide && !p.polesOff) { p.polesOff = 1; p.polesWas = pm.filter(m => m.visible); for (const m of p.polesWas) m.visible = false; } else if (p.polesOff && !hide) { p.polesOff = 0; for (const m of p.polesWas || []) m.visible = true; p.polesWas = null; } }
     p.landK = Math.max(0, (p.landK || 0) - dt / 0.35);
     skiMark(onKick ? (x, z) => dH(x, z) + 0.12 : dS, SNOWP.ok ? Vh > 0.15 : !onP, Math.max(p.skid || 0, (p.wedge || 0) * 0.5, (p.slide || 0) * 0.8), p.slip || 0, p.landK, p.fallT > 0);
     // IK por esquí (plan del PDF, paso 10): cada pie busca la nieve bajo SU esquí. Se mide cuánto flota cada esquí (altura de la nieve − altura del centro del esquí)
