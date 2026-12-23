@@ -199,6 +199,10 @@
   @media (max-height: 650px) and (min-width: 861px) { #bigmap .bigBox { padding: 8px 12px; } #bigmap .bigBox h2 { font-size: 19px; margin: 0; } #bigmap .bigBox .kicker, #bigLegend .lg small, #bigLegend .lg2 { display: none; } #bigmap .bigBtns button, #bigLegend .lg { padding: 5px 9px; font-size: 12px; min-height: 0; } #bigQ { padding: 5px 10px; min-height: 0; } #bigc, #bigList { height: calc(100vh - 140px); max-height: calc(100vh - 140px); } }
   #pause .pTabs button .ico { display: grid; place-items: center; } #pause .pTabs button .ico svg { width: 18px; height: 18px; }
   #pause .pbtns #pResume { font-size: 18px !important; padding-left: 4px !important; padding-right: 4px !important; }
+  body.riding #spkSub { bottom: 180px; }   /* sobre el panel de la silla, no detrás */
+  /* mapa grande: ocupa dos tercios de la ventana (revisión de la nota 48) */
+  @media (min-width: 861px) { #bigmap .bigBox { width: calc(100% - 20px); max-width: 1600px; } #bigmap .bigBody { grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr); } #bigmap .bigMapW { width: 100%; } #bigmap #bigc { width: 100%; max-width: 100%; height: calc(100vh - 215px); } #bigmap #bigList { max-height: calc(100vh - 215px); } }
+  @media (max-height: 650px) and (min-width: 861px) { #bigmap #bigc { height: calc(100vh - 140px); } #bigmap #bigList { max-height: calc(100vh - 140px); height: calc(100vh - 140px); } }
   /* medalla: chica, a la derecha y con × (Willy: «la parte del oro tapa mucho») */
   #mdCard { left: auto !important; right: 12px; top: 56px !important; width: 214px !important; min-width: 0; transform: none !important; padding: 10px 12px !important; pointer-events: auto; text-align: left; }
   #mdCard.on { animation: mdSide .35s ease-out !important; } @keyframes mdSide { from { opacity: 0; transform: translateX(30px); } to { opacity: 1; transform: none; } }
@@ -1865,7 +1869,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
             <li><kbd>←</kbd><kbd>→</kbd> girar solo los esquís: rápido pero inestable (si lo fuerzas, trompo)</li>
             <li><kbd>E</kbd>/<kbd>C</kbd> o <kbd>A</kbd>+<kbd>D</kbd> a la vez: cuña (gira fácil; no frena si vas recto)</li>
             <li>Frenar solo girando: mantén <kbd>A</kbd> o <kbd>D</kbd> a fondo cruzando la pista; a mucha velocidad frena menos. <kbd>S</kbd> mantenida ~0,6 s frena en recta; con <kbd>A</kbd>/<kbd>D</kbd> derrapa de lado</li>
-            <li><kbd>S</kbd> mantenida = parada de emergencia, y derrape si giras · <kbd>W</kbd> agacharse · <kbd>Espacio</kbd> mantén y suelta para saltar más alto (en el aire: <kbd>A</kbd><kbd>D</kbd> giran · <kbd>↑</kbd><kbd>↓</kbd> mortal · <kbd>W</kbd><kbd>S</kbd> mortal · <kbd>Q</kbd> agarre · <kbd>Z</kbd><kbd>X</kbd><kbd>C</kbd> poses (X-Skis, Daffy, Águila) · <kbd>←</kbd><kbd>→</kbd> mortal lateral · <kbd>Mayús</kbd> o dos teclas juntas = más agarres y poses (mira Ver controles)) · <kbd>G</kbd> subir en andarivel · <kbd>M</kbd> mapa y ruta</li>
+            <li><kbd>S</kbd> mantenida = parada de emergencia, y derrape si giras · <kbd>W</kbd> agacharse · <kbd>Espacio</kbd> mantén y suelta para saltar más alto (en el aire: <kbd>A</kbd><kbd>D</kbd> giran · <kbd>↑</kbd><kbd>↓</kbd> mortal · <kbd>W</kbd><kbd>S</kbd> mortal (si venías con W apretada, suéltala y vuelve a apretarla) · <kbd>Q</kbd> agarre · <kbd>Z</kbd><kbd>X</kbd><kbd>C</kbd> poses (X-Skis, Daffy, Águila) · <kbd>←</kbd><kbd>→</kbd> mortal lateral · <kbd>Mayús</kbd> o dos teclas juntas = más agarres y poses (mira Ver controles)) · <kbd>G</kbd> subir en andarivel · <kbd>M</kbd> mapa y ruta</li>
             <li><kbd>↑</kbd> cuerpo adelante (gira y corre más) · <kbd>↓</kbd> atrás (frena un poco)</li>
           </ul>
           <ul class="ctl hide" data-for="real-vn">
@@ -4259,6 +4263,8 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   await vnYield("cielo");
   // cielo físico (dispersión de Rayleigh/Mie) con el mismo sol; también ilumina la escena como mapa de entorno
   let skyReal = null, envReal = null, envScene = null, envSky = null;
+  // ambiente: cielo y nubes se pueden tapar (nublado, anochecer, tormenta) solo cambiando uniforms
+  const skyTint = { uSkyC: { value: new THREE.Color(0x8e9aae) }, uSkyK: { value: 0 } }, cloudTint = { uTint: { value: new THREE.Color(1, 1, 1) }, uCov: { value: 0 } };
   if (THREE.Sky) {
     const setSky = s => {
       const U = s.material.uniforms;
@@ -4266,10 +4272,10 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
       U.sunPosition.value.copy(SUN_DIR).multiplyScalar(1000);
     };
     // cielo de día despejado: azul intenso arriba y horizonte claro (el cielo físico solo quedaba gris con la exposición del juego)
-    const brightSky = m => { m.fragmentShader = m.fragmentShader.replace('gl_FragColor = vec4( retColor, 1.0 );',
+    const brightSky = m => { Object.assign(m.uniforms, skyTint); m.fragmentShader = 'uniform vec3 uSkyC; uniform float uSkyK;\n' + m.fragmentShader.replace('gl_FragColor = vec4( retColor, 1.0 );',
       'gl_FragColor = vec4( retColor, 1.0 ); { vec3 dSky = normalize( vWorldPosition - cameraPosition ); float hS = max( dSky.y, 0.0 );' +
       ' gl_FragColor.rgb = mix( gl_FragColor.rgb * 1.25, vec3( 0.13, 0.36, 0.92 ) * 1.25, smoothstep( -0.03, 0.24, hS ) * 0.92 * smoothstep( 0.0, 0.35, vSunDirection.y ) ) + vec3( 0.06, 0.08, 0.1 ) * ( 1.0 - smoothstep( 0.0, 0.12, hS ) );' +
-      ' float sd = max( dot( dSky, vSunDirection ), 0.0 ); gl_FragColor.rgb += vec3( 1.0, 0.8, 0.52 ) * ( pow( sd, 14.0 ) * 0.22 + pow( sd, 90.0 ) * 0.5 + pow( sd, 900.0 ) * 12.0 ); gl_FragColor.rgb *= 0.82; }'); m.needsUpdate = true; };
+      ' float sd = max( dot( dSky, vSunDirection ), 0.0 ); gl_FragColor.rgb += vec3( 1.0, 0.8, 0.52 ) * ( pow( sd, 14.0 ) * 0.22 + pow( sd, 90.0 ) * 0.5 + pow( sd, 900.0 ) * 12.0 ); gl_FragColor.rgb *= 0.82; gl_FragColor.rgb = mix( gl_FragColor.rgb, uSkyC * ( 1.3 - 0.75 * smoothstep( 0.0, 0.6, hS ) ), uSkyK ); }'); m.needsUpdate = true; };
     skyReal = new THREE.Sky(); skyReal.scale.setScalar(420); setSky(skyReal); brightSky(skyReal.material); skyReal.frustumCulled = false; skyReal.renderOrder = 1000;
     SKYG.real.add(skyReal);
     envScene = new THREE.Scene(); envSky = new THREE.Sky(); envSky.scale.setScalar(100); setSky(envSky); brightSky(envSky.material); envScene.add(envSky);
@@ -4282,9 +4288,9 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   // nubes volumétricas (ruido en el shader) proyectadas en una cúpula, iluminadas por el sol
   const cloudsReal = new THREE.Mesh(new THREE.SphereGeometry(400, 64, 24, 0, Math.PI * 2, 0, Math.PI * 0.52), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.BackSide, fog: false,
-    uniforms: { sunDir: { value: SUN_DIR }, time: { value: 0 } },
+    uniforms: { sunDir: { value: SUN_DIR }, time: { value: 0 }, uTint: cloudTint.uTint, uCov: cloudTint.uCov },
     vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `varying vec3 vD; uniform vec3 sunDir; uniform float time;
+    fragmentShader: `varying vec3 vD; uniform vec3 sunDir; uniform float time, uCov; uniform vec3 uTint;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
@@ -4293,14 +4299,14 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
         if (vD.y < 0.0) discard;
         vec2 p = vD.xz / (vD.y + 0.18) * 2.2 + vec2(time * 0.006, time * 0.002);
         float d = fb(p) + 0.5 * fb(p * 2.7 + 3.1) - 0.62;
-        float cov = smoothstep(0.08, 0.5, d);
+        float cov = smoothstep(0.08 - uCov, 0.5 - uCov * 0.5, d);
         float thick = smoothstep(0.1, 0.9, d);
         float sunAmt = pow(max(dot(vD, sunDir), 0.0), 6.0);
         vec3 lit = vec3(1.0, 0.98, 0.95), shade = vec3(0.62, 0.68, 0.78);
         vec3 c = mix(lit, shade, thick * 0.75) + vec3(1.0, 0.9, 0.75) * sunAmt * (1.0 - thick) * 0.35;
-        cov *= 0.55;   // cielo más despejado: más sol y más brillo
+        cov *= mix(0.55, 1.0, min(1.0, uCov * 2.0));   // cielo despejado: nubes finas; tapado: densas
         float a = cov * smoothstep(0.0, 0.12, vD.y) * 0.92;
-        gl_FragColor = vec4(c, a);
+        gl_FragColor = vec4(c * uTint, a);
       }`
   }));
   cloudsReal.frustumCulled = false; cloudsReal.renderOrder = -1; SKYG.real.add(cloudsReal);
@@ -5240,8 +5246,9 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   // «Jugar libre» y ?todo=1 ya lo tienen todo abierto. ?trajes=1 abre solo los trajes, para revisarlos: no toca la partida guardada.
   const LINEA = ['clasico', 'glaciar', 'reforzado', 'pro', 'pronevado', 'oscuro', 'muyoscuro', 'roto'];
   const VER_TRAJES = /[?&]trajes=1/.test(location.search);
-  // historia terminada = tu final y las cuatro misiones de traje (cima, carrera con Tomás, foto antigua y bajada de Rafa); queda anotado en tjAll aunque rejuegues capítulos
-  const storyDone = () => { const r = PROG.d.ri || {}; return !!(r.fd && r.cnd && r.td && r.fo && r.rbw); };
+  // Willy (2026-12-22): historia terminada = llegar a cualquiera de los finales; ahí se abren todos los trajes que no son tu línea. Queda anotado en tjAll aunque rejuegues capítulos.
+  // Las misiones de después (Tomás, foto antigua, bajada de Rafa) te siguen poniendo su traje al ganarlas.
+  const storyDone = () => !!(PROG.d.ri || {}).fd;
   const trajesLibres = () => VER_TRAJES || PROG.all || !!PROG.d.tjAll || storyDone();
   function storySkin() {
     const d = PROG.d; let best = 0;
@@ -9978,42 +9985,82 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
   const TOD = { mediodia: null,
     manana: { sun: 0xffd6c4, sunK: 0.92, hemi: 0xa9bde8, fog: 0xc9d6ee, mix: 0.35, el: 24, horT: [1, 0.78, 0.66], horK: 0.35, fillK: 0.85, rimK: 1.15, exp: 1.02, hi: [0.02, 0.008, -0.012], lo: [-0.01, 0, 0.022], soft: 1.2 },
     dorada: { sun: 0xffb06a, sunK: 0.95, hemi: 0xa7b2dc, fog: 0xf0d2b8, mix: 0.42, el: 12, horT: [1, 0.66, 0.38], horK: 0.55, fillK: 0.6, rimK: 1.6, exp: 1.1, hi: [0.045, 0.018, -0.03], lo: [-0.014, -0.004, 0.03], soft: 1.5 },
-    ocaso: { sun: 0xff8a50, sunK: 0.85, hemiK: 1.45, fogK: 1.8, hemi: 0xa2afd6, fog: 0xefc6b2, mix: 0.4, el: 5, horT: [1, 0.45, 0.3], horK: 0.7, fillK: 0.45, rimK: 1.8, exp: 1.18, hi: [0.055, 0.012, -0.03], lo: [-0.012, -0.006, 0.036], soft: 1.9 } };
+    ocaso: { sun: 0xff8a50, sunK: 0.85, hemiK: 1.45, fogK: 1.8, hemi: 0xa2afd6, fog: 0xefc6b2, mix: 0.4, el: 5, horT: [1, 0.45, 0.3], horK: 0.7, fillK: 0.45, rimK: 1.8, exp: 1.18, hi: [0.055, 0.012, -0.03], lo: [-0.012, -0.006, 0.036], soft: 1.9 },
+    // horas de la historia (2026-12-23, ambiente): sky/skyK tapan el cielo, cov/tint las nubes, sat apaga el color, part los copos
+    nublado: { sun: 0xdfe4ee, sunK: 0.5, hemi: 0xb3bfd6, hemiK: 1.35, fog: 0xb4bed0, mix: 0.75, el: 30, horT: [0.8, 0.82, 0.86], horK: 0, fillK: 0.9, rimK: 0.4, exp: 0.86, hi: [0, 0, 0.004], lo: [-0.008, 0, 0.018], soft: 2.6, sky: 0x8d99ae, skyK: 0.84, cov: 0.35, tint: 0xc0c7d4, sat: 0.84, part: 0.85 },
+    plomizo: { sun: 0xd8ae98, sunK: 0.36, hemi: 0x8490b4, hemiK: 1.25, fog: 0x78839e, mix: 0.82, el: 11, horT: [1, 0.55, 0.36], horK: 0.25, fillK: 0.7, rimK: 0.6, exp: 0.74, hi: [0.022, 0.004, -0.012], lo: [-0.012, -0.002, 0.032], soft: 2.2, sky: 0x505a76, skyK: 0.9, cov: 0.45, tint: 0x868ea4, sat: 0.8, part: 0.7 },
+    anochecer: { sun: 0xa6b4ec, sunK: 0.3, hemi: 0x5f74b8, hemiK: 1.45, fog: 0x34456e, mix: 0.86, el: 15, horT: [1, 0.42, 0.3], horK: 0.3, fillK: 0.6, rimK: 0.8, exp: 0.56, hi: [-0.004, 0, 0.014], lo: [-0.014, -0.004, 0.045], soft: 2, sky: 0x1b2a56, skyK: 0.92, cov: 0.3, tint: 0x55618a, sat: 0.82, part: 0.55 },
+    tormenta: { sun: 0x93a2da, sunK: 0.24, hemi: 0x58679f, hemiK: 1.4, fog: 0x232d4c, mix: 0.9, el: 22, horT: [0.4, 0.45, 0.6], horK: 0, fillK: 0.55, rimK: 0.9, exp: 0.48, hi: [-0.006, -0.002, 0.012], lo: [-0.016, -0.006, 0.048], soft: 2, sky: 0x0e1632, skyK: 0.95, cov: 0.55, tint: 0x333c5e, sat: 0.76, part: 0.45 },
+    helada: { sun: 0xbcd4ff, sunK: 0.55, hemi: 0x8fb4f0, hemiK: 1.4, fog: 0x9db8e4, mix: 0.78, el: 16, horT: [0.55, 0.75, 1], horK: 0.35, fillK: 0.8, rimK: 0.9, exp: 0.8, hi: [-0.014, 0, 0.022], lo: [-0.022, 0, 0.055], soft: 2.2, sky: 0x5472b4, skyK: 0.86, cov: 0.2, tint: 0xa6bcea, sat: 0.55, part: 0.8 },
+    // luz para momentos de escena (window.__luz): la nieve se ve crema en una mañana feliz y azul grisácea cuando algo sale mal (no se pinta: es la luz)
+    calida: { sun: 0xff8a30, sunK: 1.0, hemi: 0xf4b890, fog: 0xf8c8a0, mix: 0.5, el: 13, horT: [1, 0.62, 0.34], horK: 0.7, fillK: 0.6, rimK: 1.3, exp: 0.86, hi: [0.085, 0.03, -0.06], lo: [0.014, -0.002, -0.014], soft: 1.4 },
+    fria: { sun: 0xaebfee, sunK: 0.4, hemi: 0x8ea4dc, hemiK: 1.4, fog: 0x8fa2c8, mix: 0.78, el: 24, horT: [0.7, 0.8, 1], horK: 0, fillK: 0.85, rimK: 0.6, exp: 0.76, hi: [-0.014, 0, 0.018], lo: [-0.022, -0.002, 0.052], soft: 2.5, sky: 0x60719a, skyK: 0.88, cov: 0.42, tint: 0x93a0c2, sat: 0.72, part: 0.75 } };
   const GRADE0 = { hi: [0.014, 0.005, -0.012], lo: [-0.012, 0, 0.022] };
   const todBase = { styl: fogStyl.color.clone(), bg: bgStyl.clone(), real: fogReal.color.clone() }, domBase = new THREE.Color(0xa9c7ee), SUN0 = SUN_DIR.clone();
   let todName = 'mediodia', envTod = 'mediodia'; try { todName = localStorage.getItem('skiTOD') || 'mediodia'; } catch (e) {}
   if (TOD[todName] === undefined) todName = 'mediodia';
+  let todFade = null, todTm = 0;   // valores intermedios mientras cambia la hora
+  function todParams(n) {
+    const t = TOD[n], real = MODE === 'real', C = h => new THREE.Color(h), g = t || GRADE0;
+    return { sun: C(t ? t.sun : 0xffffff), sunMix: t ? (real ? 0.85 : 0.7) : 0, sunK: t ? t.sunK : 1, hemi: C(t ? t.hemi : 0xffffff), hemiMix: t ? 0.6 : 0, hemiK: t && t.hemiK || 1,
+      fog: C(t ? t.fog : 0xffffff), mix: t ? t.mix : 0, fogK: t && t.fogK || 1, el: t && t.el ? t.el * Math.PI / 180 : Math.asin(SUN0.y), horT: (t ? t.horT : [1, 0.6, 0.4]).slice(), horK: t ? t.horK : 0,
+      fillK: t ? t.fillK : 1, rimK: t ? t.rimK : 1, rim: C(t ? t.sun : 0xfff1dc), rimMix: t ? 0.6 : 0, exp: t ? t.exp : 1, hi: g.hi.slice(), lo: g.lo.slice(), soft: t ? t.soft : 1,
+      sky: C(t && t.sky || 0x8e9aae), skyK: t && t.skyK || 0, cov: t && t.cov || 0, tint: C(t && t.tint || 0xffffff), sat: t && t.sat || 1, part: t && t.part || 1 };
+  }
+  const todNow = () => todFade || todParams(todName);
+  function todLerp(a, b, k) {
+    const o = {};
+    for (const n in a) { const x = a[n], y = b[n]; o[n] = x.isColor ? x.clone().lerp(y, k) : Array.isArray(x) ? x.map((v, i) => v + (y[i] - v) * k) : x + (y - x) * k; }
+    return o;
+  }
   // niebla del clima (idempotente: se puede llamar sola al cambiar de clima, sin recompilar nada)
   function applyFog() {
-    const dom = domOn(), t = TOD[todName], b = dom ? domBase : todBase.styl, k = WX.fog;
+    const dom = domOn(), t = todNow(), b = dom ? domBase : todBase.styl, k = WX.fog;
     fogStyl.color.copy(b); bgStyl.copy(todBase.bg); fogReal.color.copy(dom ? domBase : todBase.real);
-    fogReal.density = (dom ? 0.00009 : 0.00065) * (t && t.fogK || 1);
-    if (t) { const fc = new THREE.Color(t.fog); fogReal.color.lerp(fc, t.mix); fogStyl.color.lerp(fc, t.mix); bgStyl.lerp(fc, t.mix); }
+    fogReal.density = (dom ? 0.00009 : 0.00065) * t.fogK;
+    if (t.mix > 0) { fogReal.color.lerp(t.fog, t.mix); fogStyl.color.lerp(t.fog, t.mix); bgStyl.lerp(t.fog, t.mix); }
     fogStyl.near = dom ? 2500 : 110; fogStyl.far = dom ? 22000 : 560;
-    if (k > 0) { const g = new THREE.Color(0xe3e9f0); fogStyl.color.lerp(g, k * 0.6); fogReal.color.lerp(g, k * 0.6); bgStyl.lerp(g, k * 0.45);
+    if (k > 0) { const g = new THREE.Color(0xe3e9f0); if (t.skyK > 0) g.lerp(t.fog, t.skyK); fogStyl.color.lerp(g, k * 0.6); fogReal.color.lerp(g, k * 0.6); bgStyl.lerp(g, k * 0.45);
       fogStyl.near = dom ? 2500 - 2440 * k : 110 - 95 * k; fogStyl.far = dom ? 22000 - 19800 * k : 560 - 330 * k; fogReal.density += k * (dom ? 0.0012 : 0.0028); }
   }
   function setWeather(n, nosave) { if (!WXS[n]) n = 'normal'; wxName = n; Object.assign(WX, WXS[n]); if (!nosave) try { localStorage.setItem('skiWX', n); } catch (e) {}
     applyFog(); fxQuality(quality); if (SND.ag && SND.ctx) SND.ag.gain.setTargetAtTime(SND.ambK(), SND.ctx.currentTime, 0.8); }
   window.__setWX = setWeather;
   function applyTOD() {
-    const dom = domOn(), t = TOD[todName];
-    const hz = Math.hypot(SUN0.x, SUN0.z), e = t && t.el ? t.el * Math.PI / 180 : Math.asin(SUN0.y);   // el sol conserva su rumbo y cambia de altura
+    const dom = domOn(), t = todNow();
+    const hz = Math.hypot(SUN0.x, SUN0.z), e = t.el;   // el sol conserva su rumbo y cambia de altura
     SUN_DIR.set(SUN0.x / hz * Math.cos(e), Math.sin(e), SUN0.z / hz * Math.cos(e));
-    const hk = t ? t.horK : 0, ht = t ? t.horT : [1, 0.6, 0.4]; sky.material.uniforms.horK.value = hk; sky.material.uniforms.horT.value.set(ht[0], ht[1], ht[2]);
-    if (envTod !== todName) { envTod = todName; rebuildEnv(); }   // reflejos de la hora (el cielo y el mapa se rehacen solo al cambiar de hora)
+    sky.material.uniforms.horK.value = t.horK; sky.material.uniforms.horT.value.fromArray(t.horT);
+    skyTint.uSkyC.value.copy(t.sky); skyTint.uSkyK.value = t.skyK; cloudTint.uTint.value.copy(t.tint); cloudTint.uCov.value = t.cov;
+    if (!todFade && envTod !== todName) { envTod = todName; rebuildEnv(); }   // reflejos de la hora (el cielo y el mapa se rehacen solo al cambiar de hora)
     // paso 5: relleno más débil y contraluz más fuerte (y del color del sol) cuanto más bajo está el sol; exposición y gradación de la hora
     const real = MODE === 'real';
-    fill.intensity = (real ? 0.34 : 0.1) * (t ? t.fillK : 1); rim.intensity = (real ? 0.9 : 0.18) * (t ? t.rimK : 1);
-    rim.color.setHex(0xfff1dc); if (t) rim.color.lerp(new THREE.Color(t.sun), 0.6);
-    if (real) renderer.toneMappingExposure = REAL_EXP * (t ? t.exp : 1);
-    try { if (grade) { const g = t || GRADE0; grade.uniforms.hiT.value.fromArray(g.hi); grade.uniforms.loT.value.fromArray(g.lo); } } catch (e) {}   // grade se crea más abajo
-    sun.shadow.radius = (real ? 2 : 3) * (t ? t.soft : 1);   // paso 6: con el sol bajo, sombras largas y de borde más suave
+    fill.intensity = (real ? 0.34 : 0.1) * t.fillK; rim.intensity = (real ? 0.9 : 0.18) * t.rimK;
+    rim.color.setHex(0xfff1dc).lerp(t.rim, t.rimMix);
+    if (real) renderer.toneMappingExposure = REAL_EXP * t.exp;
+    try { if (grade) { grade.uniforms.hiT.value.fromArray(t.hi); grade.uniforms.loT.value.fromArray(t.lo); grade.uniforms.sat.value = lookOf()[1] * t.sat; } } catch (e) {}   // grade se crea más abajo
+    try { for (const pm of [spray.material, flakes.material, dustMat, wdMat, drift.material]) pm.color.setScalar((real ? 1.7 : 1) * t.part); } catch (e) {}   // de noche los copos no brillan como de día
+    sun.shadow.radius = (real ? 2 : 3) * t.soft;   // paso 6: con el sol bajo, sombras largas y de borde más suave
     applyFog();   // incluye el ocaso: más bruma cálida a lo lejos (las montañas del fondo no quedan negras)
-    if (!t) return;
-    sun.color.lerp(new THREE.Color(t.sun), real ? 0.85 : 0.7); sun.intensity *= t.sunK; hemi.color.lerp(new THREE.Color(t.hemi), 0.6); if (t.hemiK) hemi.intensity *= t.hemiK;   // ocaso: con el sol a 5° las laderas a contraluz quedaban casi negras
+    sun.color.lerp(t.sun, t.sunMix); sun.intensity *= t.sunK; hemi.color.lerp(t.hemi, t.hemiMix); hemi.intensity *= t.hemiK;   // ocaso: con el sol a 5° las laderas a contraluz quedaban casi negras
   }
-  window.__setTOD = n => { todName = TOD[n] !== undefined ? n : 'mediodia'; try { localStorage.setItem('skiTOD', todName); } catch (e) {} applyMode(MODE, false); };
+  // vuelve a la luz base y aplica la hora encima (sin recompilar materiales, al contrario de applyMode)
+  function relight() {
+    const real = MODE === 'real', dom = domOn();
+    hemi.color.setHex(real ? 0x8fb0e6 : dom ? 0xb4cbf6 : 0x93b8f6); hemi.intensity = dom ? (real ? 0.4 : 0.8) : (real ? 0.44 : 0.56);
+    sun.color.setHex(dom ? 0xffe6c6 : real ? 0xffe3c4 : 0xffeedd); sun.intensity = dom ? (real ? 3.0 : 1.1) : (real ? 3.3 : 0.92);
+    applyTOD();
+  }
+  // cambia la hora de a poco (secs segundos): el cielo se va tapando mientras juegas
+  function fadeTOD(n, secs) {
+    if (TOD[n] === undefined) n = 'mediodia';
+    if (n === todName && !todFade) return;
+    const from = todNow(), to = todParams(n), t0 = performance.now(); todName = n; clearInterval(todTm);
+    if (!secs) { todFade = null; relight(); return; }
+    todFade = from;
+    todTm = setInterval(() => { const k = Math.min(1, (performance.now() - t0) / (secs * 1000)); todFade = k < 1 ? todLerp(from, to, k * k * (3 - 2 * k)) : null; relight(); if (k >= 1) clearInterval(todTm); }, 100);
+  }
+  window.__setTOD = n => { clearInterval(todTm); todFade = null; todName = TOD[n] !== undefined ? n : 'mediodia'; try { localStorage.setItem('skiTOD', todName); } catch (e) {} applyMode(MODE, false); };
   function applyMode(mode, save) {
     MODE = 'real';   // el estilo estilizado se eliminó: siempre hiperrealista
     const real = MODE === 'real';
@@ -10199,7 +10246,13 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     const limb = (p, q, r1, r2, hex) => { const a = new THREE.Vector3(...p), b = new THREE.Vector3(...q), d = b.clone().sub(a), L = d.length(), g = new THREE.CylinderGeometry(r2, r1, L, 10, 1, true); g.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(up, d.normalize()))); g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); add(g, hex); ball(p, r1, hex); ball(q, r2, hex); };
     const box = (w, h, d, p, hex, rx) => add(new THREE.BoxGeometry(w, h, d).rotateX(rx || 0).translate(p[0], p[1], p[2]), hex);
     for (const k of [-1, 1]) {
-      box(0.09, 0.03, 1.6, [k * 0.15, 0.03, 0.05], C.ski); box(0.09, 0.03, 0.22, [k * 0.15, 0.075, -0.83], C.ski, 0.45);
+      const sw = C.det ? 0.14 : 0.09, sx = C.det ? 0.19 : 0.15, sl = C.det ? 1.8 : 1.6;
+      box(sw, 0.035, sl, [k * sx, 0.04, 0.05], C.ski); box(sw, 0.035, 0.24, [k * sx, 0.092, -sl / 2 - 0.02], C.ski, 0.45);
+      if (C.det) { for (const z of [-0.62, -0.46, 0.55, 0.72]) box(sw + 0.006, 0.012, 0.09, [k * sx, 0.062, z], C.trim); box(0.17, 0.05, 0.36, [k * sx, 0.08, 0.0], C.metal);
+        for (const y of [0.13, 0.19]) box(0.155, 0.026, 0.285, [k * 0.15, y, 0.0], C.metal);   // hebillas
+        ball([k * 0.17, 0.55, -0.205], 0.082, C.boot, 1, 1.25, 0.65);   // rodilleras
+        ball([k * 0.26, 1.29, -0.12], 0.108, C.helmet, 1.1, 0.75, 1.1);   // hombreras
+        limb([k * 0.36, 1.012, -0.2], [k * 0.34, 1.0, -0.28], 0.078, 0.078, C.trim); }
       box(0.14, 0.17, 0.27, [k * 0.15, 0.14, 0.0], C.boot);
       limb([k * 0.15, 0.22, 0.02], [k * 0.17, 0.55, -0.17], 0.075, 0.09, C.pants); limb([k * 0.17, 0.55, -0.17], [k * 0.13, 0.82, 0.12], 0.09, 0.12, C.pants);
       limb([k * 0.25, 1.27, -0.12], [k * 0.4, 1.03, -0.1], 0.09, 0.065, C.jacket); limb([k * 0.4, 1.03, -0.1], [k * 0.31, 0.98, -0.42], 0.065, 0.055, C.jacket); ball([k * 0.31, 0.98, -0.45], 0.065, C.glove);
@@ -10208,8 +10261,20 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     limb([0, 0.84, 0.12], [0, 1.08, 0.0], 0.15, 0.18, C.jacket); limb([0, 1.08, 0.0], [0, 1.27, -0.1], 0.18, 0.2, C.jacket); limb([-0.2, 1.28, -0.11], [0.2, 1.28, -0.11], 0.11, 0.11, C.jacket);
     limb([0, 1.34, -0.13], [0, 1.45, -0.17], 0.065, 0.065, C.skin);
     ball([0, 1.54, -0.2], 0.135, C.skin); ball([0, 1.575, -0.18], 0.16, C.helmet, 1, 0.92, 1.05);
-    box(0.24, 0.075, 0.06, [0, 1.55, -0.335], C.goggle);
-    if (cape) { const g = new THREE.PlaneGeometry(1, 1, 6, 6), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const u = p.getX(i), v = 0.5 - p.getY(i); p.setXYZ(i, u * (0.48 + v * 0.75), 1.34 - v * 0.62 + Math.sin(u * 14) * 0.04 * v, 0.02 + v * 1.05 - (v > 0.95 ? Math.abs(Math.sin(u * 11)) * 0.16 : 0)); } g.computeVertexNormals(); add(g, cape); const back = g.clone(); const I = back.index.array; for (let i = 0; i < I.length; i += 3) { const t = I[i]; I[i] = I[i + 1]; I[i + 1] = t; } const nn = back.attributes.normal; for (let i = 0; i < nn.count; i++) nn.setXYZ(i, -nn.getX(i), -nn.getY(i), -nn.getZ(i)); parts.push(back); }
+    box(C.det ? 0.27 : 0.24, C.det ? 0.09 : 0.075, 0.06, [0, 1.55, -0.335], C.goggle);
+    if (C.det) {
+      box(0.29, 0.022, 0.07, [0, 1.602, -0.325], C.metal); ball([0, 1.575, -0.18], 0.164, C.trim, 0.11, 0.93, 1.06); for (const k of [-1, 1]) ball([k * 0.158, 1.54, -0.18], 0.05, C.metal, 0.6, 1, 1);   // visera, cresta y orejeras
+      ball([0, 1.485, -0.265], 0.09, C.pants, 1.1, 0.75, 0.8);   // máscara que tapa la boca
+      limb([0, 1.3, -0.12], [0, 1.4, -0.155], 0.13, 0.095, C.trim);   // cuello subido
+      box(0.028, 0.4, 0.02, [0, 1.09, -0.19], C.metal, 0.4);   // cierre
+      for (const [y, z, r] of [[1.15, -0.04, 0.19], [0.93, 0.07, 0.166]]) limb([0, y, z], [0, y - 0.055, z + 0.03], r + 0.008, r + 0.008, y > 1 ? C.helmet : C.metal);   // franja y cinturón
+    }
+    if (cape && C.det) {   // capa con volumen: dos telas separadas con pliegues hondos, hasta las caderas para que se vean los esquís
+      const sheet = (off, hex, wk) => { const g = new THREE.PlaneGeometry(1, 1, 16, 8), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const u = p.getX(i), v = 0.5 - p.getY(i), fold = Math.sin(u * 19) * 0.11 * (0.25 + v); p.setXYZ(i, u * (0.5 + v * 0.8) * wk, 1.36 - v * 0.62 - (v > 0.95 ? Math.abs(Math.sin(u * 13)) * 0.09 : 0), -0.02 + v * 0.62 + Math.sin(v * 3.14) * 0.16 + fold + off + (1 - Math.abs(u) * 2) * 0.06); }
+        g.computeVertexNormals(); add(g, hex); const b = g.clone(), I = b.index.array; for (let i = 0; i < I.length; i += 3) { const t = I[i]; I[i] = I[i + 1]; I[i + 1] = t; } b.computeVertexNormals(); add(b, hex); };
+      sheet(0.075, cape, 1); sheet(0.035, 0x3a0509, 0.9);
+      limb([-0.24, 1.37, -0.03], [0.24, 1.37, -0.03], 0.05, 0.05, cape);
+    } else if (cape) { const g = new THREE.PlaneGeometry(1, 1, 6, 6), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const u = p.getX(i), v = 0.5 - p.getY(i); p.setXYZ(i, u * (0.48 + v * 0.75), 1.34 - v * 0.62 + Math.sin(u * 14) * 0.04 * v, 0.02 + v * 1.05 - (v > 0.95 ? Math.abs(Math.sin(u * 11)) * 0.16 : 0)); } g.computeVertexNormals(); add(g, cape); const back = g.clone(); const I = back.index.array; for (let i = 0; i < I.length; i += 3) { const t = I[i]; I[i] = I[i + 1]; I[i + 1] = t; } const nn = back.attributes.normal; for (let i = 0; i < nn.count; i++) nn.setXYZ(i, -nn.getX(i), -nn.getY(i), -nn.getZ(i)); parts.push(back); }
     return THREE.BufferGeometryUtils.mergeBufferGeometries(parts);
   };
   const mkGH = color => {   // fantasma: graba y muestra una bajada (se usa para el récord de pista y para la contrarreloj de andarivel)
@@ -10403,9 +10468,11 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         this.buf = buf;
         const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
         const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1800; f.Q.value = 0.7; this.f = f;
-        this.out = ctx.createGain(); this.out.gain.value = this.muted ? 0 : 1; this.out.connect(ctx.destination);   // salida general (silencio total)
+        this.out = ctx.createGain(); this.out.gain.value = this.muted ? 0 : 1; this.muf = ctx.createBiquadFilter(); this.muf.type = 'lowpass'; this.muf.frequency.value = 20000; this.out.connect(this.muf); this.muf.connect(ctx.destination);   // salida general (silencio total)
         this.master = ctx.createGain(); this.master.gain.value = this.volS; this.master.connect(this.out);   // efectos
-        this.musG = ctx.createGain(); this.musG.gain.value = 0; this.musG.connect(this.out);   // música (bus aparte)
+        this.musG = ctx.createGain(); this.musG.gain.value = 0; { const cp = ctx.createDynamicsCompressor(); cp.threshold.value = -16; cp.ratio.value = 4; this.musG.connect(cp); cp.connect(this.out); }   // música (bus aparte, con compresor para que el clímax no sature)
+        { const hs = ctx.createBufferSource(); hs.buffer = buf; hs.loop = true; hs.playbackRate.value = 0.7; const hf = ctx.createBiquadFilter(); hf.type = 'bandpass'; hf.frequency.value = 520; hf.Q.value = 7; this.hg = ctx.createGain(); this.hg.gain.value = 0; hs.connect(hf).connect(this.hg).connect(this.master); hs.start();   // aullido del viento (tensión): el tono sube y baja solo
+          const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 0.11; lg.gain.value = 190; lfo.connect(lg).connect(hf.frequency); lfo.start(); }
         { const as = ctx.createBufferSource(); as.buffer = buf; as.loop = true; as.playbackRate.value = 0.8; const af = ctx.createBiquadFilter(); af.type = 'lowpass'; af.frequency.value = 520; this.ag = ctx.createGain(); this.ag.gain.value = 0; as.connect(af).connect(this.ag).connect(this.master); as.start();   // ambiente: viento lejano que sopla con rachas (según el clima)
           const ls = ctx.createBufferSource(); ls.buffer = buf; ls.loop = true; ls.playbackRate.value = 0.5; const lf = ctx.createBiquadFilter(); lf.type = 'lowpass'; lf.frequency.value = 160; this.lg = ctx.createGain(); this.lg.gain.value = 0; ls.connect(lf).connect(this.lg).connect(this.master); ls.start();   // rumor del cable del andarivel
           this.ambT = setInterval(() => { if (this.ctx && this.ag) this.ag.gain.setTargetAtTime(this.ambK() * (0.55 + 0.9 * Math.random()), this.ctx.currentTime, 1.4); }, 1800); }
@@ -10417,37 +10484,92 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     },
     update(k) { if (this.g && !this.q) this.g.gain.setTargetAtTime(0.16 * k, this.ctx.currentTime, 0.05); },
     // silencia el bucle de nieve (pausa, mapa, taller, andarivel, pestaña oculta); los avisos cortos no se tocan
-    quiet(on) { this.q = !!on; if (on && this.g && this.ctx) this.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03); if (on && this.wg && this.ctx) this.wg.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03); },
+    quiet(on) { this.q = !!on; if (on && this.g && this.ctx) this.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03); if (on && this.wg && this.ctx) this.wg.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03); if (on && this.hg && this.ctx) this.hg.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1); },
+    howl(k) { if (this.hg && this.ctx) this.hg.gain.setTargetAtTime(this.q ? 0 : k, this.ctx.currentTime, 1.2); },
+    muffle(on) { if (this.muf && this.ctx) this.muf.frequency.setTargetAtTime(on ? 1300 : 20000, this.ctx.currentTime, 1.5); },   // helada negra: todo suena lejano
+    // efectos de tensión (bus de efectos): trueno, avalancha lejana y golpe cuando la historia se oscurece
+    boom(vol, dur, f0, f1) { if (!this.ctx || !this.master || this.muted) return; const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.buf; s.loop = true; s.playbackRate.value = 0.55; f.type = 'lowpass'; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.06); for (let k = 1; k < 5; k++) g.gain.linearRampToValueAtTime(vol * (1 - k / 5) * (0.5 + Math.random()), t + dur * k / 6); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.connect(f).connect(g).connect(this.master); s.start(t); s.stop(t + dur + 0.1); },
+    thunder(k = 1) { this.boom(0.9 * k, 3.4, 900, 60); },
+    rumble() { this.boom(0.55, 4.5, 170, 55); },
+    sting() { if (!this.ctx || !this.musG || !this.musicOn) return; const t = this.ctx.currentTime; this.drum(t, 80, 26, 1.6, 0.6); this.tone(t, 43.65, 3, 0.2, 'sawtooth', 260, 0.03); this.tone(t, 46.25, 3, 0.14, 'sawtooth', 260, 0.03); this.boom(0.35, 2.2, 1400, 90); },
     wind(k) { if (!this.wg || !this.wf || this.q) return; const t = this.ctx.currentTime; this.wf.frequency.setTargetAtTime(250 + 900 * k, t, 0.1); this.wg.gain.setTargetAtTime(0.20 * k * k, t, 0.1); },
     setMute(on) { this.muted = !!on; try { localStorage.setItem('skiMute', on ? '1' : '0'); } catch (e) {} if (this.out) this.out.gain.value = on ? 0 : 1; },
     setVol(kind, v) { v = Math.max(0, Math.min(1, v)); try { localStorage.setItem(kind === 'm' ? 'skiVolM' : 'skiVolS', String(v)); } catch (e) {}
-      if (kind === 'm') { this.volM = v; if (this.musG && this.musicOn) this.musG.gain.setTargetAtTime(0.5 * v, this.ctx.currentTime, 0.1); } else { this.volS = v; if (this.master) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05); } },
-    // música generativa (sin archivos, sin licencias). 2026-12-22 (Willy: «que se sienta la vibra»): nada de campanitas; tensión en menor, y cambia con Zorro, en los duelos y al caer
-    //   calma = pad grave en La menor y un latido de bajo · zorro = zumbido disonante y corazón · duelo = bajo en corcheas, bombo y platillo · caída = golpe grave y casi silencio
+      if (kind === 'm') { this.volM = v; if (this.musG && this.musicOn) this.musG.gain.setTargetAtTime(0.9 * v, this.ctx.currentTime, 0.1); } else { this.volS = v; if (this.master) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05); } },
+    // música generativa (sin archivos, sin licencias). 2026-12-22 (Willy: «que se sienta la vibra»): nada de campanitas; tensión en menor, y cambia con Zorro, en los duelos y al caer.
+    // 2026-12-23 (ambiente): además sube con la historia. El módulo de ambiente (ENVX) deja en window.__amb el momento:
+    //   dia = claro y con esperanza · calma = como antes · nublado = entra un pulso · plomo = bajo y timbal · noche = corazón y cuerdas que tiemblan
+    //   recuerdo = caja lejana · climax = persecución · quieto = Zorro caído, casi silencio · alivio = por primera vez resuelve en mayor
+    //   y encima: zorro = zumbido disonante y corazón · duelo = bajo en corcheas, bombo y platillo · caída = golpe grave y casi silencio
     musicSet(on) { this.musicOn = !!on; try { localStorage.setItem('skiMus', on ? '1' : '0'); } catch (e) {}
       if (!this.ctx || !this.musG) return; const c = this.ctx, t = c.currentTime;
-      if (on) { this.musG.gain.setTargetAtTime(0.5 * this.volM, t, 1.5); if (!this.musT) { this.mStep = 0; this.mNext = t + 0.1; this.musT = setInterval(() => this.musTick(), 120); } }
+      if (on) { this.musG.gain.setTargetAtTime(0.9 * this.volM, t, 1.5); if (!this.musT) { this.mStep = 0; this.mNext = t + 0.1; this.musT = setInterval(() => this.musTick(), 120); } }
       else { this.musG.gain.setTargetAtTime(0, t, 0.4); clearInterval(this.musT); this.musT = 0; } },
     mood: 'calma', zorroT: 0,
     scare() { this.zorroT = Date.now() + 9000; if (!this.ctx || !this.musG || !this.musicOn) return; const t = this.ctx.currentTime; this.tone(t, 36.7, 2.6, 0.3, 'sawtooth', 220, 0.02); this.tone(t, 38.9, 2.6, 0.22, 'sawtooth', 220, 0.02); this.drum(t, 60, 28, 1.2, 0.5); },
-    moodNow() { try { const p = DOM.p; if (DOM.on && p && p.fallT > 0) return 'caida'; if (window.__duel) return 'duelo'; if (Date.now() < this.zorroT) return 'zorro'; } catch (e) {} return 'calma'; },
+    moodNow() { try { const p = DOM.p; if (DOM.on && p && p.fallT > 0) return 'caida'; } catch (e) {} const a = window.__amb || {}; if (a.m === 'climax') return a.ph === 5 ? 'quieto' : 'climax'; if (a.m === 'recuerdo' || a.m === 'alivio' || a.m === 'helada' || a.m === 'hielo') return a.m; if (window.__duel) return 'duelo'; if (Date.now() < this.zorroT) return 'zorro'; return a.m || 'calma'; },
     tone(t, f, dur, vol, type, lp, att) { const c = this.ctx, o = c.createOscillator(), g = c.createGain(), fl = c.createBiquadFilter(); o.type = type; o.frequency.value = f; fl.type = 'lowpass'; fl.frequency.value = lp || 900;
       g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + (att || 0.02)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(fl).connect(g).connect(this.musG); o.start(t); o.stop(t + dur + 0.05); },
     drum(t, f0, f1, dur, vol) { const c = this.ctx, o = c.createOscillator(), g = c.createGain(); o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur * 0.7); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); o.connect(g).connect(this.musG); o.start(t); o.stop(t + dur + 0.05); },
     hat(t, vol) { const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.buf; f.type = 'highpass'; f.frequency.value = 6000; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05); s.connect(f).connect(g).connect(this.musG); s.start(t); s.stop(t + 0.06); },
-    musTick() { if (!this.ctx || !this.musicOn || this.ctx.state !== 'running') return; const c = this.ctx, mf = m => 440 * Math.pow(2, (m - 69) / 12);
-      const md = this.moodNow(); if (md !== this.mood) { if (md === 'caida') { this.drum(c.currentTime, 90, 30, 0.9, 0.55); this.tone(c.currentTime, mf(34), 2.2, 0.2, 'sawtooth', 300, 0.01); } this.mood = md; this.mStep = 0; this.mNext = c.currentTime + (md === 'caida' ? 1.6 : 0.05); }
+    musTick() { if (!this.ctx || !this.musicOn || this.ctx.state !== 'running') return; const c = this.ctx;
+      { let v = 0.9 * this.volM; try { if (document.hidden) v = 0; else if (document.body.classList.contains('cut')) v *= 0.6; } catch (e) {}   // en las escenas baja para que se oigan las voces
+        this.musG.gain.setTargetAtTime(v, c.currentTime, 0.4); }
+      const md = this.moodNow(); if (md !== this.mood) { if (md === 'caida') { this.drum(c.currentTime, 90, 30, 0.9, 0.55); this.tone(c.currentTime, 58.27, 2.2, 0.2, 'sawtooth', 300, 0.01); } else if (md === 'climax') this.sting(); this.mood = md; this.mStep = 0; this.mNext = c.currentTime + (md === 'caida' ? 1.6 : md === 'climax' ? 0.9 : 0.05); }
       if (this.mNext < c.currentTime) this.mNext = c.currentTime + 0.05;
-      while (this.mNext < c.currentTime + 0.35) { const t = this.mNext, n = this.mStep++;
-        if (md === 'duelo') { const bar = Math.floor(n / 8) % 4, root = [33, 33, 29, 31][bar];   // 150 pulsos por minuto en corcheas
-          this.tone(t, mf(root + (n % 8 === 6 ? 12 : 0)), 0.18, 0.16, 'sawtooth', 500); if (n % 4 === 0) this.drum(t, 130, 40, 0.18, 0.5); if (n % 4 === 2) this.hat(t, 0.14); else this.hat(t, 0.05);
-          if (n % 16 === 0) for (const m of [root + 24, root + 27, root + 31]) this.tone(t, mf(m), 3.0, 0.035, 'sawtooth', 1400, 0.4);
-          this.mNext += 0.2; }
-        else if (md === 'zorro') { if (n % 16 === 0) { this.tone(t, mf(26), 7, 0.14, 'sawtooth', 240, 1.5); this.tone(t, mf(27), 7, 0.1, 'sawtooth', 240, 2); } if (n % 4 === 0 || n % 4 === 1) this.drum(t, 70, 32, 0.22, n % 4 ? 0.22 : 0.4); if (n % 32 === 20) this.tone(t, mf(75), 2.5, 0.025, 'sine', 3000, 1.2); this.mNext += 0.24; }
-        else { const bar = Math.floor(n / 16) % 4, ch = [[33, 57, 60, 64], [29, 57, 60, 65], [26, 57, 62, 65], [28, 56, 59, 64]][bar];   // La menor, Fa, Re menor, Mi: nunca termina de resolver
-          if (n % 16 === 0 && md !== 'caida') ch.forEach((m, i) => this.tone(t, mf(m), 7.5, i ? 0.03 : 0.08, i ? 'sawtooth' : 'sine', i ? 700 : 400, 2));
-          if (n % 8 === 0) this.tone(t, mf(ch[0] + 12), 0.9, 0.09, 'triangle', 400); if (n % 8 === 3) this.tone(t, mf(ch[0] + 12), 0.5, 0.05, 'triangle', 400);
-          this.mNext += 0.4; } } },
+      while (this.mNext < c.currentTime + 0.35) this.mNext += this.musStep(md, this.mStep++, this.mNext); },
+    // programa el paso n del momento md a la hora t y devuelve cuánto dura
+    musStep(md, n, t) {
+      const mf = m => 440 * Math.pow(2, (m - 69) / 12), pad = (ch, dur, v, v0) => ch.forEach((m, i) => this.tone(t, mf(m), dur, i ? v : v0, i ? 'sawtooth' : 'sine', i ? 700 : 400, 2));
+      if (md === 'duelo') { const bar = Math.floor(n / 8) % 4, root = [33, 33, 29, 31][bar];   // 150 pulsos por minuto en corcheas
+        this.tone(t, mf(root + (n % 8 === 6 ? 12 : 0)), 0.18, 0.16, 'sawtooth', 500); if (n % 4 === 0) this.drum(t, 130, 40, 0.18, 0.5); if (n % 4 === 2) this.hat(t, 0.14); else this.hat(t, 0.05);
+        if (n % 16 === 0) for (const m of [root + 24, root + 27, root + 31]) this.tone(t, mf(m), 3.0, 0.035, 'sawtooth', 1400, 0.4);
+        return 0.2; }
+      if (md === 'zorro') { if (n % 16 === 0) { this.tone(t, mf(26), 7, 0.14, 'sawtooth', 240, 1.5); this.tone(t, mf(27), 7, 0.1, 'sawtooth', 240, 2); } if (n % 4 === 0 || n % 4 === 1) this.drum(t, 70, 32, 0.22, n % 4 ? 0.22 : 0.4); if (n % 32 === 20) this.tone(t, mf(75), 2.5, 0.025, 'sine', 3000, 1.2); return 0.24; }
+      if (md === 'climax') {   // re menor, 160 por minuto; cada fase suma una capa
+        const ph = (window.__amb && window.__amb.ph) || 1, i = n % 8, root = [26, 26, 26, 22][Math.floor(n / 16) % 4];
+        this.tone(t, mf(root + [0, 0, 3, 0, 5, 0, 3, 2][i]), 0.17, 0.17, 'sawtooth', 620);
+        if (i === 0 || i === 3 || i === 4 || (ph >= 3 && i % 2 === 0)) this.drum(t, i ? 110 : 150, 36, 0.2, i ? 0.34 : 0.55);
+        this.hat(t, i % 4 === 2 ? 0.12 : 0.035);
+        if (n % 16 === 0) for (const m of [50, 53, 57]) this.tone(t, mf(m), 1.1, 0.06, 'sawtooth', 1600, 0.04);   // golpe de metales
+        if (n % 16 === 10) for (const m of [51, 54]) this.tone(t, mf(m), 0.4, 0.05, 'sawtooth', 1600, 0.02);
+        if (ph >= 3 && i % 2 === 0) this.tone(t, mf([74, 77, 76, 73][Math.floor(n / 2) % 4]), 0.34, 0.028, 'sawtooth', 2600, 0.02);   // cuerdas que se desesperan
+        if (ph === 4 && n % 32 === 0) { this.tone(t, mf(62), 5.8, 0.05, 'sawtooth', 1200, 5); this.tone(t, mf(63), 5.8, 0.04, 'sawtooth', 1200, 5); }
+        return 0.1875; }
+      if (md === 'quieto') { if (n % 16 === 0) this.tone(t, mf(26), 8, 0.12, 'sine', 200, 2); if (n % 8 === 0 || n % 8 === 1) this.drum(t, 62, 30, 0.3, n % 8 ? 0.18 : 0.34); if (n % 24 === 12) this.tone(t, mf(74), 3.5, 0.018, 'sine', 3000, 1.5); return 0.17; }
+      if (md === 'noche') { if (n % 16 === 0) { this.tone(t, mf(21), 9, 0.1, 'sawtooth', 160, 2.5); this.tone(t, mf(33), 9, 0.08, 'sine', 300, 3); }
+        if (n % 6 === 0 || n % 6 === 1) this.drum(t, 66, 30, 0.3, n % 6 ? 0.16 : 0.3);   // corazón
+        if (n % 24 === 8) for (const m of [76, 77]) for (let k = 0; k < 14; k++) this.tone(t + k * 0.22, mf(m), 0.24, 0.007 + 0.009 * Math.sin(Math.PI * k / 13), 'sawtooth', 2400, 0.08);   // cuerdas que tiemblan (segunda menor)
+        if (n % 8 === 4) this.tone(t, mf([69, 68, 64, 63][Math.floor(n / 8) % 4]), 2.6, 0.045, 'triangle', 1500, 0.01);
+        return 0.42; }
+      if (md === 'plomo') { const bar = Math.floor(n / 16) % 4, root = [33, 33, 29, 28][bar];
+        this.tone(t, mf(root + (n % 16 === 14 ? 1 : 0)), 0.26, n % 4 ? 0.07 : 0.12, 'sawtooth', 280);
+        if (n % 16 === 0 || n % 16 === 10) this.drum(t, 85, 38, 0.6, n % 16 ? 0.24 : 0.4);
+        if (n % 16 === 0) pad([root + 12, root + 24, root + 31], 5, 0.025, 0.06);
+        if (n % 32 === 16) for (const m of [64, 65]) this.tone(t, mf(m), 4.4, 0.022, 'sawtooth', 1100, 2.5);
+        return 0.28; }
+      if (md === 'recuerdo') { const m = [76, 72, 69, 72, 74, 71, 68, 0, 76, 72, 69, 72, 71, 68, 69, 0][n % 16]; if (m) this.tone(t, mf(m), 1.7, 0.095, 'triangle', 1800, 0.008);
+        if (n % 8 === 0) pad([[33, 57, 60], [28, 56, 59]][Math.floor(n / 8) % 2], 4.6, 0.022, 0.06); return 0.45; }
+      if (md === 'dia' || md === 'alivio') { const al = md === 'alivio', bar = Math.floor(n / 16) % 4,
+          ch = (al ? [[38, 62, 66, 69], [43, 59, 62, 67], [45, 61, 64, 69], [38, 62, 66, 69]] : [[33, 57, 60, 64], [29, 57, 60, 65], [36, 55, 60, 64], [31, 55, 59, 62]])[bar];
+        if (n % 16 === 0) pad(ch, 6.6, 0.045, 0.13);
+        const k = [0, 3, 6, 10].indexOf(n % 16); if (k >= 0) this.tone(t, mf(ch[[1, 2, 3, 2][k]] + 12), 1.1, 0.085, 'triangle', 1300, 0.015);
+        return al ? 0.42 : 0.36; }
+      if (md === 'helada') { if (n % 16 === 0) { this.tone(t, mf(33), 8, 0.07, 'sine', 300, 3); this.tone(t, mf(88), 7, 0.01, 'sine', 4000, 3); } if (n % 12 === 6) this.tone(t, mf([81, 80, 76, 75][Math.floor(n / 12) % 4]), 3.2, 0.032, 'sine', 2500, 0.3); return 0.5; }   // casi nada: aire helado y notas sueltas
+      if (md === 'hielo') {   // empieza eufórico y cada vez queda más solo
+        const full = n < 96, half = n < 192, bar = Math.floor(n / 16) % 4, ch = [[38, 62, 66, 69], [35, 62, 66, 71], [31, 62, 67, 71], [33, 61, 64, 69]][bar];
+        if (n % 16 === 0 && half) pad(ch, 4, 0.022, 0.07);
+        if (full) { if (n % 4 === 0) this.drum(t, 120, 40, 0.18, 0.4); if (n % 2 === 0) this.hat(t, 0.05); }
+        if (full || (half ? n % 4 === 0 : n % 16 === 0)) this.tone(t, mf(ch[[1, 2, 3, 2][n % 4]] + 12), full ? 0.4 : 2.4, full ? 0.05 : 0.035, 'triangle', full ? 2200 : 1200, 0.012);
+        if (!half && n % 32 === 0) this.tone(t, mf(26), 7, 0.08, 'sine', 200, 2);
+        return 0.21; }
+      // calma y nublado: La menor, Fa, Re menor, Mi: nunca termina de resolver
+      const nb = md === 'nublado', bar = Math.floor(n / 16) % 4, ch = [[33, 57, 60, 64], [29, 57, 60, 65], [26, 57, 62, 65], [28, 56, 59, 64]][bar];
+      if (n % 16 === 0 && md !== 'caida') pad(ch, 7.5, 0.045, 0.12);
+      if (n % 8 === 0) this.tone(t, mf(ch[0] + 12), 0.9, 0.13, 'triangle', 400); if (n % 8 === 3) this.tone(t, mf(ch[0] + 12), 0.5, 0.075, 'triangle', 400);
+      if (nb) { if (n % 2 === 0) this.hat(t, n % 8 ? 0.012 : 0.028); if (n % 64 === 0) this.tone(t, mf(21), 12, 0.07, 'sawtooth', 150, 4); if (n % 32 === 24) this.tone(t, mf(70), 3, 0.022, 'sine', 3000, 1.4); }
+      return 0.4; },
     lift(on) { if (this.lg && this.ctx) this.lg.gain.setTargetAtTime(on ? 0.16 : 0, this.ctx.currentTime, on ? 0.6 : 0.3); },
     clack() { if (!this.ctx) return; const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.buf; f.type = 'bandpass'; f.frequency.value = 700; f.Q.value = 1.5;
       g.gain.setValueAtTime(0.0001, c.currentTime); g.gain.linearRampToValueAtTime(0.2, c.currentTime + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.22); s.connect(f).connect(g).connect(this.master); s.start(); s.stop(c.currentTime + 0.25); },
@@ -10478,7 +10600,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
   };
   // el audio arranca con la primera interacción (clic, toque o tecla)
   addEventListener('pointerdown', () => { if (!SND.ctx) SND.init(); if (SND.ctx && SND.ctx.state === 'suspended') SND.ctx.resume(); }, { passive: true });
-  function sndSync() { try { if (SND.musG && SND.musicOn) SND.musG.gain.setTargetAtTime(document.hidden ? 0 : 0.5 * SND.volM, SND.ctx.currentTime, 0.3); } catch (e) {}
+  function sndSync() { try { if (SND.musG && SND.musicOn) SND.musG.gain.setTargetAtTime(document.hidden ? 0 : 0.9 * SND.volM, SND.ctx.currentTime, 0.3); } catch (e) {}
     try { SND.quiet(paused || document.hidden || (DOM.on && (DOM.big || DOM.shop || !!DOM.ride))); } catch (e) { SND.quiet(document.hidden); } }
   // ¿la esfera de la cámara (0,5 m) toca el suelo, una copa o una roca?
   function camBlocked(p) {
@@ -11459,7 +11581,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     function fallWatch(cut) {
       const p = DOM.p, down = p.fallT > 0;
       if (cut) { fW = null; fPrev = p.v; return; }
-      if (down && !fW) fW = { a: head - 1.5 * HZ, at: head, big: fPrev > 13 || ((p.fallWhy === 'land') && (p.fallHgt || 0) > 3), t: clock };
+      if (down && !fW) fW = { a: head - Math.round(1.5 * HZ), at: head, big: fPrev > 13 || ((p.fallWhy === 'land') && (p.fallHgt || 0) > 3), t: clock };
       else if (!down && fW) { const f = fW; fW = null;
         if (f.big && clock > fCool && clock - f.t < 9 && !busy() && canOpen()) { const c = { kind: 'fall', a: Math.max(tail(), f.a), b: Math.min(head - 1, f.at + 2 * HZ), at: clock, title: 'La caída, en cámara lenta · cualquier tecla para saltar' };
           if (c.b - c.a >= 8) { fCool = clock + 40; open(0); S.list = [c]; S.ci = 0; setClip(c); S.once = true; S.speed = 0.5; S.cam = ADV.on() && !ADV.camsOk.includes(2) ? 1 : 2; document.body.classList.add('rpMini'); S.anyKey = performance.now() + 250; syncUI(true); } } }
@@ -11512,6 +11634,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     }
     const MODES = ['Cine', 'Detrás', 'Lateral', 'Trípode', 'Frente', 'Libre', 'Aérea'];
     function setClip(c, keepCam) {
+      c.a = Math.ceil(c.a); c.b = Math.floor(c.b);   /* índices de fotograma: con decimales ts[] da undefined y todo (esquiador y cámara) queda en NaN */
       S.clip = c; S.a = c.a; S.b = c.b; S.t0 = ts[c.a % CAP]; S.len = Math.max(0.3, ts[c.b % CAP] - S.t0); S.t = 0; S.paused = false; S.tp = null; S.cp = null; S.cineI = 0; S.cineT = 0;
       S.auto = c.kind === 'jump'; S.hd = null; S.pf = 1; S.slow = 1;
       if (!keepCam) S.cam = 0;
@@ -11758,7 +11881,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         try { applySkin(id, false, true); const sc = new THREE.Scene(); sc.background = new THREE.Color(0x24405c); if (renderer.outputEncoding === THREE.sRGBEncoding) sc.background.convertSRGBToLinear(); sc.environment = scene.environment; sc.add(new THREE.HemisphereLight(0xffffff, 0x556070, 0.9)); const dl = new THREE.DirectionalLight(0xffffff, 1.1); dl.position.set(2, 3, -4); sc.add(dl);
           sc.add(skier); skier.position.set(0, 0, 0); skier.quaternion.identity(); skier.visible = true; skier.updateMatrix(); sc.updateMatrixWorld(true);
           const cam2 = new THREE.PerspectiveCamera(32, 0.72, 0.1, 30); const w = 480, h = 320, pr = renderer.getPixelRatio(); cam2.aspect = w / h; cam2.updateProjectionMatrix(); cam2.position.set(1.7, 1.5, -3.9); cam2.lookAt(0, 0.95, 0);
-          renderer.setScissorTest(true); renderer.setViewport(0, 0, w, h); renderer.setScissor(0, 0, w, h); renderer.render(sc, cam2); const all = document.createElement('canvas'); all.width = w; all.height = h; const ax = all.getContext('2d'); ax.drawImage(renderer.domElement, 0, renderer.domElement.height - h * pr, w * pr, h * pr, 0, 0, w, h);
+          renderer.setScissorTest(true); renderer.setViewport(0, 0, w, h); renderer.setScissor(0, 0, w, h); renderer.info.render.frame++; renderer.render(sc, cam2); const all = document.createElement('canvas'); all.width = w; all.height = h; const ax = all.getContext('2d'); ax.drawImage(renderer.domElement, 0, renderer.domElement.height - h * pr, w * pr, h * pr, 0, 0, w, h);
           // se centra por lo dibujado: el esqueleto no queda justo en el origen
           const px = ax.getImageData(0, 0, w, h).data; let x0 = w, x1 = 0; for (let y = 0; y < h; y += 3) for (let x = 0; x < w; x += 3) { const i = (y * w + x) * 4; if (Math.abs(px[i] - px[0]) + Math.abs(px[i + 1] - px[1]) + Math.abs(px[i + 2] - px[2]) > 24) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); } }
           const cv = document.createElement('canvas'); cv.width = 230; cv.height = h; cv.getContext('2d').drawImage(all, Math.max(0, Math.min(w - 230, (x0 + x1) / 2 - 115)), 0, 230, h, 0, 0, 230, h); url = cv.toDataURL(); shots[id] = url;
@@ -11987,6 +12110,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
           if (lr) try { lr.forEach(LITE.apply); } catch (e) { console.error('esquiador ligero', e); S.lite = false; lr.forEach(LITE.restore); LITE.clear(); }
           const undo = rivalCull(i === 1 ? base.skier : C[1] && C[1].skier);
           if (S.icull) ICULL.apply();
+          renderer.info.render.frame++;   /* r128 actualiza cada esqueleto una sola vez por 'frame': sin esto la vista del J1 se dibujaba con los huesos de antes de su paso y la cámara se le metía en la espalda */
           try { renderer.render(scene, camera); } finally { for (const f of undo) f(); if (lr) lr.forEach(LITE.restore); ICULL.restore(); }
           S.hud[i] = { kmh: Math.round(P.v * 3.6), time: t + RUN.pen, passed: RUN.passed, score, prog: Math.min(1, Math.max(0, -P.z / LENGTH)) };
         } finally { if (i === 1) { C[1] = grab(); put(base); } }
@@ -12209,7 +12333,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     const map = real_ ? { KeyQ: 'Cuerpo izq.', KeyW: 'Avanzar', KeyE: 'Cuerpo der.', KeyA: 'Esquí izq. ◀', KeyS: 'Frenar', KeyD: 'Esquí izq. ▶', ArrowLeft: 'Esquí der. ◀', ArrowRight: 'Esquí der. ▶', Space: 'Saltar', KeyM: 'Mapa', Backspace: 'Rebobinar' }
       : { KeyW: 'Avanzar', KeyA: 'Girar', KeyS: 'Frenar', KeyD: 'Girar', KeyE: 'Cuña', Space: 'Saltar', KeyM: 'Mapa', Backspace: 'Rebobinar' };
     const top = document.createElement('li'), more = document.createElement('li'); top.className = more.className = 'kbLi';
-    top.innerHTML = kbMap(map) + '<p>En el aire: <b>A/D</b> giran, <b>W/S</b> dan mortales, <b>Q</b> agarra. En el andarivel: párate en la marca amarilla.</p>';
+    top.innerHTML = kbMap(map) + '<p>En el aire: <b>A/D</b> giran, <b>W/S</b> dan mortales (si venías con W apretada, suéltala y vuelve a apretarla), <b>Q</b> agarra. En el andarivel: párate en la marca amarilla.</p>';
     const d = document.createElement('details'), in_ = document.createElement('ul'); d.innerHTML = '<summary>Todo el detalle</summary>'; in_.append(...ul.children); d.appendChild(in_); more.appendChild(d);
     ul.append(top, more);
   }
@@ -14577,7 +14701,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         let sp = ''; for (let i = 0; i < 14; i++) { const an = (i / 14) * 6.283, r = 60 + (i * 23) % 50; sp += '<i style="--x:' + Math.round(Math.cos(an) * r) + 'px;--y:' + Math.round(Math.sin(an) * r) + 'px;--c:' + col[i % 4] + ';--d:' + (0.35 + (i % 5) * 0.06).toFixed(2) + 's"></i>'; }
         e.innerHTML = '<div class="acM">' + ic + '</div><div class="acT"><b>Logro desbloqueado</b><span>' + q.n + '</span><small>' + q.t + (k ? ' · traje: ' + k.name : '') + '</small></div>' + sp;
         document.body.appendChild(e); try { SND.ui('cp'); setTimeout(() => SND.ui('cp'), 420); } catch (_) {}
-        setTimeout(() => { e.remove(); next(); }, window.__achKeep || 4700);
+        const fin = () => { if (e.classList.contains('nWait')) return setTimeout(fin, 1500); e.remove(); next(); }; setTimeout(fin, window.__achKeep || 4700);
       };
       next();
     }
@@ -15173,9 +15297,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       all: [], v: new THREE.Vector3(), q: new THREE.Quaternion(), q2: new THREE.Quaternion(), dn: new THREE.Vector3(0, -1, 0), nat: new THREE.Vector3(0, -Math.cos(1.35), Math.sin(1.35)), id: new THREE.Quaternion(),
       // etapa de la historia: 1 campeón (hasta que se sabe que rompió la medalla), 2 campeón oscuro, 3 venganza (desde cx0). Acepta el número o el id de la escena
       de(e) { if (e >= 1 && e <= 3) return e | 0; if (e === 'intro' || e === 'mem') return 1; if (/^(cx|fin$)/.test(String(e))) return 3; if (e) return 2; const c = (PROG.d && PROG.d.cs) || {}; return c.cx1r || c.cx1s || c.cx1v ? 2 : c.cx0 ? 3 : c.c1 ? 2 : 1; },
-      etapa(T, e) { if (!T || !T.zor) return; T.ze = this.de(e); this.pon(T); },
+      etapa(T, e) { if (!T || !(T.zor || T.zp)) return; T.ze = T.zor ? this.de(e) : 1; this.pon(T); },   // Tomás (zp) tiene un solo traje
       pon(T) {
-        const e = T.ze; let n = 'zorro_t' + e + (quality >= 3 ? '' : 'l'); if (T.zn === n || !NEWLOAD) return; const otro = 'zorro_t' + e + (quality >= 3 ? 'l' : '');
+        const e = T.ze, pre = (T.zp || 'zorro_t') + e, n = pre + (quality >= 3 ? '' : 'l'); if (T.zn === n || !NEWLOAD) return; const otro = pre + (quality >= 3 ? 'l' : '');
         if (!NEW[n] && NEW[otro] && T.zn !== otro) this.viste(T, NEW[otro], otro);
         if (NEW[n]) { this.viste(T, NEW[n], n); return; }
         if (!NEWP[n]) NEWLOAD(n); if (T.zw === n) return; T.zw = n; NEWP[n].then(() => { if (T.zw === n) T.zw = null; if (T.ze === e && NEW[n]) this.viste(T, NEW[n], n); });
@@ -15189,7 +15313,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
             Z.on = 1; const del = []; T.g.traverse(o => { if (o.isMesh && o !== T.bl) { let q = o; while (q && q !== T.hd) q = q.parent; if (!q) del.push(o); } }); for (const o of del) { o.parent.remove(o); if (o.isSkinnedMesh) o.skeleton.dispose(); }
             T.pv.rotation.order = 'YXZ'; Object.assign(G, { pv: T.pv, cin: T.bW, pec: T.bS, cue: T.bN }); grp('cab', T.bN); for (const k of ['cola1', 'faR', 'faL']) grp(k, T.pv); for (let i = 2; i < 5; i++) grp('cola' + i, G['cola' + (i - 1)]);
             for (const s of ['R', 'L']) { G['cl' + s] = T['cl' + s]; G['sh' + s] = T['sh' + s]; G['el' + s] = T['el' + s]; G['mu' + s] = T.bWr[s]; G['hp' + s] = T['hp' + s]; G['kn' + s] = T['kn' + s]; G['ft' + s] = T['ft' + s]; }
-            T.bd.position.set(0, 0, 0); T.hd.scale.setScalar(0.76);
+            T.bd.position.set(0, 0, 0); if (T.zor) T.hd.scale.setScalar(0.76);
           } else { T.g.remove(Z.sk); Z.sk.skeleton.dispose(); for (const o of T.poles.concat(T.skis)) o.parent.remove(o); }
           at(T.ch, 'cin', 'pv'); T.bW.position.set(0, 0, 0); at(T.bS, 'pec', 'cin'); at(T.bN, 'cue', 'pec'); at(G.cab, 'cab', 'cue'); for (const k of ['cola1', 'faR', 'faL']) at(G[k], k, 'pv'); for (let i = 2; i < 5; i++) at(G['cola' + i], 'cola' + i, 'cola' + (i - 1));
           const L = (a, b) => J[a].distanceTo(J[b]); Z.L1 = L('hpR', 'knR'); Z.L2 = L('knR', 'ftR'); Z.an = J.ftR.y; Z.ho = J.pv.y - J.hpR.y; Z.L = Z.L1 + Z.L2; T.pv.position.z = -(J.hpR.z - J.pv.z) - J.ftR.z * 0;
@@ -15197,7 +15321,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
           for (const s of ['R', 'L']) { const sd = s === 'R' ? 1 : -1; at(G['cl' + s], 'cl' + s, 'pec'); at(G['sh' + s], 'sh' + s, 'cl' + s); G['el' + s].position.set(0, -L('sh' + s, 'el' + s), 0); G['mu' + s].position.set(0, -L('el' + s, 'mu' + s), 0); at(G['hp' + s], 'hp' + s, 'pv'); G['kn' + s].position.set(0, -Z.L1, 0); G['ft' + s].position.set(0, -Z.L2, 0); G['hp' + s].rotation.z = sd * th; G['ft' + s].rotation.z = -sd * th; }
           const sk = Z.sk = new THREE.SkinnedMesh(S0.geometry, S0.material); sk.castShadow = !T.lite; T.g.add(sk); sk.bind(new THREE.Skeleton(names.map(k => G[k]), sk0.boneInverses), new THREE.Matrix4()); if (!S0.geometry.userData.r) { S0.geometry.userData.r = 1; S0.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.1, 0), 2.6); }
           const put = (k, par) => { const o = src.getObjectByName(k), m = new THREE.Mesh(o.geometry, o.material); m.castShadow = !T.lite; par.add(m); return m; };
-          T.poles = ['R', 'L'].map(s => { const m = put('pole' + s, T.bWr[s]); m.position.set(0, -0.085, 0); return m; }); T.skis = ['R', 'L'].map(s => put('ski' + s, T.g));
+          T.poles = ['R', 'L'].map(s => { const m = put('pole' + s, T.bWr[s]); m.position.set(0, -0.085, 0); return m; }); T.skis = ['R', 'L'].map(s => put('ski' + s, T.g)); Z.pl = 1.11; if (!T.zor) { Z.pl = 0.86; for (const o of T.poles) o.scale.y = 0.775; for (const o of T.skis) o.scale.set(0.95, 1, 0.8); }   // bastones y esquís a la medida de un niño
           // casco del mismo color que el traje: es la textura del equipo de la cabeza, pintada otra vez
           const hm = T.hd.children.find(o => o.isMesh && o !== T.f5.M && o !== T.f5.eR && o !== T.f5.eL && !o.userData.fc); if (hm) { if (!Z.hm) Z.hm = hm.material; const k = src.getObjectByName('casco'); if (k) { hm.material = Z.hm.clone(); hm.material.map = k.material.map; } else hm.material = Z.hm; }
         } catch (err) { console.warn('zorro adulto', err); }
@@ -15205,19 +15329,20 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       // se llama al final de applyPose: cola, faldón del abrigo, muñecas y bastones
       vive(T, P, dt, sm, fl) {
         const Z = T.za, G = Z.G, t = performance.now() * 0.001, run = Math.max(0, Math.min(1, (P.lean - 0.24) / 0.25)) * (1 - sm); Z.l += (run - Z.l) * (1 - Math.exp(-dt * 4)); const r = Z.l;
-        for (let i = 1; i < 5; i++) { const c = G['cola' + i]; c.rotation.set((i === 1 ? -0.42 : -0.14) * r + Math.sin(t * (1.3 + 5 * r) - i * 0.8) * (0.035 + 0.05 * r) - (i === 1 ? 0.75 * sm : i === 4 ? 0.12 : 0), Math.sin(t * (0.9 + 2.2 * r) - i * 0.7) * (0.10 - 0.03 * r) + (i < 3 ? 0.75 * sm : 0), 0); }
+        // la cola va cargada a un lado: así no tapa el dibujo de la espalda
+        for (let i = 1; i < 5; i++) { const c = G['cola' + i]; c.rotation.set((i === 1 ? -0.28 : -0.08) * r + Math.sin(t * (1.3 + 5 * r) - i * 0.8) * (0.035 + 0.05 * r) - (i === 1 ? 0.75 * sm : i === 4 ? 0.12 : 0), Math.sin(t * (0.9 + 2.2 * r) - i * 0.7) * (0.10 - 0.03 * r) + (i < 3 ? 0.75 * sm + (i === 1 ? 0.34 : 0.16) * (1 - sm) : 0), 0); }
         const al = Math.max(0, Math.min(1, P.hop)) * 0.45; G.faR.rotation.set(-0.38 * r - al + 0.3 * sm + Math.sin(t * 9) * 0.07 * r + Math.sin(t * 1.1) * 0.012, 0, 0.04 * r); G.faL.rotation.set(-0.38 * r - al + 0.3 * sm + Math.sin(t * 9.7 + 1) * 0.07 * r + Math.sin(t * 1.1 + 1) * 0.012, 0, -0.04 * r);
         G.cab.quaternion.copy(T.hd.quaternion); if (P.poles < 0.5 || fl) return;
         // bastón: la punta apoya al lado de los esquís; al ir rápido va hacia atrás. La muñeca acompaña una parte y el puño el resto
         const v = this.v, q = this.q, tk = Math.max(0, Math.min(1, (P.lean - 0.22) / 0.25)); T.g.updateWorldMatrix(true, false); 
         for (let i = 0; i < 2; i++) { const s = i ? 'L' : 'R', sd = i ? -1 : 1, el = T['el' + s], w = T.bWr[s]; el.updateWorldMatrix(true, false);
-          v.copy(w.position); el.localToWorld(v); T.g.worldToLocal(v); const h = v.y - 0.03, a = Math.max(h < 1.11 ? Math.acos(Math.max(0.05, h / 1.11)) : 0, 0.10 + 1.0 * tk), yw = P.spin; v.set(sd * 0.10 * (1 - tk * 0.4), -Math.cos(a), Math.sin(a)); if (yw) v.applyAxisAngle(THREE.Object3D.DefaultUp, yw);
+          v.copy(w.position); el.localToWorld(v); T.g.worldToLocal(v); const h = v.y - 0.03, a = Math.max(h < Z.pl ? Math.acos(Math.max(0.05, h / Z.pl)) : 0, 0.10 + 1.0 * tk), yw = P.spin; v.set(sd * 0.10 * (1 - tk * 0.4), -Math.cos(a), Math.sin(a)); if (yw) v.applyAxisAngle(THREE.Object3D.DefaultUp, yw);
           v.normalize().transformDirection(T.g.matrixWorld); const e = el.matrixWorld.elements; const x = v.x, y = v.y, z = v.z; v.set(e[0] * x + e[1] * y + e[2] * z, e[4] * x + e[5] * y + e[6] * z, e[8] * x + e[9] * y + e[10] * z).normalize();   // al sistema del antebrazo
           const be = Math.acos(Math.max(-1, Math.min(1, -v.y))), bt = Math.max(0.62, Math.min(1.9, be)); if (bt !== be) { const k = Math.hypot(v.x, v.z) || 1; v.set(v.x / k * Math.sin(bt), -Math.cos(bt), v.z / k * Math.sin(bt)); }
           q.setFromUnitVectors(this.nat, v); const an = 2 * Math.acos(Math.min(1, Math.abs(q.w))); w.quaternion.copy(this.id).slerp(q, an > 1e-3 ? Math.min(0.6, 0.62 / an) : 0); T.poles[i].quaternion.copy(w.quaternion).invert().multiply(this.q2.setFromUnitVectors(this.dn, v)); }
       }
     };
-    function mkPJ(src, zorro, lite) {
+    function mkPJ(src, zorro, lite, mochi) {
       const g = new THREE.Group(), grp = (x, y, z, par) => { const o = new THREE.Group(); o.position.set(x, y, z); par.add(o); return o; };
       const T = { g, pv: grp(0, 0.92, 0, g), skis: [], poles: [], v2: true };
       T.bd = grp(0, 0, 0, T.pv); T.ch = grp(0, 0.02, 0, T.bd); T.hd = grp(0, 0.6, 0, T.ch);
@@ -15241,13 +15366,14 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (lite) { const bl = new THREE.Mesh(new THREE.CircleGeometry(1, 16), new THREE.MeshBasicMaterial({ color: 0x0a1020, transparent: true, opacity: 0.3, depthWrite: false })); bl.rotation.x = -Math.PI / 2; bl.position.y = 0.03; bl.scale.set(0.55, 1.1, 1); bl.renderOrder = 2; g.add(bl); T.bl = bl; }
       g.scale.setScalar(zorro ? 0.95 : 0.74);   // Tomás es un niño bajito (~1,35 m); Zorro, un adolescente
       if (zorro && T.f5 && T.bS && T.bWr) { T.lite = lite; ZAD.all.push(T); if (lite) { T.zauto = 1; ZAD.etapa(T, 0); } }
+      if (!zorro && !mochi && T.f5 && T.bS && T.bWr) { T.lite = lite; T.zp = 'tomas_t'; T.zauto = 1; ZAD.etapa(T, 0); }   // Tomás con cuerpo de niño; el de la mochila sigue con el suyo
       g.visible = false; return T;
     }
     const TOMS = [];   // todos los Tomás creados (no Zorro ni recoloreados): la mochila se vacía si hay otro a la vista
     function mkTomas(C, lite) {
       C = C || {};
       const reg = T => { if (!C.ears && !C.j) TOMS.push(T); return T; };
-      { const z = !!C.ears, ok = z || !C.j, hi = quality >= 3, src = PJ2 && ok && ((hi && NEW[z ? 'zorro_v3' : 'tomas_v3']) || NEW[z ? 'zorro_v3l' : 'tomas_v3l'] || NEW[z ? 'zorro_v2' : 'tomas_v2']); if (src) return reg(mkPJ(src, z, lite)); }
+      { const z = !!C.ears, ok = z || !C.j, hi = quality >= 3, src = PJ2 && ok && ((hi && NEW[z ? 'zorro_v3' : 'tomas_v3']) || NEW[z ? 'zorro_v3l' : 'tomas_v3l'] || NEW[z ? 'zorro_v2' : 'tomas_v2']); if (src) return reg(mkPJ(src, z, lite, C.mochi)); }
       const g = new THREE.Group(), lin = typeof renderer !== 'undefined' && renderer.outputEncoding === THREE.sRGBEncoding;
       const MAT = new THREE.MeshLambertMaterial({ vertexColors: true });
       const SPH = new THREE.SphereGeometry(1, lite ? 12 : 22, lite ? 9 : 16), BOX = new THREE.BoxGeometry(1, 1, 1), CY = (a, b) => new THREE.CylinderGeometry(a, b, 1, lite ? 10 : 18, 1);   // en las escenas (no lite) más segmentos: se ve más redondo
@@ -15441,12 +15567,19 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       pout: { ey: 0.8, ex: 1, mw: 0.7, mh: 0.5, bu: 0, bt: 0.35, lu: 0.42, ll: 1.05, sm: -0.8, op: 0, sk: 0, sr: 0.04, pk: 0.55 },
       focus: { ey: 0.8, ex: 1, mw: 0.9, mh: 0.5, bu: 0, bt: -0.14, lu: 0.42, ll: 0.85, sm: 0.25, op: 0, sk: 0.15, sr: 0, to: 0.42 },
       smug: { ey: 0.7, ex: 1, mw: 1.3, mh: 0.5, bu: 0.1, bt: -0.12, lu: 0.4, ll: 0.8, sm: 0.35, op: 0, sk: 1.1, sr: 0, hb: 0.12 },
+      // la tensión (2026-12-22): firm decidido (ceño abajo, labios apretados) · tense preocupado de verdad (cejas en pena, dientes juntos)
+      firm: { ey: 0.8, ex: 1, mw: 0.85, mh: 0.4, bu: 0, bt: -0.34, lu: 0.46, ll: 0.8, sm: -0.12, op: 0, sk: 0, sr: 0.03, bd: 0.58, pk: 0.12, sq: 0.18 },
+      tense: { ey: 1.1, ex: 1, mw: 0.95, mh: 0.5, bu: 0.75, bt: 0.62, lu: 0.86, ll: 1.05, sm: -0.85, op: 0.04, sk: 0, sr: 0.14, gr: 0.22, bd: 0.25 },
     };
     for (const k in FACES) FACES[k] = Object.assign({ wk: 0, to: 0, gr: 0, pk: 0, hb: 0, sq: 0, bd: 0 }, FACES[k]);
     // Zorro, el rival: ceño fruncido y sonrisa torcida siempre; al reír o alegrarse, se burla
-    const FZ = { laugh: 'smug', wow: 'angry', wink: 'smug', ask: 'n', think: 'n', happy: 'smug', cheeky: 'smug', proud: 'smug', worry: 'angry', scared: 'angry', pout: 'angry', focus: 'n', tongue: 'smug' };
+    const FZ = { laugh: 'smug', wow: 'angry', wink: 'smug', ask: 'n', think: 'n', happy: 'smug', cheeky: 'smug', proud: 'smug', worry: 'angry', scared: 'angry', pout: 'angry', focus: 'n', tongue: 'smug', firm: 'angry', tense: 'angry' };
     const ZB = { n: { sk: 0.28, sm: 0, bd: 0.95, hb: 0.2, lu: 0.46 }, ask: { bd: 0.35, sk: 0.4 }, think: { bd: 0.5 }, smug: { bd: 0.65 }, laugh: { bd: 0.55, sk: 0.5 }, angry: { bd: 0.4 }, wow: {}, sad: { bd: 0.2 }, grit: { bd: 0.6 }, wink: { bd: 0.5 } };
     const FACZ = {}; for (const k in FACES) { const b = FZ[k] || k; FACZ[k] = Object.assign({}, FACES[b], ZB[b]); }
+    // Tomás va sintiendo la tensión: 0 tierno, 1 desde que se sabe lo de la medalla, 2 desde que Zorro lo ataca y en todo el clímax; tras el final vuelve a 0. En 1 y 2 sonríe menos y deja las morisquetas
+    const FT1 = { n: ['n', { sm: 0.06, bt: 0.06 }], tongue: ['n', { sm: 0.1 }], laugh: ['happy', { op: 0.35 }], wink: ['proud', {}], worry: ['tense', { sm: -0.65, gr: 0 }] }, FT2 = { n: ['firm', { bd: 0.45, bt: -0.12, pk: 0.05 }], happy: ['proud', { sm: 0.5 }], laugh: ['proud', { sm: 0.6 }], cheeky: ['firm', {}], wink: ['firm', {}], tongue: ['firm', {}], focus: ['firm', {}], proud: ['firm', { sm: 0.25, pk: 0 }], ask: ['tense', { gr: 0 }], think: ['tense', { gr: 0, sm: -0.4 }], worry: ['tense', {}], pout: ['tense', {}], wow: ['scared', {}] };
+    const FACT = [FACES, FT1, FT2].map((m, i) => { if (!i) return FACES; const o = {}; for (const k in FACES) o[k] = m[k] ? Object.assign({}, FACES[m[k][0]], m[k][1]) : FACES[k]; return o; });
+    const tension = () => { const c = (PROG.d && PROG.d.cs) || {}, id = S.on ? ZAD.cid : 0; if (!id && (c.cx1r || c.cx1s || c.cx1v)) return 0; return id === 'epi' ? 0 : ZAD.de(id) - 1; };
     const faceFor = t => {
       t = String(t || '').toLowerCase();
       if (/ja ?ja|jeje|risa|gracioso/.test(t)) return 'laugh';
@@ -15468,11 +15601,12 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     function face_(T, e, sec) { const f = faceInit(T); f.e = FACES[e] ? e : 'n'; f.eu = sec || 1.5; }
     function applyFace(T, dt, P) {
       if (!T.ey || !T.mo || !T.ey.scale) return; const f = faceInit(T), now = performance.now() / 1000;
+      if (T.zp && (f.tk = (f.tk || 0) - dt) <= 0) { f.tk = 0.5; T.ten = tension(); }
       if (f.eu > 0) { f.eu -= dt; if (f.eu <= 0) f.e = 'n'; } if (f.talk > 0) { f.talk -= dt; f.tt += dt; }
       if (P.mo > 0.3 && f.e === 'n' && f.eu <= 0) f.e = 'happy';   // gestos con risa/susto: P.mo
       // gestos chicos cuando no habla: al esquiar se concentra (a veces con la lengua afuera), quieto sonríe, mira o hace una mueca
-      if (T.f5 && f.eu <= 0 && f.talk <= 0) { f.mt = (f.mt == null ? 2 + Math.random() * 3 : f.mt) - dt; if (f.mt <= 0) { const sk = P.lean > 0.24 && P.poles > 0.5, L = T.zor ? ['n', 'smug', 'angry', 'n'] : sk ? ['focus', 'grit', 'focus', 'happy', 'wow'] : ['happy', 'ask', 'wink', 'tongue', 'happy', 'think']; f.e = L[Math.random() * L.length | 0]; f.eu = f.e === 'wink' ? 0.55 : 0.9 + Math.random() * 1.1; f.mt = f.eu + 2.5 + Math.random() * 5; } }
-      const FT_ = T.f5 && T.zor ? FACZ : FACES, tg = FT_[f.e] || FT_.n, k = 1 - Math.exp(-dt * 13), c = f.c;
+      if (T.f5 && f.eu <= 0 && f.talk <= 0) { f.mt = (f.mt == null ? 2 + Math.random() * 3 : f.mt) - dt; if (f.mt <= 0) { const sk = P.lean > 0.24 && P.poles > 0.5, L = T.zor ? ['n', 'smug', 'angry', 'n'] : T.ten > 1 ? ['tense', 'firm', 'firm', 'worry'] : T.ten ? (sk ? ['focus', 'firm', 'grit', 'happy'] : ['worry', 'ask', 'think', 'firm', 'happy']) : sk ? ['focus', 'grit', 'focus', 'happy', 'wow'] : ['happy', 'ask', 'wink', 'tongue', 'happy', 'think']; f.e = L[Math.random() * L.length | 0]; f.eu = f.e === 'wink' ? 0.55 : 0.9 + Math.random() * 1.1; f.mt = f.eu + 2.5 + Math.random() * 5; } }
+      const FT_ = T.f5 && T.zor ? FACZ : T.f5 ? FACT[T.ten || 0] : FACES, tg = FT_[f.e] || FT_.n, k = 1 - Math.exp(-dt * 13), c = f.c;
       for (const q in tg) c[q] += (tg[q] - c[q]) * k;
       // boca: sílabas al hablar (voz VOX o globo de texto)
       let op = 0; if (f.talk > 0) { const s = Math.abs(Math.sin(f.tt * 11.5 + f.seed)) * (0.55 + 0.45 * Math.abs(Math.sin(f.tt * 4.1 + f.seed))); op = f.talk < 0.25 ? s * f.talk * 4 : s; } op = Math.max(op, P.mo * 0.6);
@@ -15683,7 +15817,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       show(true); skip.style.display = 'block'; try { SND.whoosh(); } catch (e) {}
       if (typeof BUD !== 'undefined') BUD.hide();
       if (typeof RAFAC !== 'undefined') RAFAC.hide();
-      ZAD.etapa(S.riv, id); shotStart(); return true;
+      ZAD.cid = id; ZAD.etapa(S.riv, id); shotStart(); return true;
     }
     function finish() {
       if (!S.on) return; S.on = false; const sc = S.sc; VOX.stop(); HUD3D.restore(); S.mhT = null;
@@ -15713,7 +15847,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     addEventListener('keydown', e => { if (!S.on) return; if (['Enter', 'NumpadEnter', 'Escape'].includes(e.code) && !e.repeat && S.t > 1.2 && !S.ask) { e.preventDefault(); e.stopImmediatePropagation(); finish(); } }, true);
     skip.onclick = () => { if (S.on) finish(); };
     return {
-      get on() { return S.on; }, VOX, S, tick, begin, finish, GEST, mkTomas, TOMS, applyPose, P0, zorroEtapa: (T, e) => { if (T) T.zauto = 0; ZAD.etapa(T, e); }, ZAD, say: say_, face: face_, FACES, faceFor,
+      get on() { return S.on; }, VOX, S, tick, begin, finish, GEST, mkTomas, TOMS, applyPose, P0, zorroEtapa: (T, e) => { if (T && T.zor) T.zauto = 0; ZAD.etapa(T, e); }, ZAD, tension, say: say_, face: face_, FACES, faceFor,
       queue(id) { if (id && !S.pend.includes(id)) S.pend.push(id); },
       poll(p, dt) {   // cada fotograma desde LGR.tick: espera a que sea seguro (en el aire, caído o con el cronómetro corriendo no)
         if (!S.pend.length) { S.wait = 0; return; }
@@ -15908,7 +16042,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       chest.add(hold);
       for (const [b, q, p] of saved) { b.quaternion.copy(q); b.position.copy(p); }
       E.hold = hold; E.pack = packMesh(); hold.add(E.pack);
-      E.T = CUT.mkTomas({}, true); CUT.TOMS.splice(CUT.TOMS.indexOf(E.T), 1); E.cur = Object.assign({}, CUT.P0); E.T.g.rotation.order = 'YXZ';
+      E.T = CUT.mkTomas({ mochi: 1 }, true); CUT.TOMS.splice(CUT.TOMS.indexOf(E.T), 1); E.cur = Object.assign({}, CUT.P0); E.T.g.rotation.order = 'YXZ';
       for (const o of E.T.skis.concat(E.T.poles)) o.parent && o.parent.remove(o); E.T.skis = []; E.T.poles = []; if (E.T.bl) { E.T.g.remove(E.T.bl); E.T.bl = null; }
       botitas(); tela();
       sit();
@@ -17201,11 +17335,11 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     }
   }
   // un solo aviso a la vez (nota 50): globos, lección, logro, subida de nivel, aviso de historia y parte de nieve. Se ve el primero de la lista que esté activo; los demás esperan
-  function noteList() { return ['mdCard', 'spkSub', 'coach', 'tchat', 'rfSay', 'pcSay', 'encSay', 'budSay', 'achFx', 'xpUp', 'lgToast', 'envChip', 'hint']; }
+  function noteList() { return ['destPick', 'mdCard', 'spkSub', 'coach', 'tchat', 'rfSay', 'pcSay', 'encSay', 'budSay', 'achFx', 'xpUp', 'lgToast', 'envChip', 'hint']; }
   function noteOn(e) {
     if (!e || !e.getClientRects().length || e.style.visibility === 'hidden') return false;
     if (!document.body.classList.contains('spkTxt') && ['budSay', 'pcSay', 'encSay', 'rfSay', 'coach'].includes(e.id)) return false;   // van escondidos: los lee Tomás con subtítulo
-    return ['coach', 'tchat', 'xpUp', 'envChip', 'hint'].includes(e.id) ? e.classList.contains('on') : true;   // estos se quedan en la página apagados
+    return ['coach', 'tchat', 'xpUp', 'envChip', 'hint', 'destPick'].includes(e.id) ? e.classList.contains('on') : true;   // estos se quedan en la página apagados
   }
   function noteBusy(self) { return noteList().some(id => id !== self && noteOn(document.getElementById(id))); }
   function noteOne() {
@@ -19583,8 +19717,13 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   }
   const MZ = { z: 1, x: 0, y: 0, hov: '', drag: null, moved: false };   // zoom y desplazamiento del mapa grande (plan nota 6, punto 48)
   const mzDim = () => { const c = $('bigc'), sc = Math.min(c.width / MAPL.width, c.height / MAPL.height); return { c, sc, w: MAPL.width * sc, h: MAPL.height * sc }; };
-  function mzClamp() { const d = mzDim(); MZ.x = Math.max(0, Math.min(Math.max(0, d.w * MZ.z - d.c.width), MZ.x)); MZ.y = Math.max(0, Math.min(Math.max(0, d.h * MZ.z - d.c.height), MZ.y)); }
-  function mzAt(z, sx, sy) { if (!MAPL) return; z = Math.max(1, Math.min(4, z)); MZ.x = (MZ.x + sx) * z / MZ.z - sx; MZ.y = (MZ.y + sy) * z / MZ.z - sy; MZ.z = z; mzClamp(); bigDraw(); }
+  function mzClamp() { const d = mzDim(), cl = (v, r) => r < 0 ? r / 2 : Math.max(0, Math.min(r, v)); MZ.x = cl(MZ.x, d.w * MZ.z - d.c.width); MZ.y = cl(MZ.y, d.h * MZ.z - d.c.height); }
+  const mzFill = () => { const d = mzDim(); return Math.max(1, d.c.width / d.w, d.c.height / d.h); };   // zoom con el que el mapa llena el panel (así se abre)
+  function mzOpen() { if (!MAPL) return; let a = 1e9, b = -1e9, t = 1e9, u = -1e9; for (const ru of DOM.runs) { if (!ru.n || mapOff(ru)) continue; for (let i = 0; i <= ru.N; i += 4) { a = Math.min(a, ru.xs[i]); b = Math.max(b, ru.xs[i]); t = Math.min(t, ru.zs[i]); u = Math.max(u, ru.zs[i]); } }
+    const d = mzDim(), f = mzFill(), z = Math.max(f, Math.min(f * 1.8, d.c.width * 0.92 / ((b - a) * MAPS * d.sc))); MZ.z = z; MZ.x = ((a + b) / 2 - DG.x0) * MAPS * d.sc * z - d.c.width / 2;
+    const py = (DOM.p.z - DG.z0) * MAPS * d.sc * z; let y = ((t + u) / 2 - DG.z0) * MAPS * d.sc * z - d.c.height / 2; MZ.y = Math.max(py - d.c.height * 0.88, Math.min(py - d.c.height * 0.12, y)); mzClamp(); bigDraw(); }   // al abrir: las pistas llenan el panel y tú quedas a la vista
+  function mzSize() { const c = $('bigc'), r = c.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return; const W = Math.round(r.width * 1.5), H = Math.round(r.height * 1.5); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; mzClamp(); } }
+  function mzAt(z, sx, sy) { if (!MAPL) return; z = Math.max(1, Math.min(6, z)); MZ.x = (MZ.x + sx) * z / MZ.z - sx; MZ.y = (MZ.y + sy) * z / MZ.z - sy; MZ.z = z; mzClamp(); bigDraw(); }
   function mzMe(z) { if (!MAPL) return; const d = mzDim(), p = DOM.p; MZ.z = z; MZ.x = (p.x - DG.x0) * MAPS * d.sc * z - d.c.width / 2; MZ.y = (p.z - DG.z0) * MAPS * d.sc * z - d.c.height / 2; mzClamp(); bigDraw(); }
   const mzPt = e => { const c = $('bigc'), r = c.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * c.width, (e.clientY - r.top) / r.height * c.height]; };
   const mzWorld = (sx, sy) => { const d = mzDim(); return [(sx + MZ.x) / (d.sc * MZ.z) / MAPS + DG.x0, (sy + MZ.y) / (d.sc * MZ.z) / MAPS + DG.z0]; };
@@ -19592,7 +19731,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     DOM.lifts.forEach((L, i) => { for (const P of [L.A0, L.B0, { x: (L.A0.x + L.B0.x) / 2, z: (L.A0.z + L.B0.z) / 2 }]) { const d = Math.hypot(P.x - wx, P.z - wz); if (d < bd) { bd = d; best = DOM.graph.R + i; } } }); return best; }
   const BF = { novice: true, easy: true, intermediate: true, advanced: true, freeride: true, off: true, park: true }; let BQ = '', BL = null, BP = null;
   function bigDraw() {
-    if (!MAPL) return; const c = $('bigc'), x = c.getContext('2d'), g = DG, sc = Math.min(c.width / MAPL.width, c.height / MAPL.height), Z = MZ.z, near = Z >= 1.6;
+    if (!MAPL) return; mzSize(); const c = $('bigc'), x = c.getContext('2d'), g = DG, sc = Math.min(c.width / MAPL.width, c.height / MAPL.height), Z = MZ.z, zf = mzFill(), near = Z >= zf * 1.35, open_ = Z >= zf * 0.98;
     const k = c.width / (c.getBoundingClientRect().width || c.width / 2), mk = Math.max(1, k * 0.75);   // k = píxeles del lienzo por píxel de pantalla: las letras se miden en pantalla
     x.fillStyle = '#0b1b33'; x.fillRect(0, 0, c.width, c.height); x.drawImage(MAPL, -MZ.x, -MZ.y, MAPL.width * sc * Z, MAPL.height * sc * Z);
     const w2 = (xx, zz) => [(xx - g.x0) * MAPS * sc * Z - MZ.x, (zz - g.z0) * MAPS * sc * Z - MZ.y], ws = Math.min(2, Math.sqrt(Z) * Math.max(1, k * 0.55)), show = d => BF[d] !== false, q = normN(BQ);
@@ -19603,14 +19742,17 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     mapRuns(x, w2, ws, show); mapLifts(x, w2, ws);
     if (NAV.route) { x.fillStyle = 'rgba(11,27,51,.58)'; x.fillRect(0, 0, c.width, c.height); }   // atenúa todo salvo la ruta (antes de los nombres)
     // nombres (sin pisarse): andariveles con su cota arriba y abajo, y pistas por largo
-    const boxes = [];
-    const F = (weight, px) => `${weight} ${Math.round(px * k)}px Barlow Condensed, Arial`, want = n => near || MZ.hov === n || (q && normN(n).includes(q));
-    const place = (t, px, py, font, col, lw) => { x.font = font; const w = x.measureText(t).width + 8 * k, h = parseInt(font.split(' ')[1], 10) * 1.15, r = [px - w / 2, py - h / 2, px + w / 2, py + h / 2]; if (r[0] < 0 || r[2] > c.width || r[1] < 0 || r[3] > c.height) return false;
-      for (const b of boxes) if (r[0] < b[2] && r[2] > b[0] && r[1] < b[3] && r[3] > b[1]) return false; boxes.push(r); x.lineWidth = (lw || 4) * k * 0.9; x.strokeStyle = 'rgba(255,255,255,.96)'; x.strokeText(t, px, py); x.fillStyle = col; x.fillText(t, px, py); return true; };
+    const boxes = [];   // (luego del primero se le suma la columna de botones +/−, para que no tapen nombres)
+    { const k0 = c.width / (c.getBoundingClientRect().width || c.width / 2); boxes.push([c.width - 56 * k0, 0, c.width, 148 * k0]); }
+    const F = (weight, px) => `${weight} ${Math.round(px * k)}px Barlow Condensed, Arial`, want = n => near || MZ.hov === n || (q && normN(n).includes(q)), wantL = n => open_ || want(n);
+    const place = (t, px, py, font, col, lw) => { if (px < 0 || px > c.width || py < -10 || py > c.height + 10) return false; x.font = font; const w = x.measureText(t).width + 8 * k, h = parseInt(font.split(' ')[1], 10) * 1.15;
+      // si no cabe donde va (borde, botones u otro nombre) se prueba abajo, a un lado y al otro: ningún nombre sale cortado
+      for (const [ox, oy] of [[0, 0], [0, h * 1.8], [-w / 2 - 8 * k, h * 0.6], [w / 2 + 8 * k, h * 0.6], [0, -h]]) { const qx = Math.max(w / 2 + 2, Math.min(c.width - w / 2 - 2, px + ox)), qy = Math.max(h / 2 + 2, Math.min(c.height - h / 2 - 2, py + oy)), r = [qx - w / 2, qy - h / 2, qx + w / 2, qy + h / 2];
+        if (boxes.some(b => r[0] < b[2] && r[2] > b[0] && r[1] < b[3] && r[3] > b[1])) continue; boxes.push(r); x.lineWidth = (lw || 4) * k * 0.9; x.strokeStyle = 'rgba(255,255,255,.96)'; x.strokeText(t, qx, qy); x.fillStyle = col; x.fillText(t, qx, qy); return true; } return false; };
     x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
-    for (const L of DOM.lifts) { if (!want(L.l.n)) continue; const [a, b] = w2(L.B0.x, L.B0.z), [a2, b2] = w2(L.A0.x, L.A0.z), hl = MZ.hov === L.l.n || (q && normN(L.l.n).includes(q));
-      place('🚡 ' + L.l.n, a, b - 15 * k, F(800, hl ? 19 : 17), '#0f172a'); if (Z >= 2.4) { place(fmN(L.altB) + ' m', a + 1, b + 14 * k, F(700, 14), '#334155', 3); place(fmN(L.altA) + ' m', a2 + 1, b2 + 14 * k, F(700, 14), '#334155', 3); } }
-    if (DOM.park) { const [a, b] = w2(DOM.park.x, DOM.park.z), pr = DOM.park.r * MAPS * sc * Z; x.beginPath(); x.arc(a, b, pr, 0, 6.29); x.strokeStyle = 'rgba(168,85,247,.85)'; x.lineWidth = 2 * ws; x.setLineDash([6 * ws, 5 * ws]); x.stroke(); x.setLineDash([]); if (near) place('★ Snowpark La Candonga', a, b - pr - 10 * k, F(800, 17), '#6b21a8'); }
+    for (const L of DOM.lifts) { if (!wantL(L.l.n)) continue; const [a, b] = w2(L.B0.x, L.B0.z), [a2, b2] = w2(L.A0.x, L.A0.z), hl = MZ.hov === L.l.n || (q && normN(L.l.n).includes(q));
+      place('🚡 ' + L.l.n, a, b - 15 * k, F(800, hl ? 19 : 17), '#0f172a'); if (Z >= zf * 2) { place(fmN(L.altB) + ' m', a + 1, b + 14 * k, F(700, 14), '#334155', 3); place(fmN(L.altA) + ' m', a2 + 1, b2 + 14 * k, F(700, 14), '#334155', 3); } }
+    if (DOM.park) { const [a, b] = w2(DOM.park.x, DOM.park.z), pr = DOM.park.r * MAPS * sc * Z; x.beginPath(); x.arc(a, b, pr, 0, 6.29); x.strokeStyle = 'rgba(168,85,247,.85)'; x.lineWidth = 2 * ws; x.setLineDash([6 * ws, 5 * ws]); x.stroke(); x.setLineDash([]); if (open_) place('★ Snowpark La Candonga', a, b - pr - 10 * k, F(800, 17), '#6b21a8'); }
     const done = new Set(), TX = { advanced: '#0f172a', freeride: '#8a6200', connection: '#b45309' };
     for (const ru of [...DOM.runs].sort((a, b) => b.N - a.N)) { if (!ru.n || mapOff(ru) || done.has(ru.n) || !show(ru.d) || !want(ru.n)) continue; done.add(ru.n); const i = Math.round(ru.N * 0.5), [a, b] = w2(ru.xs[i], ru.zs[i]), hl = MZ.hov === ru.n || (q && normN(ru.n).includes(q));
       place(ru.n, a, b - 9 * k, F(hl ? 800 : 700, hl ? 18 : 16), TX[ru.d] || PC(ru.d)); }
@@ -19621,7 +19763,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const p = DOM.p, [px, pz] = w2(p.x, p.z); x.save(); x.translate(px, pz); x.scale(mk, mk); x.rotate(p.h); x.beginPath(); x.moveTo(0, -13); x.lineTo(9, 10); x.lineTo(0, 5); x.lineTo(-9, 10); x.closePath(); x.fillStyle = '#ff6a2b'; x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 2.5; x.stroke(); x.restore();
     try { const ob = LGR.objective(); if (ob && ob.T) { const [a, b] = w2(ob.T.x, ob.T.z); x.beginPath(); x.arc(a, b, 14, 0, 6.29); x.fillStyle = '#ffb02e'; x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 3; x.stroke(); x.fillStyle = '#5a3300'; x.font = '900 16px Arial'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('★', a, b + 0.5); } } catch (e) {}
     if (NAV.dest != null) { const n = NAV.dest, R = DOM.graph.R, pt = n < R ? [DOM.runs[n].xs[DOM.runs[n].N >> 1], DOM.runs[n].zs[DOM.runs[n].N >> 1]] : [DOM.lifts[n - R].B0.x, DOM.lifts[n - R].B0.z], [a, b] = w2(...(NAV.destPt ? [NAV.destPt.x, NAV.destPt.z] : pt)); x.beginPath(); x.arc(a, b, 9 * mk, 0, 6.29); x.fillStyle = '#ff3b30'; x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 3 * mk; x.stroke(); }
-    if (!near) { const t = 'Acerca para ver nombres'; x.font = F(700, 14); x.textAlign = 'center'; x.textBaseline = 'middle'; const w = x.measureText(t).width + 20 * k; x.fillStyle = 'rgba(8,20,44,.86)'; x.fillRect(c.width / 2 - w / 2, c.height - 32 * k, w, 26 * k); x.fillStyle = '#fff'; x.fillText(t, c.width / 2, c.height - 19 * k); }
+    if (!near) { const t = 'Acerca para ver las pistas'; x.font = F(700, 14); x.textAlign = 'center'; x.textBaseline = 'middle'; const w = x.measureText(t).width + 20 * k; x.fillStyle = 'rgba(8,20,44,.86)'; x.fillRect(c.width / 2 - w / 2, c.height - 32 * k, w, 26 * k); x.fillStyle = '#fff'; x.fillText(t, c.width / 2, c.height - 19 * k); }
   }
   function bigItems() {
     const list = [], seen = new Set();
@@ -19652,7 +19794,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   }
   function bigToggle() {
     DOM.big = !DOM.big; SND.ui(DOM.big ? 'open' : 'close'); (DOM.tips = DOM.tips || {}).m = 1; if (PROG.d && !PROG.d.mu) { PROG.d.mu = 1; PROG.save(); } RMK(); $('bigRm').textContent = 'Movimiento: ' + (DOM.reduce ? 'reducido' : 'normal'); $('bigmap').classList.toggle('hide', !DOM.big); sndSync(); if (!DOM.big) { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); return; }
-    BT = 'all'; MZ.z = 1; MZ.x = MZ.y = 0; MZ.hov = ''; bigRender(); bigDraw();
+    BT = 'all'; MZ.z = 1; MZ.x = MZ.y = 0; MZ.hov = ''; bigRender(); if (DOM.big && MAPL) { mzSize(); mzOpen(); } else bigDraw();
   }
   document.addEventListener('click', e => { const pe = e.target.closest && e.target.closest('[data-pl]'); if (pe && BP) { navPlace(BP[+pe.dataset.pl]); bigDraw(); return; } const bt = e.target.closest && e.target.closest('[data-bt]'); if (bt) { BT = bt.dataset.bt; bigRender(); return; } const t = e.target.closest && e.target.closest('[data-tp]'); if (t) { domTeleport(+t.dataset.tp); return; } const b = e.target.closest && e.target.closest('[data-dest]'); if (b) { navSetDest(+b.dataset.dest); bigDraw(); } });
   $('mini').addEventListener('click', () => { if (DOM.on && !DOM.ride && !DOM.shop && !DOM.big && !paused) bigToggle(); });
@@ -19669,7 +19811,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const b = mzNear(...mzWorld(sx, sy)), n = b < 0 ? '' : b < DOM.graph.R ? DOM.runs[b].n : DOM.lifts[b - DOM.graph.R].l.n; if (n !== MZ.hov) { MZ.hov = n; bigDraw(); } });
   $('bigc').addEventListener('pointerup', () => { MZ.drag = null; });
   const mzMid = z => { const c = $('bigc'); mzAt(z, c.width / 2, c.height / 2); };
-  $('mzIn').onclick = () => { if (MZ.z < 1.05) mzMe(1.9); else mzMid(MZ.z * 1.4); }; $('mzOut').onclick = () => mzMid(MZ.z / 1.4); $('mzMe').onclick = () => mzMe(Math.max(2.2, MZ.z));
+  $('mzIn').onclick = () => mzMid(MZ.z * 1.4); $('mzOut').onclick = () => mzMid(MZ.z / 1.4); $('mzMe').onclick = () => mzMe(Math.max(mzFill() * 1.5, MZ.z));
   document.addEventListener('click', e => {   // informe de errores para pegar en el chat
     const b = e.target.closest && e.target.closest('#errBtn'); if (!b || !window.__errReport) return;
     const t = window.__errReport(), done = m => { b.textContent = m; setTimeout(() => { b.textContent = 'Copiar informe de errores'; }, 2200); };
@@ -19694,6 +19836,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   $('bigClose').onclick = () => bigToggle(); $('bigClear').onclick = () => { DOM.pick = null; NAV.destPt = null; NAV.dest = null; NAV.route = null; NAV.wp = null; NAV.text = ''; navArrows(true); if (DOM.beam) DOM.beam.visible = false; bigDraw(); navHud(); };
 
   // ---------- superficie de la nieve: pista pisada, polvo o costra ----------
+  // «helada negra» (la pone la historia en window.__hielo, 0..1): hasta 15 % más de margen al aterrizar y 15 % menos de freno. En 0 no cambia nada
+  const hieloK = () => Math.max(0, Math.min(1, +window.__hielo || 0));
   // ---------- trucos: giros, mortales, agarres, combos y puntos ----------
   const trEl = { now: $('trickNow'), res: $('trickRes'), sc: $('trickScore') }; let trT = 0, trLast = '';
   const GRAB_N = { mute: 'Mute', tail: 'Tail', nose: 'Nose', safety: 'Safety', indy: 'Indy', stale: 'Stalefish', japan: 'Japan', double: 'Doble agarre', ironx: 'Iron Cross' }, POSE_N = { cross: 'X-Skis', daffy: 'Daffy', eagle: 'Águila', scissors: 'Tijera', tuck: 'Tuck', kosak: 'Kosak', superman: 'Superman', tipsup: 'Tips Up', spread: 'Spread (T)' };
@@ -20320,7 +20464,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     E.sound = (gap, dt) => { E.beat = (E.beat || 0) - dt; if (E.beat > 0 || !SND.ctx) return; const k = Math.max(0, Math.min(1, 1 - (gap - 4) / 70)); E.beat = 1.3 - 1.05 * k; if (k < 0.05) return; SND.beep(70 + 50 * k, 0.14, 0.05 + 0.22 * k); setTimeout(() => SND.beep(60 + 40 * k, 0.12, 0.04 + 0.16 * k), 130); if (k > 0.6) SND.whoosh(); };
     E.stop = () => { E.on = false; if (E.c) E.c.visible = false; E.bar(null); if (E.flags) E.flags.visible = false; };
     E.start = () => { if (!E.mode() || E.on) return; let L = null; for (const q of DOM.lifts) if (!L || (q.yT || 0) > (L.yT || 0)) L = q; const base = DOM.lifts.find(q => /Bajo Zero/.test(q.l.n)) || DOM.lifts[0]; if (!L || !base) return; domPlaceAtTop(L, 0); const p = DOM.p;
-      if (!E.c) { const g = new THREE.Group(), body = new THREE.Mesh(figureGeo({ ski: 0x0b0b0d, boot: 0x17171a, pants: 0x2a2c38, jacket: 0x454a60, glove: 0xa81414, pole: 0x8a8f9a, skin: 0x101014, helmet: 0x1c1e28, goggle: 0x0e0e12 }, 0xb0121c), new THREE.MeshLambertMaterial({ vertexColors: true }));
+      if (!E.c) { const g = new THREE.Group(), body = new THREE.Mesh(figureGeo({ det: true, ski: 0xd4231a, boot: 0x4a4f5c, pants: 0x262a38, jacket: 0x4b5068, glove: 0x9a1212, pole: 0xb9bec9, skin: 0x17171c, helmet: 0x7c101c, goggle: 0x101018, trim: 0xe8e4da, metal: 0x7d8598 }, 0xb0121c), new THREE.MeshLambertMaterial({ vertexColors: true }));
         const eyes = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries([-1, 1].map(k => new THREE.SphereGeometry(0.042, 8, 6).scale(1.5, 0.7, 0.6).translate(k * 0.065, 1.555, -0.362))), new THREE.MeshBasicMaterial({ color: 0xff2a10, toneMapped: false, fog: false }));
         const in_ = new THREE.Group(); in_.add(body, eyes); in_.rotation.y = Math.PI; in_.scale.setScalar(1.25); body.frustumCulled = eyes.frustumCulled = false; body.castShadow = true; g.add(in_); g.traverse(o => o.updateMatrix()); DOM.group.add(g); E.c = g; }
       E.goal = { x: base.A0.x, z: base.A0.z }; E.pts = E.route(p, base); E.cum = null; E.s = 0;
@@ -20332,7 +20476,14 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     E.tick = (p, dt) => { if (!E.on) return; E.t += dt; const sp = Math.min(23, 12 + E.t * 0.06);
       if (E.t > 5) { const nE = domNearRun(E.cx, E.cz), sp2 = nE && nE.on && nE.run.free ? sp * 0.92 : sp; if (E.pts && E.cum) { E.s = Math.min(E.cum[E.cum.length - 1], E.s + sp2 * dt); let i = 0; while (i < E.cum.length - 2 && E.cum[i + 1] < E.s) i++; const f = (E.s - E.cum[i]) / Math.max(1e-6, E.cum[i + 1] - E.cum[i]); E.cx = E.pts[i][0] + (E.pts[i + 1][0] - E.pts[i][0]) * f; E.cz = E.pts[i][1] + (E.pts[i + 1][1] - E.pts[i][1]) * f; }
         else { const dx = p.x - E.cx, dz = p.z - E.cz, d = Math.hypot(dx, dz) || 1; E.cx += dx / d * sp2 * dt; E.cz += dz / d * sp2 * dt; } }
-      const dx = p.x - E.cx, dz = p.z - E.cz; E.gap = Math.hypot(dx, dz); E.c.position.set(E.cx, dH(E.cx, E.cz), E.cz); E.c.rotation.y = Math.atan2(dx, dz); E.c.rotation.z = Math.sin(E.t * 3.1) * 0.13; E.c.updateMatrix(); E.c.updateMatrixWorld(true); E.bar(E.gap); if (E.t > 5) E.sound(E.gap, dt);
+      const dx = p.x - E.cx, dz = p.z - E.cz; E.gap = Math.hypot(dx, dz); E.c.position.set(E.cx, dH(E.cx, E.cz), E.cz); E.c.rotation.order = 'YXZ'; E.c.rotation.y = Math.atan2(dx, dz);
+      { const a = E.c.rotation.y, fx = Math.sin(a), fz = Math.cos(a), rx = fz, rz = -fx, surf = (x, z) => Math.max(dS(x, z), dH(x, z) + 0.13);   /* la cinta pisada queda ~0,12 m sobre el terreno */
+        E.c.rotation.x = Math.atan2(surf(E.cx - fx * 1.15, E.cz - fz * 1.15) - surf(E.cx + fx * 1.15, E.cz + fz * 1.15), 2.3); E.c.rotation.z = Math.atan2(surf(E.cx + rx * 0.5, E.cz + rz * 0.5) - surf(E.cx - rx * 0.5, E.cz - rz * 0.5), 1) + Math.sin(E.t * 3.1) * 0.09;
+        /* altura: la mínima con la que ningún punto de los dos esquís queda bajo la nieve (lomos y rampas incluidos) */
+        E.c.position.y = 0; E.c.updateMatrix(); let y = -1e9; const v = E.v || (E.v = new THREE.Vector3());
+        for (const x of [-0.24, 0.24]) for (const z of [-1.15, -0.6, 0, 0.6, 1.05, 1.25]) { v.set(x, z > 1.1 ? 0.09 : 0.028, z).applyMatrix4(E.c.matrix); y = Math.max(y, surf(v.x, v.z) - v.y); }
+        E.c.position.y = y; }
+      E.c.updateMatrix(); E.c.updateMatrixWorld(true); E.bar(E.gap); if (E.t > 5) E.sound(E.gap, dt);
       for (const c of E.cuts || []) if (!c.told && Math.hypot(c.ax - p.x, c.az - p.z) < 55) { c.told = true; domHint('Atajo por las banderas moradas: ahorras ' + Math.round(c.save) + ' m · nieve virgen y empinado, si te caes te alcanza', 4); }
       let nh = null, nd = 1e9; for (const h of E.hide) { const d = Math.hypot(h.x - p.x, h.z - p.z); if (!h.used && d < nd) { nd = d; nh = h; } }
       if (nh && nd < 14 && p.v < 1.5 && E.gap > 20 && E.t > 5) { E.hT += dt; if (E.hT >= 3) { nh.used = true; E.hT = 0; E.lost++; if (E.cum) E.s = Math.max(0, E.s - 90); else { E.cx -= (p.x - E.cx) * 0.0; } domHint('¡Lo despistaste en ' + nh.n + '! Lleva 90 m de retraso', 5); if (SND.ctx) SND.ding(3); } } else E.hT = 0;
@@ -20822,39 +20973,112 @@ body.photoOn #photoUI{display:block}
     window.__photo = { X, start, stop, shoot, can, dbg: () => [DOM.on, paused, CUT.on, RP.on, DOM.ride, DOM.big, DOM.shop, window.__split && window.__split.on, window.__loading, window.__skiFreeze] };
     return { X, start, stop, shoot, can };
   })();
-  // ---------- hora y clima de la historia ----------
+  // ---------- ambiente de la historia: luz, clima, música y efectos (2026-12-23) ----------
+  // Willy: «al inicio sea todo de día y después más oscuro... que hay un ambiente y tensión». Solo LEE el estado de la historia (no toca escenas ni el clímax):
+  // decide el momento y de ahí salen la hora y el clima (ENVX.K), la música (window.__amb → SND.moodNow), el viento, los truenos y los bordes oscuros.
+  // ?ambiente abre un panel para probar cada momento sin avanzar la historia (no toca la partida).
   const ENVX = (() => {
     const chip = document.createElement('div'); chip.id = 'envChip'; document.body.appendChild(chip);
-    const NAMES = { mediodia: ['☀', 'Mediodía'], manana: ['🌄', 'Mañana'], dorada: ['🌇', 'Hora dorada'], ocaso: ['🌆', 'Ocaso'] }, WN = { normal: '', despejado: 'despejado', niebla: 'niebla', nevada: 'nevada', ventisca: 'ventisca' };
+    const css = document.createElement('style');
+    css.textContent = '#tVig,#tBolt{position:fixed;inset:0;pointer-events:none;opacity:0}#tVig{transition:opacity 2.5s;background:radial-gradient(ellipse at 50% 55%,transparent 48%,rgba(2,4,16,.88) 100%)}#tVig.beat{animation:tbeat 1.05s infinite}#tBolt{background:linear-gradient(#cfdcff,#8ea2dd 60%,transparent)}#tBolt.on{animation:tbolt .9s ease-out}' +
+      '@keyframes tbeat{0%,100%{filter:none;transform:scale(1.06)}12%{transform:scale(1)}24%{transform:scale(1.05)}36%{transform:scale(1.01)}}@keyframes tbolt{0%{opacity:0}6%{opacity:.34}14%{opacity:.05}24%{opacity:.26}100%{opacity:0}}body.split #tVig,body.split #tBolt,body.replay #tVig,body.replay #tBolt{display:none}';
+    document.head.appendChild(css);
+    const vg = document.createElement('div'); vg.id = 'tVig'; const bolt = document.createElement('div'); bolt.id = 'tBolt';
+    { const v = document.getElementById('vig'); if (v) v.after(bolt, vg); }
+    const NAMES = { mediodia: ['☀', 'Mediodía'], manana: ['🌄', 'Mañana'], dorada: ['🌇', 'Hora dorada'], ocaso: ['🌆', 'Ocaso'], nublado: ['☁', 'Se está nublando'], plomizo: ['🌥', 'Tarde plomiza'], anochecer: ['🌘', 'Anochece'], tormenta: ['⛈', 'Noche de tormenta'] }, WN = { normal: '', despejado: 'despejado', niebla: 'niebla', nevada: 'nevada', ventisca: 'ventisca' };
+    // momento → hora, clima, música, aullido del viento, bordes oscuros; rank = cuánta tensión hay (al subir suena un golpe)
+    const K = {
+      dia: { tod: 'manana', wx: 'despejado', m: 'dia', howl: 0, vig: 0, rank: 0 },
+      tarde: { tod: 'mediodia', wx: 'normal', m: 'calma', howl: 0, vig: 0, rank: 1 },
+      nublado: { tod: 'nublado', wx: 'normal', m: 'nublado', howl: 0.05, vig: 0, rank: 2 },
+      nieve: { tod: 'nublado', wx: 'nevada', m: 'nublado', howl: 0.09, vig: 0.12, rank: 2 },
+      plomo: { tod: 'plomizo', wx: 'nevada', m: 'plomo', howl: 0.14, vig: 0.26, rank: 3 },
+      ventisca: { tod: 'plomizo', wx: 'ventisca', m: 'plomo', howl: 0.3, vig: 0.34, rank: 3 },
+      noche: { tod: 'anochecer', wx: 'nevada', m: 'noche', howl: 0.2, vig: 0.38, rank: 4 },
+      recuerdo: { tod: 'anochecer', wx: 'nevada', m: 'recuerdo', howl: 0.12, vig: 0.42, rank: 4 },
+      climax: { tod: 'tormenta', wx: 'ventisca', m: 'climax', howl: 0.45, vig: 0.5, rank: 5 },
+      helada: { tod: 'helada', wx: 'normal', m: 'helada', howl: 0.02, vig: 0.3, rank: 3, muf: 1 },
+      hielo: { tod: 'helada', wx: 'despejado', m: 'hielo', howl: 0.04, vig: 0.22, rank: 3, muf: 1 },
+      libre: { tod: 'manana', wx: 'despejado', m: 'alivio', howl: 0, vig: 0, rank: 0 },
+      calida: { tod: 'calida', wx: 'despejado', m: 'dia', howl: 0, vig: 0, rank: 0, cut: 1 },
+      fria: { tod: 'fria', wx: 'nevada', m: 'nublado', howl: 0.12, vig: 0.24, rank: 2, cut: 1 },
+      alba: { tod: 'manana', wx: 'despejado', m: 'dia', howl: 0, vig: 0, rank: 0 },
+    };
     const ls = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
-    const E = { key: '', on: ls('skiStoryEnv', '1') !== '0', forced: false };
-    // paso de STORY → [hora, clima]; Cap. 1 mañana despejada, Cap. 2 mediodía, Cap. 3 ocaso en el parque, Cap. 4 hora dorada con nevada y ventisca en Momia, epílogo mañana
-    function want() {
-      const sx = PROG.d.sx, q = STORY[sx]; if (!q) return null;
-      const c = q.c, g = k => DEC.get(k);   // tus respuestas (DEC) cambian la hora y el clima de cada capítulo
-      if (/^Cap.tulo 1/.test(c)) return g('why') === 'win' ? ['mediodia', 'despejado'] : g('why') === 'rafa' ? ['manana', 'niebla'] : ['manana', 'despejado'];
-      if (/^Cap.tulo 2/.test(c)) return g('rafa') === 'search' ? ['dorada', 'niebla'] : g('rafa') === 'trust' ? ['mediodia', 'despejado'] : ['mediodia', 'normal'];
-      if (/^Cap.tulo 3/.test(c)) return g('park') === 'audaz' ? ['ocaso', 'nevada'] : g('park') === 'cauto' || g('zorro') === 'peace' ? ['dorada', 'despejado'] : ['ocaso', 'despejado'];
-      if (/^Cap.tulo 4/.test(c)) { if (g('ruta') === 'risk' || g('momia') === 'fear' && sx > 11) return ['ocaso', 'ventisca']; return sx <= 11 ? ['dorada', 'nevada'] : g('momia') === 'team' ? ['dorada', 'nevada'] : ['dorada', 'ventisca']; }
-      return g('medal') === 'give' ? ['dorada', 'despejado'] : g('medal') === 'share' ? ['mediodia', 'despejado'] : ['manana', 'despejado'];
+    const qs = new URLSearchParams(location.search).get('ambiente');
+    const E = { key: '', on: ls('skiStoryEnv', '1') !== '0', forced: false, k: '', force: qs && K[qs] ? qs : '', rank: -1, ph: 0, clx: null, alivio: 0, bolt: 0, rum: 0, amb: null };
+    // qué momento toca: primero el prólogo y el clímax (cambian mientras juegas), después el paso de la historia
+    function moment() {
+      if (E.force) return { k: E.force, ph: E.force === 'climax' ? 3 : 0 };
+      if (window.__luz && K[window.__luz]) return { k: window.__luz };   // una escena o carrera pide su luz: 'calida', 'fria' o cualquier momento de K (se suelta con null)
+      let C = null, P = null; try { C = window.__clx && window.__clx.E; } catch (e) {} try { P = PROL.S; } catch (e) {}
+      if (C && C.on) return C.mode === 'fin' ? { k: 'climax', ph: C.ph } : C.mode === 'hielo' ? { k: 'hielo' } : C.mode === 'libre' ? { k: 'libre' } : { k: 'recuerdo' };
+      if (window.__hielo) return { k: 'helada' };   // helada negra: frío azul y sonido apagado
+      if (P && P.on) return P.mode === 'pl' ? { k: 'noche' } : P.mode === 'tom' ? null : { k: 'dia', m: P.crash || P.end ? 'noche' : '' };   // el comienzo suena y se ve de día; se oscurece al caer
+      if (PROG.all) return null;   // «Jugar libre» y ?todo=1: sin historia, manda lo que elegiste
+      const d = PROG.d, sx = d.sx | 0, r = d.ri || {}, g = k => DEC.get(k);
+      let st = null; try { st = ENDG.cur(); } catch (e) { return null; }
+      if (st && (st === ENDG.PLS || st === ENDG.CLXS)) return { k: 'noche' };
+      if (st && st === ENDG.C1S) return { k: 'dia' };
+      if (sx < STORY.length) {
+        const c = STORY[sx].c;   // tus respuestas (DEC) cambian el clima dentro de cada capítulo, sin salirse del momento
+        if (/^Cap.tulo 1/.test(c)) return { k: 'dia', wx: g('why') === 'rafa' ? 'niebla' : '' };
+        if (/^Cap.tulo 2/.test(c)) return { k: sx < 4 ? 'tarde' : 'nublado', wx: g('rafa') === 'search' ? 'niebla' : '' };
+        if (/^Cap.tulo 3/.test(c)) return { k: 'nieve', wx: g('park') === 'cauto' ? 'normal' : '' };
+        if (/^Cap.tulo 4/.test(c)) return { k: sx <= 11 ? 'plomo' : 'ventisca', wx: sx > 11 && g('momia') === 'team' ? 'nevada' : '' };
+        return { k: 'noche' };
+      }
+      if (!r.clx && !r.fd) return { k: 'noche' };
+      return { k: 'alba' };
     }
-    function setAll(tod, wx, say) {
-      const t0 = todName, w0 = wxName; if (TOD[tod] === undefined) tod = 'mediodia'; if (!WXS[wx]) wx = 'normal'; if (t0 === tod && w0 === wx) return;
-      if (t0 !== tod) { try { whiteout(); } catch (e) {} setTimeout(() => { todName = tod; applyMode(MODE, false); if (w0 !== wx) setWeather(wx, true); }, 120); } else setWeather(wx, true);
-      if (say) { const n = NAMES[tod]; chip.textContent = n[0] + ' ' + n[1] + (WN[wx] ? ' · ' + WN[wx] : ''); chip.classList.remove('on'); void chip.offsetWidth; chip.classList.add('on'); clearTimeout(chip._t); chip._t = setTimeout(() => chip.classList.remove('on'), 4100); }
-    }
+    function say(tod, wx) { const n = NAMES[tod]; chip.textContent = n[0] + ' ' + n[1] + (WN[wx] ? ' · ' + WN[wx] : ''); chip.classList.remove('on'); void chip.offsetWidth; chip.classList.add('on'); clearTimeout(chip._t); chip._t = setTimeout(() => chip.classList.remove('on'), 4100); }
     function sync() {
-      if (!DOM.on || window.__split && window.__split.on) return;
-      const ni = SIDE.act() === 'ni', w = E.on && !PROG.all ? want() : null, k = (ni ? 'n' : '') + (w ? w.join() : 'u');
-      if (k === E.key) return; const first = E.key === ''; E.key = k;
-      if (w || ni) { E.forced = true; setAll(w ? w[0] : ls('skiTOD', 'mediodia'), ni ? 'niebla' : w[1], !first || true); }
-      else if (E.forced) { E.forced = false; setAll(ls('skiTOD', 'mediodia'), ls('skiWX', 'normal'), true); }
+      if (window.__split && window.__split.on) return;
+      const ni = SIDE.act() === 'ni'; let q = null; try { q = moment(); } catch (e) {}
+      const clx = !!(PROG.d.ri && PROG.d.ri.clx); if (E.clx === false && clx) E.alivio = Date.now() + 60000; E.clx = clx;   // recién ganado el clímax: la música por fin resuelve
+      const k = q && K[q.k]; E.k = k ? q.k : ''; E.ph = q && q.ph || 0;
+      window.__amb = E.amb = { k: E.k, m: k ? (q.k === 'alba' && Date.now() < E.alivio ? 'alivio' : q.m || k.m) : 'calma', ph: E.ph };
+      if (!DOM.on) return;
+      if (k && !k.cut && k.rank > E.rank && E.rank >= 0 && !paused) { try { SND.sting(); } catch (e) {} }
+      if (k && !k.cut) E.rank = k.rank;
+      const light = k && (E.on || E.force) ? [k.tod, q.wx || k.wx] : null, key = (ni ? 'n' : '') + (light ? light.join() : 'u');
+      if (key === E.key) return; const first = E.key === ''; E.key = key;
+      if (light || ni) {
+        const tod = light ? light[0] : ls('skiTOD', 'mediodia'), wx = ni ? 'niebla' : light[1];
+        E.forced = true; const change = tod !== todName; const cut = k && k.cut || E.cut; E.cut = !!(k && k.cut); fadeTOD(tod, first ? 0 : cut ? 0.6 : q && q.k === 'climax' ? 2.5 : 6); setWeather(wx, true); if ((change || !first) && !cut) say(tod, wx);
+      } else if (E.forced) { E.forced = false; fadeTOD(ls('skiTOD', 'mediodia'), 2); setWeather(ls('skiWX', 'normal'), true); }
     }
+    // efectos: viento que aúlla, truenos con relámpago en la tormenta, avalanchas lejanas y los bordes que se cierran cuando hay peligro
+    function fx() {
+      if (window.__split && window.__split.on) return;
+      const k = K[E.k], live = DOM.on && !paused && !document.hidden, now = Date.now();
+      let zorro = false; try { zorro = window.__duel || now < SND.zorroT; } catch (e) {}
+      const v = live ? Math.min(0.75, (k ? k.vig : 0) + (zorro ? 0.28 : 0)) : 0; vg.style.opacity = v;
+      vg.classList.toggle('beat', !!(live && (zorro || E.k === 'climax')));
+      try { SND.howl(live && k ? k.howl : 0); SND.muffle(!!(live && k && k.muf)); } catch (e) {}
+      if (!live || !k) return;
+      if (E.k === 'climax' && now > E.bolt) {
+        if (E.bolt) { if (!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) { bolt.classList.remove('on'); void bolt.offsetWidth; bolt.classList.add('on'); } setTimeout(() => { try { SND.thunder(); } catch (e) {} }, 350 + Math.random() * 1100); }
+        E.bolt = now + 9000 + Math.random() * 9000; }
+      if (k.rank >= 3 && now > E.rum) { if (E.rum) { try { SND.rumble(); } catch (e) {} } E.rum = now + 22000 + Math.random() * 26000; }
+    }
+    setInterval(() => { try { sync(); fx(); } catch (e) {} }, 500);
     function ui() {
       document.querySelectorAll('#pSEnv button').forEach(b => { b.classList.toggle('on', (b.dataset.senv === '1') === E.on); b.onclick = () => { E.on = b.dataset.senv === '1'; try { localStorage.setItem('skiStoryEnv', E.on ? '1' : '0'); } catch (e) {} E.key = ''; sync(); ui(); }; });
     }
+    // panel de prueba (?ambiente): salta entre los momentos sin avanzar la historia
+    if (qs !== null) {
+      const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:8px;top:50%;transform:translateY(-50%);z-index:200;background:#000c;color:#fff;border-radius:12px;padding:8px;font:600 12px system-ui;width:150px';
+      box.innerHTML = '<b>Probar ambiente</b>';
+      for (const [k, n] of [['', 'Según la historia'], ['dia', '1 · Día (cap. 1)'], ['nublado', '2 · Se nubla (Zorro)'], ['nieve', '3 · Nieve (cap. 3)'], ['plomo', '4 · Plomizo (cap. 4)'], ['ventisca', '4b · Ventisca (Momia)'], ['noche', '5 · Anochece'], ['climax', '6 · Clímax'], ['helada', 'Helada negra'], ['calida', 'Mañana cálida'], ['fria', 'Fría (empujón)']]) {
+        const b = document.createElement('button'); b.textContent = n; b.dataset.k = k; b.style.cssText = 'display:block;width:100%;margin-top:4px;padding:5px 7px;border-radius:8px;border:1px solid #fff8;background:#222;color:#fff;cursor:pointer;font:inherit;text-align:left';
+        b.onclick = e => { e.stopPropagation(); b.blur(); E.force = k; E.key = ''; if (!SND.ctx) SND.init(); sync(); box.querySelectorAll('button').forEach(x => { x.style.background = x.dataset.k === k ? '#2b7be0' : '#222'; }); };
+        box.appendChild(b);
+      }
+      document.body.appendChild(box);
+    }
     ui(); window.__envx = E;
-    return { E, sync, want, ui };
+    return { E, K, sync, ui, moment };
   })();
   // ---------- encargos de Tomás ----------
   const SIDE = (() => {
@@ -21313,7 +21537,7 @@ body.photoOn #photoUI{display:block}
       if (S.jk && p.air) {
         const tp = S.tp, sT = tp.spin || 0, fT = tp.flip || 0, ct = 0.98;
         if (sT && Math.abs(p.spin) < Math.abs(sT) - ct) S.vk[sT > 0 ? 'KeyD' : 'KeyA'] = 1;
-        if (fT && Math.abs(p.flip || 0) < Math.abs(fT) - ct && p.airT > 0.04) S.vk[fT > 0 ? 'KeyW' : 'KeyS'] = 1;
+        if (fT && Math.abs(p.flip || 0) < Math.abs(fT) - ct && p.airT > 0.04) { S.vk[fT > 0 ? 'KeyW' : 'KeyS'] = 1; p.wDn = false; }
         if (tp.grab && p.airT > 0.25) S.vk.KeyQ = 1; if (tp.pose && p.airT > 0.2) S.vk[tp.pose] = 1;
         if (p.tLand != null && p.tLand < 0.2) { p.spin = sT; p.flip = fT; p.spinV = 0; p.flipV = 0; }   // aterrizaje limpio asegurado
       }
@@ -21700,7 +21924,7 @@ body.photoOn #photoUI{display:block}
       if (DOM.farT > 7 && domHintT <= 0 && (DOM.rescOffer || 0) < DOM.rc - 45) { DOM.rescOffer = DOM.rc; domHint('Lejos de las pistas · pulsa T para que la patrulla te lleve a la más cercana', 7); } }
     DOM.saveT = (DOM.saveT || 0) + dt; if (DOM.saveT > 15 && p && !p.air && p.fallT <= 0 && !DOM.ride) { DOM.saveT = 0; domSave(); }
     if (DOM.sfxEl && (DOM.ride || DOM.big)) { DOM.sfxEl.style.opacity = 0; setVig('0'); }
-    if (DOM.ride) { GH.hide(); FANT.hide(); if (window.__copaOn) COPA.quit('Copa abandonada'); runHud(''); BUD.hide(); domRide(dt, time); ZLEG.tick(dt, p); VISTA.tick(dt, DOM.ride, p); return; }
+    if (DOM.ride) { GH.hide(); FANT.hide(); if (window.__copaOn) COPA.quit('Copa abandonada'); runHud(''); BUD.hide(); domRide(dt, time); ZLEG.tick(dt, p); VISTA.tick(dt, DOM.ride, p); noteOne(); return; }
     VISTA.hide();
     if (DOM.big || DOM.shop) { BUD.hide(); RAFAC.hide(); return; }
     if (DOM.shopDoor && !DOM.ride && Math.hypot(p.x - DOM.shopDoor.x, p.z - DOM.shopDoor.z) < 8) domHint(LOCK.on() ? '🔒 Taller de esquís: se abre al terminar el tutorial' : 'Pulsa F para entrar al taller de esquís (cambiar esquiador, largo y diseño de esquís)', 0.3);
@@ -21725,6 +21949,8 @@ body.photoOn #photoUI{display:block}
     if (p.fallT > 0.3 && (K('KeyW') || K('Space') || K('KeyA') || K('KeyD') || K('ArrowUp')) && 2.8 - p.fallT > 0.9) p.fallT -= dt * 0.8;   // levantarse más rápido: con cualquier tecla de avance la caída dura ~la mitad
     if (ctl && !p.air && p.v < 0.4 && p.fallT <= 0 && !DOM.ride && (K('KeyS') || K('ArrowDown') && DIFF !== 'real')) { const bk = 1.6 * dt; p.x -= Math.sin(p.h) * bk; p.z += Math.cos(p.h) * bk; }   // parado (por ejemplo contra la estación): S da marcha atrás lenta para salir
     const steer = ctl ? (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0) : 0, steerSki = ctl ? (K('ArrowRight') ? 1 : 0) - (K('ArrowLeft') ? 1 : 0) : 0;
+    /* Willy 2026-12-23: si vienes con W (o ↑) apretada al despegar, no cuenta para el mortal hasta que la sueltes y la vuelvas a apretar */
+    if (!p.air) { p.wDn = K('KeyW'); p.uDn = K('ArrowUp'); } else { if (!K('KeyW')) p.wDn = false; if (!K('ArrowUp')) p.uDn = false; }
     p.wedge = app(p.wedge, ctl && DIFF !== 'real' && (K('KeyE') || K('KeyC') || (K('KeyA') && K('KeyD'))) ? 1 : 0, 8); p.skid = app(p.skid, ctl && K('KeyS') ? 1 : 0, 5); p.tuck = app(p.tuck, (ctl || air) && K('KeyW') ? 1 : 0, 3);
     p.lean = app(p.lean, steer, steer ? (sf.kind === 'groomed' ? 3.6 : sf.kind === 'powder' ? 2.1 : 2.7) : 4.5); p.pivot = app(p.pivot, steerSki, steerSki ? 3 : 7);
     if (DIFF === 'real') {   // EXPERTA: cada punta por separado (A/D el esquí izquierdo, ←/→ el derecho); las dos al mismo lado = giro, juntas = cuña, abiertas = tijera
@@ -21771,11 +21997,11 @@ body.photoOn #photoUI{display:block}
       const poling = ctl && go && along < PH.POLE_ALONG && p.v < PH.POLE_V && p.skid < 0.2;
       const alongG = along < 0 ? along * (inPark ? PH.PARK_UP : PH.UP_K) : along;   /* Snowpark: las subidas (rampas) frenan menos; en el resto del mapa sigue la subida real */    /* la rampa de un salto frena como una subida real: g·senθ (antes se rebajaba a 30 %) */
       let a = GRAV * LVG * PH.SPD * PH.SPD * gm * alongG / Math.sqrt(1 + alongG * alongG) - (GRAV * PH.FR * (1 - 0.7 * ice) + PH.POW_FR * p.pow) * Math.min(1, p.v / 0.6) - (p.tuck > 0.5 || p.chg ? PH.DRAG_TUCK : PH.DRAG_UP) * (DIFF === 'real' ? 0.88 : 1) * LEN_DRAG() * (1 + PH.POW_DRAG * p.pow) * (inPark && !DB.d ? PH.PARK_DRAG : DRAGK[DB.d || (nr && nr.run && nr.run.d) || 'freeride'] || 22) * (1 - (1 - PH.STRAIGHT_DRAG) * (1 - smr(0.1, 0.5, Math.abs(turn)))) * p.v * p.v
-        - p.skid * smr(0.2, 0.7, Math.abs(turn)) * PH.SKID_TURN * PH.SKID_B * (1 + PH.HOCK_B * hock) * (1 - 0.6 * ice) * Math.min(1, p.v / 0.6) * (1 - PH.SKID_FAST * smr(12, 25, p.v) * (1 - 0.8 * hock))   // S: frena fuerte despacio; rápido cuesta mucho más frenar
-        - (p.wB || 0) * (1 - 0.5 * ice) * (PH.WEDGE_B + PH.WEDGE_BV * p.v) * (PH.WEDGE_STRAIGHT + (1 - PH.WEDGE_STRAIGHT) * smr(0.2, 0.7, Math.abs(turn))) - p.wedge * PH.WEDGE_TURN * Math.abs(p.lean + p.pivot * 0.5) * p.v;   // cuña: frena siempre (también despacio), pero en lo empinado la gravedad gana
+        - (1 - 0.15 * hieloK()) * p.skid * smr(0.2, 0.7, Math.abs(turn)) * PH.SKID_TURN * PH.SKID_B * (1 + PH.HOCK_B * hock) * (1 - 0.6 * ice) * Math.min(1, p.v / 0.6) * (1 - PH.SKID_FAST * smr(12, 25, p.v) * (1 - 0.8 * hock))   // S: frena fuerte despacio; rápido cuesta mucho más frenar
+        - (1 - 0.15 * hieloK()) * (p.wB || 0) * (1 - 0.5 * ice) * (PH.WEDGE_B + PH.WEDGE_BV * p.v) * (PH.WEDGE_STRAIGHT + (1 - PH.WEDGE_STRAIGHT) * smr(0.2, 0.7, Math.abs(turn))) - p.wedge * PH.WEDGE_TURN * Math.abs(p.lean + p.pivot * 0.5) * p.v;   // cuña: frena siempre (también despacio), pero en lo empinado la gravedad gana
       if (a > 0) a *= XPL.acc;   /* 2026-12-21 Aceleración: acelerar (bajada, plano, subida con bastones) rinde más; la velocidad máxima no cambia porque a = 0 sigue en el mismo punto */
       p.sT = ctl && K('KeyS') && !ramp && p.v > 2.5 ? (p.sT || 0) + dt : 0;   // parada de emergencia: S mantenida ~0,6 s frena en recta (antes S sola no hacía nada y no había cómo parar sin cruzar la pista)
-      if (p.sT > 0) a -= PH.STOP_B * smr(PH.STOP_T0, PH.STOP_T0 + PH.STOP_RAMP, p.sT) * (1 - 0.6 * ice) * (0.45 + 0.55 * smr(2.5, 9, p.v));
+      if (p.sT > 0) a -= (1 - 0.15 * hieloK()) * PH.STOP_B * smr(PH.STOP_T0, PH.STOP_T0 + PH.STOP_RAMP, p.sT) * (1 - 0.6 * ice) * (0.45 + 0.55 * smr(2.5, 9, p.v));
       if (poling) { a += PH.POLE_A * XPL.acc * (1 - Math.pow(p.v / PH.POLE_V, 2)); if (along < 0 && !ramp && !inPark) a += PH.POLE_UP * Math.min(0.3, -along) * (1 - p.v / PH.POLE_V); }   // bastones: en plano y en subida (más empuje que antes)
       p.effort = app(p.effort || 0, poling ? smr(PH.UP_EFFORT0, PH.UP_EFFORT1, -along) : 0, 3);   // esfuerzo de subida (0..1): la cámara/animación lo usan para que se sienta lento y trabajoso
       // giro: en pista preciso y rápido; fuera de pista cuesta mucho (PH.OFF_TURN) y la cuña no aporta giro; en Experta fuera de pista solo gira de verdad en paralelo y con cuerpo
@@ -21850,7 +22076,7 @@ body.photoOn #photoUI{display:block}
         const w = clamp(1 - (tl - 0.15) / 0.5, 0, 1), tgt = (1 - w) * -Math.atan(p.vy / Math.max(4, p.v)) * 0.35 + w * -Math.atan(aL);
         p.apit = (p.apit == null ? tgt : p.apit) + (tgt - (p.apit || 0)) * (1 - Math.exp(-dt * (2.5 + 6 * w))); }
       // giro con A/D, mortales con ↑ (adelante) y ↓ (atrás), agarres con W (mute), S (tail) y Q (nose); todo se acelera y frena con suavidad
-      const tk = trickKeys(K), hAbove = p.yy - ground, sdir = (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0), fdir = tk.ap || K('KeyW') || K('KeyS') ? (K('KeyW') ? 1 : 0) - (K('KeyS') ? 1 : 0) : DIFF !== 'real' ? 0 : (K('ArrowUp') ? 1 : 0) - (K('ArrowDown') && !p.xDn ? 1 : 0);   // en Normal las flechas no hacen trucos: solo WASD (las flechas son del modo Experto)
+      const tk = trickKeys(K), hAbove = p.yy - ground, sdir = (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0), fW = K('KeyW') && !p.wDn, fdir = tk.ap || fW || K('KeyS') ? (fW ? 1 : 0) - (K('KeyS') ? 1 : 0) : DIFF !== 'real' ? 0 : (K('ArrowUp') && !p.uDn ? 1 : 0) - (K('ArrowDown') && !p.xDn ? 1 : 0);   // en Normal las flechas no hacen trucos: solo WASD (las flechas son del modo Experto)
       if (!K('ArrowDown')) p.xDn = false;   /* Experta: si ↓ venía pulsada al despegar (cuerpo), no cuenta como mortal hasta soltarla */
       const dtR = dt / Math.max(0.3, p.tsc || 1), appR = (cur, tg, rate) => cur + Math.max(-rate * dtR, Math.min(rate * dtR, tg - cur));   // giros y mortales en tiempo real: la cámara lenta no los frena
       p.spinV = appR(p.spinV || 0, sdir ? sdir * 8.4 : 0, 34)   /* giro y mortal 100 % manuales: al soltar la tecla se detienen donde estén; si aterrizas a medio giro (>~40°) es mal aterrizaje y caes */; p.spin += p.spinV * dtR;
@@ -21882,7 +22108,7 @@ body.photoOn #photoUI{display:block}
         const fl = Math.hypot(gx, gz) || 1, cross = Math.abs((dx * gz - dz * gx) / fl), PI2 = 2 * Math.PI;
         // giro: se puede aterrizar mirando adelante o hacia atrás (switch, múltiplos de 180°); mortal: vueltas enteras
         let ks = Math.round(p.spin / Math.PI); const se = Math.abs(p.spin - ks * Math.PI), kf = Math.round((p.flip || 0) / PI2), fe = Math.abs((p.flip || 0) - kf * PI2), kr = Math.round((p.roll || 0) / PI2), re = Math.abs((p.roll || 0) - kr * PI2), err = Math.max(se, fe * 1.15, re * 1.15);
-        const impE = nImp * (0.85 + 0.15 * clamp(p.v / PH.IMP_V, 0, 1.5)); p.lastImp = nImp; const hard = !p.softLand && impE > XPL.cap * (p.kick && (p.kick.giant || p.kick.soft) ? 1.7 : p.kick && p.kick.line != null ? 1.5 : 1), tolK = XPL.tol, bad = err > 0.8 * tolK || (cross > 0.8 * tolK && Math.hypot(gx, gz) > 0.14 && p.v > 10 && ks === 0 && !p.softLand);   /* 2026-12-13: ya no hay «caída dura» por impacto; solo caes si aterrizas mal posicionado (giro/mortal a medias o cruzado). La experiencia (XPL.tol) agranda ese margen */
+        const impE = nImp * (0.85 + 0.15 * clamp(p.v / PH.IMP_V, 0, 1.5)); p.lastImp = nImp; const hard = !p.softLand && impE > XPL.cap * (p.kick && (p.kick.giant || p.kick.soft) ? 1.7 : p.kick && p.kick.line != null ? 1.5 : 1), tolK = XPL.tol * (1 + 0.15 * hieloK()), bad = err > 0.8 * tolK || (cross > 0.8 * tolK && Math.hypot(gx, gz) > 0.14 && p.v > 10 && ks === 0 && !p.softLand);   /* 2026-12-13: ya no hay «caída dura» por impacto; solo caes si aterrizas mal posicionado (giro/mortal a medias o cruzado). La experiencia (XPL.tol) agranda ese margen */
         const spinRaw = Math.abs(ks) * 180; if (p.wallJ) ks = Math.sign(ks) * Math.max(0, Math.abs(ks) - 2);   // la curva-muro te regala un 360: solo puntúa lo que sumas
         const dist = Math.hypot(p.x - p.jx, p.z - p.jz), hgtJ = p.maxA, vtY = p.vy + nImp * n.y, tricky = ks !== 0 || kf !== 0 || kr !== 0;
         const spinR = p.spin - PI2 * Math.round(p.spin / PI2), flipRr = (p.flip || 0) - kf * PI2, rollRr = (p.roll || 0) - kr * PI2;

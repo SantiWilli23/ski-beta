@@ -1,16 +1,18 @@
-"""Cuerpo adulto de Zorro el rival: MakeHuman (CC0) con huesos del juego. python cuerpo.py salida.npz
+"""Cuerpo adulto de Zorro el rival: MakeHuman (CC0) con huesos del juego. python cuerpo.py salida.npz   (NINO=1: cuerpo de Tomás, unos 5 años)
 Coordenadas del juego (m, Y arriba, mira a -Z; R = +x). Guarda malla en pose de reposo (brazos abiertos 32°), pesos y articulaciones."""
 import sys, os, numpy as np, bpy
 from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'personajes5')); import mh
 ALTO = 1.86   # talla de MakeHuman antes de botas; el juego la multiplica por la escala del grupo
 V, G = mh.base(); idx = lambda g: np.unique(np.concatenate([np.array(f) for f in G[g]]))
-M = 'macrodetails/'
-for n, w in {M + 'caucasian-male-young': 1, M + 'universal-male-young-averagemuscle-averageweight': .30, M + 'universal-male-young-averagemuscle-minweight': .55, M + 'universal-male-young-maxmuscle-minweight': .15,
+M = 'macrodetails/'; NINO = os.environ.get('NINO') == '1'
+ADULTO = {M + 'caucasian-male-young': 1, M + 'universal-male-young-averagemuscle-averageweight': .30, M + 'universal-male-young-averagemuscle-minweight': .55, M + 'universal-male-young-maxmuscle-minweight': .15,
              M + 'height/male-young-averagemuscle-averageweight-maxheight': .45, M + 'proportions/male-young-averagemuscle-averageweight-idealproportions': .85,
              'torso/torso-vshape-incr': .45, 'torso/torso-scale-horiz-incr': .25, 'hip/hip-scale-horiz-decr': .35, 'armslegs/{lr}-upperarm-shoulder-muscle-incr': .5, 'armslegs/{lr}-hand-scale-incr': .35,
-             'armslegs/lowerlegs-height-incr': .15, 'armslegs/upperlegs-height-incr': .15, 'neck/neck-scale-horiz-incr': .3, 'neck/neck-scale-vert-decr': .3}.items(): mh.both(V, n, w)
-b = idx('body'); s = ALTO / np.ptp(V[b][:, 1]); y0 = V[b][:, 1].min(); T = lambda P: np.c_[-P[:, 0] * s, (P[:, 1] - y0) * s, -P[:, 2] * s]
+             'armslegs/lowerlegs-height-incr': .15, 'armslegs/upperlegs-height-incr': .15, 'neck/neck-scale-horiz-incr': .3, 'neck/neck-scale-vert-decr': .3}
+CHICO = {M + 'caucasian-male-child': .55, M + 'caucasian-male-baby': .45, M + 'universal-male-child-averagemuscle-averageweight': .55, M + 'universal-male-baby-averagemuscle-averageweight': .45, M + 'height/male-child-averagemuscle-averageweight-minheight': .3, 'armslegs/{lr}-hand-scale-incr': .3, 'neck/neck-scale-vert-decr': .4, 'stomach/stomach-tone-incr': .5}
+for n, w in (CHICO if NINO else ADULTO).items(): mh.both(V, n, w)
+b = idx('body'); y0 = V[b][:, 1].min(); s = 1.375 / (V[idx('joint-neck')][:, 1].mean() - y0) if NINO else ALTO / np.ptp(V[b][:, 1]); T = lambda P: np.c_[-P[:, 0] * s, (P[:, 1] - y0) * s, -P[:, 2] * s]
 P = T(V); J_ = {g[6:]: P[idx(g)].mean(0) for g in G if g.startswith('joint-')}; dz = J_['l-upper-leg'][2]; P[:, 2] -= dz
 for k in J_: J_[k][2] -= dz
 J = {'pv': (J_['r-upper-leg'] + J_['l-upper-leg']) / 2 + [0, .07, .0], 'cin': J_['spine-4'] + [0, .01, 0], 'pec': J_['spine-2'], 'cue': J_['neck'], 'cab': J_['head']}
