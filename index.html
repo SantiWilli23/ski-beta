@@ -10530,17 +10530,33 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       else { this.musG.gain.setTargetAtTime(0, t, 0.4); clearInterval(this.musT); this.musT = 0; } },
     mood: 'calma', zorroT: 0,
     scare() { this.zorroT = Date.now() + 9000; if (!this.ctx || !this.musG || !this.musicOn) return; const t = this.ctx.currentTime; this.tone(t, 36.7, 2.6, 0.3, 'sawtooth', 220, 0.02); this.tone(t, 38.9, 2.6, 0.22, 'sawtooth', 220, 0.02); this.drum(t, 60, 28, 1.2, 0.5); },
-    moodNow() { try { const p = DOM.p; if (DOM.on && p && p.fallT > 0) return 'caida'; } catch (e) {} const a = window.__amb || {}; if (a.m === 'climax') return a.ph === 5 ? 'quieto' : 'climax'; if (a.m === 'recuerdo' || a.m === 'alivio' || a.m === 'helada' || a.m === 'hielo') return a.m; if (window.__duel) return 'duelo'; if (Date.now() < this.zorroT) return 'zorro'; return a.m || 'calma'; },
+    moodNow() { try { const p = DOM.p; if (DOM.on && p && p.fallT > 0) return 'caida'; } catch (e) {} return (window.__amb && window.__amb.m) || 'calma'; },   // el momento lo decide ENVX
+    // pedidos de música de cualquier momento: window.__musica('quien', 'carrera' | 'baile' | 'charla' | 'consejo' | 'incomodo' | 'quieto' | 'helada', segundos?) y window.__musica('quien', null) para soltar. Gana el último.
+    reqs: new Map(),
+    pide(quien, tipo, segs) { this.reqs.delete(quien); if (tipo) this.reqs.set(quien, { m: tipo, until: segs ? Date.now() + segs * 1000 : 0 }); },
+    pedido() { let m = null; for (const [q, r] of this.reqs) { if (r.until && Date.now() > r.until) this.reqs.delete(q); else m = r.m; } return m; },
+    // cambio de música sin cortes: cada momento suena en su propio canal; el viejo se apaga mientras el nuevo entra
+    cambia(md, t, keep) { const c = this.ctx, old = this.bus, rapido = md === 'climax' || md === 'duelo' || md === 'zorro';
+      if (old) { old.gain.setTargetAtTime(0.0001, t, md === 'caida' ? 0.12 : 0.6); if (!keep) setTimeout(() => { try { old.disconnect(); } catch (e) {} }, 14000); }
+      const b = this.bus = c.createGain(); b.gain.setValueAtTime(0.0001, t); b.gain.linearRampToValueAtTime(1, t + (rapido ? 0.25 : md === 'caida' ? 0.05 : 1.6)); b.connect(this.musG); this.mood = md; this.mStep = 0; },
     tone(t, f, dur, vol, type, lp, att) { const c = this.ctx, o = c.createOscillator(), g = c.createGain(), fl = c.createBiquadFilter(); o.type = type; o.frequency.value = f; fl.type = 'lowpass'; fl.frequency.value = lp || 900;
-      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + (att || 0.02)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(fl).connect(g).connect(this.musG); o.start(t); o.stop(t + dur + 0.05); },
-    drum(t, f0, f1, dur, vol) { const c = this.ctx, o = c.createOscillator(), g = c.createGain(); o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur * 0.7); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); o.connect(g).connect(this.musG); o.start(t); o.stop(t + dur + 0.05); },
-    hat(t, vol) { const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.buf; f.type = 'highpass'; f.frequency.value = 6000; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05); s.connect(f).connect(g).connect(this.musG); s.start(t); s.stop(t + 0.06); },
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + (att || 0.02)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(fl).connect(g).connect(this.mdest || this.musG); o.start(t); o.stop(t + dur + 0.05); },
+    drum(t, f0, f1, dur, vol) { const c = this.ctx, o = c.createOscillator(), g = c.createGain(); o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur * 0.7); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); o.connect(g).connect(this.mdest || this.musG); o.start(t); o.stop(t + dur + 0.05); },
+    hat(t, vol) { const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.buf; f.type = 'highpass'; f.frequency.value = 6000; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05); s.connect(f).connect(g).connect(this.mdest || this.musG); s.start(t); s.stop(t + 0.06); },
+    // caja / palmas
+    snare(t, vol) { const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.buf; f.type = 'bandpass'; f.frequency.value = 1700; f.Q.value = 0.8; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.14); s.connect(f).connect(g).connect(this.mdest || this.musG); s.start(t, Math.random()); s.stop(t + 0.16); },
     musTick() { if (!this.ctx || !this.musicOn || this.ctx.state !== 'running') return; const c = this.ctx;
       { let v = 0.9 * this.volM; try { if (document.hidden) v = 0; else if (document.body.classList.contains('cut')) v *= 0.6; } catch (e) {}   // en las escenas baja para que se oigan las voces
         this.musG.gain.setTargetAtTime(v, c.currentTime, 0.4); }
-      const md = this.moodNow(); if (md !== this.mood) { if (md === 'caida') { this.drum(c.currentTime, 90, 30, 0.9, 0.55); this.tone(c.currentTime, 58.27, 2.2, 0.2, 'sawtooth', 300, 0.01); } else if (md === 'climax') this.sting(); this.mood = md; this.mStep = 0; this.mNext = c.currentTime + (md === 'caida' ? 1.6 : md === 'climax' ? 0.9 : 0.05); }
+      let md = this.moodNow();
+      if (md !== this.mood && !(md === 'caida' || md === 'climax' || md === 'duelo' || md === 'zorro')) {   // lo demás espera un instante, para no saltar de una a otra
+        if (this.pend !== md) { this.pend = md; this.pendT = c.currentTime; }
+        if (c.currentTime - this.pendT < 0.7 && this.bus) md = this.mood; }
+      if (md !== this.mood || !this.bus) { if (md === 'caida') { this.drum(c.currentTime, 90, 30, 0.9, 0.55); this.tone(c.currentTime, 58.27, 2.2, 0.2, 'sawtooth', 300, 0.01); } else if (md === 'climax') this.sting();
+        this.cambia(md, c.currentTime); this.mNext = c.currentTime + (md === 'caida' ? 1.6 : md === 'climax' ? 0.9 : 0.05); }
       if (this.mNext < c.currentTime) this.mNext = c.currentTime + 0.05;
-      while (this.mNext < c.currentTime + 0.35) this.mNext += this.musStep(md, this.mStep++, this.mNext); },
+      this.mdest = this.bus;
+      try { while (this.mNext < c.currentTime + 0.35) this.mNext += this.musStep(md, this.mStep++, this.mNext); } finally { this.mdest = null; } },
     // programa el paso n del momento md a la hora t y devuelve cuánto dura
     musStep(md, n, t) {
       const mf = m => 440 * Math.pow(2, (m - 69) / 12), pad = (ch, dur, v, v0) => ch.forEach((m, i) => this.tone(t, mf(m), dur, i ? v : v0, i ? 'sawtooth' : 'sine', i ? 700 : 400, 2));
@@ -10561,7 +10577,8 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         return 0.1875; }
       if (md === 'quieto') { if (n % 16 === 0) this.tone(t, mf(26), 8, 0.12, 'sine', 200, 2); if (n % 8 === 0 || n % 8 === 1) this.drum(t, 62, 30, 0.3, n % 8 ? 0.18 : 0.34); if (n % 24 === 12) this.tone(t, mf(74), 3.5, 0.018, 'sine', 3000, 1.5); return 0.17; }
       if (md === 'noche') { if (n % 16 === 0) { this.tone(t, mf(21), 9, 0.1, 'sawtooth', 160, 2.5); this.tone(t, mf(33), 9, 0.08, 'sine', 300, 3); }
-        if (n % 6 === 0 || n % 6 === 1) this.drum(t, 66, 30, 0.3, n % 6 ? 0.16 : 0.3);   // corazón
+        if (n % 6 === 0 || n % 6 === 1) this.drum(t, 66, 30, 0.3, n % 6 ? 0.22 : 0.42);   // corazón
+        if (n % 2 === 0) this.tone(t, mf([33, 33, 32, 33][Math.floor(n / 12) % 4]), 0.3, 0.075, 'sawtooth', 240);
         if (n % 24 === 8) for (const m of [76, 77]) for (let k = 0; k < 14; k++) this.tone(t + k * 0.22, mf(m), 0.24, 0.007 + 0.009 * Math.sin(Math.PI * k / 13), 'sawtooth', 2400, 0.08);   // cuerdas que tiemblan (segunda menor)
         if (n % 8 === 4) this.tone(t, mf([69, 68, 64, 63][Math.floor(n / 8) % 4]), 2.6, 0.045, 'triangle', 1500, 0.01);
         return 0.42; }
@@ -10586,11 +10603,42 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         if (full || (half ? n % 4 === 0 : n % 16 === 0)) this.tone(t, mf(ch[[1, 2, 3, 2][n % 4]] + 12), full ? 0.4 : 2.4, full ? 0.05 : 0.035, 'triangle', full ? 2200 : 1200, 0.012);
         if (!half && n % 32 === 0) this.tone(t, mf(26), 7, 0.08, 'sine', 200, 2);
         return 0.21; }
+      if (md === 'carrera') {   // carrerita: do mayor, saltarina, 150 por minuto
+        const i = n % 8, bar = Math.floor(n / 8) % 4, ch = [[36, 60, 64, 67], [31, 59, 62, 67], [33, 60, 64, 69], [29, 60, 65, 69]][bar];
+        if (i % 2 === 0) this.tone(t, mf(ch[0] + (i % 4 ? 19 : 12)), 0.2, 0.14, 'triangle', 700);
+        if (i === 0 || i === 4) this.drum(t, 130, 48, 0.16, 0.34); if (i === 2 || i === 6) this.snare(t, 0.16); this.hat(t, i % 2 ? 0.05 : 0.02);
+        if (i === 3 || i === 7) for (const m of ch.slice(1)) this.tone(t, mf(m), 0.14, 0.022, 'square', 1800, 0.01);
+        const mel = [76, 0, 79, 76, 72, 74, 76, 0, 74, 0, 79, 74, 71, 0, 74, 0, 72, 0, 76, 72, 69, 72, 76, 79, 77, 0, 76, 74, 72, 0, 0, 0][n % 32];
+        if (mel) this.tone(t, mf(mel), 0.24, 0.07, 'triangle', 3000, 0.008);
+        return 0.2; }
+      if (md === 'baile') {   // fiesta: bombo en cada tiempo, palmas y bajo que salta
+        const i = n % 16, bar = Math.floor(n / 16) % 2, root = bar ? 31 : 38;
+        if (i % 4 === 0) this.drum(t, 140, 46, 0.2, 0.46); if (i % 8 === 4) this.snare(t, 0.22); if (i % 4 === 2) this.hat(t, 0.16); else this.hat(t, 0.025);
+        const bj = [0, -1, -1, 0, -1, -1, 12, -1, -1, 0, -1, 10, -1, 12, 7, -1][i]; if (bj >= 0) this.tone(t, mf(root + bj), 0.16, 0.15, 'sawtooth', 520);
+        if (i === 2 || i === 10) for (const m of bar ? [62, 65, 71] : [60, 65, 69]) this.tone(t, mf(m), 0.22, 0.026, 'sawtooth', 2400, 0.01);
+        const mel = [74, 0, 77, 0, 81, 0, 79, 77, 0, 74, 0, 72, 74, 0, 0, 0][i]; if (mel && Math.floor(n / 32) % 2) this.tone(t, mf(mel), 0.18, 0.035, 'square', 2200, 0.008);
+        return 0.127; }
+      if (md === 'charla') {   // conversación tranquila y amable: casi fondo
+        const ch = [[41, 57, 60, 64], [43, 59, 62, 65], [40, 55, 59, 62], [45, 57, 60, 64]][Math.floor(n / 16) % 4];
+        if (n % 16 === 0) pad(ch, 6.4, 0.032, 0.11);
+        const k = [0, 5, 8, 13].indexOf(n % 16); if (k >= 0) this.tone(t, mf(ch[[2, 3, 1, 2][k]] + 12), 1.3, 0.065, 'triangle', 1200, 0.02);
+        return 0.38; }
+      if (md === 'consejo') {   // cálido y confiado, con una nota que no calza: alguien te aconseja y algo huele raro
+        const ch = [[38, 57, 62, 66], [31, 59, 62, 67], [38, 57, 62, 66], [34, 58, 62, 65]][Math.floor(n / 16) % 4];
+        if (n % 16 === 0) pad(ch, 6.6, 0.042, 0.14);
+        const k = [0, 4, 7, 12].indexOf(n % 16); if (k >= 0) this.tone(t, mf(ch[[1, 2, 3, 2][k]] + 12), 1.4, 0.085, 'triangle', 1400, 0.02);
+        if (n % 32 === 22) this.tone(t, mf(80), 3.2, 0.024, 'sine', 3000, 1.3);
+        return 0.4; }
+      if (md === 'incomodo') {   // silencio incómodo: casi nada, y dos notas que chocan
+        if (n % 16 === 0) this.tone(t, mf(33), 7, 0.075, 'sine', 250, 2.5);
+        if (n % 16 === 6) this.tone(t, mf([69, 68][Math.floor(n / 16) % 2]), 2.8, 0.05, 'triangle', 1100, 0.01);
+        if (n % 32 === 26) this.tone(t, mf(70), 2.4, 0.022, 'triangle', 900, 0.4);
+        return 0.45; }
       // calma y nublado: La menor, Fa, Re menor, Mi: nunca termina de resolver
       const nb = md === 'nublado', bar = Math.floor(n / 16) % 4, ch = [[33, 57, 60, 64], [29, 57, 60, 65], [26, 57, 62, 65], [28, 56, 59, 64]][bar];
       if (n % 16 === 0 && md !== 'caida') pad(ch, 7.5, 0.045, 0.12);
       if (n % 8 === 0) this.tone(t, mf(ch[0] + 12), 0.9, 0.13, 'triangle', 400); if (n % 8 === 3) this.tone(t, mf(ch[0] + 12), 0.5, 0.075, 'triangle', 400);
-      if (nb) { if (n % 2 === 0) this.hat(t, n % 8 ? 0.012 : 0.028); if (n % 64 === 0) this.tone(t, mf(21), 12, 0.07, 'sawtooth', 150, 4); if (n % 32 === 24) this.tone(t, mf(70), 3, 0.022, 'sine', 3000, 1.4); }
+      if (nb) { if (n % 8 === 0 || n % 8 === 5) this.drum(t, 70, 38, 0.3, n % 8 ? 0.11 : 0.2); if (n % 2 === 0) this.hat(t, n % 8 ? 0.012 : 0.028); if (n % 64 === 0) this.tone(t, mf(21), 12, 0.07, 'sawtooth', 150, 4); if (n % 32 === 24) this.tone(t, mf(70), 3, 0.022, 'sine', 3000, 1.4); }
       return 0.4; },
     lift(on) { if (this.lg && this.ctx) this.lg.gain.setTargetAtTime(on ? 0.16 : 0, this.ctx.currentTime, on ? 0.6 : 0.3); },
     clack() { if (!this.ctx) return; const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.buf; f.type = 'bandpass'; f.frequency.value = 700; f.Q.value = 1.5;
@@ -10620,6 +10668,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       s.connect(f).connect(g).connect(this.master || c.destination); s.start(); s.stop(c.currentTime + 0.9);
     },
   };
+  window.__musica = (quien, tipo, segs) => { SND.pide(quien, tipo, segs); try { window.__envx && window.__envx.now(); } catch (e) {} };
   // el audio arranca con la primera interacción (clic, toque o tecla)
   addEventListener('pointerdown', () => { if (!SND.ctx) SND.init(); if (SND.ctx && SND.ctx.state === 'suspended') SND.ctx.resume(); }, { passive: true });
   function sndSync() { try { if (SND.musG && SND.musicOn) SND.musG.gain.setTargetAtTime(document.hidden ? 0 : 0.9 * SND.volM, SND.ctx.currentTime, 0.3); } catch (e) {}
@@ -21059,7 +21108,7 @@ body.photoOn #photoUI{display:block}
     document.head.appendChild(css);
     const vg = document.createElement('div'); vg.id = 'tVig'; const bolt = document.createElement('div'); bolt.id = 'tBolt';
     { const v = document.getElementById('vig'); if (v) v.after(bolt, vg); }
-    const NAMES = { mediodia: ['☀', 'Mediodía'], manana: ['🌄', 'Mañana'], dorada: ['🌇', 'Hora dorada'], ocaso: ['🌆', 'Ocaso'], nublado: ['☁', 'Se está nublando'], plomizo: ['🌥', 'Tarde plomiza'], anochecer: ['🌘', 'Anochece'], tormenta: ['⛈', 'Noche de tormenta'] }, WN = { normal: '', despejado: 'despejado', niebla: 'niebla', nevada: 'nevada', ventisca: 'ventisca' };
+    const NAMES = { mediodia: ['☀', 'Mediodía'], manana: ['🌄', 'Mañana'], dorada: ['🌇', 'Hora dorada'], ocaso: ['🌆', 'Ocaso'], nublado: ['☁', 'Se está nublando'], plomizo: ['🌥', 'Tarde plomiza'], anochecer: ['🌘', 'Anochece'], tormenta: ['⛈', 'Noche de tormenta'], helada: ['❄', 'Helada negra'], calida: ['🌅', 'Mañana cálida'], fria: ['🌥', 'Frío'] }, WN = { normal: '', despejado: 'despejado', niebla: 'niebla', nevada: 'nevada', ventisca: 'ventisca' };
     // momento → hora, clima, música, aullido del viento, bordes oscuros; rank = cuánta tensión hay (al subir suena un golpe)
     const K = {
       dia: { tod: 'manana', wx: 'despejado', m: 'dia', howl: 0, vig: 0, rank: 0 },
@@ -21086,7 +21135,7 @@ body.photoOn #photoUI{display:block}
       if (E.force) return { k: E.force, ph: E.force === 'climax' ? 3 : 0 };
       if (window.__luz && K[window.__luz]) return { k: window.__luz };   // una escena o carrera pide su luz: 'calida', 'fria' o cualquier momento de K (se suelta con null)
       let C = null, P = null; try { C = window.__clx && window.__clx.E; } catch (e) {} try { P = PROL.S; } catch (e) {}
-      if (C && C.on) return C.mode === 'fin' ? { k: 'climax', ph: C.ph } : C.mode === 'hielo' ? { k: 'hielo' } : C.mode === 'libre' ? { k: 'libre' } : { k: 'recuerdo' };
+      if (C && C.on) return C.mode === 'fin' ? { k: 'climax', ph: C.ph } : C.mode === 'hielo' ? { k: 'hielo' } : C.mode === 'libre' ? { k: 'libre' } : C.mode === 'race1' ? { k: 'calida' } : C.mode === 'race2' ? { k: 'fria' } : { k: 'recuerdo' };
       if (window.__hielo) return { k: 'helada' };   // helada negra: frío azul y sonido apagado
       if (P && P.on) return P.mode === 'pl' ? { k: 'noche' } : P.mode === 'tom' ? null : { k: 'dia', m: P.crash || P.end ? 'noche' : '' };   // el comienzo suena y se ve de día; se oscurece al caer
       if (PROG.all) return null;   // «Jugar libre» y ?todo=1: sin historia, manda lo que elegiste
@@ -21105,13 +21154,28 @@ body.photoOn #photoUI{display:block}
       if (!r.clx && !r.fd) return { k: 'noche' };
       return { k: 'alba' };
     }
-    function say(tod, wx) { const n = NAMES[tod]; chip.textContent = n[0] + ' ' + n[1] + (WN[wx] ? ' · ' + WN[wx] : ''); chip.classList.remove('on'); void chip.offsetWidth; chip.classList.add('on'); clearTimeout(chip._t); chip._t = setTimeout(() => chip.classList.remove('on'), 4100); }
+    function say(tod, wx) { const n = NAMES[tod]; if (!n) return; chip.textContent = n[0] + ' ' + n[1] + (WN[wx] ? ' · ' + WN[wx] : ''); chip.classList.remove('on'); void chip.offsetWidth; chip.classList.add('on'); clearTimeout(chip._t); chip._t = setTimeout(() => chip.classList.remove('on'), 4100); }
+    // lo que está pasando AHORA manda por sobre el capítulo: una carrerita o un baile suenan alegres aunque la historia ya esté tensa
+    function situation() {
+      const ask = SND.pedido(); if (ask) return ask;
+      const w = window;
+      let C = null; try { C = w.__clx && w.__clx.E; } catch (e) {}
+      if (C && C.on) return C.mode === 'fin' ? (C.ph === 5 ? 'quieto' : 'climax') : C.mode === 'race1' ? 'carrera' : C.mode === 'race2' ? 'duelo' : C.mode === 'hielo' ? 'hielo' : C.mode === 'libre' ? 'alivio' : 'recuerdo';
+      try { if (CUT.on) { const sh = CUT.S.sc && CUT.S.sc.shots[CUT.S.si]; if (sh && ['you', 'tom', 'riv', 'rafa'].some(a => sh[a] && sh[a].g === 'dance')) return 'baile'; } } catch (e) {}
+      try { if (w.__duel) { const d = DUEL.E.st !== 'idle' && DUEL.E.d; if (d) return d.who === 'ZORRO' ? 'duelo' : d.who === 'RAFA' ? 'alivio' : 'carrera'; return 'duelo'; } } catch (e) {}
+      try { if (w.__esc && w.__esc.on) return 'duelo'; } catch (e) {}
+      try { if (w.__copaOn || w.__split && w.__split.on || w.__slm && w.__slm.on || w.__psn && w.__psn.on || RBAJ.E.on || !DOM.on && state === 'running') return 'carrera'; } catch (e) {}
+      try { if (Date.now() < SND.zorroT) return 'zorro'; } catch (e) {}
+      return null;
+    }
+    const FELIZ = { carrera: 1, baile: 1, charla: 1 };
     function sync() {
-      if (window.__split && window.__split.on) return;
       const ni = SIDE.act() === 'ni'; let q = null; try { q = moment(); } catch (e) {}
       const clx = !!(PROG.d.ri && PROG.d.ri.clx); if (E.clx === false && clx) E.alivio = Date.now() + 60000; E.clx = clx;   // recién ganado el clímax: la música por fin resuelve
       const k = q && K[q.k]; E.k = k ? q.k : ''; E.ph = q && q.ph || 0;
-      window.__amb = E.amb = { k: E.k, m: k ? (q.k === 'alba' && Date.now() < E.alivio ? 'alivio' : q.m || k.m) : 'calma', ph: E.ph };
+      const now_ = E.force ? null : situation();
+      window.__amb = E.amb = { k: E.k, m: now_ || (k ? (q.k === 'alba' && Date.now() < E.alivio ? 'alivio' : q.m || k.m) : 'calma'), ph: E.ph };
+      if (window.__split && window.__split.on) return;
       if (!DOM.on) return;
       if (k && !k.cut && k.rank > E.rank && E.rank >= 0 && !paused) { try { SND.sting(); } catch (e) {} }
       if (k && !k.cut) E.rank = k.rank;
@@ -21126,10 +21190,10 @@ body.photoOn #photoUI{display:block}
     function fx() {
       if (window.__split && window.__split.on) return;
       const k = K[E.k], live = DOM.on && !paused && !document.hidden, now = Date.now();
-      let zorro = false; try { zorro = window.__duel || now < SND.zorroT; } catch (e) {}
-      const v = live ? Math.min(0.75, (k ? k.vig : 0) + (zorro ? 0.28 : 0)) : 0; vg.style.opacity = v;
+      const m = E.amb && E.amb.m, feliz = !!FELIZ[m]; let zorro = m === 'duelo' || m === 'zorro';
+      const v = live && !feliz ? Math.min(0.75, (k ? k.vig : 0) + (zorro ? 0.28 : 0)) : 0; vg.style.opacity = v;
       vg.classList.toggle('beat', !!(live && (zorro || E.k === 'climax')));
-      try { SND.howl(live && k ? k.howl : 0); SND.muffle(!!(live && k && k.muf)); } catch (e) {}
+      try { SND.howl(live && k ? k.howl : 0); SND.muffle(!!(live && k && k.muf && (m === 'helada' || m === 'hielo'))); } catch (e) {}
       if (!live || !k) return;
       if (E.k === 'climax' && now > E.bolt) {
         if (E.bolt) { if (!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) { bolt.classList.remove('on'); void bolt.offsetWidth; bolt.classList.add('on'); } setTimeout(() => { try { SND.thunder(); } catch (e) {} }, 350 + Math.random() * 1100); }
@@ -21144,15 +21208,15 @@ body.photoOn #photoUI{display:block}
     if (qs !== null) {
       const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:8px;top:50%;transform:translateY(-50%);z-index:200;background:#000c;color:#fff;border-radius:12px;padding:8px;font:600 12px system-ui;width:150px';
       box.innerHTML = '<b>Probar ambiente</b>';
-      for (const [k, n] of [['', 'Según la historia'], ['dia', '1 · Día (cap. 1)'], ['nublado', '2 · Se nubla (Zorro)'], ['nieve', '3 · Nieve (cap. 3)'], ['plomo', '4 · Plomizo (cap. 4)'], ['ventisca', '4b · Ventisca (Momia)'], ['noche', '5 · Anochece'], ['climax', '6 · Clímax'], ['helada', 'Helada negra'], ['calida', 'Mañana cálida'], ['fria', 'Fría (empujón)']]) {
+      for (const [k, n] of [['', 'Según la historia'], ['dia', '1 · Día (cap. 1)'], ['nublado', '2 · Se nubla (Zorro)'], ['nieve', '3 · Nieve (cap. 3)'], ['plomo', '4 · Plomizo (cap. 4)'], ['ventisca', '4b · Ventisca (Momia)'], ['noche', '5 · Anochece'], ['climax', '6 · Clímax'], ['helada', 'Helada negra'], ['calida', 'Mañana cálida'], ['fria', 'Fría (empujón)'], ['m:carrera', '♪ Carrerita'], ['m:baile', '♪ Baile'], ['m:charla', '♪ Conversación'], ['m:consejo', '♪ Consejo raro'], ['m:incomodo', '♪ Incómodo'], ['m:', '♪ Soltar música']]) {
         const b = document.createElement('button'); b.textContent = n; b.dataset.k = k; b.style.cssText = 'display:block;width:100%;margin-top:4px;padding:5px 7px;border-radius:8px;border:1px solid #fff8;background:#222;color:#fff;cursor:pointer;font:inherit;text-align:left';
-        b.onclick = e => { e.stopPropagation(); b.blur(); E.force = k; E.key = ''; if (!SND.ctx) SND.init(); sync(); box.querySelectorAll('button').forEach(x => { x.style.background = x.dataset.k === k ? '#2b7be0' : '#222'; }); };
+        b.onclick = e => { e.stopPropagation(); b.blur(); if (k.startsWith('m:')) { if (!SND.ctx) SND.init(); window.__musica('panel', k.slice(2) || null); return; } E.force = k; E.key = ''; if (!SND.ctx) SND.init(); sync(); box.querySelectorAll('button').forEach(x => { x.style.background = x.dataset.k === k ? '#2b7be0' : '#222'; }); };
         box.appendChild(b);
       }
       document.body.appendChild(box);
     }
-    ui(); window.__envx = E;
-    return { E, K, sync, ui, moment };
+    ui(); E.now = () => { try { sync(); } catch (e) {} }; window.__envx = E;
+    return { E, K, sync, ui, moment, situation };
   })();
   // ---------- encargos de Tomás ----------
   const SIDE = (() => {
