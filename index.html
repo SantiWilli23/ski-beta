@@ -22402,9 +22402,13 @@ body.photoOn #photoUI{display:block}
       const a = actor(k); a.g.visible = true; a.g.position.set(x, dH(x, z) + (up || 0), z); a.g.rotation.set(pitch || 0, -h, 0); a.x = x; a.z = z;
       const n = typeof g === 'string' ? g : 'pose'; if (a.gn !== n) { a.gn = n; a.gt = 0; } a.gt += dt;
       const pose = typeof g === 'string' ? (CUT.GEST[g] || CUT.GEST.stand)(g === 'glide' || g === 'ride' || g === 'skate' ? E.clock : a.gt) : g;
+      if (g === 'carve' && !up && !pitch) {   // esquiando de verdad (el mismo animador de los compañeros)
+        const S = skiActor(dt, a, a.cur, x, z, { yaw: -h, turns: 0, deep: k === 'zor' }); a.x = S.px; a.z = S.pz; return;
+      }
+      a.sk = null; if (a.ch) a.ch.rotation.z = 0;
       CUT.applyPose(pose, dt, a, a.cur);
     }
-    const hideAll = () => { for (const k in E.A) E.A[k].g.visible = false; };
+    const hideAll = () => { for (const k in E.A) { E.A[k].g.visible = false; E.A[k].sk = null; } };
     const faceTo = (x, z, p) => Math.atan2(p.x - x, -(p.z - z));
     // ---- planos cercanos (2026-12-23): mientras hablan, la cámara se acerca a quien habla (los personajes se veían como puntos)
     const PV = { k: 0, p: null }, mc = new THREE.PerspectiveCamera(), mq = new THREE.Quaternion();
@@ -22508,11 +22512,11 @@ body.photoOn #photoUI{display:block}
       stop();
     }
     function stop() {
-      close(); if (!E.on) return; E.on = false; E.q.length = 0; E.P = null; hideAll(); hideFlags(); hud.style.display = out.style.display = 'none'; draw.style.display = 'none';
+      close(); if (!E.on) return; E.on = false; E.q.length = 0; E.P = null; hideAll(); hideFlags(); sinLazo(); hud.style.display = out.style.display = 'none'; draw.style.display = 'none';
       window.__prolOn = false; window.__luz = null; music(null); document.body.classList.remove('mom'); E.cool = 100;
     }
     out.addEventListener('click', () => finish('salto'));
-    const MUS = { silla: 'carrera', esperame: 'charla', consejo: 'consejo', cinta: 'incomodo', copia: 'baile', rabia: 'helada' };
+    const MUS = { pelea1: 'pelea', pelea2: 'pelea', pelea3: 'pelea', silla: 'carrera', esperame: 'charla', consejo: 'consejo', cinta: 'incomodo', copia: 'baile', rabia: 'helada' };
     const music = k => { try { if (window.__musica) window.__musica('momento', k || null); } catch (_) {} };
     function begin(id, luz) {
       E.on = true; E.id = id; E.t = 0; E.q.length = 0; E.st = {}; E.pl = null; PV.k = 0; window.__prolOn = true; window.__luz = luz || null; music(MUS[id]); document.body.classList.add('mom');
@@ -22704,7 +22708,125 @@ body.photoOn #photoUI{display:block}
         }
       }
     };
-    const ORDER = ['rabia', 'silla', 'consejo', 'copia', 'esperame', 'cinta'];
+    // ---- la cinta roja que Zorro le quita a Tomás
+    let LZ = null;
+    function lazo(x, y, z) {
+      if (!LZ) { const m = new THREE.MeshBasicMaterial({ color: 0xd8262a, side: THREE.DoubleSide }); LZ = new THREE.Group();
+        for (const k of [0, 1]) { const c = new THREE.Mesh(new THREE.PlaneGeometry(1 - k * 0.25, 0.14, 14, 1), m); c.userData.base = c.geometry.attributes.position.array.slice(); c.frustumCulled = false; LZ.add(c); } DOM.group.add(LZ); }
+      const q = DOM.p; if (q) { const dx = q.x - x, dz = q.z - z, D = Math.hypot(dx, dz) || 1; x += (dx * 0.25 - dz * 0.55) / D; z += (dz * 0.25 + dx * 0.55) / D; }   // en la mano, no dentro del cuerpo
+      LZ.visible = true; LZ.position.set(x, y, z); LZ.rotation.y = -(DOM.p ? DOM.p.h : 0);
+      LZ.children.forEach((c, i) => { const a = c.geometry.attributes.position, b = c.userData.base, w = c.geometry.parameters.width;
+        for (let v = 0; v < a.count; v++) { const u = (b[v * 3] + w / 2) / w; a.setXYZ(v, u * w, b[v * 3 + 1] - u * u * (0.2 + i * 0.25) + Math.sin(E.clock * 9 - u * 8 + i * 2) * 0.07 * u, Math.sin(E.clock * 7 - u * 6 + i) * 0.12 * u); }
+        a.needsUpdate = true; });
+    }
+    const sinLazo = () => { if (LZ) LZ.visible = false; };
+    // ---- las peleas con Zorro: parten solas, suben de a poco y ninguna llega a golpes (eso es la carrera 2)
+    Object.assign(M, {
+      // 1 · te tira nieve y tú te callas
+      pelea1: {
+        when: sx => sx >= 5 && sx <= 6 && !!ri().r1 && !ri().os, path: 220, directo: true,   // no en los pasos guiados del capítulo 2
+        start(p) {
+          const st = E.st; st.s = -7; st.n = 0; st.hits = 0; st.off = 5; st.cd = 0;
+          seq([line(0.4, 'ZORRO', 'Permiso, hermanito.')]);
+        },
+        tick(dt, p) {
+          const st = E.st, me = E.P.d(p), gap = st.s - me;
+          if (!st.end) {
+            st.s += clamp(p.v + (7 - gap) * 0.9, 3, 24) * dt;   // se te pone justo adelante
+            const ant = st.off; if (gap > 3) st.ph = (st.ph || 0) + dt; st.off = 4.5 * Math.cos((st.ph || 0) * 1.5);
+            const q = E.P.at(Math.max(0, st.s), st.off); put('zor', q.x, q.z, q.h + (st.off - ant) * 1.6, 'carve', dt); if (Math.random() < 0.5) emitSpray(q.x, q.z, 0, 0, 3, 1.1);
+            st.cd -= dt;
+            if (st.cd <= 0 && gap > 2 && gap < 14 && st.off * ant <= 0) {   // cruza tu línea
+              st.cd = 1.4; st.n++;
+              if (Math.hypot(p.x - q.x, p.z - q.z) < 11) { st.hits++; emitSpray(p.x, p.z, 0, 0, 60, 2.2); p.v *= 0.72; DOM.trauma = Math.max(DOM.trauma || 0, 0.4); try { SND.thud(); } catch (_) {}
+                say('ZORRO', ['¿Tragaste?', 'Otra.', 'Come. Es gratis.'][Math.min(2, st.hits - 1)]); }
+            }
+            hud.innerHTML = 'Zorro se te cruza<small>frena cuando cruce · te tapó ' + st.hits + (st.hits === 1 ? ' vez' : ' veces') + '</small>';
+            if (st.n >= 3 || me > 180) {
+              st.end = E.t; st.stop = Math.max(st.s, me + 6); hud.innerHTML = ''; music('quieto');
+              plano('zor', 6.4, 1.35, 4.2, 40);
+              seq([line(1.2, 'ZORRO', st.hits ? '¿Nada? Ella me habría contestado.' : 'Frenas bien. Frenar no es contestar.'), line(5, 'TÚ', '…'),
+                [6.6, () => { plano('tom', 7, 0.8, 3); face('tom', 'sad'); }],
+                line(7.2, 'TOMÁS', '¿No le vas a decir nada?'), line(10, 'TOMÁS', 'Yo tengo una guardada. Es muy fea. Es «cara de calcetín».'), [14, () => finish('callo', 50)]]);
+            }
+          } else {
+            p.v = Math.max(0, p.v - 16 * dt);
+            const q = E.P.at(st.stop, 2); put('zor', q.x, q.z, faceTo(q.x, q.z, p), E.t - st.end < 4 ? 'shrug' : 'stand', dt);
+            if (E.t - st.end > 6) { const t = E.P.at(E.P.d(p) + 4, -2.4); put('tom', t.x, t.z, faceTo(t.x, t.z, p), 'stand', dt); }
+          }
+        }
+      },
+      // 2 · le quita la cinta a Tomás: lo persigues y por primera vez le hablas
+      pelea2: {
+        when: sx => sx >= 7 && sx <= 9 && !ri().os && (!!mo().pelea1 || sx >= 8), path: 260, directo: true, luz: 'nublado',
+        start(p) {
+          downhill(p, E.P); const st = E.st; st.s = 7; st.go = false; st.len = 220;
+          plano('zor', 6.4, 1.35, 4.4, 42);
+          seq([line(0.3, 'ZORRO', '¿Todavía guardas basura, enano?'), [0.3, () => { st.tiene = true; }], line(3, 'TOMÁS', '¡Es MÍA! ¡Devuélvemela!'), line(5.6, 'ZORRO', 'Que la venga a buscar tu alumno.'), [8, () => { st.go = true; music('carrera'); }]]);
+        },
+        tick(dt, p) {
+          const st = E.st, me = E.P.d(p), gap = st.s - me;
+          const t = E.P.at(st.go ? Math.max(0, me - 6) : 4, -2.6); put('tom', t.x, t.z, faceTo(t.x, t.z, p), st.go ? 'skate' : 'point', dt);
+          if (!st.go) { face0(p); const q = E.P.at(st.s, 2); put('zor', q.x, q.z, faceTo(q.x, q.z, p), 'present', dt); if (st.tiene) lazo(q.x, dH(q.x, q.z) + 1.3, q.z); hud.innerHTML = 'La cinta roja'; return; }
+          if (!st.end) {
+            st.s += clamp(12.5 - (gap - 14) * 0.45, 8.5, st.s > 130 ? 11.5 : 15.5) * dt;   /* al final se confía: si vas derecho lo alcanzas */
+            const off = 3.4 * Math.sin(st.s * 0.05), q = E.P.at(st.s, off); put('zor', q.x, q.z, q.h, 'carve', dt); lazo(q.x, dH(q.x, q.z) + 1.3, q.z); if (Math.random() < 0.3) emitSpray(q.x, q.z, 0, 0, 2, 0.9);
+            hud.innerHTML = 'Recupera la cinta<small>Zorro a ' + Math.max(0, Math.round(gap)) + ' m · pégate a él</small>';
+            const cerca = Math.hypot(p.x - q.x, p.z - q.z) < 5.5;
+            if (cerca || st.s >= st.len) {
+              st.end = E.t; st.ya = cerca; st.stop = Math.max(st.s, me + 5); hud.innerHTML = ''; music('pelea'); try { if (cerca) SND.ui('cp'); } catch (_) {}
+              plano('zor', 60, 1.35, 4, 40);
+              seq([line(1, 'ZORRO', cerca ? 'Vaya. Sí corres.' : 'Te esperé. Me dio lástima.'), line(4, 'ZORRO', 'Está cosida torcida. Siempre cosió mal.'),
+                [6.8, () => ask('TÚ', '…', ['Devuélvela', 'Es de un niño'], i => {
+                  if (i === 0) { say('TÚ', 'Devuélvela.'); seq([line(2.2, 'ZORRO', 'Vaya. Tiene voz.'), line(5, 'TÚ', 'Devuélvela. Ahora.')]); }
+                  else { say('TÚ', 'Es de un niño. Quítate el gusto con alguien de tu porte.'); seq([line(3.4, 'ZORRO', 'Ah. Muerdes.'), line(6, 'TÚ', 'Devuélvela.')]); }
+                  seq([line(8, 'ZORRO', 'Toma. Ya no brilla igual.'), [8.4, () => { st.tiene = false; st.suelta = E.t; plano('tom', 9, 0.8, 3); face('tom', 'wow'); try { SND.whoosh(); } catch (_) {} }],
+                    line(10.6, 'TOMÁS', '¡Le hablaste! ¡Con la boca!'), line(13.6, 'TOMÁS', 'Me gustó. Pero pusiste cara de susto igual.'), [17, () => finish(st.ya ? 'alcance' : 'lejos', st.ya ? 80 : 50)]]);
+                }, 12, 0)]]);
+            }
+          } else {
+            p.v = Math.max(0, p.v - 16 * dt);
+            const q = E.P.at(st.stop, 2); put('zor', q.x, q.z, st.suelta ? faceTo(q.x, q.z, p) + Math.PI : faceTo(q.x, q.z, p), st.suelta ? 'skate' : 'present', dt);
+            const k = st.suelta ? clamp((E.t - st.suelta) / 1.4, 0, 1) : 0, tq = E.P.at(me + 3, -2.2); put('tom', tq.x, tq.z, faceTo(tq.x, tq.z, p), st.suelta ? 'present' : 'sigh', dt);
+            lazo(q.x + (tq.x - q.x) * k, dH(q.x, q.z) + 1.3 + (dH(tq.x, tq.z) - dH(q.x, q.z) - 0.55) * k + Math.sin(Math.PI * k) * 1.2, q.z + (tq.z - q.z) * k);
+          }
+        }
+      },
+      // 3 · se te viene encima: si no te corres, se corre él
+      pelea3: {
+        when: sx => sx >= 10 && sx <= 11 && !ri().os && (!!mo().pelea2 || sx >= 11), path: 260, directo: true, luz: 'nublado',
+        start(p) {
+          downhill(p, E.P); const st = E.st; st.go = false; st.off = 5; st.sal = 0;
+          plano('zor', 6, 1.35, 4.2, 42);
+          seq([line(0.3, 'ZORRO', 'En esta bajada se corre el que tiene miedo.'), line(3.4, 'TOMÁS', 'No te corras. …Bueno, córrete si te va a doler.'), [6.6, () => { st.go = true; st.t0 = E.t; }]]);
+        },
+        tick(dt, p) {
+          const st = E.st, me = E.P.d(p), c0 = E.P.at(me), c1 = E.P.at(me, 1), lat = (p.x - c0.x) * (c1.x - c0.x) + (p.z - c0.z) * (c1.z - c0.z);
+          if (!st.go) { face0(p); const q = E.P.at(5, 5); put('zor', q.x, q.z, faceTo(q.x, q.z, p), 'point', dt); hud.innerHTML = 'No te corras<small>cuando parta, baja derecho por tu línea</small>'; return; }
+          if (!st.end) {
+            if (p.v > 4) st.off = Math.max(1.2, st.off - dt * 0.5); st.s = me + 4.5;
+            const q = E.P.at(st.s, st.off); put('zor', q.x, q.z, q.h - 0.12, 'carve', dt); if (Math.random() < 0.5) emitSpray(q.x, q.z, 0, 0, 3, 1);
+            if (E.t - st.t0 > 1.5) st.sal = Math.abs(lat) > 4.5 || p.v < 2.5 ? st.sal + dt : 0;
+            const aprieta = 1 - (st.off - 1.2) / 3.8;
+            hud.innerHTML = 'No te corras<small>' + (st.sal > 0.2 ? (p.v < 2.5 ? 'no te pares' : 'vuelve a tu línea') : 'aguanta derecho') + '</small><span style="display:block;height:6px;margin:8px 6px 2px;border-radius:3px;background:#ffffff55"><i style="display:block;height:6px;border-radius:3px;background:#c15bff;width:' + Math.round(aprieta * 100) + '%"></i></span>';
+            if (st.sal > 0.9) {
+              st.end = E.t; st.res = 'corrio'; st.stop = me + 7; hud.innerHTML = ''; music('incomodo'); plano('zor', 7.6, 1.35, 4, 40);
+              seq([line(0.8, 'ZORRO', 'Te corriste.'), line(3.2, 'TÚ', 'Hoy.'), line(5.4, 'ZORRO', '…Hoy. Me gustó cómo suena.'), [8.4, () => finish('corrio', 50)]]);
+            } else if (st.off <= 1.2 || me > 230) {
+              st.end = E.t; st.res = 'aguanto'; st.stop = me + 8; st.veer = E.t; hud.innerHTML = ''; music('quieto'); DOM.trauma = Math.max(DOM.trauma || 0, 0.5);
+              try { SND.whoosh(); emitSpray(q.x, q.z, 0, 0, 90, 2.4); } catch (_) {}
+              seq([line(0.2, 'ZORRO', '¡¿Estás loco?!'), [1.4, () => plano('zor', 9.6, 1.35, 4, 40)], line(2.4, 'TÚ', 'Te corriste tú.'), line(6, 'ZORRO', '…Ella tampoco se corría.'),
+                [9.4, () => { plano('tom', 5, 0.8, 3); face('tom', 'wow'); }], line(10, 'TOMÁS', 'Puso cara de susto. La voy a dibujar.'), [13.4, () => finish('aguanto', 90)]]);
+            }
+          } else {
+            p.v = Math.max(0, p.v - 14 * dt);
+            const q = E.P.at(st.stop, st.res === 'aguanto' ? 5 : 2); put('zor', q.x, q.z, faceTo(q.x, q.z, p), E.t - st.end < 2 ? 'shock' : 'stand', dt);
+            if (E.t - st.end > 8) { const t = E.P.at(me + 3.6, -2.4); put('tom', t.x, t.z, faceTo(t.x, t.z, p), 'cheer', dt); }
+          }
+        }
+      }
+    });
+    const ORDER = ['rabia', 'pelea1', 'pelea2', 'pelea3', 'silla', 'consejo', 'copia', 'esperame', 'cinta'];
     function dibujo() {
       const fig = (x, s, col, lab, helm) => '<g transform="translate(' + x + ',150) scale(' + s + ')" stroke="' + col + '" stroke-width="' + (3.4 / s) + '" fill="none" stroke-linecap="round"><circle cx="0" cy="-62" r="12"/>' + (helm ? '<path d="M-14 -64 Q0 -90 14 -64"/>' : '') + '<path d="M0 -50 V-18 M0 -18 L-12 4 M0 -18 L12 4 M0 -42 L-20 -26 M0 -42 L20 -26 M-28 6 H6 M-4 9 H30"/></g><text x="' + x + '" y="178" text-anchor="middle" font-family="Comic Sans MS,cursive" font-size="15" fill="' + col + '">' + lab + '</text>';
       draw.innerHTML = '<svg viewBox="0 0 300 190" aria-label="Dibujo de Tomás: tú, Rafa y él"><path d="M0 120 L80 30 L130 90 L190 20 L300 118" stroke="#7b8fb8" stroke-width="3" fill="none"/><circle cx="262" cy="30" r="15" fill="none" stroke="#e9a923" stroke-width="3"/>'
@@ -22730,6 +22852,8 @@ body.photoOn #photoUI{display:block}
         r: [[[Y_, 'No voy a perder.'], [T_, 'Eso decía ella. Perdió dos veces. Después ninguna.']], [[Y_, '¿Y si pierdo?'], [T_, 'Te enseño de nuevo. Cobro en chocolate.']]], s: [[T_, 'Ya. Cara de ganar. Sirve.']] },
       { id: 'voz', from: 11, to: 11, pre: [[T_, 'Yo no quería volver a Momia.']], q: [T_, 'Tengo que mirarte bajar entera, ¿ya?'], o: ['No tienes que mirar', 'La voy a terminar'],
         r: [[[Y_, 'No tienes que mirar.'], [T_, 'Sí tengo. Si no miro se me olvida. Ya se me olvidó su voz.'], [Y_, 'Yo me acuerdo. Abajo te la imito.'], [T_, 'Te va a salir pésimo.'], [Y_, 'Seguro.']], [[Y_, 'La voy a terminar.'], [T_, 'Termínala por los dos. Yo me quedé en la mitad.']]], s: [[T_, 'Voy a mirar igual. Si me tapo los ojos, me avisas.']] },
+      { id: 'arriba', from: 12, to: 13, pre: [[Y_, 'Zorro. ¿Por qué no me dejas en paz?'], [Z_, 'Porque eres lo único de ella que sigue bajando.']], q: [Z_, '¿Y cuando se te acabe la montaña, qué?'], o: ['Va a volver', 'Mírame y vas a ver'],
+        r: [[[Y_, 'Va a volver. Y te va a ganar.'], [Z_, '…Ojalá.'], [T_, '¿Dijo ojalá? Dijo ojalá.']], [[Y_, 'Mírame y vas a ver.'], [Z_, 'Eso hago. Desde el primer día.'], [T_, 'Qué miedo. Y qué raro. Las dos cosas.']]], s: [[Z_, 'Eso pensé.']] },
       { id: 'pizza', from: 12, to: 14, pre: [[T_, 'Cuando Rafa vuelva a esquiar, yo le amarro las botas.']], q: [T_, '¿Tú qué le vas a decir?'], o: ['Que la esperé', 'Nada. Una carrera'],
         r: [[[Y_, 'Que la esperé.'], [T_, 'Yo también. Desde los dos años. Es harto.']], [[Y_, 'Nada. Una carrera.'], [T_, 'El último es un yeti. Y ella hace trampa, te aviso.']]], s: [[T_, 'Ya. Yo hablo y tú miras.']] },
     ];
@@ -22782,7 +22906,7 @@ body.photoOn #photoUI{display:block}
       }, 12, -1);
       return true;
     }
-    function go(id, p) { const m = M[id]; begin(id, id === 'rabia' ? null : 'calida'); if (m.path && !E.P) E.P = path(p, m.path); if (m.path && !E.P) return stop(); if (m.still) face0(p); m.start(p); }
+    function go(id, p) { const m = M[id]; begin(id, m.luz || (id === 'rabia' ? null : 'calida')); if (m.path && !E.P) E.P = path(p, m.path); if (m.path && !E.P) return stop(); if (m.still) face0(p); m.start(p); }
     function tick(dt, p) {
       E.clock += dt;
       if (!p || !DOM.on) { if (E.on) stop(); else if (SC.cur) finCharla(); else close(); return; }
@@ -22807,10 +22931,14 @@ body.photoOn #photoUI{display:block}
       E.cool -= dt; E.scan = (E.scan || 0) - dt; if (E.scan > 0) return; E.scan = 0.6;
       if (window.__probar || !free(p)) return;
       const sx = PROG.d.sx | 0;
-      for (const id of ORDER) { const m = M[id]; if (mo()[id] || !m.when(sx) || (E.later[id] || 0) > E.clock) continue; if (E.cool > 0 && !m.soon && !(id === 'copia' && E.cool < 60)) continue; if (offer(id, p)) return; }
+      for (const id of ORDER) {
+        const m = M[id]; if (mo()[id] || !m.when(sx) || (E.later[id] || 0) > E.clock) continue;
+        if (m.directo) { if (E.cool > -20) continue; const P = path(p, m.path); if (!P) continue; E.P = P; go(id, p); return; }   // las peleas no se preguntan, y llegan después de un rato de calma
+        if (E.cool > 0 && !m.soon && !(id === 'copia' && E.cool < 60)) continue; if (offer(id, p)) return;
+      }
     }
     // ?probar=momentoN: te deja en una pista y empieza ese momento (no toca tu partida)
-    const LIST = [['silla', 'Momento 1 · Carrera de la silla'], ['esperame', 'Momento 2 · Espérame'], ['consejo', 'Momento 3 · El consejo de Zorro'], ['cinta', 'Momento 4 · La cinta dorada'], ['copia', 'Momento 5 · Tomás te copia'], ['rabia', 'Momento 6 · Tomás copia tu rabia']];
+    const LIST = [['silla', 'Momento 1 · Carrera de la silla'], ['esperame', 'Momento 2 · Espérame'], ['consejo', 'Momento 3 · El consejo de Zorro'], ['cinta', 'Momento 4 · La cinta dorada'], ['copia', 'Momento 5 · Tomás te copia'], ['rabia', 'Momento 6 · Tomás copia tu rabia'], ['pelea1', 'Pelea 1 · Nieve en la cara'], ['pelea2', 'Pelea 2 · La cinta roja'], ['pelea3', 'Pelea 3 · No te corras']];
     // ?probar=charlaN: la conversación N, donde estés y con Tomás al lado
     function probarCharla(n) {
       const c = CHARLAS[n - 1], p = DOM.p; if (!c || !p || CUT.on) return false;
@@ -22827,7 +22955,7 @@ body.photoOn #photoUI{display:block}
         if (run) break;
       }
       if (!run) return false;
-      { const q = run.at(30), h = q.h; Object.assign(p, { x: q.x, z: q.z, yy: dH(q.x, q.z), h }); run = path(p, need) || run; } p.h = run.at(6).h; snapCam = true; DOM.trk = null; const r = ri(); delete mo()[id]; if (id === 'rabia') { r.r2 = 1; r.os = 1; } else r.os = 0; if (id === 'consejo') r.r1 = 1;
+      { const q = run.at(30), h = q.h; Object.assign(p, { x: q.x, z: q.z, yy: dH(q.x, q.z), h }); run = path(p, need) || run; } p.h = run.at(6).h; snapCam = true; DOM.trk = null; const r = ri(); delete mo()[id]; if (id === 'rabia') { r.r2 = 1; r.os = 1; } else r.os = 0; if (id === 'consejo' || /^pelea/.test(id)) r.r1 = 1;
       E.P = run; go(id, p); return true;
     }
     return { E, M, LIST, SC, CHARLAS, camFx, tick, go, stop, offer, probar, probarCharla, path, answer, toca, charlando: () => !!SC.cur };
