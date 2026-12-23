@@ -20084,6 +20084,11 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   // ---------- superficie de la nieve: pista pisada, polvo o costra ----------
   // «helada negra» (la pone la historia en window.__hielo, 0..1): hasta 15 % más de margen al aterrizar y 15 % menos de freno. En 0 no cambia nada
   const hieloK = () => Math.max(0, Math.min(1, +window.__hielo || 0));
+  // Willy 2026-12-23: en la historia el mortal parte difícil (gira más lento y hay que clavar la caída) y se vuelve confiable al avanzar; con el Pro (sx >= 12) sale mejor que nunca.
+  // m: 0 recién llegado · 0,25 Snow Park · 0,45 entrenando el mortal (Capítulo 4) · 1 Pro. Cada mortal aterrizado antes del Pro suma un poco (PROG.d.mk). null = sin cambios (Jugar libre y el prólogo, donde eres Rafa)
+  const flipLv = () => { if (window.__prolOn || PROG.all) return null; const d = PROG.d || {}, sx = d.sx | 0; if (sx >= 12) return 1; return (sx >= 10 ? 0.45 : sx >= 7 ? 0.25 : 0) + Math.min(0.15, (d.mk | 0) * 0.03); };
+  const flipK = () => { const m = flipLv(); return m == null ? { rate: 1, w: 1.15 } : { rate: 0.74 + 0.36 * m, w: 1.9 - 0.95 * m }; };
+  window.__mortal = () => { const m = flipLv(); return Object.assign({ m }, flipK()); };
   // ---------- trucos: giros, mortales, agarres, combos y puntos ----------
   const trEl = { now: $('trickNow'), res: $('trickRes'), sc: $('trickScore') }; let trT = 0, trLast = '';
   const GRAB_N = { mute: 'Mute', tail: 'Tail', nose: 'Nose', safety: 'Safety', indy: 'Indy', stale: 'Stalefish', japan: 'Japan', double: 'Doble agarre', ironx: 'Iron Cross' }, POSE_N = { cross: 'X-Skis', daffy: 'Daffy', eagle: 'Águila', scissors: 'Tijera', tuck: 'Tuck', kosak: 'Kosak', superman: 'Superman', tipsup: 'Tips Up', spread: 'Spread (T)' };
@@ -21950,7 +21955,7 @@ body.photoOn #photoUI{display:block}
     function rafa() { if (!E.G && (E.G = RAFAM.ghost(0.65))) DOM.group.add(E.G.g); if (!E.G) { E.G = actor('rafa', { j: 0xff8a2a, p: 0x2b2438, h: 0xffe3b8, gl: 0xffd7a8, sc: 0xff8a2a }, 1.35); E.G.pose = true; } return E.G; }
     function put(T, x, z, h, g, dt, up, roll) { if (!T) return; T.g.visible = true; T.g.position.set(x, dH(x, z) + (up || 0), z); T.g.rotation.set(0, -h, roll || 0); if (T.cur) CUT.applyPose((CUT.GEST[g] || CUT.GEST.stand)(E.t), dt, T, T.cur); else if (T.glide) T.glide(E.t, dt); }
     function hideAll() { if (E.hid) { for (const m of E.hid) m.visible = true; E.hid = null; } if (E.A) for (const k in E.A) E.A[k].g.visible = false; if (E.G) E.G.g.visible = false; if (E.W) E.W.visible = false; if (E.lamp) E.lamp.intensity = 0; if (E.ball) E.ball.visible = false; if (E.sh) E.sh.g.visible = false; if (E.bd) E.bd.visible = false; warn.style.display = 'none'; white.style.opacity = 0; btn.style.display = 'none'; }
-    function place(p, R, s, v) { const q = at(R, s, 0); Object.assign(p, { x: q.x, z: q.z, h: q.h, v: v || 0, fallT: 0, air: false, vy: 0, yy: dH(q.x, q.z), spin: 0, flip: 0, lean: 0, cam: null }); snapCam = true; DOM.trk = null; E.i = q.i; E.far = 0; }
+    function place(p, R, s, v) { const q = at(R, s, 0); Object.assign(p, { x: q.x, z: q.z, h: q.h, v: v || 0, fallT: 0, air: false, vy: 0, yy: dH(q.x, q.z), spin: 0, flip: 0, lean: 0, cam: null }); snapCam = true; DOM.trk = null; E.i = q.i; E.far = 0; E.prog = R.cum[q.i]; }
     function start(mode, m) {
       const p = DOM.p; if (!p || E.on || window.__prolOn || !can()) return false; E.R = null; const R = route(); if (!R) return false;
       DOM.runRes = null; CUT.S.gap = 0; if (DOM.ride) domEndRide(); if (DOM.shop) shopClose(); try { EVX.clear(); EVX.S.ev = null; } catch (_) {} try { BUD.hide(); ENC.hide(); RAFAC.hide(); } catch (_) {}
@@ -21958,7 +21963,7 @@ body.photoOn #photoUI{display:block}
       window.__prolOn = true; document.body.classList.add('clx'); out.style.display = hud.style.display = 'block';
       if (mode === 'mem') { const M = MEM[E.m]; if (M.tom) { applySkin('tomas', false, true); skier.scale.setScalar(E.back.sc * 0.62); } document.body.classList.add('fotoOld'); E.s0 = R.tot * M.a; E.s1 = R.tot * M.b; E.gs = E.s0 + M.g; place(p, R, E.s0, 0); E.wait = 2.2; PROL.S.R = R; PROL.arrows(true); }
       else if (mode === 'fin') { if (!E.lamp) { E.lamp = new THREE.PointLight(0xffd9b0, 0, 9, 1.6); DOM.group.add(E.lamp); } phase(1); PROL.S.R = R; PROL.arrows(true); }
-      else if (mode === 'race1' || mode === 'race2') { const one = mode === 'race1'; if (window.__prepTraje) window.__prepTraje(one ? 'glaciar' : 'pronevado'); E.s0 = R.tot * (one ? 0.02 : 0.36); E.s1 = R.tot * (one ? 0.22 : 0.56); place(p, R, E.s0, 0); E.wait = 2.2; E.z.s = E.s0 + (one ? 2 : -3); E.fell = 0; E.jumped = false; E.pushed = false; E.pt = 0; E.zl = null; E.ramT = null; E.ram = 0; E.rams = 0; E.push = 0; window.__luz = one ? 'calida' : 'fria'; if (one) applySkin('clasico', false, true); PROL.S.R = R; PROL.arrows(true); }
+      else if (mode === 'race1' || mode === 'race2') { const one = mode === 'race1'; if (window.__prepTraje) window.__prepTraje(one ? 'glaciar' : 'pronevado'); E.s0 = R.tot * (one ? 0.02 : 0.36); E.s1 = R.tot * (one ? 0.22 : 0.56); place(p, R, E.s0, 0); E.wait = 2.2; E.z.s = E.s0 + (one ? 2 : -3); E.fell = 0; E.fc1 = null; E.zsay = 0; E.jumped = false; E.pushed = false; E.pt = 0; E.zl = null; E.ramT = null; E.ram = 0; E.rams = 0; E.push = 0; window.__luz = one ? 'calida' : 'fria'; if (one) applySkin('clasico', false, true); PROL.S.R = R; PROL.arrows(true); }
       else { E.s0 = R.tot * (mode === 'hielo' ? 0.04 : 0.70); E.s1 = R.tot * (mode === 'hielo' ? 0.28 : 0.88); place(p, R, E.s0, 4); PROL.S.R = R; PROL.arrows(true); }
       return true;
     }
@@ -22178,27 +22183,31 @@ body.photoOn #photoUI{display:block}
       if (p.fallT > 0) p.fallT = Math.min(p.fallT, 1.4);
       if (f >= 1) runDone();
     }
+    function sharpest(R, s0, s1, a, b) {   // dónde dobla más el camino entre esas fracciones del tramo
+      let best = 0.45, bk = -1; for (let f = a; f <= b; f += 0.01) { const s = s0 + (s1 - s0) * f, p = at(R, s - 12, 0), q = at(R, s + 12, 0); const k = Math.abs(Math.atan2(Math.sin(q.h - p.h), Math.cos(q.h - p.h))); if (k > bk) { bk = k; best = f; } } return best; }
     function tickRace(dt, p, me, mine) {
       const R = E.R, Z = E.z, one = E.mode === 'race1', f = (me - E.s0) / (E.s1 - E.s0), zor = actor('zor', ZC, 1.35), gap = Z.s - me;
       if (CUT.zorroEtapa && zor.et !== 2) { CUT.zorroEtapa(zor, 2); zor.et = 2; }
       window.__duel = true;
       // Zorro no va fijo: se adelanta, te cierra, vuelve a tu lado y te provoca
       E.pt = (E.pt || 0) + dt; const w = Math.sin(E.pt * 0.8), w2 = Math.sin(E.pt * 1.7);
-      // cada pocos segundos se te viene encima: se pone a tu altura y te choca
-      E.ramT = (E.ramT == null ? 3.5 : E.ramT) - dt; if (E.ramT <= 0 && !E.ram && !(p.fallT > 0) && !p.air && !(one && f > 0.38 && !E.fell)) { E.ram = 2.4; E.hitRam = 0; const n = (E.rams = (E.rams | 0) + 1); say('TOMÁS', n % 2 ? '¡Viene a chocarte!' : '¡Cuidado, a tu lado!'); try { SND.whoosh(); } catch (_) {} }
-      const tgt = E.ram ? 0.3 : one ? (E.fell ? 7 + 3 * w : 1 + 7 * w) : (f < 0.25 ? -12 : -4 + 5 * w);
+      // En la carrera 1 Zorro NO te toca (Willy 2026-12-23): presiona de cerca, a un costado, y se burla; la caída es error tuyo. Los choques quedan para la carrera 2.
+      if (!one) { E.ramT = (E.ramT == null ? 3.5 : E.ramT) - dt; if (E.ramT <= 0 && !E.ram && !(p.fallT > 0) && !p.air) { E.ram = 2.4; E.hitRam = 0; const n = (E.rams = (E.rams | 0) + 1); say('TOMÁS', n % 2 ? '¡Viene a chocarte!' : '¡Cuidado, a tu lado!'); try { SND.whoosh(); } catch (_) {} } }
+      const tgt = E.ram ? 0.3 : one ? (E.fell ? 7 + 3 * w : 1.5 + 4.5 * w) : (f < 0.25 ? -12 : -4 + 5 * w);
       Z.s += clamp(p.v + (tgt - gap) * (E.ram ? 2.4 : 0.9), p.fallT > 0 ? 9 : 7, E.ram ? 30 : 24) * dt;
-      const cut = !!E.ram || (Math.abs(gap) < 5 && w2 > 0.6), lat = E.ram ? mine + (mine > 1.5 ? -0.6 : 0.6) : cut ? 0.9 : 3.2 + w2 * 0.8; E.zl = (E.zl == null ? 3.4 : E.zl) + (lat - (E.zl == null ? 3.4 : E.zl)) * Math.min(1, dt * (E.ram ? 3.5 : 4));
+      const cut = !!E.ram || (Math.abs(gap) < 5 && w2 > 0.6), lat = E.ram ? mine + (mine > 1.5 ? -0.6 : 0.6) : one ? (mine > 1 ? mine - 3.2 : mine + 3.2) - (cut ? (mine > 1 ? -0.4 : 0.4) : 0) : cut ? 0.9 : 3.2 + w2 * 0.8; E.zl = (E.zl == null ? 3.4 : E.zl) + (lat - (E.zl == null ? 3.4 : E.zl)) * Math.min(1, dt * (E.ram ? 3.5 : 4));
       const q = at(R, Z.s, E.zl); put(zor, q.x, q.z, q.h, cut ? 'cut' : 'glide', dt, 0, E.ram ? (E.zl > mine ? -0.35 : 0.35) : 0);
-      if (E.ram) { E.ram -= dt; if (!E.hitRam && Math.abs(gap) < 3 && Math.abs(E.zl - mine) < 1.6 && !p.air && !(p.fallT > 0)) { E.hitRam = 1; E.push = 0.3; E.pushDir = E.zl > mine ? -1 : 1; p.v *= 0.75; DOM.trauma = Math.max(DOM.trauma || 0, 0.65); try { emitSpray(p.x, p.z, 0, 0, 55, 2); SND.thud(); } catch (_) {} say('ZORRO', one ? ['Quítate.', 'Ni siquiera te mueves bien.', 'Frena, novato.'][(E.rams - 1) % 3] : ['No me vas a pasar.', 'Ella también gritó.', 'Abajo no llega nadie más que yo.'][(E.rams - 1) % 3]); }
+      if (E.ram) { E.ram -= dt; if (!E.hitRam && Math.abs(gap) < 3 && Math.abs(E.zl - mine) < 1.6 && !p.air && !(p.fallT > 0)) { E.hitRam = 1; E.push = 0.3; E.pushDir = E.zl > mine ? -1 : 1; p.v *= 0.75; DOM.trauma = Math.max(DOM.trauma || 0, 0.65); try { emitSpray(p.x, p.z, 0, 0, 55, 2); SND.thud(); } catch (_) {} say('ZORRO', ['No me vas a pasar.', 'Ella también gritó.', 'Abajo no llega nadie más que yo.'][(E.rams - 1) % 3]); }
         if (E.ram <= 0) { E.ram = 0; E.ramT = 3.2; } }
       if (E.push > 0) { E.push -= dt; shoveMe(p, R, E.pushDir, 6 * dt); }
       if (one) {
-        once('a', 'ZORRO', 'Trata de seguirme.'); if (f > 0.22 && gap > 3) once('c', 'ZORRO', '¿Ya te cansaste?');
-        if (f > 0.45 && !E.fell && !p.air) { E.fell = 1; p.fallT = 2.5; p.fallWhy = 'edge'; p.v = Math.max(p.v, 11); try { SND.thud(); } catch (_) {} say('TOMÁS', '¡La curva!'); }
+        once('a', 'ZORRO', 'Trata de seguirme.'); if (f > 0.14) once('c', 'ZORRO', 'Te estoy mirando. Vas tieso.'); if (E.fc1 == null) E.fc1 = sharpest(R, E.s0, E.s1, 0.36, 0.62);
+        const warned = f > E.fc1 - 0.09 && !E.fell; if (warned) once('e', 'TOMÁS', '¡Curva cerrada! ¡Frena antes!');
+        if (f > E.fc1 && !E.fell && !p.air) { E.fell = 1; p.fallT = 2.5; p.fallWhy = 'edge'; p.v = Math.max(p.v, 11); try { SND.thud(); } catch (_) {} say('TÚ', '¡Entré demasiado rápido!'); E.zsay = E.t + 2.6; }
+        if (E.zsay && E.t > E.zsay) { E.zsay = 0; say('ZORRO', 'Ni te toqué. Te caíste solo.'); }
         if (E.fell === 1 && p.fallT > 0 && p.fallT < 1.2) { E.fell = 2; try { window.__linea('glaciar'); } catch (_) {} applySkin('glaciar', false, true); emitSpray(p.x, p.z, 0, 0, 90, 2.4); say('TÚ', 'No. Todavía no termina.'); }
         if (f > 0.66) once('d', 'ZORRO', 'Igual que ella.');
-        hud.innerHTML = 'Carrera contra Zorro<small>' + (gap > 0 ? 'Zorro ' + Math.round(gap) + ' m delante' : 'Vas adelante por ' + Math.round(-gap) + ' m') + '</small>';
+        hud.innerHTML = (warned ? '¡Curva cerrada!' : 'Carrera contra Zorro') + '<small>' + (warned ? 'Frena con S antes de doblar · ' : '') + (gap > 0 ? 'Zorro ' + Math.round(gap) + ' m delante' : 'Vas adelante por ' + Math.round(-gap) + ' m') + '</small>';
         if (f >= 1) { say('ZORRO', 'Casi. Casi no cuenta.'); toast('Perdiste', 'Zorro llegó primero.'); return runDone(); }
       } else {
         once('a', 'TÚ', 'Voy adelante. Esta vez voy adelante.'); if (f > 0.3) once('c', 'ZORRO', 'No te la creas, novato.'); if (f > 0.55) once('d', 'ZORRO', '¿Sabes dónde iba ella? Adelante. Igual que tú.');
@@ -22224,9 +22233,11 @@ body.photoOn #photoUI{display:block}
       E.t += dt; if (E.warnT > 0) { E.warnT -= dt; if (E.warnT <= 0) warn.style.display = 'none'; }
       if (PROL.S.arr) for (const m of PROL.S.arr.children) m.visible = m.position.distanceToSquared(camera.position) > 500 && (m.position.x - p.x) ** 2 + (m.position.z - p.z) ** 2 > 144;   // ninguna flecha encima de la pantalla
       let bd = 1e9, bi = E.i; for (let i = Math.max(0, E.i - 25), e = Math.min(R.N, E.i + 45); i <= e; i++) { const d = Math.hypot(R.xs[i] - p.x, R.zs[i] - p.z); if (d < bd) { bd = d; bi = i; } }
+      if (bd > 30) for (let i = 0; i <= R.N; i++) { const d = Math.hypot(R.xs[i] - p.x, R.zs[i] - p.z); if (d < bd && Math.abs(R.cum[i] - R.cum[E.i]) < 350) { bd = d; bi = i; } }   // saltaste o cortaste más de lo que mira la ventana: sigues en la ruta
       E.i = bi; const tx = R.tx[bi], tz = R.tz[bi], along = (p.x - R.xs[bi]) * tx + (p.z - R.zs[bi]) * tz, me = R.cum[bi] + clamp(along, -6, 6), lat = (p.x - R.xs[bi]) * -tz + (p.z - R.zs[bi]) * tx;
       E.far = bd > 45 || DOM.ride ? E.far + dt : 0;
-      if (E.far > 2) { toast('Te saliste del camino de Rafa', 'Vuelves al comienzo de este tramo.'); if (E.mode === 'fin') phase(E.ph, true); else place(p, R, E.s0, 6); return; }
+      if (bd <= 45 && !DOM.ride) E.prog = R.cum[bi];
+      if (E.far > 2.5) { toast('Te saliste del camino', 'Sigues desde aquí.'); place(p, R, clamp(E.prog == null ? E.s0 : E.prog, E.s0, E.mode === 'fin' ? R.tot - 5 : E.s1), 7); return; }   // vuelves a la pista donde ibas, nunca al comienzo
       if (E.wait > 0 && (E.mode === 'race1' || E.mode === 'race2')) { E.wait -= dt; p.v = 0; hud.innerHTML = 'Carrera contra Zorro<small>' + (E.wait > 0 ? Math.ceil(E.wait) : '¡YA!') + '</small>'; const q = at(R, E.z.s, 3.4); put(actor('zor', ZC, 1.35), q.x, q.z, q.h, 'stand', dt); if (E.wait <= 0) p.v = 9; return; }
       if (E.wait > 0 && E.mode === 'mem') { E.wait -= dt; p.v = 0; hud.innerHTML = MEM[E.m].t + '<small>Hace tres años</small>'; const q = at(R, E.gs, 2); put(rafa(), q.x, q.z, q.h, 'stand', dt); return; }
       E.wait -= dt;
@@ -22850,7 +22861,7 @@ body.photoOn #photoUI{display:block}
     if (p.popArm > 0) p.popArm -= dt;
     const ramp = !air && p.fallT <= 0 ? kickRamp(p) : null; p.ramp = ramp ? clamp(1 + ramp.s / (ramp.k.L + 4), 0, 1) : 0;   // 0..1 a medida que te acercas al labio (la animación se agacha)
     if (ramp) {   // 2026-12-12: aviso de velocidad insuficiente para un mortal (se estima la velocidad que quedará en el labio y se compara con la necesaria)
-      const hr = ramp.k.h * (1 - Math.pow((ramp.s + ramp.k.L) / ramp.k.L, 2)), vL = Math.sqrt(Math.max(0, p.v * p.v - GRAV * (inPark ? PH.PARK_UP : PH.UP_K) * Math.max(0, hr))), need = PH.FLIP_V;
+      const hr = ramp.k.h * (1 - Math.pow((ramp.s + ramp.k.L) / ramp.k.L, 2)), vL = Math.sqrt(Math.max(0, p.v * p.v - GRAV * (inPark ? PH.PARK_UP : PH.UP_K) * Math.max(0, hr))), need = PH.FLIP_V / flipK().rate;
       ramp.vl = vL; DOM.flipNeed = Math.round(Math.sqrt(need * need + GRAV * (inPark ? PH.PARK_UP : PH.UP_K) * Math.max(0, hr)) * 3.6);
       if (vL < need && ramp.k !== DOM.slowK && domHintT <= 0 && ramp.s > -ramp.k.L * 0.7) { DOM.slowK = ramp.k; domHint('Vas lento para un mortal: ' + Math.round(p.v * 3.6) + ' km/h · aquí conviene ' + DOM.flipNeed + ' km/h; si lo intentas puede que no alcances a dar la vuelta', 4); }
       else if (vL >= need && ramp.k === DOM.slowK) DOM.slowK = null;
@@ -22955,9 +22966,9 @@ body.photoOn #photoUI{display:block}
       if (!K('ArrowDown')) p.xDn = false;   /* Experta: si ↓ venía pulsada al despegar (cuerpo), no cuenta como mortal hasta soltarla */
       const dtR = dt / Math.max(0.3, p.tsc || 1), appR = (cur, tg, rate) => cur + Math.max(-rate * dtR, Math.min(rate * dtR, tg - cur));   // giros y mortales en tiempo real: la cámara lenta no los frena
       p.spinV = appR(p.spinV || 0, sdir ? sdir * 8.4 : 0, 34)   /* giro y mortal 100 % manuales: al soltar la tecla se detienen donde estén; si aterrizas a medio giro (>~40°) es mal aterrizaje y caes */; p.spin += p.spinV * dtR;
-      p.flipV = appR(p.flipV || 0, (p.airT > 0.03 || hAbove > 0.3 || Math.abs(p.flip || 0) > 0.3) ? (fdir ? fdir * 7.4 : 0) : 0, 28); p.flip = (p.flip || 0) + p.flipV * dtR;
+      p.flipV = appR(p.flipV || 0, (p.airT > 0.03 || hAbove > 0.3 || Math.abs(p.flip || 0) > 0.3) ? (fdir ? fdir * 7.4 * flipK().rate : 0) : 0, 28); p.flip = (p.flip || 0) + p.flipV * dtR;
       const rdir = tk.ap || DIFF !== 'real' ? 0 : (K('ArrowRight') ? 1 : 0) - (K('ArrowLeft') ? 1 : 0);   // lateral: ← / → dan un mortal de lado
-      p.rollV = appR(p.rollV || 0, (p.airT > 0.03 || hAbove > 0.3 || Math.abs(p.roll || 0) > 0.3) ? (rdir ? rdir * 7.4 : 0) : 0, 28); p.roll = (p.roll || 0) + p.rollV * dtR;
+      p.rollV = appR(p.rollV || 0, (p.airT > 0.03 || hAbove > 0.3 || Math.abs(p.roll || 0) > 0.3) ? (rdir ? rdir * 7.4 * flipK().rate : 0) : 0, 28); p.roll = (p.roll || 0) + p.rollV * dtR;
       const gk = p.airT > 0.12 ? tk.grab : '';
       p.grab = app(p.grab || 0, gk ? 1 : 0, 7); if (gk) { p.grabKinds = p.grabKinds || {}; /* el salto final del prólogo entra al aire sin trickStart */ p.grabK = gk; p.grabT = (p.grabT || 0) + dt; p.grabKinds[gk] = (p.grabKinds[gk] || 0) + dt; }
       const pk = p.airT > 0.12 && !gk ? tk.pose : '';   // poses de piernas (ver trickKeys)
@@ -22982,7 +22993,7 @@ body.photoOn #photoUI{display:block}
         const n = dv.c.set(-gx, 1, -gz).normalize(), Vx = Math.sin(p.h) * p.v, Vz = -Math.cos(p.h) * p.v, nImp = -(Vx * n.x + p.vy * n.y + Vz * n.z);
         const fl = Math.hypot(gx, gz) || 1, cross = Math.abs((dx * gz - dz * gx) / fl), PI2 = 2 * Math.PI;
         // giro: se puede aterrizar mirando adelante o hacia atrás (switch, múltiplos de 180°); mortal: vueltas enteras
-        let ks = Math.round(p.spin / Math.PI); const se = Math.abs(p.spin - ks * Math.PI), kf = Math.round((p.flip || 0) / PI2), fe = Math.abs((p.flip || 0) - kf * PI2), kr = Math.round((p.roll || 0) / PI2), re = Math.abs((p.roll || 0) - kr * PI2), err = Math.max(se, fe * 1.15, re * 1.15);
+        let ks = Math.round(p.spin / Math.PI); const se = Math.abs(p.spin - ks * Math.PI), kf = Math.round((p.flip || 0) / PI2), fe = Math.abs((p.flip || 0) - kf * PI2), kr = Math.round((p.roll || 0) / PI2), re = Math.abs((p.roll || 0) - kr * PI2), err = Math.max(se, fe * flipK().w, re * flipK().w);
         const impE = nImp * (0.85 + 0.15 * clamp(p.v / PH.IMP_V, 0, 1.5)); p.lastImp = nImp; const hard = !p.softLand && impE > XPL.cap * (p.kick && (p.kick.giant || p.kick.soft) ? 1.7 : p.kick && p.kick.line != null ? 1.5 : 1), tolK = XPL.tol * (1 + 0.15 * hieloK()), bad = err > 0.8 * tolK || (cross > 0.8 * tolK && Math.hypot(gx, gz) > 0.14 && p.v > 10 && ks === 0 && !p.softLand);   /* 2026-12-13: ya no hay «caída dura» por impacto; solo caes si aterrizas mal posicionado (giro/mortal a medias o cruzado). La experiencia (XPL.tol) agranda ese margen */
         const spinRaw = Math.abs(ks) * 180; if (p.wallJ) ks = Math.sign(ks) * Math.max(0, Math.abs(ks) - 2);   // la curva-muro te regala un 360: solo puntúa lo que sumas
         const dist = Math.hypot(p.x - p.jx, p.z - p.jz), hgtJ = p.maxA, vtY = p.vy + nImp * n.y, tricky = ks !== 0 || kf !== 0 || kr !== 0;
@@ -22998,10 +23009,11 @@ body.photoOn #photoUI{display:block}
           if (!(hard || bad) && p.jumpBuf > 0) { p.jumpReq = 0.2; p.jc = 0; p.jumpBuf = 0; } }
         if (hard || bad) {
           p.fallT = 2.8; p.fallWhy = 'land'; p.v *= 0.25; p.combo = 0; p.comboT = 0; p.sw = 0; p.flipR = 0; p.rollR = 0; p.fallImp = nImp; p.fallHgt = hgtJ; p.hardL = hard && err <= 0.8 * tolK ? 1 : 0; p.vPre = Math.max(p.vPre || 0, Math.hypot(Vx, Vz));
-          if (dist > 3 || tricky || hard) trickRes(hard && err <= 0.8 * tolK ? 'ATERRIZAJE DURO' : 'MAL ATERRIZAJE', hard && err <= 0.8 * tolK ? 'golpe de ' + impE.toFixed(1) + ' m/s · tu Aterrizaje aguanta ' + XPL.cap.toFixed(1) : tricky ? 'pierdes el combo' : '', 'bad');
+          if (dist > 3 || tricky || hard) trickRes(hard && err <= 0.8 * tolK ? 'ATERRIZAJE DURO' : 'MAL ATERRIZAJE', hard && err <= 0.8 * tolK ? 'golpe de ' + impE.toFixed(1) + ' m/s · tu Aterrizaje aguanta ' + XPL.cap.toFixed(1) : (kf || kr || fe > 0.5) && (flipLv() ?? 1) < 1 ? 'el mortal todavía te cuesta: suéltalo antes y cae derecho · mejora al avanzar en la historia' : tricky ? 'pierdes el combo' : '', 'bad');
           if (SND.ctx) SND.buzz();
         } else {
-          p.v *= 1 - Math.min(0.2, nImp / 55); p.sw = spinR; if (p.airT > 0.6 || dist > 4) XPL.jump(p.airT, dist, err, ks, kf, kr);
+          p.v *= 1 - Math.min(0.2, nImp / 55); p.sw = spinR; if ((kf || kr) && (flipLv() ?? 1) < 1) { PROG.d.mk = (PROG.d.mk | 0) + 1; PROG.save(); }
+          if (p.airT > 0.6 || dist > 4) XPL.jump(p.airT, dist, err, ks, kf, kr);
           { const vJ = p.vJ || p.v, bo = Math.min(PH.LAND_MAX, Math.max(p.v, vJ * (1 + PH.LAND_BOOST * clamp(p.airT / 1.2, 0.25, 1)))); if (bo > p.v + 0.3 && p.airT > 0.25) { p.v = bo; DOM.punch = Math.min(1.2, 0.5 + p.airT * 0.35); } }   /* al aterrizar bien, la velocidad vuelve a lo que traías y un poco más */ p.flipR = flipRr; p.rollR = rollRr; if (Math.abs(ks) % 2 === 1) p.v *= 0.92;
           const gE = Object.entries(p.grabKinds || {}).sort((a, b) => b[1] - a[1])[0], grabOK = !!gE && gE[1] >= 0.3;
           const pE = Object.entries(p.poseKinds || {}).sort((a, b) => b[1] - a[1])[0], poseOK = !!pE && pE[1] >= 0.25;
