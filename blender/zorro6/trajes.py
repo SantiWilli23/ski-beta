@@ -3,8 +3,8 @@ import numpy as np, base as B
 from base import ss, hx, lin, J, bi, ALTA, EJE, pon, tuv, hacia, tri
 R_ = lambda a: np.array(a, float)
 OROS, NEGRO, VIOLETA = '#bd8a2c', '#15151a', '#5a24c4'
-PELO = dict(base=hx('#6b2810'), medio=hx('#9a3d17'), punta=hx('#c4bbae'))
-PELO2 = dict(base=hx('#56200f'), medio=hx('#823216'), punta=hx('#8d877f'))
+PELO = dict(base=hx('#5c2412'), medio=hx('#8a3a1a'), punta=hx('#c4bbae'))
+PELO2 = dict(base=hx('#4a1d10'), medio=hx('#743017'), punta=hx('#8d877f'))
 BOTA = lambda a, b, c: dict(Boots=(a, 'liso'), BootSole=('#101013', 'goma'), BootStrap=(b, 'liso'), Metal=(c, 'metal'), SkiOrange=(b, 'liso'))
 ETAPA = dict(principe=1, chaqueta=2, cazador=3)
 espalda = lambda P: P[:, 2] > EJE(P[:, 1])
@@ -100,8 +100,8 @@ def principe():
     B.aro(sup, CINT - .032, CINT + .045, .027, VIOLETA, 'tela', onda=.0028, m=5); B.aro(sup, CINT - .006, CINT + .020, .0335, NEGRO, 'cuero', m=1); hebilla(sup, .0, CINT + .007, .020, .021, OROS, dz=.036)
     B.puno(sup, .66, .93, .011, .012, '#ffffff', 'borda', rep=3); cuello(1.590, 1.705, .080, .098, .34, NEGRO, VIOLETA, 'liso', OROS)
     for s in (1, -1): B.calco(sup, [[(0, 1.18), (.62 * s, 1.55), (1.02 * s, .95), (.92 * s, .20), (.40 * s, -.55), (.12 * s, -.9)]], .082, (s * .060, 1.555), VIOLETA, 'tela', .012, -1)   # solapa violeta
-    arm = lambda x, tl, r: np.repeat(hx('#bcbbbf')[None], len(tl), 0) if np.ndim(r) == 0 and r < .90 else hx('#bcbbbf') * (1 - ss(.15, .45, tl))[:, None] + hx('#1a191d') * ss(.15, .45, tl)[:, None]   # armiño: blanco con puntas negras
-    piel(sup, arm, 2000 if ALTA else 640, .060, .010 if ALTA else .0155, gr=1.08, sal=(.35, .7), raiz=.50)
+    arm = lambda x, tl, r: np.repeat(hx('#f4f3f6')[None], len(tl), 0) if np.ndim(r) == 0 and r < .90 else hx('#f4f3f6') * (1 - ss(.15, .45, tl))[:, None] + hx('#1a191d') * ss(.15, .45, tl)[:, None]   # armiño: blanco con puntas negras
+    piel(sup, arm, 2000 if ALTA else 640, .060, .015 if ALTA else .022, gr=1.08, sal=(.35, .7), raiz=.72)
     B.calco(sup, [ZORRO], .088, (0, 1.44), OROS, 'metal', .005, 1, .22, OJOS); hombros(sup, OROS, NEGRO)
     def pinta(P, N, i, ao, W):
         b, p = brazo(W), pierna(W); n = len(P); c = np.ones((n, 3)) * hx('#a6a8b4') * tela(P)[:, None]; rg = np.full(n, .66); mt = np.zeros(n); rel = np.zeros(n); f = i == 0; es = espalda(P); lat = np.arctan2(np.abs(P[:, 0]), -(P[:, 2] - EJE(P[:, 1])))
@@ -143,7 +143,7 @@ def chaqueta():
     B.calco(sup, [ESTRELLA], .032, (-.088, 1.450), VI, 'brillo', .004, -1, .5); B.calco(sup, [ZORRO], .118, (0, 1.405), VI, 'brillo', .005, 1, .22, OJOS); hombros(sup, '#6a2be0', '#0f0f13')
     B.puno(sup, .78, .955, .008, .004, '#101014', 'liso'); cuello(1.580, 1.735, .086, .112, .42, '#1c1b23', '#2c1458', 'liso', None, .05)
     neg = lambda x, tl, r: hx('#2b2830') * (1 - tl)[:, None] + hx('#5b5663') * tl[:, None]
-    piel(sup, neg, 1300 if ALTA else 420, .048, .009 if ALTA else .0145, cy=.004, gr=.80, ini=1, sal=(.45, .8), semilla=8)
+    piel(sup, neg, 1300 if ALTA else 420, .048, .0135 if ALTA else .021, cy=.004, gr=.80, ini=1, sal=(.45, .8), semilla=8)
     def pinta(P, N, i, ao, W):
         b, p = brazo(W), pierna(W); n = len(P); c = np.ones((n, 3)) * hx('#25242c') * tela(P)[:, None]; rg = np.full(n, .70); mt = np.zeros(n); rel = np.zeros(n); f = i == 0; es = espalda(P); lat = np.arctan2(np.abs(P[:, 0]), -(P[:, 2] - EJE(P[:, 1]))); tr = f & (b < .5) & (P[:, 1] > Y0)
         lad = (tr | (i == 1)) & (np.abs(lat - 1.62) < .24 + .10 * ss(1.2, 1.45, P[:, 1])) & (P[:, 1] < 1.50); c[lad] = hx('#4a1fa6') * tela(P[lad])[:, None]
@@ -174,7 +174,7 @@ def cazador():
     p, th = S(1, .42, .10, .022); g = B.caja(p.reshape(3), [.020, .042, .030], .25); W1 = pes(1, th, np.array(.12)); pon(g['P'], B.arregla(g['P'], g['T']), np.repeat(W1, len(g['P']), 0), '#4a2418', 'cuero')
     B.puno(sup, .66, .93, .013, .010, '#ffffff', 'emb', rep=2); cuello(1.590, 1.715, .080, .100, .22, '#1a191e', '#0f0f12', 'cuero', None)
     neg = lambda x, tl, r: hx('#232127') * (1 - tl)[:, None] + (hx('#5d5964') if r > .3 else hx('#8a8590')) * tl[:, None]
-    piel(sup, neg, 2000 if ALTA else 640, .078, .011 if ALTA else .017, gr=1.12, sal=(.5, .95), semilla=3)
+    piel(sup, neg, 2000 if ALTA else 640, .078, .016 if ALTA else .024, gr=1.12, sal=(.5, .95), semilla=3)
     for j, (x, L, w) in enumerate(((.070, .085, .011), (0, .125, .015), (-.070, .090, .011))): B.calco(sup, [garra(1, w / L, 20 + j)], L, (x, 1.415 + .012 * (j == 0)), '#6a2be0', 'brillo', .0035, 1, .16, gira=-.30)
     def pinta(P, N, i, ao, W):
         b, p = brazo(W), pierna(W); n = len(P); r1, r2, r3 = B.ruido(P, 14, 11), B.ruido(P, 40, 12), B.ruido(P, 5, 13); c = np.ones((n, 3)) * hx('#28262a') * tela(P)[:, None]; rg = np.full(n, .72) + .12 * r1; mt = np.zeros(n); rel = np.zeros(n); f = i == 0; es = espalda(P); v = i == 1
@@ -182,6 +182,36 @@ def cazador():
         pj = f & (P[:, 1] < CINT); c[pj] = hx('#1b1a1e') * tela(P[pj])[:, None]
         for s in 'RL': t, r, g = B.tramo(P, 'hp' + s, 'kn' + s); m = pj & (np.sign(P[:, 0]) == (1 if s == 'R' else -1)) & (np.abs(t - .52) < .035); c[m] = hx('#0d0d10'); rel += .004 * m
         ab_ = (v | (f & ~ch & ~pj)); g = ss(.35, .75, r1 + .35 * r2) * ab_; c = c * (1 - .55 * g)[:, None] + hx('#565058') * (.55 * g)[:, None]; rg += .12 * g    # cuero gastado
-        q = ss(.95, .52, P[:, 1]) * v; c *= (1 - .45 * q * (.6 + .4 * r3))[:, None]; e = v & (r2 + r3 * .6 > .62 + .9 * (P[:, 1] - .52)); c[e] = c[e] * .5 + hx('#8d8a90') * .45      # ruedo quemado, ceniza y nieve
+        q = ss(.95, .52, P[:, 1]) * v; c *= (1 - .45 * q * (.6 + .4 * r3))[:, None]; e = v & (r2 + r3 * .6 > .80 + 1.6 * (P[:, 1] - .52)); c[e] = c[e] * .72 + hx('#8d8a90') * .20      # ruedo quemado, ceniza y nieve
         cos = (f & (b < .6) & es & (P[:, 1] > CINT)); l = linea(P[:, 0], .004) * cos; rel -= .003 * l; l2 = linea(P[:, 1] - 1.545, .004) * cos; rel -= .003 * l2; c *= (1 - .4 * np.maximum(l, l2))[:, None]; return c * SOMB(ao, .40), np.clip(rg, .3, .9), mt, rel
     return B.hornea([(B.destapa(lo, CINT - .05, .78), hi), pan], pinta)
+
+def tomas():
+    """Tomás, unos 5 años: chaqueta lisa de instructor, rodilleras cosidas al pantalón y estrella grande en la espalda"""
+    RJ, AM, AZ, BL = '#c42a20', '#e0a21a', '#1b2745', '#d9dbe0'
+    B.botas({**BOTA('#d5d8de', '#b8281f', '#8f97a5'), 'SkiOrange': (AZ, 'liso')}); B.guantes(dict(Gloves=(AM, 'cuero'), GloveSeam=(AZ, 'cuero'))); B.bastones(dict(cana='#26365e', puno='#15151a', roseta='#15151a', anillo=AM)); B.esquis(dict(tapa='#c42a20', borde='#e4e6ea', franja='#e4e6ea', base='#1a1a20', fij='#1d1e25'))
+    Y0 = 1.000; lo, hi, sup = cuerpo(talla(Y0, .026, .022, .013), lambda P, W: .55 + .35 * brazo(W)); PS = lambda P: sup.pesos(P)
+    S, pes0 = B.faldon(sup, Y0 + .03, lambda th: .835 + .012 * np.cos(2 * th), lambda th: .10, lambda v: 0 * v, lambda v: np.pi + 0 * v, hol=.008, k_an=.0025)
+    def pes(sd, th, v): W = pes0(sd, th, v); s = 'R' if sd > 0 else 'L'; q = .45 * ss(.2, 1, v.ravel()); W[:] = 0; W[:, bi['hp' + s]] = q * ss(0, .5, np.sin(th.ravel())); W[:, bi['pv']] = 1 - W.sum(1); return W
+    pan = panos(S, pes, AZ); [bandas(S, pes, s, .19, .10, .020, 'liso', AZ, ruedo=True) for s in (1, -1)]
+    B.cinta(sup, [(0, 1.385), (0, 1.01)], .013, AZ, 'goma', .005, .05); p, n = sup.xy(0, 1.36); B.boton(p[0] + n[0] * .004, n[0], .010, '#9aa0ad', PS)
+    B.calco(sup, [ESTRELLA], .034, (-.080, 1.265), AM, 'liso', .004, -1, .5); B.calco(sup, [ESTRELLA], .092, (0, 1.180), AM, 'liso', .005, 1, .22)
+    B.puno(sup, .74, .97, .005, .003, AZ, 'liso'); cuello(1.360, 1.500, .092, .116, .0, RJ, AM, 'liso', None, .030)
+    def pinta(P, N, i, ao, W):
+        b, p = brazo(W), pierna(W); n = len(P); c = np.ones((n, 3)) * hx(RJ) * tela(P)[:, None]; rg = np.full(n, .74); mt = np.zeros(n); rel = np.zeros(n); f = i == 0; es = espalda(P); lat = np.arctan2(np.abs(P[:, 0]), -(P[:, 2] - EJE(P[:, 1]))); tr = f & (b < .5) & (P[:, 1] > Y0)
+        db = np.zeros(n)
+        for s in 'RL': t, r, g = B.tramo(P, 'sh' + s, 'el' + s); la = np.sign(P[:, 0]) == (1 if s == 'R' else -1); db[la] = (.26 * .236 - t * .236)[la]
+        q = ss(.2, .8, b); dh = (P[:, 1] - 1.268 + .010 * es) * (1 - q) + db * q; hom = f & (dh > 0); c[hom] = hx(AZ) * tela(P[hom])[:, None]      # canesú azul que baja por el hombro
+        l = linea(dh, .009) * f; c = c * (1 - l)[:, None] + hx(AM) * l[:, None]
+        for s in 'RL':   # franja de la manga y pantalón
+            t, r, g = B.tramo(P, 'sh' + s, 'el' + s); m = f & (W[:, [bi['sh' + s], bi['el' + s]]].sum(1) > .5) & (np.abs(t - .66) < .085); c[m] = hx(AM) * tela(P[m])[:, None]; m2 = f & (W[:, [bi['sh' + s], bi['el' + s]]].sum(1) > .5) & (np.abs(np.abs(t - .66) - .10) < .015); c[m2] = hx(BL)
+        for s in 'RL': t, r, g = B.tramo(P, 'el' + s, 'mu' + s); m = f & (W[:, [bi['el' + s], bi['mu' + s]]].sum(1) > .5) & (t > .80); c[m] = hx(AZ)
+        pj = f & (P[:, 1] < Y0) & (b < .5); c[pj] = hx(AZ) * tela(P[pj])[:, None]
+        for s in 'RL':
+            la = np.sign(P[:, 0]) == (1 if s == 'R' else -1); t, r, g = B.tramo(P, 'hp' + s, 'kn' + s); q = np.maximum(np.abs((P[:, 1] - J['kn' + s][1] - .012) / .078), np.abs(g / 1.02)); q = (np.abs((P[:, 1] - J['kn' + s][1] - .012) / .078) ** 4 + np.abs(g / 1.02) ** 4) ** .25; m = pj & la
+            k = m & (q < 1); c[k] = hx('#0f1626') * tela(P[k])[:, None]; rg[k] = .55; rel += k * (.0030 + .0022 * np.abs(np.sin((P[:, 1] - J['kn' + s][1]) * 6.28318 / .052)) ** .6)      # rodillera cosida
+            l = linea(q - 1.0, .055) * m; c = c * (1 - l)[:, None] + hx(AM) * l[:, None]; rel += .0012 * l
+            d = (g - np.pi / 2) * r; o = m & (np.abs(d) < .007) & (q > 1.05); c[o] = hx(AM)
+        l = linea(lat - 1.62, .02) * tr * (P[:, 1] < 1.28); rel -= .002 * l; c *= (1 - .3 * l)[:, None]; l = linea(P[:, 1] - 1.125, .005) * tr * (np.abs(P[:, 0]) > .02) * ~es; rel -= .002 * l; c *= (1 - .3 * l)[:, None]
+        return c * SOMB(ao, .50), rg, mt, rel
+    return B.hornea([(B.destapa(lo, Y0 + .012, .875, -1, 4), hi), pan], pinta)
