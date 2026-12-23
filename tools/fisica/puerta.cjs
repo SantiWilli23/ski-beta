@@ -21,7 +21,7 @@ const SAVE = process.argv.includes('--guardar');
     ['Normal A a 36 km/h, 3 s: giro medio (rad/s)', { diff: 'normal', along: 0.25, d: 'intermediate', v0: 10, T: 3 }, ['KeyA'], 'om', 0.2],
     ['Experta A+← a 36 km/h, 3 s: giro medio', { diff: 'real', along: 0.25, d: 'intermediate', v0: 10, T: 3 }, ['KeyA', 'ArrowLeft'], 'om', 0.25],
     ['Normal S desde 50 km/h, 3 s: velocidad final', { diff: 'normal', along: 0.25, d: 'intermediate', v0: 14, T: 3 }, ['KeyS'], 'vEnd', 0.25],
-    ['Normal cuña (E) desde 50 km/h, 3 s: velocidad final', { diff: 'normal', along: 0.25, d: 'intermediate', v0: 14, T: 3 }, ['KeyE'], 'vEnd', 0.25],
+    ['Normal cuña (C) desde 50 km/h, 3 s: velocidad final', { diff: 'normal', along: 0.25, d: 'intermediate', v0: 14, T: 3 }, ['KeyC'], 'vEnd', 0.25],
     ['Normal sin teclas desde 70 km/h, 6 s: velocidad final', { diff: 'normal', along: 0.25, d: 'intermediate', v0: 20, T: 6 }, [], 'vEnd', 0.2],
     ['Pista fácil W 20 s: velocidad final', { diff: 'normal', along: 0.19, d: 'easy', v0: 0, T: 20 }, ['KeyW'], 'vEnd', 0.15],
   ];
