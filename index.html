@@ -6568,7 +6568,7 @@ float hiCamino(vec3 p, float s){
   float t = clamp(dot(p-H, E-H)/dot(E-H, E-H), 0.0, 1.0), d = t*0.237 + max(0.0, length(p - mix(H, E, t)) - 0.075)*7.0;
   float u = clamp(dot(p-E, S-E)/dot(S-E, S-E), 0.0, 1.0); d = min(d, 0.237 + u*0.196 + max(0.0, length(p - mix(E, S, u)) - 0.085)*7.0);
   return min(d, 0.433 + length(p - S)); }
-vec3 hiPinta(vec3 c, vec3 p, float piel){
+vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
   float lum = dot(c, vec3(0.3, 0.55, 0.15));
   if (piel > 0.5) {   // piel: pálida, nariz y pómulos quemados por el frío y unas motas de escarcha
     float frio = uHiel.y > 0.0 ? 1.0 : 0.4;
@@ -6581,12 +6581,26 @@ vec3 hiPinta(vec3 c, vec3 p, float piel){
   float e = uHiel.x - hiCamino(p, 1.0);
   if (uHiel.y > 0.0) e = max(e, uHiel.y - hiCamino(p, -1.0));
   if (uHiel.z > 0.0) e = max(e, uHiel.z - length((p - vec3(0.135, 0.66, -0.1)) * vec3(1.0, 0.75, 1.0)));
-  if (e < -0.09) return c;
-  e += (hiN(p*16.0) - 0.5)*0.12 + (hiN(p*47.0) - 0.5)*0.06;
-  float dens = smoothstep(-0.04, 0.17, e), grano = hiN(p.zxy*58.0 + p.yzx*9.0)*0.48 + hiN(p*133.0 + p.zxy*31.0 + 7.0)*0.36 + hiN(p.yzx*290.0 + p*47.0)*0.16;
-  float copo = smoothstep(0.64 - dens*0.33, 0.97 - dens*0.33, grano)*smoothstep(0.0, 0.25, dens);   // escarcha fina: rala al borde, más tupida cerca de la mano
-  c = mix(c, lum*vec3(0.75, 0.82, 0.92) + vec3(0.016, 0.026, 0.042), dens*0.55);   // tela tiesa: apagada y fría
-  c = mix(c, vec3(0.34, 0.41, 0.51)*(0.75 + 0.5*hiN(p*420.0)), copo*(0.45 + 0.3*dens));
+  // la escarcha no salpica: se junta arriba, en el puño, los pliegues, las costuras y los bordes
+  float lado = (uHiel.y > 0.0 && p.x < -0.03) ? -1.0 : 1.0, d = hiCamino(p, lado), r = hiN(p*34.0)*5.0;
+  vec3 H = vec3(0.204*lado, 0.86, -0.223), E = vec3(0.252*lado, 0.971, -0.019), S = vec3(0.166*lado, 1.141, -0.063);
+  float brazo = min(length(p - mix(H, E, clamp(dot(p-H, E-H)/dot(E-H, E-H), 0.0, 1.0))), length(p - mix(E, S, clamp(dot(p-E, S-E)/dot(S-E, S-E), 0.0, 1.0))));
+  float enBrazo = 1.0 - smoothstep(0.075, 0.095, brazo);   // puño y codo solo en la manga (si no, dibuja anillos en el costado)
+  float puno = (1.0 - smoothstep(0.006, 0.022, abs(d - 0.055)))*enBrazo;
+  float codo = 0.7*smoothstep(-0.3, 1.0, sin(d*150.0 + r))*(1.0 - smoothstep(0.03, 0.085, abs(d - 0.235)))*enBrazo;
+  float sisa = 1.0 - smoothstep(0.004, 0.014, abs(length(p - vec3(0.166*lado, 1.141, -0.063)) - 0.078));
+  float rodilla = smoothstep(0.4, 0.95, sin(p.y*210.0 + r))*(1.0 - smoothstep(0.02, 0.075, abs(p.y - 0.53)))*step(0.4, p.y);
+  float cuello = 1.0 - smoothstep(0.006, 0.018, abs(p.y - 1.212)), bajo = 1.0 - smoothstep(0.005, 0.016, abs(p.y - 0.874));
+  float cierre = (1.0 - smoothstep(0.006, 0.012, abs(p.x)))*step(p.z, -0.09)*step(0.87, p.y);
+  float filo = uHiel.y > 0.0 ? max(max(cuello, bajo*0.7), cierre*0.55)*smoothstep(0.3, 0.62, hiN(p*31.0)) : 0.0;   // muy tomado: también se le blanquean los bordes de la chaqueta
+  if (e < -0.06 && filo < 0.01) return c;
+  e += (hiN(p*16.0) - 0.5)*0.07 + (hiN(p*47.0) - 0.5)*0.035;
+  float dens = smoothstep(-0.03, 0.14, e), junta = max(max(puno, codo), max(sisa, rodilla)), arriba = smoothstep(0.0, 1.0, n.y);
+  float cubre = max(dens*max(max(junta*0.85, arriba*0.85), 0.3*enBrazo) + dens*dens*0.1, filo*0.8);   // la manga queda pareja, sin rayas
+  float grano = hiN(p*150.0 + p.zxy*37.0)*0.45 + hiN(p.yzx*330.0 + p*59.0)*0.55;   // grano fino: que se lea como escarcha, no como manchas
+  float copo = smoothstep(0.12, 0.85, cubre*0.9 + (grano - 0.5)*0.55)*step(0.05, cubre);
+  c = mix(c, lum*vec3(0.75, 0.82, 0.92) + vec3(0.016, 0.026, 0.042), dens*0.42);   // tela tiesa: apagada y fría
+  c = mix(c, vec3(0.36, 0.43, 0.53)*(0.8 + 0.4*hiN(p*420.0)), copo*0.76);
   return c; }
 `;
   // le pone la helada a un material que ya usa su posición en reposo
@@ -6602,7 +6616,7 @@ vec3 hiPinta(vec3 c, vec3 p, float piel){
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n vBp = position; vBn = normal; if ((uDeco == 3.0 || uDeco == 5.0 || uDeco == 6.0) && uPart == 6.0) transformed += vec3(0.0, -0.098, 0.004) * (1.0 - smoothstep(-0.15, -0.02, position.z)); if (uDeco == 4.0 && uPart == 6.0) transformed += vec3(0.0, -0.098, 0.004);');
       sh.uniforms.uHiel = hielUni(m);
       sh.fragmentShader = sh.fragmentShader.replace('void main() {', DECO_GLSL + HIEL_GLSL + 'void main() {')
-        .replace('#include <color_fragment>', '#include <color_fragment>\n if (uDeco > 0.0 || uEsp > 0.0) diffuseColor.rgb = dkPaint(diffuseColor.rgb);\n if (uHiel.x > 0.0 && (uPart < 2.5 || uPart == 4.0)) diffuseColor.rgb = hiPinta(diffuseColor.rgb, vBp, 0.0);');
+        .replace('#include <color_fragment>', '#include <color_fragment>\n if (uDeco > 0.0 || uEsp > 0.0) diffuseColor.rgb = dkPaint(diffuseColor.rgb);\n if (uHiel.x > 0.0 && (uPart < 2.5 || uPart == 4.0)) diffuseColor.rgb = hiPinta(diffuseColor.rgb, vBp, vBn, 0.0);');
     };
     m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + 'deco'; };
     m.needsUpdate = true;
@@ -6686,7 +6700,7 @@ vec3 hiPinta(vec3 c, vec3 p, float piel){
       const hu = hielUni(m); if (SKIN.hielo) hu.value.fromArray(SKIN.hielo);
       m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.vertexShader = 'varying vec3 vHp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHp = position;');
         sh.fragmentShader = 'varying vec3 vHp;\n' + HIEL_GLSL + sh.fragmentShader
-        .replace('#include <color_fragment>', '#include <color_fragment>\n if (uHiel.x > 0.0 && nOjo + nDie + nBoc < 0.5) diffuseColor.rgb = hiPinta(diffuseColor.rgb, vHp, 1.0);')
+        .replace('#include <color_fragment>', '#include <color_fragment>\n if (uHiel.x > 0.0 && nOjo + nDie + nBoc < 0.5) diffuseColor.rgb = hiPinta(diffuseColor.rgb, vHp, vec3(0.0), 1.0);')
         .replace('#include <map_fragment>', '#include <map_fragment>\n float nF = step(0.8535, vUv.y), nOjo = nF * step(0.127, vUv.x) * step(vUv.x, 0.275), nDie = nF * step(0.277, vUv.x) * step(vUv.x, 0.497), nBoc = nF * step(0.754, vUv.x) * step(vUv.x, 0.86), nPel = nF * step(0.861, vUv.x);')
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(mix(mix(roughness, 0.5, nOjo), 0.7, nDie), 1.0, nBoc), 0.5, nPel);')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * nDie * 0.10;')
@@ -7255,7 +7269,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), o = new THREE.Vector3(), nn = new THREE.Vector3(), ex = new THREE.Vector3(), ey = new THREE.Vector3();
       for (let t = 0; t < nI; t += 3) { const q = [0, 1, 2].map(k => de[I ? I[t + k] : t + k]); A.copy(V[q[0]].p); B.copy(V[q[1]].p); C.copy(V[q[2]].p);
         const area = o.subVectors(B, A).cross(nn.subVectors(C, A)).length() / 2; o.copy(A).add(B).add(C).divideScalar(3); const f = campo(o)[0]; if (f < -1.8 || f > 0.05) continue;
-        const cuantos = area * (o ? 650 : 2600) * Math.pow(1 + Math.min(0, f) / 1.8, 2), m2 = Math.floor(cuantos + h3(t, 1, 2));
+        const cuantos = area * (o ? o.copos || 650 : 2600) * Math.pow(1 + Math.min(0, f) / 1.8, 2), m2 = Math.floor(cuantos + h3(t, 1, 2));
         for (let j = 0; j < m2; j++) { let u = h3(t, j, 3), w = h3(t, j, 4); if (u + w > 1) { u = 1 - u; w = 1 - w; }
           const r = 0.0024 + 0.0028 * Math.pow(h3(t, j, 5), 2), cerca = q[u > 0.5 ? 1 : w > 0.5 ? 2 : 0], vw = V[cerca].w;
           o.copy(A).multiplyScalar(1 - u - w).addScaledVector(B, u).addScaledVector(C, w); nn.copy(V[q[0]].n).add(V[q[1]].n).add(V[q[2]].n).normalize(); ex.subVectors(B, A).normalize(); ey.crossVectors(nn, ex);
@@ -8085,12 +8099,11 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     sm.castShadow = true; sm.frustumCulled = false; sm.visible = false; sm.userData.v3 = true; sm.userData.noSlim = true; body.add(sm); kits[kind] = sm;
     if ((kind === 'osc' || kind === 'muy') && get('Shirt')) {   // nieve pegada donde lo toma el frío (la misma de la caída)
       // [centro, radios, grosor]; +x es la derecha del esquiador
-      const M = kind === 'osc' ? [[[0.212, 0.885, -0.19], [0.042, 0.04, 0.055], 0.008], [[0.245, 0.945, -0.085], [0.052, 0.048, 0.065], 0.011]]
-        : [[[0.212, 0.885, -0.19], [0.055, 0.05, 0.07], 0.015], [[0.248, 0.97, -0.03], [0.065, 0.065, 0.075], 0.017], [[0.218, 1.07, -0.035], [0.055, 0.065, 0.075], 0.015], [[0.172, 1.175, -0.03], [0.085, 0.055, 0.1], 0.022],
-          [[0.095, 1.115, -0.15], [0.05, 0.05, 0.07], 0.01], [[0.09, 1.09, 0.06], [0.06, 0.06, 0.09], 0.012], [[-0.212, 0.885, -0.19], [0.048, 0.044, 0.06], 0.012], [[-0.246, 0.95, -0.075], [0.052, 0.05, 0.065], 0.013], [[-0.17, 1.185, -0.04], [0.05, 0.035, 0.065], 0.012]];
+      const M = kind === 'osc' ? [[[0.212, 0.895, -0.195], [0.042, 0.032, 0.052], 0.009], [[0.24, 0.955, -0.1], [0.045, 0.036, 0.072], 0.012]]
+        : [[[0.212, 0.895, -0.195], [0.048, 0.036, 0.058], 0.012], [[0.232, 0.96, -0.11], [0.04, 0.03, 0.07], 0.012], [[0.17, 1.202, -0.035], [0.085, 0.042, 0.1], 0.022],
+          [[-0.212, 0.895, -0.195], [0.044, 0.034, 0.054], 0.01], [[-0.232, 0.96, -0.11], [0.038, 0.028, 0.064], 0.01], [[-0.168, 1.205, -0.04], [0.055, 0.03, 0.07], 0.012]];
       const capas = [[get('Shirt').geometry, M, 1]]; if (get('Gloves')) capas.push([get('Gloves').geometry, M, 0]);
-      if (kind === 'muy' && get('Pants')) capas.push([get('Pants').geometry, [[[0.14, 0.66, -0.12], [0.055, 0.085, 0.07], 0.012]], 0]);
-      const nv = kitNieve(model, kits, { ref, capas }); if (nv) sm.add(nv); }
+      const nv = kitNieve(model, kits, { ref, capas, copos: 60 }); if (nv) sm.add(nv); }
     if (puas) {   // las púas van en su propia malla (hija del kit) para poder mostrar de ninguna a todas
       const gp = new THREE.BufferGeometry();
       gp.setAttribute('position', new THREE.Float32BufferAttribute(puas.pos, 3)); gp.setAttribute('color', new THREE.Float32BufferAttribute(puas.col, 3));
