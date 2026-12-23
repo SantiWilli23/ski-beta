@@ -2042,6 +2042,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
         <p id="gTypD" class="sNote"></p>
         <div class="gLbl" style="margin-top:18px">Diseño</div>
         <div id="gDes" class="gDes"></div>
+        <p id="gDesT" class="sNote"></p>
       </div>
     </div>
   </div></div>
@@ -8147,7 +8148,38 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
   const SKI = { len: 170, design: 'auto', type: 'todo' };
   try { const g = JSON.parse(localStorage.getItem('skiGear') || 'null'); if (g) { SKI.len = Math.max(140, Math.min(190, +g.len || 170)); SKI.design = g.design || 'auto'; SKI.type = g.type || 'todo'; } } catch (e) {}
   const SKI_DESIGNS = [{ id: 'auto', n: 'Del traje', c: null }, { id: 'fuego', n: 'Fuego', c: [0xe8412c, 0xffd23a] }, { id: 'hielo', n: 'Hielo', c: [0x18a6b8, 0xf4f7fb] },
-    { id: 'noche', n: 'Noche', c: [0x141a2e, 0xff3fa4] }, { id: 'bosque', n: 'Bosque', c: [0x1f6b3a, 0xf2c14e] }, { id: 'nieve', n: 'Nieve', c: [0xf2f6fb, 0x3a4a66] }, { id: 'oro', n: 'Oro', c: [0xd4a017, 0x151515] }];
+    { id: 'noche', n: 'Noche', c: [0x141a2e, 0xff3fa4] }, { id: 'bosque', n: 'Bosque', c: [0x1f6b3a, 0xf2c14e] }, { id: 'nieve', n: 'Nieve', c: [0xf2f6fb, 0x3a4a66] }, { id: 'oro', n: 'Oro', c: [0xd4a017, 0x151515] },
+    // premio de las tres misiones de después del final (los trajes ya se abren todos): con dibujo propio para reconocerlos desde atrás
+    { id: 'tomas', n: 'Tomás', c: [0xd9372b, 0xf2c200], pat: 1, col: [0xd9372b, 0xf4f7fb, 0xf2c200], ach: 'a34' },
+    { id: 'madera', n: 'De madera', c: [0x9a6430, 0xefe0bd], pat: 2, col: [0x9a6430, 0x4a2a12, 0xefe0bd], ach: 'a36' },
+    { id: 'rafa', n: 'Rafa', c: [0x0e0e14, 0xe2b43c], pat: 3, col: [0x0e0e14, 0xe2b43c, 0xe2b43c], ach: 'a33' }];
+  const skiLock = d => !!(d.ach && !PROBAR_TODOS && !PROG.all && !(PROG.d.ach || {})[d.ach]);
+  const skiDes = () => SKI_DESIGNS.find(d => d.id === SKI.design && !skiLock(d)) || SKI_DESIGNS[0];
+  // dibujo sobre la cubierta: se pinta por posición en el esquí (z = largo, +z es la cola; x = ancho)
+  function skiPat(m, des, real) {
+    let u = m.userData.skiPat;
+    if (!u) {
+      if (!des.pat) return;
+      u = m.userData.skiPat = { uPat: { value: 0 }, uPa: { value: new THREE.Color() }, uPb: { value: new THREE.Color() }, uPc: { value: new THREE.Color() } };
+      const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
+      m.onBeforeCompile = function (sh, r) {
+        if (prev) prev.call(this, sh, r); Object.assign(sh.uniforms, u);
+        sh.vertexShader = 'varying vec3 vSkiP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkiP = position;');
+        sh.fragmentShader = 'uniform float uPat; uniform vec3 uPa, uPb, uPc; varying vec3 vSkiP;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+          if (uPat > 0.5) {
+            float zz = vSkiP.z + 0.08, lx = abs(vSkiP.x) - 0.125; vec3 c;
+            if (uPat < 1.5) { c = mix(uPa, uPb, step(fract(zz * 4.2), 0.32)); if (zz > 0.58) c = uPc; }
+            else if (uPat < 2.5) { c = mix(uPa, uPb, smoothstep(0.25, 0.9, sin(lx * 260.0 + sin(zz * 11.0) * 2.2))); if (zz > 0.62) c = uPc; if (abs(zz - 0.6) < 0.03) c = uPb * 0.35; }
+            else { c = mix(uPa, uPb, step(fract((zz - abs(lx) * 2.6) / 0.19), 0.3)); if (zz > 0.74) c = uPb; }
+            diffuseColor.rgb = c;
+          }`);
+      };
+      m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + 'skipat' + String(prev); };
+      m.needsUpdate = true;
+    }
+    u.uPat.value = des.pat || 0;
+    if (des.pat) [u.uPa, u.uPb, u.uPc].forEach((q, i) => { q.value.setHex(des.col[i]); if (real) q.value.convertSRGBToLinear(); });
+  }
   // más largo: gira más lento, aguanta más velocidad y flota mejor en polvo; más corto: gira más fácil pero es más lento y se hunde
   // tipo de esquí (ancho y rigidez): cada uno gana en algo y pierde en otra cosa. turn = giro en pista, drag = resistencia (menos = más veloz), off = giro fuera de pista/polvo,
   // unst = resbalón al girar fuerte rápido (menos = más estable), pop = salto/pop en rampas y ollie, w = ancho respecto al esquí base
@@ -8162,7 +8194,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
   const LEN_POW = () => Math.pow(170 / SKI.len, 0.7);
   const SKI_PARTS = /^(Body_(SkiNavy|SkiBase|SkiEdge|SkiOrange|Skis)|NewBody_Ski(Navy|Orange))$/;
   function applySkis() {
-    const k = SKI.len / 170, des = SKI_DESIGNS.find(d => d.id === SKI.design) || SKI_DESIGNS[0];
+    const k = SKI.len / 170, des = skiDes();
     for (const [model, real] of [[skierStyl, false], [skierReal, true]]) {
       if (!model) continue;
       model.traverse(o => {
@@ -8174,7 +8206,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
           for (let i = 0; i < P.count; i++) { P.setZ(i, -0.08 + (g.userData.pz[i * 3 + 2] + 0.08) * k); P.setX(i, Math.sign(g.userData.px[i * 3]) * 0.125 + (g.userData.px[i * 3] - Math.sign(g.userData.px[i * 3]) * 0.125) * w); }
           P.needsUpdate = true;
         }
-        if (des.c) for (const m of [].concat(o.material)) if (m.name === 'SkiNavy' || m.name === 'SkiOrange') { m.color.setHex(m.name === 'SkiNavy' ? des.c[0] : des.c[1]); if (real) m.color.convertSRGBToLinear(); }
+        for (const m of [].concat(o.material)) if (m.name === 'SkiNavy' || m.name === 'SkiOrange') { if (des.c) { m.color.setHex(m.name === 'SkiNavy' ? des.c[0] : des.c[1]); if (real) m.color.convertSRGBToLinear(); } skiPat(m, des, real); }
       });
     }
   }
@@ -12310,7 +12342,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
   function gearSync() {
     const r = $('gLen'); if (!r) return; r.value = SKI.len; $('gLenV').textContent = SKI.len + ' cm'; $('gFx').innerHTML = gearFx(); $('gTypD').textContent = STY().d;
     $('gTyp').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.ty === SKI.type));
-    $('gDes').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.ds === SKI.design));
+    $('gDes').querySelectorAll('button').forEach(b => { const d = SKI_DESIGNS.find(q => q.id === b.dataset.ds), l = skiLock(d), a = d.ach && ACH.find(q => q.id === d.ach); b.classList.toggle('on', b.dataset.ds === skiDes().id); b.classList.toggle('lock', l); b.title = l && a ? a.t : ''; });
     skinLocks(); gearSum();
   }
   // resumen bajo la vista previa: traje, esquís y ropa de ahora
@@ -12318,7 +12350,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     const q = $('gSumName'); if (!q) return;
     const Z = window.__zprb; if (Z) Z.render(); const zn = Z ? Z.name() : '';   // gearSum corre una vez antes de que exista el módulo del Zorro
     q.textContent = zn || SKIN.name;
-    const des = SKI_DESIGNS.find(d => d.id === SKI.design) || SKI_DESIGNS[0];
+    const des = skiDes();
     $('gcSki').textContent = '🎿 ' + STY().n + (des.id !== 'auto' ? ' · ' + des.n : '');
     $('gcLen').textContent = '↔ ' + SKI.len + ' cm';
     const f = $('gFall'); if (f) f.innerHTML = skinThumb(zn ? Z.thumb : SKIN);
@@ -12356,7 +12388,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
   {
     const hx = n => '#' + n.toString(16).padStart(6, '0');
     $('gDes').innerHTML = SKI_DESIGNS.map(d => '<button data-ds="' + d.id + '"><i' + (d.c ? ' style="--a:' + hx(d.c[0]) + ';--b:' + hx(d.c[1]) + '"' : '') + '></i>' + d.n + '</button>').join('');
-    $('gDes').querySelectorAll('button').forEach(b => b.onclick = () => { SKI.design = b.dataset.ds; saveGear(); applySkin(SKIN.id, false, true); gearSync(); });
+    $('gDes').querySelectorAll('button').forEach(b => b.onclick = () => { const d = SKI_DESIGNS.find(q => q.id === b.dataset.ds); if (skiLock(d)) { const a = ACH.find(q => q.id === d.ach); $('gDesT').textContent = '🔒 ' + d.n + ': ' + (a ? a.t : ''); return; } $('gDesT').textContent = ''; SKI.design = d.id; saveGear(); applySkin(SKIN.id, false, true); gearSync(); });
     const bar = (l, v) => '<div class="bar"><span>' + l + '</span><i style="--w:' + Math.round(Math.max(8, Math.min(100, 50 + (v - 1) * 160))) + '%"></i></div>';
     $('gTyp').innerHTML = SKI_TYPES.map(t => '<button data-ty="' + t.id + '"><b>' + t.n + '</b>' + bar('Giro', t.turn) + bar('Velocidad', 1 / t.drag) + bar('Polvo', t.off) + bar('Estabilidad', 1 / t.unst) + bar('Salto', t.pop) + '</button>').join('');
     $('gTyp').querySelectorAll('button').forEach(b => b.onclick = () => { SKI.type = b.dataset.ty; saveGear(); applySkis(); gearSync(); });
@@ -14772,6 +14804,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const S = stats(), d = PROG.d; let ch = false; const wasLock = LOCK.on(), wasAdv = ADV.on();
       for (const a of ACH) if (!d.ach[a.id] && a.f(S)) {
         d.ach[a.id] = Date.now(); ch = true; const sk = a.skin && SKINS.find(q => q.id === a.skin);
+        const sq = SKI_DESIGNS.find(q => q.ach === a.id); if (sq) { SKI.design = sq.id; saveGear(); applySkis(); gearSync(); setTimeout(() => toast('Esquís nuevos', sq.n + ': ya los llevas puestos. Puedes cambiarlos en Equipo.'), 2500); }
         achFx(a, sk);   // medalla animada (reemplaza el aviso de texto); el traje se muestra después con su propia tarjeta
         if (sk) { (d.wq || (d.wq = [])).push(sk.id); if (DOM.on && !(sk.id === 'glaciar' && r1Pend())) CUT.queue('tj_' + sk.id); }   // primero su escena (si tiene); wearPump te lo pone después
       }
