@@ -4263,6 +4263,8 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   await vnYield("cielo");
   // cielo físico (dispersión de Rayleigh/Mie) con el mismo sol; también ilumina la escena como mapa de entorno
   let skyReal = null, envReal = null, envScene = null, envSky = null;
+  // ambiente: cielo y nubes se pueden tapar (nublado, anochecer, tormenta) solo cambiando uniforms
+  const skyTint = { uSkyC: { value: new THREE.Color(0x8e9aae) }, uSkyK: { value: 0 } }, cloudTint = { uTint: { value: new THREE.Color(1, 1, 1) }, uCov: { value: 0 } };
   if (THREE.Sky) {
     const setSky = s => {
       const U = s.material.uniforms;
@@ -4270,10 +4272,10 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
       U.sunPosition.value.copy(SUN_DIR).multiplyScalar(1000);
     };
     // cielo de día despejado: azul intenso arriba y horizonte claro (el cielo físico solo quedaba gris con la exposición del juego)
-    const brightSky = m => { m.fragmentShader = m.fragmentShader.replace('gl_FragColor = vec4( retColor, 1.0 );',
+    const brightSky = m => { Object.assign(m.uniforms, skyTint); m.fragmentShader = 'uniform vec3 uSkyC; uniform float uSkyK;\n' + m.fragmentShader.replace('gl_FragColor = vec4( retColor, 1.0 );',
       'gl_FragColor = vec4( retColor, 1.0 ); { vec3 dSky = normalize( vWorldPosition - cameraPosition ); float hS = max( dSky.y, 0.0 );' +
       ' gl_FragColor.rgb = mix( gl_FragColor.rgb * 1.25, vec3( 0.13, 0.36, 0.92 ) * 1.25, smoothstep( -0.03, 0.24, hS ) * 0.92 * smoothstep( 0.0, 0.35, vSunDirection.y ) ) + vec3( 0.06, 0.08, 0.1 ) * ( 1.0 - smoothstep( 0.0, 0.12, hS ) );' +
-      ' float sd = max( dot( dSky, vSunDirection ), 0.0 ); gl_FragColor.rgb += vec3( 1.0, 0.8, 0.52 ) * ( pow( sd, 14.0 ) * 0.22 + pow( sd, 90.0 ) * 0.5 + pow( sd, 900.0 ) * 12.0 ); gl_FragColor.rgb *= 0.82; }'); m.needsUpdate = true; };
+      ' float sd = max( dot( dSky, vSunDirection ), 0.0 ); gl_FragColor.rgb += vec3( 1.0, 0.8, 0.52 ) * ( pow( sd, 14.0 ) * 0.22 + pow( sd, 90.0 ) * 0.5 + pow( sd, 900.0 ) * 12.0 ); gl_FragColor.rgb *= 0.82; gl_FragColor.rgb = mix( gl_FragColor.rgb, uSkyC * ( 1.3 - 0.75 * smoothstep( 0.0, 0.6, hS ) ), uSkyK ); }'); m.needsUpdate = true; };
     skyReal = new THREE.Sky(); skyReal.scale.setScalar(420); setSky(skyReal); brightSky(skyReal.material); skyReal.frustumCulled = false; skyReal.renderOrder = 1000;
     SKYG.real.add(skyReal);
     envScene = new THREE.Scene(); envSky = new THREE.Sky(); envSky.scale.setScalar(100); setSky(envSky); brightSky(envSky.material); envScene.add(envSky);
@@ -4286,9 +4288,9 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   // nubes volumétricas (ruido en el shader) proyectadas en una cúpula, iluminadas por el sol
   const cloudsReal = new THREE.Mesh(new THREE.SphereGeometry(400, 64, 24, 0, Math.PI * 2, 0, Math.PI * 0.52), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.BackSide, fog: false,
-    uniforms: { sunDir: { value: SUN_DIR }, time: { value: 0 } },
+    uniforms: { sunDir: { value: SUN_DIR }, time: { value: 0 }, uTint: cloudTint.uTint, uCov: cloudTint.uCov },
     vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `varying vec3 vD; uniform vec3 sunDir; uniform float time;
+    fragmentShader: `varying vec3 vD; uniform vec3 sunDir; uniform float time, uCov; uniform vec3 uTint;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
@@ -4297,14 +4299,14 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
         if (vD.y < 0.0) discard;
         vec2 p = vD.xz / (vD.y + 0.18) * 2.2 + vec2(time * 0.006, time * 0.002);
         float d = fb(p) + 0.5 * fb(p * 2.7 + 3.1) - 0.62;
-        float cov = smoothstep(0.08, 0.5, d);
+        float cov = smoothstep(0.08 - uCov, 0.5 - uCov * 0.5, d);
         float thick = smoothstep(0.1, 0.9, d);
         float sunAmt = pow(max(dot(vD, sunDir), 0.0), 6.0);
         vec3 lit = vec3(1.0, 0.98, 0.95), shade = vec3(0.62, 0.68, 0.78);
         vec3 c = mix(lit, shade, thick * 0.75) + vec3(1.0, 0.9, 0.75) * sunAmt * (1.0 - thick) * 0.35;
-        cov *= 0.55;   // cielo más despejado: más sol y más brillo
+        cov *= mix(0.55, 1.0, min(1.0, uCov * 2.0));   // cielo despejado: nubes finas; tapado: densas
         float a = cov * smoothstep(0.0, 0.12, vD.y) * 0.92;
-        gl_FragColor = vec4(c, a);
+        gl_FragColor = vec4(c * uTint, a);
       }`
   }));
   cloudsReal.frustumCulled = false; cloudsReal.renderOrder = -1; SKYG.real.add(cloudsReal);
@@ -4750,11 +4752,11 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
     { id: 'reforzado', v2: true, pl: 'prot', esp: 1, hide: /^Poles$/, name: 'Clásico Reforzado', sw: ['#ff4a1a', '#252a37'], desc: 'El Clásico con las primeras protecciones: hombreras, antebrazos y rodilleras, guantes negros, hebillas naranjas y bastones curvos. El paso antes del Clásico Pro.',
       colors: { Gloves: 0x12141b, GloveSeam: 0xf4571c, BootStrap: 0xf4571c }, anim: { flex: 1.1, arms: 0.8, bounce: 0.85, celebrate: 'brazos' } },
     // La helada (boceto «Oscuro 1» + púas y «Muy oscuro 3») y la vuelta («Clásico roto»). Los activa la historia con ri.os = 1, 2 y 3
-    { id: 'oscuro', v2: true, pl: 'osc', esp: 1, name: 'Clásico Oscuro', sw: ['#8a431c', '#8db4cc'], desc: 'El Clásico gastado y vuelto a coser, con una sola hombrera del Pro, rajada. Donde falta la otra le están saliendo púas de hielo.',
+    { id: 'oscuro', v2: true, pl: 'osc', esp: 1, gesto: [0, 0.75], hielo: [0.57, 0, 0], name: 'Clásico Oscuro', sw: ['#8a431c', '#8db4cc'], desc: 'El Clásico gastado y vuelto a coser, con una sola hombrera del Pro, rajada. Donde falta la otra le están saliendo púas de hielo.',
       colors: { Shirt: 0x9a4a1e, JacketSeam: 0x6b3214, Collar: 0x7d3a18, Pants: 0x1a2340, PantSeam: 0x3b4a78, PantCuff: 0x121829, Helmet: 0x22305c, HelmetRidge: 0x22305c, Vent: 0x121829, Gloves: 0x5a3e2a, GloveSeam: 0x3a2618, Boots: 0x2a2f3b, BootStrap: 0xc9571b, Poles: 0x8d8f96 }, anim: { flex: 1.15, arms: 0.7, bounce: 0.8, celebrate: 'brazos' } },
-    { id: 'muyoscuro', v2: true, pl: 'muy', noLogo: true, name: 'Clásico Helado', sw: ['#17181e', '#31507c'], desc: 'Casi todo negro y medio cuerpo tomado por el hielo. Por los desgarros todavía se ve el Clásico.',
+    { id: 'muyoscuro', v2: true, pl: 'muy', noLogo: true, gesto: [0, 1.0], hielo: [0.63, 0.34, 0.11], name: 'Clásico Helado', sw: ['#17181e', '#31507c'], desc: 'Casi todo negro y medio cuerpo tomado por el hielo. Por los desgarros todavía se ve el Clásico.',
       colors: { Shirt: 0x1b1c22, JacketSeam: 0x0e0f14, Collar: 0x3a3d47, Zipper: 0x4a4d58, Pants: 0x111218, PantSeam: 0x2b2d38, PantCuff: 0x0b0c10, Helmet: 0x17181f, HelmetRidge: 0x17181f, Vent: 0x0b0c10, Gloves: 0x3a2a20, GloveSeam: 0x1c140f, Boots: 0x33353d, BootStrap: 0x5a4634, Poles: 0x3a3c44 }, anim: { flex: 1.25, arms: 0.5, bounce: 0.65, celebrate: 'brazos' } },
-    { id: 'roto', v2: true, pl: 'roto', esp: 1, name: 'Clásico Roto', sw: ['#e2721f', '#8f949f'], desc: 'El Clásico después de la helada: roto, manchado y remendado, sin casco. En la mano queda una marca.',
+    { id: 'roto', v2: true, pl: 'roto', esp: 1, gesto: [0.8, 0], name: 'Clásico Roto', sw: ['#e2721f', '#8f949f'], desc: 'El Clásico después de la helada: roto, manchado y remendado, sin casco. En la mano queda una marca.',
       sin: /^(Helmet|HelmetRidge|Vent|GoggleLens|GoggleFrame|Strap)$/, colors: { Shirt: 0xe2721f, JacketSeam: 0xb5520f, Collar: 0xc9601a }, anim: { flex: 0.95, arms: 0.9, bounce: 0.9, celebrate: 'brazos' } },
     { id: 'yeti', name: 'Bruno el Yeti', sw: ['#eef3fb', '#e8412c'], desc: 'Gorila de las nieves: hombros enormes, pelo blanco, cara oscura con ojos ámbar y colmillos, y arnés de cuero. Al chocar rueda; celebra golpeándose el pecho. La historia te lleva a su guarida.',
       yeti: true, pl: 'gorila', noLogo: true, colors: { SkiOrange: 0x8a5a2e, SkiNavy: 0x3a2a20, Boots: 0x3a2618, BootStrap: 0x8a5a2e, Poles: 0x8a5a3a, Grip: 0x3a2618 },
@@ -4797,6 +4799,9 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
                 Strap: 0x0e0f14, SkiOrange: 0xe2b43c, SkiNavy: 0x0e0f14, Poles: 0xe2b43c, Boots: 0x0a0a0e, BootStrap: 0xe2b43c },
       anim: { flex: 1.15, arms: 1.1, bounce: 1.1, celebrate: 'giro' } },
   ];
+  // Clásico Pro nevado (Willy 2026-12-23, boceto «B de espaldas» con la antiparra trizada): todo lo del Pro, con la caída encima
+  SKINS.splice(SKINS.findIndex(k => k.id === 'pro') + 1, 0, Object.assign({}, SKINS.find(k => k.id === 'pro'), { id: 'pronevado', pl: 'pronieve', name: 'Clásico Pro Nevado',
+    desc: 'El Pro después de que Zorro te empujara en el gran salto: nieve sucia en la espalda, el forro a la vista y la antiparra trizada.' }));
   let SKIN = SKINS[0];
   // ---------- PROGRESO: logros, escondites e historia (clave skiProg, aparte del guardado de partida) ----------
   // ?todo=1 desbloquea todos los trajes (para probar). Los logros no se pierden al empezar partida nueva.
@@ -5241,8 +5246,9 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   // «Jugar libre» y ?todo=1 ya lo tienen todo abierto. ?trajes=1 abre solo los trajes, para revisarlos: no toca la partida guardada.
   const LINEA = ['clasico', 'glaciar', 'reforzado', 'pro', 'pronevado', 'oscuro', 'muyoscuro', 'roto'];
   const VER_TRAJES = /[?&]trajes=1/.test(location.search);
-  // historia terminada = tu final y las cuatro misiones de traje (cima, carrera con Tomás, foto antigua y bajada de Rafa); queda anotado en tjAll aunque rejuegues capítulos
-  const storyDone = () => { const r = PROG.d.ri || {}; return !!(r.fd && r.cnd && r.td && r.fo && r.rbw); };
+  // Willy (2026-12-22): historia terminada = llegar a cualquiera de los finales; ahí se abren todos los trajes que no son tu línea. Queda anotado en tjAll aunque rejuegues capítulos.
+  // Las misiones de después (Tomás, foto antigua, bajada de Rafa) te siguen poniendo su traje al ganarlas.
+  const storyDone = () => !!(PROG.d.ri || {}).fd;
   const trajesLibres = () => VER_TRAJES || PROG.all || !!PROG.d.tjAll || storyDone();
   function storySkin() {
     const d = PROG.d; let best = 0;
@@ -5291,6 +5297,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
       tomas: () => body(a) + face() + helmet('#f2f4f8') + goggles('#ff9a1a') + R(18, 38, 28, 5, b, 2),
       zorro: () => body(a) + face() + helmet('#1c1c26') + goggles('#c15bff') + R(26, 40, 12, 3, b, 1),
       yeti: () => body('#dfe6f0', 27) + `<path d="M17 36Q14 8 32 5Q50 8 47 36Z" fill="#eef3fb"/>` + E(32, 27, 10, 11, '#3b343c') + R(23, 21, 18, 3.5, '#221d24', 2) + C(28, 26, 1.8, '#f0a520') + C(36, 26, 1.8, '#f0a520') + E(32, 31, 4.5, 2.6, '#171218') + `<path d="M27 36Q32 33 37 36" stroke="#070405" stroke-width="1.6" fill="none"/><path d="M28.5 35L29.5 39L30.5 35ZM33.5 35L34.5 39L35.5 35Z" fill="#f1e8d0"/><path d="M50 42L14 62" stroke="#7a4c2a" stroke-width="6"/>` + C(34, 51, 3.5, '#e0ac3c'),
+      pronevado: () => T.pro() + C(21, 43, 5, '#eef3f9') + C(27, 40, 3, '#eef3f9') + C(40, 12, 4.5, '#eef3f9') + C(46, 50, 3.5, '#dfe6ee') + `<path d="M35 25l4 3l-1 4m1-4l6-1" stroke="#fff" stroke-width="1.1" fill="none"/>`,
       pro: () => body(a) + `<path d="M20 44L32 52L44 44L40 40H24Z" fill="${b}"/>` + R(18, 58, 28, 4, K, 1) + face() + helmet(b) + R(29, 11, 6, 16, a, 1) + goggles('#ff7a3a') + `<path d="M19 31Q21 46 32 46Q43 46 45 31" stroke="${b}" stroke-width="4" fill="none"/>`,
       copa: () => body(a) + `<path d="M22 44H42L40 52L32 60L24 52Z" fill="#2b3040"/><path d="M36 45L27 53H32L29 59L38 50H33Z" fill="#f1eee8"/>` + E(16, 43, 9, 6, '#2b3040') + E(48, 43, 9, 6, '#2b3040') + face() + helmet(a) + R(30, 11, 4, 14, '#f1eee8', 1) + goggles('#ff7a1a') + `<path d="M19 30Q20 45 32 46Q44 45 45 30M23 40H41M32 40V46" stroke="#bcc4d2" stroke-width="2.4" fill="none"/>`,
       finrival: () => body(a) + R(24, 44, 16, 4, b, 2) + face() + helmet('#0e0f14') + `<path d="M26 12Q32 3 38 12Z" fill="${b}"/>` + goggles('#f0c860'),
@@ -6545,6 +6552,56 @@ vec3 dkPaint(vec3 c){
     else if (uPart == 4.0) c = mix(c, na, dkB(p.y, 0.905, 0.006)); }   // Invisible: fuera las tiras sueltas que quedarían flotando
   return c; }
 `;
+  // ---- LA HELADA QUE TE TOMA (oscuro y muy oscuro): no son solo cosas clavadas, el hielo se mete en la tela y en la piel y avanza
+  // desde la mano derecha del esquiador (+x). uHiel = (alcance desde esa mano, desde la otra, radio en el muslo), en metros por el cuerpo. Sin brillo propio.
+  const HIEL_GLSL = `
+uniform vec3 uHiel;
+float hiH(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float hiN(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+  return mix(mix(mix(hiH(i), hiH(i+vec3(1,0,0)), f.x), mix(hiH(i+vec3(0,1,0)), hiH(i+vec3(1,1,0)), f.x), f.y), mix(mix(hiH(i+vec3(0,0,1)), hiH(i+vec3(1,0,1)), f.x), mix(hiH(i+vec3(0,1,1)), hiH(i+vec3(1,1,1)), f.x), f.y), f.z); }
+vec3 hiH3(vec3 p){ return fract(sin(vec3(dot(p, vec3(127.1, 311.7, 74.7)), dot(p, vec3(269.5, 183.3, 246.1)), dot(p, vec3(113.5, 271.9, 124.6)))) * 43758.5453); }
+// red de vetas: distancia al borde entre celdas
+float hiVeta(vec3 p){ vec3 i = floor(p), f = fract(p); float a = 8.0, b = 8.0;
+  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) { vec3 g = vec3(float(x), float(y), float(z)); float d = length(g + hiH3(i + g) - f); if (d < a) { b = a; a = d; } else if (d < b) b = d; }
+  return b - a; }
+// camino desde la mano hasta el punto, subiendo por el brazo y siguiendo por el cuerpo
+float hiCamino(vec3 p, float s){
+  vec3 H = vec3(0.204*s, 0.86, -0.223), E = vec3(0.252*s, 0.971, -0.019), S = vec3(0.166*s, 1.141, -0.063);
+  float t = clamp(dot(p-H, E-H)/dot(E-H, E-H), 0.0, 1.0), d = t*0.237 + max(0.0, length(p - mix(H, E, t)) - 0.075)*7.0;
+  float u = clamp(dot(p-E, S-E)/dot(S-E, S-E), 0.0, 1.0); d = min(d, 0.237 + u*0.196 + max(0.0, length(p - mix(E, S, u)) - 0.085)*7.0);
+  return min(d, 0.433 + length(p - S)); }
+vec3 hiPinta(vec3 c, vec3 p, float piel){
+  float e = uHiel.x - hiCamino(p, 1.0);
+  if (uHiel.y > 0.0) e = max(e, uHiel.y - hiCamino(p, -1.0));
+  if (uHiel.z > 0.0) e = max(e, uHiel.z - length((p - vec3(0.135, 0.66, -0.1)) * vec3(1.0, 0.75, 1.0)));
+  if (piel > 0.5) e += uHiel.y > 0.0 ? 0.17 : 0.1;   // por el cuello sube antes: se le ve en la cara
+  if (e < -0.16) return c;
+  e += (hiN(p*21.0) - 0.5)*0.09 + (hiN(p*57.0) - 0.5)*0.035;
+  // coordenadas de raíz: a lo largo del brazo en el brazo, y saliendo del hombro en el cuerpo
+  float lado = (uHiel.y > 0.0 && p.x < -0.03) ? -1.0 : 1.0;
+  vec3 H = vec3(0.204*lado, 0.86, -0.223), E2 = vec3(0.252*lado, 0.971, -0.019), S = vec3(0.166*lado, 1.141, -0.063);
+  float t1 = clamp(dot(p-H, E2-H)/dot(E2-H, E2-H), 0.0, 1.0), t2 = clamp(dot(p-E2, S-E2)/dot(S-E2, S-E2), 0.0, 1.0);
+  vec3 a1 = p - mix(H, E2, t1), a2 = p - mix(E2, S, t2); bool brazo = min(length(a1), length(a2)) < 0.085;
+  vec3 rz = brazo ? vec3(normalize(length(a1) < length(a2) ? a1 : a2)*2.6 + vec3((t1*0.237 + t2*0.196)*9.0)) : vec3(normalize(p - S)*7.5 + vec3(length(p - S)*9.0));
+  rz += (vec3(hiN(p*23.0 + 3.0), hiN(p*23.0 + 11.0), hiN(p*23.0 + 23.0)) - 0.5)*1.5;
+  float cerca = smoothstep(-0.02, 0.2, e), lejos = smoothstep(-0.1, 0.02, e);
+  float gruesa = (1.0 - smoothstep(0.015 + 0.075*cerca, 0.06 + 0.09*cerca, hiVeta(rz))) * lejos * smoothstep(0.22, 0.42, hiN(p*15.0 + 5.0) + cerca*0.35);
+  float fina = (1.0 - smoothstep(0.02, 0.07, hiVeta(rz*2.3 + 7.0))) * smoothstep(0.02, 0.14, e) * smoothstep(0.4, 0.6, hiN(p*19.0 + 9.0));
+  float v = max(gruesa, fina*0.6), tinte = smoothstep(0.0, 0.14, e), lum = dot(c, vec3(0.3, 0.55, 0.15));
+  if (piel > 0.5) {   // la piel se enfría y se le marcan las venas
+    c = mix(c, vec3(0.22, 0.28, 0.38)*(0.6 + lum*1.3), tinte*0.45);
+    c = mix(c, vec3(0.035, 0.07, 0.17), v*0.62);
+    c = mix(c, vec3(0.55, 0.66, 0.78), step(0.84, hiN(p*230.0))*smoothstep(0.1, 0.24, e)*0.6);
+  } else {   // la tela se congela: se apaga hacia un azul oscuro, con vetas de hielo opaco
+    c = mix(c, vec3(0.012, 0.032, 0.085)*(0.8 + lum*2.0), tinte*0.72);
+    c = mix(c, vec3(0.004, 0.009, 0.028), smoothstep(0.02, 0.4, v)*0.8);
+    c = mix(c, vec3(0.075, 0.18, 0.33), smoothstep(0.6, 0.98, v)*0.95);
+    c = mix(c, vec3(0.30, 0.45, 0.60), step(0.80, hiN(p*190.0))*smoothstep(0.12, 0.3, e)*0.45);
+  }
+  return c; }
+`;
+  // le pone la helada a un material que ya usa su posición en reposo
+  const hielUni = m => m.userData.hiel || (m.userData.hiel = { value: new THREE.Vector3() });
   function suitDeco(m, nm) {
     const part = DECO_PART(nm); if (!part) return;
     const U = m.userData.deco = { uDeco: { value: 0 }, uEsp: { value: 0 }, uPart: { value: part }, uBib: { value: decoBib('1') } };
@@ -6554,8 +6611,9 @@ vec3 dkPaint(vec3 c){
       Object.assign(sh.uniforms, U);
       sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vBp; varying vec3 vBn; uniform float uDeco; uniform float uPart;\n' + DECO_GLSL.slice(DECO_GLSL.indexOf('float dkH'), DECO_GLSL.indexOf('float dkB(')) + 'void main() {')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n vBp = position; vBn = normal; if ((uDeco == 3.0 || uDeco == 5.0 || uDeco == 6.0) && uPart == 6.0) transformed += vec3(0.0, -0.098, 0.004) * (1.0 - smoothstep(-0.15, -0.02, position.z)); if (uDeco == 4.0 && uPart == 6.0) transformed += vec3(0.0, -0.098, 0.004);');
-      sh.fragmentShader = sh.fragmentShader.replace('void main() {', DECO_GLSL + 'void main() {')
-        .replace('#include <color_fragment>', '#include <color_fragment>\n if (uDeco > 0.0 || uEsp > 0.0) diffuseColor.rgb = dkPaint(diffuseColor.rgb);');
+      sh.uniforms.uHiel = hielUni(m);
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', DECO_GLSL + HIEL_GLSL + 'void main() {')
+        .replace('#include <color_fragment>', '#include <color_fragment>\n if (uDeco > 0.0 || uEsp > 0.0) diffuseColor.rgb = dkPaint(diffuseColor.rgb);\n if (uHiel.x > 0.0 && (uPart < 2.5 || uPart == 4.0)) diffuseColor.rgb = hiPinta(diffuseColor.rgb, vBp, 0.0);');
     };
     m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + 'deco'; };
     m.needsUpdate = true;
@@ -6636,12 +6694,15 @@ vec3 dkPaint(vec3 c){
     function matCuerpo(m0) {
       const m = new THREE.MeshStandardMaterial({ map: m0.map, normalMap: m0.normalMap || null, vertexColors: true, roughness: 0.56, metalness: 0, skinning: true, morphTargets: true, side: THREE.DoubleSide });
       m.name = 'Nico'; m.envMapIntensity = 0.3; m.normalScale.set(0.6, 0.6); m.map.anisotropy = 8; m.map.nkAvg = [0.55, 0.30, 0.17];
-      m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader
+      const hu = hielUni(m); if (SKIN.hielo) hu.value.fromArray(SKIN.hielo);
+      m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.vertexShader = 'varying vec3 vHp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHp = position;');
+        sh.fragmentShader = 'varying vec3 vHp;\n' + HIEL_GLSL + sh.fragmentShader
+        .replace('#include <color_fragment>', '#include <color_fragment>\n if (uHiel.x > 0.0 && nOjo + nDie + nBoc < 0.5) diffuseColor.rgb = hiPinta(diffuseColor.rgb, vHp, 1.0);')
         .replace('#include <map_fragment>', '#include <map_fragment>\n float nF = step(0.8535, vUv.y), nOjo = nF * step(0.127, vUv.x) * step(vUv.x, 0.275), nDie = nF * step(0.277, vUv.x) * step(vUv.x, 0.497), nBoc = nF * step(0.754, vUv.x) * step(vUv.x, 0.86), nPel = nF * step(0.861, vUv.x);')
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(mix(mix(roughness, 0.5, nOjo), 0.7, nDie), 1.0, nBoc), 0.5, nPel);')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * nDie * 0.10;')
         .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.specularColor *= 1.0 - 0.6 * nOjo - 0.85 * nDie - nBoc - 0.55 * nPel;'); };
-      m.customProgramCacheKey = () => 'nico1'; return m;
+      m.customProgramCacheKey = () => 'nico2'; return m;
     }
     // pelo de la barba: capas de la piel de la mandíbula, cada una corta el ruido más arriba (se ve pelo y no una máscara)
     let ruido = null;
@@ -6653,9 +6714,12 @@ vec3 dkPaint(vec3 c){
     }
     function matBarba() {
       const m = new THREE.MeshStandardMaterial({ map: texRuido(), roughness: 0.75, metalness: 0, skinning: true, morphTargets: true, side: THREE.FrontSide }); m.name = 'NicoBarba'; m.envMapIntensity = 0.35;
-      m.onBeforeCompile = sh => { sh.vertexShader = 'attribute vec2 abar; varying vec2 vBar;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vBar = abar;');
-        sh.fragmentShader = 'varying vec2 vBar;\n' + sh.fragmentShader.replace('#include <alphatest_fragment>', 'if (diffuseColor.a * pow(min(1.0, vBar.x * 1.15), 0.8) < vBar.y) discard; diffuseColor.a = 1.0;'); };
-      m.customProgramCacheKey = () => 'nicobarba1'; return m;
+      const hu = hielUni(m); if (SKIN.hielo) hu.value.fromArray(SKIN.hielo);
+      m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.vertexShader = 'attribute vec2 abar; varying vec2 vBar; varying vec3 vHp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vBar = abar; vHp = position;');
+        sh.fragmentShader = 'varying vec2 vBar; varying vec3 vHp;\n' + HIEL_GLSL + sh.fragmentShader
+        .replace('#include <color_fragment>', '#include <color_fragment>\n if (uHiel.x > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.50, 0.66, 0.80), smoothstep(-0.05, 0.1, max(uHiel.x - hiCamino(vHp, 1.0), uHiel.y - hiCamino(vHp, -1.0)) + 0.1) * step(0.75, hiN(vHp*270.0)) * 0.45);')   // escarcha en la barba
+        .replace('#include <alphatest_fragment>', 'if (diffuseColor.a * pow(min(1.0, vBar.x * 1.15), 0.8) < vBar.y) discard; diffuseColor.a = 1.0;'); };
+      m.customProgramCacheKey = () => 'nicobarba2'; return m;
     }
     function arma(model, lv, src) {
       const body = model.getObjectByName('SkierBody'); let ref = null; if (body) body.children.forEach(m => { if (m.isSkinnedMesh && !ref) ref = m; }); if (!ref) return false;
@@ -6697,6 +6761,7 @@ vec3 dkPaint(vec3 c){
       else if (st.air) { E.air += dt; if (st.airErr > 1.1 && st.tLand < 0.6) T[2] = 0.9; else if (E.air > 0.3) { T[0] = 0.6; T[1] = sm(0.5, 1.2, E.air) * 0.7; } }
       else { if (E.air > 0.9) E.gozo = 1.4; E.air = 0; E.gozo -= dt;   // un buen salto deja una risa al aterrizar
         if (E.gozo > 0) T[1] = 0.8; else { const c = Math.max(sm(11, 24, v), (st.tuck || 0) * 0.9, Math.min(1, Math.abs(st.bal || 0)) * 0.5); T[3] = 0.85 * c; T[0] = 0.10 * (1 - c); if (v < 1) T[0] = 0.25 + 0.35 * sm(0.2, 0.9, Math.sin(E.t * 0.45)); } }
+      if (SKIN.gesto && ph !== 'fall' && !st.air) { T[0] = SKIN.gesto[0]; T[1] = 0; T[2] = 0; T[3] = SKIN.gesto[1]; }   // la helada endurece el gesto; al librarse, alivio
       if (W.__nicoCara) { T.fill(0); const i = EX.indexOf(W.__nicoCara); if (i >= 0) T[i] = 1; }   // para pruebas y capturas
       const V = E.v; for (let i = 0; i < 4; i++) V[i] += (T[i] - V[i]) * (1 - Math.exp(-dt * (i === 2 ? 18 : 8)));
       E.bl -= dt; if (E.bl < -0.16) E.bl = 1.6 + Math.random() * 3.6; const b = E.bl < 0 ? 1 - Math.abs(E.bl + 0.08) / 0.08 : 0; V[4] = W.__nicoCara ? T[4] : Math.max(0, Math.min(1, b * 1.3)) * (1 - 0.5 * V[1] - 0.6 * V[2]);
@@ -7150,10 +7215,10 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
   // (y arriba, el frente es -z) y cada pieza toma los pesos del punto del traje donde nace.
   // ---------- NIEVE DEL GLACIAR: pocas manchas grandes con volumen en hombros, espalda y casco; nada en el pantalón ----------
   // Se calca de la propia chaqueta y casco (mismos huesos): cada punto sale unos milímetros según la mancha y el borde se hunde bajo la tela, así el contorno queda limpio.
-  function kitNieve(model, kits) {
-    if (kits.nieve) return;
+  function kitNieve(model, kits, o) {   // o: la misma nieve sobre otra malla (Pro nevado): {capas: [[geometría, manchas, tela]], ref, sucio}
+    if (!o && kits.nieve) return;
     const body = model.getObjectByName('SkierBody'), ms = model.userData.v3.filter(m => !m.userData.lv || m.userData.lv === 'b'), get = n => ms.find(m => m.name === 'V3_' + n);
-    const ref = get('Shirt'), casco = get('Helmet'); if (!body || !ref || !casco) return;
+    const ref = o ? o.ref : get('Shirt'), casco = get('Helmet'); if (!body || !ref || !casco) return;
     const h3 = (x, y, z) => { const v = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return v - Math.floor(v); };
     const ruido = (x, y, z) => { const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z), sm = t => t * t * (3 - 2 * t), u = sm(x - i), v = sm(y - j), w = sm(z - k), L = (a, b, t) => a + (b - a) * t;
       return L(L(L(h3(i, j, k), h3(i + 1, j, k), u), L(h3(i, j + 1, k), h3(i + 1, j + 1, k), u), v), L(L(h3(i, j, k + 1), h3(i + 1, j, k + 1), u), L(h3(i, j + 1, k + 1), h3(i + 1, j + 1, k + 1), u), v), w); };
@@ -7163,9 +7228,9 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     const CASC = [[[cx - 0.022, top - 0.004, cz + 0.05], [0.104, 0.082, 0.118], 0.026]];
     const pos = [], nor = [], col = [], sin = [], swe = [], aN = [], idx = [];
     const blanco = new THREE.Color(0xd3e0f3).convertSRGBToLinear(), sombra = new THREE.Color(0xa9c0e0).convertSRGBToLinear(), cc = new THREE.Color();
-    for (const [nm, manchas, tela] of [['Shirt', ROPA, 1], ['JacketSeam', ROPA, 1], ['Helmet', CASC, 0], ['HelmetRidge', CASC, 0]]) {
-      const m = get(nm); if (!m) continue;
-      const G = m.geometry, P = G.attributes.position, N = G.attributes.normal, SI = G.attributes.skinIndex, SW = G.attributes.skinWeight, I = G.index ? G.index.array : null, nI = I ? I.length : P.count;
+    for (const [nm, manchas, tela] of o ? o.capas : [['Shirt', ROPA, 1], ['JacketSeam', ROPA, 1], ['Helmet', CASC, 0], ['HelmetRidge', CASC, 0]]) {
+      const G = typeof nm === 'string' ? (get(nm) || {}).geometry : nm; if (!G) continue;
+      const P = G.attributes.position, N = G.attributes.normal, SI = G.attributes.skinIndex, SW = G.attributes.skinWeight, I = G.index ? G.index.array : null, nI = I ? I.length : P.count;
       const campo = p => { let f = -9, T = 0; for (const [c, r, t] of manchas) { const v = 1 - Math.hypot((p.x - c[0]) / r[0], (p.y - c[1]) / r[1], (p.z - c[2]) / r[2]); if (v > f) { f = v; T = t; } }
         f += (ruido(p.x * 30, p.y * 30, p.z * 30) - 0.5) * 0.85 + (ruido(p.x * 68 + 9, p.y * 68, p.z * 68) - 0.5) * 0.4;
         if (f < 0 && f > -1.1) { const chispa = (ruido(p.x * 52 + 3, p.y * 52, p.z * 52 + 5) - 0.7 + f * 0.12) * 2.6; if (chispa > f) { f = chispa; T = 0.009; } }   // salpicaduras alrededor de cada mancha
@@ -7201,7 +7266,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), o = new THREE.Vector3(), nn = new THREE.Vector3(), ex = new THREE.Vector3(), ey = new THREE.Vector3();
       for (let t = 0; t < nI; t += 3) { const q = [0, 1, 2].map(k => de[I ? I[t + k] : t + k]); A.copy(V[q[0]].p); B.copy(V[q[1]].p); C.copy(V[q[2]].p);
         const area = o.subVectors(B, A).cross(nn.subVectors(C, A)).length() / 2; o.copy(A).add(B).add(C).divideScalar(3); const f = campo(o)[0]; if (f < -1.8 || f > 0.05) continue;
-        const cuantos = area * 2600 * Math.pow(1 + Math.min(0, f) / 1.8, 2), m2 = Math.floor(cuantos + h3(t, 1, 2));
+        const cuantos = area * (o ? 650 : 2600) * Math.pow(1 + Math.min(0, f) / 1.8, 2), m2 = Math.floor(cuantos + h3(t, 1, 2));
         for (let j = 0; j < m2; j++) { let u = h3(t, j, 3), w = h3(t, j, 4); if (u + w > 1) { u = 1 - u; w = 1 - w; }
           const r = 0.0024 + 0.0028 * Math.pow(h3(t, j, 5), 2), cerca = q[u > 0.5 ? 1 : w > 0.5 ? 2 : 0], vw = V[cerca].w;
           o.copy(A).multiplyScalar(1 - u - w).addScaledVector(B, u).addScaledVector(C, w); nn.copy(V[q[0]].n).add(V[q[1]].n).add(V[q[2]].n).normalize(); ex.subVectors(B, A).normalize(); ey.crossVectors(nn, ex);
@@ -7211,6 +7276,9 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
             for (let z = 0; z < 4; z++) { sin.push(z < top4.length ? +top4[z] : 0); swe.push(z < top4.length ? vw[top4[z]] / tot : 0); } }
           for (let k = 0; k < 8; k++) { const k2 = (k + 1) % 8; idx.push(i0 + k, i0 + k2, i0 + 8 + k, i0 + k2, i0 + 8 + k2, i0 + 8 + k, i0 + 8 + k, i0 + 8 + k2, i0 + 16); } } }
     }
+    if (o && o.sucio) for (let i = 0; i < pos.length; i += 3) {   // nieve de una caída: revuelta con tierra y piedritas
+      const t = ruido(pos[i] * 38 + 4, pos[i + 1] * 38, pos[i + 2] * 38), m = Math.max(0, Math.min(1, (t - 0.4) * 4)) * 0.75, pi = h3(i, 7, 3) > 0.9 ? 0.3 : 1;
+      col[i] *= (1 - m * 0.45) * pi; col[i + 1] *= (1 - m * 0.53) * pi; col[i + 2] *= (1 - m * 0.66) * pi; }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('aNieve', new THREE.Float32BufferAttribute(aN, 3));
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(sin, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(swe, 4));
@@ -7234,10 +7302,59 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
             transformed += normalize(objectNormal) * (sin(windT * 23.0 + tb.y * 41.0 + tb.x * 23.0) * 0.6 + sin(windT * 37.0 + tb.z * 29.0 - tb.y * 17.0) * 0.4) * clothA * aNieve.y; }`); });
     rimLight(mat, [0.55, 0.65, 0.8], 3.0, 0.18);
     const sm = new THREE.SkinnedMesh(g, mat); sm.name = 'Kit_nieve'; sm.bind(ref.skeleton, ref.bindMatrix);
-    sm.castShadow = true; sm.receiveShadow = true; sm.frustumCulled = false; sm.visible = false; sm.userData.v3 = true; sm.userData.noSlim = true; body.add(sm); kits.nieve = sm;
+    sm.castShadow = true; sm.receiveShadow = true; sm.frustumCulled = false; sm.userData.v3 = true; sm.userData.noSlim = true;
+    if (o) return sm;
+    sm.visible = false; body.add(sm); kits.nieve = sm;
+  }
+  // ---------- CLÁSICO PRO NEVADO: Zorro te empuja en el gran salto. El mismo Pro, con la caída encima ----------
+  function kitProNieve(model, kits) {
+    kitPro(model, kits); const pro = kits.pro, body = model.getObjectByName('SkierBody'), old = kits.pronieve; if (!pro || !body || (old && old.userData.src === pro.userData.src)) return;
+    const geo = pro.geometry, kit = new THREE.SkinnedMesh(geo, pro.material); kit.name = 'Kit_pronieve'; kit.bind(pro.skeleton, pro.bindMatrix);
+    kit.castShadow = kit.receiveShadow = true; kit.frustumCulled = false; kit.visible = false; Object.assign(kit.userData, { v3: true, noSlim: true, src: pro.userData.src });
+    // [centro, radios, grosor]; +x es la derecha del esquiador y +z la espalda: cayó de espaldas
+    const MANCHAS = [[[-0.075, 1.115, 0.075], [0.09, 0.075, 0.1], 0.026], [[0.045, 1.15, 0.07], [0.07, 0.05, 0.09], 0.02], [[0.095, 1.025, 0.06], [0.045, 0.07, 0.09], 0.02],
+      [[-0.04, 0.93, 0.065], [0.07, 0.045, 0.09], 0.018], [[0.075, 0.835, 0.06], [0.065, 0.04, 0.09], 0.016], [[-0.175, 1.19, -0.02], [0.08, 0.055, 0.1], 0.02], [[0.175, 1.19, -0.05], [0.05, 0.035, 0.07], 0.012],
+      [[-0.25, 0.94, -0.03], [0.06, 0.07, 0.08], 0.016], [[0.012, 1.515, -0.06], [0.085, 0.065, 0.1], 0.028], [[-0.115, 0.37, -0.03], [0.06, 0.1, 0.085], 0.015], [[0.118, 0.14, 0.04], [0.065, 0.05, 0.08], 0.015], [[-0.118, 0.17, -0.12], [0.05, 0.03, 0.05], 0.01]];
+    const nieve = kitNieve(model, kits, { ref: pro, sucio: true, capas: [[geo, MANCHAS.map(m => [m[0], m[1], m[2] * 0.8]), 0]] }); if (nieve) kit.add(nieve);
+    // trizado, forro y raspones: tiras pegadas a la superficie con los pesos de abajo
+    const dbl = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), malla = new THREE.Mesh(geo, dbl), ray = new THREE.Raycaster(), SI = geo.attributes.skinIndex, SW = geo.attributes.skinWeight;
+    const azar = k => { const v = Math.sin(k * 91.7 + 13.1) * 43758.5453; return v - Math.floor(v); };
+    const sup = (x, y, z) => { ray.set(new THREE.Vector3(x, y, z * 0.6 - 0.04), new THREE.Vector3(0, 0, -z)); const h = ray.intersectObject(malla)[0]; return h && { p: h.point, i: h.face.a }; };   // z: -1 por delante, 1 por la espalda
+    const hoja = () => ({ pos: [], col: [], sin: [], swe: [], idx: [] });
+    const pon = (H, q, z, off, c) => { H.pos.push(q.p.x, q.p.y, q.p.z + z * off); H.col.push(c.r, c.g, c.b); H.sin.push(SI.getX(q.i), SI.getY(q.i), SI.getZ(q.i), SI.getW(q.i)); H.swe.push(SW.getX(q.i), SW.getY(q.i), SW.getZ(q.i), SW.getW(q.i)); return H.pos.length / 3 - 1; };
+    const lin = h => new THREE.Color(h).convertSRGBToLinear();
+    const tira = (H, pts, ancho, z, off, hex) => { const c = lin(hex), Q = [];
+      for (let i = 0; i + 1 < pts.length; i++) for (let k = 0; k < 4; k++) Q.push([pts[i][0] + (pts[i + 1][0] - pts[i][0]) * k / 4, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * k / 4]); Q.push(pts[pts.length - 1]);
+      let ant = null; Q.forEach(([x, y], i) => { const a = Q[Math.max(0, i - 1)], b = Q[Math.min(Q.length - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, w = ancho * (1 - 0.7 * i / (Q.length - 1)) / 2;
+        const q1 = sup(x - dy / L * w, y + dx / L * w, z), q2 = sup(x + dy / L * w, y - dx / L * w, z); if (!q1 || !q2 || Math.abs(q1.p.z - q2.p.z) > 0.02) { ant = null; return; }
+        const n = [pon(H, q1, z, off, c), pon(H, q2, z, off, c)]; if (ant) H.idx.push(ant[0], n[0], ant[1], ant[1], n[0], n[1]); ant = n; }); };
+    const malar = (H, nombre, rough) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(H.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(H.col, 3));
+      g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(H.sin, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(H.swe, 4)); g.setIndex(H.idx); g.computeVertexNormals();
+      const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: rough, metalness: 0, side: THREE.DoubleSide, skinning: true }); m.name = 'Kit';
+      const sm = new THREE.SkinnedMesh(g, m); sm.name = nombre; sm.bind(pro.skeleton, pro.bindMatrix); sm.frustumCulled = false; sm.userData = { v3: true, noSlim: true }; kit.add(sm); };
+    // antiparra trizada: el golpe en el lado derecho, rayas que se abren y dos anillos
+    const tz = hoja(), cx = 0.042, cy = 1.392, punta = [];
+    for (let k = 0; k < 9; k++) { const a = k / 9 * Math.PI * 2 + azar(k) * 0.5, pts = [[cx, cy]]; let r = 0, an = a; const largo = 0.028 + azar(k + 20) * (Math.cos(a) < 0 ? 0.075 : 0.035);
+      while (r < largo) { r += 0.011; an += (azar(k * 7 + pts.length) - 0.5) * 0.7; pts.push([cx + Math.cos(an) * r, cy + Math.sin(an) * r * 0.75]); if (pts.length === 2 || pts.length === 4) punta.push([k, pts.length, pts[pts.length - 1]]); }
+      tira(tz, pts, 0.0028, -1, 0.0022, 0xf2f8ff); }
+    for (const n of [2, 4]) { const anillo = punta.filter(p => p[1] === n); for (let i = 0; i < anillo.length; i++) { if (azar(n * 31 + i) < 0.25) continue; tira(tz, [anillo[i][2], anillo[(i + 1) % anillo.length][2]], 0.0017, -1, 0.0022, 0xdfeefa); } }
+    malar(tz, 'Trizado', 0.25);
+    const tl = hoja();
+    // el forro asoma por un desgarro en la espalda
+    { const N = 16, ox = 0.055, oy = 1.065, giro = -1.0, borde = [], dentro = [], c0 = Math.cos(giro), s0 = Math.sin(giro); let cq = sup(ox, oy, 1);
+      for (let i = 0; i < N; i++) { const a = i / N * Math.PI * 2, r = 0.8 + azar(i + 50) * 0.55, u = Math.cos(a) * 0.055 * r, v = Math.sin(a) * 0.019 * r, x = ox + u * c0 - v * s0, y = oy + u * s0 + v * c0;
+        dentro.push(sup(x, y, 1)); borde.push(sup(ox + (x - ox) * 1.22, oy + (y - oy) * 1.45, 1)); }
+      if (cq && dentro.every(Boolean) && borde.every(Boolean)) { const forro = lin(0x8d7f68), ori = lin(0x12141d), ic = pon(tl, cq, 1, 0.006, forro), D = dentro.map(q => pon(tl, q, 1, 0.006, forro)), D2 = dentro.map(q => pon(tl, q, 1, 0.0055, ori)), B = borde.map(q => pon(tl, q, 1, 0.004, ori));
+        for (let i = 0; i < N; i++) { const j = (i + 1) % N; tl.idx.push(ic, D[i], D[j], D2[i], B[i], B[j], D2[i], B[j], D2[j]); }
+        for (let k = 0; k < 4; k++) { const x = ox - 0.035 + k * 0.022; tira(tl, [[x, oy + 0.03 - k * 0.022], [x + 0.014, oy + 0.004 - k * 0.022]], 0.0024, 1, 0.0075, 0x4f4638); } } }
+    // raspones de arrastrarse por la nieve
+    [[-0.11, 1.1, -0.07, 1.0], [-0.09, 1.09, -0.055, 1.01], [-0.125, 1.08, -0.095, 0.99], [0.1, 0.98, 0.075, 0.9], [0.115, 0.97, 0.095, 0.89], [-0.05, 0.9, -0.01, 0.84], [-0.035, 0.91, 0.005, 0.85], [-0.09, 0.62, -0.1, 0.5], [-0.11, 0.61, -0.118, 0.52]]
+      .forEach(([x0, y0, x1, y1], k) => tira(tl, [[x0, y0], [(x0 + x1) / 2 + (azar(k + 80) - 0.5) * 0.012, (y0 + y1) / 2], [x1, y1]], 0.0038, 1, 0.0025, k % 3 ? 0xdde6f0 : 0x8f7f72));
+    malar(tl, 'Raspones', 0.85);
+    if (old) body.remove(old); body.add(kit); kits.pronieve = kit;
   }
   function buildKit(model, kind) {
-    const ud = model.userData, kits = ud.kit || (ud.kit = {}); if (kind === 'pro' && ud.v3) return kitPro(model, kits); if (kind === 'nieve' && ud.v3) return kitNieve(model, kits); if (kits[kind] || !ud.v3) return;
+    const ud = model.userData, kits = ud.kit || (ud.kit = {}); if (kind === 'pro' && ud.v3) return kitPro(model, kits); if (kind === 'nieve' && ud.v3) return kitNieve(model, kits); if (kind === 'pronieve' && ud.v3) return kitProNieve(model, kits); if (kits[kind] || !ud.v3) return;
     const body = model.getObjectByName('SkierBody'), ms = ud.v3.filter(m => !m.userData.lv || m.userData.lv === 'b'), get = n => ms.find(m => m.name === 'V3_' + n);
     const srcs = ['Shirt', 'JacketSeam', 'Zipper', 'Collar', 'Pants', 'Helmet'].map(get).filter(Boolean); if (!body || !srcs.length) return;
     const ref = srcs[0], bones = ref.skeleton.bones.map(b => b.name), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -7520,7 +7637,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     } else if (kind === 'osc' || kind === 'muy' || kind === 'roto') {
       // ---- La helada (oscuro y muy oscuro) y la vuelta (roto): parches, vendas, desgarros, vetas, placas y púas sobre el Clásico.
       // El hielo va opaco y sin brillo propio: no es magia, es algo que te va cubriendo.
-      const HIELO = 0x14213c, HIELO2 = 0x1d2f52, HIELO3 = 0x2c4a73, FILO = 0x8db4cc, HILO = 0xcfc6b4, DARK = 0x10131b, CUERO = 0x5a4634, azar = (i, k) => rnd(i + 0.37, k);
+      const HIELO = 0x131d32, HIELO2 = 0x213350, HIELO3 = 0x34506e, FILO = 0xb9d2df, HILO = 0xcfc6b4, DARK = 0x10131b, CUERO = 0x5a4634, azar = (i, k) => rnd(i + 0.37, k);
       const tronco = targets.map(t => { const g0 = t.geometry, P = g0.attributes.position, I = g0.index ? g0.index.array : Array.from({ length: P.count }, (_, i) => i), out = [];   // sin las mangas
         for (let i = 0; i < I.length; i += 3) if ([I[i], I[i + 1], I[i + 2]].every(v => Math.abs(P.getX(v)) < 0.158 || P.getY(v) > 1.17)) out.push(I[i], I[i + 1], I[i + 2]);
         const g = g0.clone(); g.setIndex(out); g.boundingSphere = null; g.boundingBox = null; return new THREE.Mesh(g, dbl); });
@@ -7557,6 +7674,19 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
             ring.push(vert(m.p(t + Math.sin(a) * rt * kk, an + Math.cos(a) * ra * kk, off), lin(ri === 3 ? borde : color), m.sk)); }
           rows.push(ring); }
         caras(rows); };
+      // raja en la tela: sf(dx, dy) -> {p, n, sk}; dx a lo largo, dy a lo ancho (metros). Borde oscuro, se ve lo de abajo, hilos sueltos y a veces un colgajo
+      const raja = (sf, largoR, ancho, rot, seed, dentro, orilla, hebra, solapa) => { const N = 12, c = Math.cos(rot), sn = Math.sin(rot), P = (a, b, off) => { const q = sf(a * c - b * sn, a * sn + b * c); return q && { p: q.p.clone().addScaledVector(q.n, off), sk: q.sk }; };
+        const media = i => { const t = i / N * 2 - 1; return ancho * 0.75 * Math.pow(Math.max(0, 1 - t * t), 0.6) * (i === 0 || i === N ? 0 : 0.75 + azar(i, seed) * 0.45); };
+        const media2 = i => media(i) * (0.8 + azar(i, seed + 1) * 0.4), eje = i => (i / N * 2 - 1) * largoR, curva = i => Math.sin(i / N * 5 + seed) * ancho * 0.35;
+        const filas = [[i => -media2(i) - 0.0025, orilla, 0.003], [i => -media2(i), orilla, 0.0038], [i => -media2(i) * 0.6, dentro, 0.0042], [i => media(i) * 0.6, dentro, 0.0042], [i => media(i), orilla, 0.0038], [i => media(i) + 0.0025, orilla, 0.003]];
+        const rows = []; for (const [f, col, off] of filas) { const row = []; for (let i = 0; i <= N; i++) { const q = P(eje(i), curva(i) + f(i), off); if (!q) return; row.push(vert(q.p, lin(col), q.sk)); } rows.push(row); }
+        caras(rows);
+        if (hebra != null) for (const k of [3, 6, 9]) { const a = P(eje(k), curva(k) - media2(k), 0.0055), b = P(eje(k + (azar(k, seed + 2) > 0.5 ? 1 : -1)), curva(k) + media(k), 0.0055); if (!a || !b) continue;
+          const i0 = vert(a.p, lin(hebra), a.sk); vert(a.p.clone().add(V(0.0022, 0.001, 0)), lin(hebra), a.sk); vert(b.p, lin(hebra), b.sk); vert(b.p.clone().add(V(0.0022, 0.001, 0)), lin(hebra), b.sk); idx.push(i0, i0 + 2, i0 + 1, i0 + 1, i0 + 2, i0 + 3); }
+        if (solapa != null) { const a = P(eje(3), curva(3) + media(3), 0.0048), b = P(eje(9), curva(9) + media(9), 0.0048), t = P(eje(6) + largoR * 0.12, curva(6) - media2(6) * 0.7, 0.019); if (a && b && t) {
+          const i0 = vert(a.p, lin(solapa), a.sk); vert(b.p, lin(solapa), b.sk); vert(t.p, lin(orilla), t.sk); idx.push(i0, i0 + 1, i0 + 2); } } };
+      const enT = (x, y, z) => (dx, dy) => { const h = sup(x + dx, y + dy, z); return h && { p: h.p, n: V(0, 0, z), sk: wOf(h) }; };
+      const enM = (m, L, t, an) => (dx, dy) => { const tt = t + dx / L, a = an + dy / 0.055; return { p: m.p(tt, a), n: m.dir(a), sk: m.sk }; };
       // parche cosido (cuadrado, con la puntada por dentro del borde)
       const cosido = (u, v, c) => { const e = Math.max(Math.abs(u), Math.abs(v)); return e > 0.9 ? DARK : e > 0.66 && e < 0.82 && Math.floor((u + v + 2) * 7) % 2 ? HILO : c; };
       const parche = (x, y, w, h_, z, color, giro = 0) => patch((u, v) => { const a = u * w / 2, b = v * h_ / 2, px = x + a * Math.cos(giro) - b * Math.sin(giro), py = y + a * Math.sin(giro) + b * Math.cos(giro);
@@ -7575,18 +7705,34 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       const enCuerpo = (pts, z) => pts.map(([x, y]) => { const h = sup(x, y, z); return h && { p: h.p, n: V(0, 0, z), sk: wOf(h) }; }).filter(Boolean);
       const enMiembro = (m, pts) => pts.map(([t, an]) => ({ p: m.p(t, an), n: m.dir(an), sk: m.sk }));
       const veta = (q, w) => { tira(q, w * 1.9, 0x3d6585, 0.004); tira(q, w * 1.15, 0x0b1226, 0.0058); };
-      // placa de hielo en facetas: punto(u, v) -> {p, sk} o null. Cada triángulo lleva su tono y los bordes entre facetas quedan claros
-      const placa = (nu, nv, punto, coords, semillas) => { const G = [];
-        for (let j = 0; j <= nv; j++) { const row = []; for (let i = 0; i <= nu; i++) { const q = punto(i / nu, j / nv); if (q) { const [cx, cy] = coords(i / nu, j / nv); let a = 9, b = 9, w = 0; semillas.forEach(([x, y], k) => { const d = Math.hypot(cx - x, cy - y); if (d < a) { b = a; a = d; w = k; } else if (d < b) b = d; }); q.f = w; q.borde = b - a < 0.006; } row.push(q); } G.push(row); }
-        const tri = (a, b, c) => { if (!a || !b || !c) return; const filo = [a, b, c].filter(q => q.borde).length >= 2, col = lin(filo ? 0x5d8fb4 : [HIELO, HIELO2, HIELO3, HIELO2][a.f % 4]);
-          for (const q of [a, b, c]) idx.push(vert(q.p, col, q.sk)); };
-        for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { tri(G[j][i], G[j + 1][i], G[j][i + 1]); tri(G[j][i + 1], G[j + 1][i], G[j + 1][i + 1]); } };
-      // púas: cristales de cuatro caras, en el orden en que van creciendo (ver puasSet)
+      // PU: la malla del hielo (vidriosa). Primero la costra, que se ve siempre, y después las púas en el orden en que van creciendo (ver puasSet)
       const PU = { pos: [], col: [], sin: [], swe: [], cortes: [0] };
-      const pua = (p, d0, len, wid, sk) => { const d = d0.clone().normalize(), a = Math.abs(d.y) > 0.9 ? V(1, 0, 0) : V(0, 1, 0), u = V().crossVectors(d, a).normalize(), w = V().crossVectors(d, u).normalize();
+      const pone = (q, c, sk) => { PU.pos.push(q.x, q.y, q.z); PU.col.push(c.r, c.g, c.b); PU.sin.push(...sk.i); PU.swe.push(...sk.w); };
+      // relieve de cristales: pirámides giradas sobre una retícula con azar, en metros sobre la superficie
+      const relieve = (x, y) => { const G = 0.03, i0 = Math.floor(x / G), j0 = Math.floor(y / G); let h = 0;
+        for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) { const k = i * 57 + j * 131, dx = x - (i + azar(k, 1)) * G, dy = y - (j + azar(k, 2)) * G, g = azar(k, 3) * Math.PI, cg = Math.cos(g), sg = Math.sin(g);
+          const d = Math.max(Math.abs(dx * cg + dy * sg) * 1.6, Math.abs(dy * cg - dx * sg) * 0.8); h = Math.max(h, (0.005 + azar(k, 4) * 0.022) * Math.max(0, 1 - d / 0.034)); }
+        return h; };
+      // costra: punto(u, v) -> {p, n, sk, c: [x, y] en metros, e: 0..1 (se afina hacia los bordes)} o null
+      const costra = (nu, nv, punto, alto = 1) => { const G = [];
+        for (let j = 0; j <= nv; j++) { const row = []; for (let i = 0; i <= nu; i++) { const q = punto(i / nu, j / nv); if (q) { q.h = relieve(q.c[0], q.c[1]) * q.e * alto; q.q = q.p.clone().addScaledVector(q.n, 0.0035 + q.h); } row.push(q); } G.push(row); }
+        const tri = (a, b, c) => { if (!a || !b || !c) return; const h = (a.h + b.h + c.h) / 3 / alto, col = lin(h < 0.004 ? 0x101828 : h < 0.008 ? 0x1c2a44 : h < 0.012 ? 0x2b4262 : h < 0.016 ? 0x57738e : 0xb9cdd8);
+          for (const q of [a, b, c]) pone(q.q, col, q.sk); };
+        for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { tri(G[j][i], G[j + 1][i], G[j][i + 1]); tri(G[j][i + 1], G[j + 1][i], G[j + 1][i + 1]); }
+        PU.cortes[0] = PU.pos.length / 3; };
+      const borde01 = (u, a = 0.12) => Math.max(0, Math.min(1, Math.min(u, 1 - u) / a));
+      // costra sobre un brazo o una pierna, entre t0..t1 y los ángulos a0..a1
+      const costraM = (m, L, t0, t1, a0, a1, nu, nv, alto = 1) => costra(nu, nv, (u, v) => { const t = t0 + (t1 - t0) * v, an = a0 + Math.abs(Math.sin(t * 23)) * 0.3 * (1 - u) + (a1 - a0) * u;
+        return { p: m.p(t, an), n: m.dir(an), sk: m.sk, c: [t * L, an * 0.055], e: Math.min(borde01(u), borde01(v, 0.1)) * 0.7 + 0.3 * Math.min(borde01(u, 0.04), 1) }; }, alto);
+      const largo = (a, b) => J[a].distanceTo(J[b]);
+      // púas: cristales de cuatro caras, en el orden en que van creciendo (ver puasSet)
+      const cristal = (p, d0, len, wid, sk) => { const d = d0.clone().normalize(), a = Math.abs(d.y) > 0.9 ? V(1, 0, 0) : V(0, 1, 0), u = V().crossVectors(d, a).normalize(), w = V().crossVectors(d, u).normalize();
         const base = [0, 1, 2, 3].map(k => p.clone().addScaledVector(u, Math.cos(k * Math.PI / 2) * wid / 2).addScaledVector(w, Math.sin(k * Math.PI / 2) * wid * 0.36).addScaledVector(d, -0.006)), tip = p.clone().addScaledVector(d, len);
         for (let k = 0; k < 4; k++) { const b0 = base[k], b1 = base[(k + 1) % 4], m0 = b0.clone().lerp(tip, 0.68), m1 = b1.clone().lerp(tip, 0.68), oscuro = lin(k % 2 ? HIELO3 : HIELO), medio = lin(k % 2 ? 0x4a729c : HIELO2), claro = lin(FILO);
-          for (const [q, c] of [[b0, oscuro], [b1, oscuro], [m1, medio], [b0, oscuro], [m1, medio], [m0, medio], [m0, medio], [m1, medio], [tip, claro]]) { PU.pos.push(q.x, q.y, q.z); PU.col.push(c.r, c.g, c.b); PU.sin.push(...sk.i); PU.swe.push(...sk.w); } }
+          for (const [q, c] of [[b0, oscuro], [b1, oscuro], [m1, medio], [b0, oscuro], [m1, medio], [m0, medio], [m0, medio], [m1, medio], [tip, claro]]) pone(q, c, sk); } };
+      // una púa = un cristal grande y dos chicos que nacen con él
+      const pua = (p, d, len, wid, sk) => { cristal(p, d, len, wid, sk); const n = PU.cortes.length;
+        for (let i = 0; i < 2; i++) { const o = V(azar(n, 20 + i) - 0.5, azar(n, 30 + i) - 0.5, azar(n, 40 + i) - 0.5).multiplyScalar(wid * 1.1); cristal(p.clone().add(o), d.clone().normalize().addScaledVector(o, 18), len * (0.34 + 0.2 * azar(n, 50 + i)), wid * 0.6, sk); }
         PU.cortes.push(PU.pos.length / 3); };
       const puaM = (m, t, an, len, wid, lean = 0) => { const d = m.dir(an), q = m.p(t, an); d.add(V(0, lean, 0)); pua(q, d, len, wid, m.sk); };
       const puaH = (x, z, dx, dy, dz, len, wid) => { const h = cast(V(x, 1.6, z), V(x, 0.95, z)); if (h) pua(h.p, V(dx, dy, dz), len, wid, wOf(h)); };
@@ -7605,11 +7751,10 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         parcheM(M.faR, 0.2, 1.9, 0.14, 0.55, 0x27365f); parcheM(M.uaL, 0.55, -0.3, 0.13, 0.45, 0x27365f);
         // una sola hombrera del Pro, rajada
         hombrera(-1, 0x474f63, 0xd9651f, true);
-        // la helada: empieza en la mano izquierda y sube hasta el hombro que quedó sin hombrera
-        veta(enMiembro(M.faL, camino([[0.66, 0.2], [0.36, -0.5], [0.04, 0.3]], 5)), 0.007);
-        veta(enMiembro(M.uaL, camino([[0.96, 0.3], [0.55, -0.2], [0.2, 0.55]], 6)), 0.006);
-        veta(enCuerpo(camino([[0.13, 1.14], [0.075, 1.09], [0.085, 1.03], [0.04, 0.98]], 7), -1), 0.0055);
-        veta(enCuerpo(camino([[0.12, 1.12], [0.06, 1.08], [0.07, 1.0]], 8), 1), 0.0055);
+        // una costra de hielo donde nacen las púas: la mano, el antebrazo y el hombro sin hombrera
+        costraM(M.faL, largo('ForearmL', 'HandL'), 0.14, 0.68, -1.1, 1.0, 16, 18, 0.75);
+        costra(18, 18, (u, v) => { const x = 0.105 + 0.115 * u, z = -0.095 + 0.12 * v, r = Math.hypot((u - 0.55) * 2, (v - 0.5) * 2) + Math.sin(u * 17 + v * 11) * 0.14; if (r > 1) return null;
+          const h = cast(V(x, 1.6, z), V(x, 0.95, z)); return h && { p: h.p, n: h.n, sk: wOf(h), c: [x, z], e: Math.min(1, (1 - r) * 2.5) * 0.85 + 0.15 }; }, 0.9);
         puaM(M.faL, 0.6, 0.1, 0.03, 0.017, 0.25); puaM(M.faL, 0.48, -0.4, 0.045, 0.022, 0.4); puaM(M.faL, 0.38, 0.35, 0.034, 0.019, 0.3); puaM(M.faL, 0.2, -0.1, 0.026, 0.016, 0.4);
         puaM(M.uaL, 0.75, 0.1, 0.034, 0.019, 0.4); puaM(M.uaL, 0.45, -0.3, 0.04, 0.022, 0.5);
         puaH(0.185, -0.045, 0.7, 1, -0.1, 0.1, 0.04); puaH(0.155, -0.02, 0.35, 1, 0.35, 0.125, 0.044); puaH(0.2, -0.015, 1, 0.55, 0.25, 0.075, 0.033);
@@ -7617,23 +7762,21 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       } else if (kind === 'muy') {
         // lo que queda del Clásico asoma por los desgarros del lado sano
         const NAR = 0xd9590f, HEBRA = 0x555a66;
-        rasgo(-0.07, 0.975, 0.055, 0.082, -1, 21, NAR, HEBRA); rasgo(-0.085, 1.11, 0.028, 0.038, -1, 22, NAR, HEBRA);
+        raja(enT(-0.07, 0.975, -1), 0.095, 0.034, 1.25, 21, NAR, 0x07080b, HEBRA, 0x1b1c22); raja(enT(-0.085, 1.11, -1), 0.045, 0.016, 0.5, 22, NAR, 0x07080b, HEBRA);
         tira(enCuerpo(camino([[-0.115, 0.985], [-0.075, 0.962], [-0.03, 0.975]], 2, 6), -1), 0.011, 0xeef1f7, 0.0055, false);
         rasgo(-0.055, 0.965, 0.078, 0.092, 1, 23, NAR, HEBRA); monte(1, 0.04, 0xf4f7fb, 0.0056);
         for (const [y, w] of [[0.9, 0.012], [0.878, 0.006]]) tira(enCuerpo([-0.115, -0.09, -0.065, -0.04, -0.015, 0.01].map(x => [x, y]), 1), w, 0x121c4d, 0.006, false);
-        rasgo(-0.09, rodillaY + 0.08, 0.026, 0.07, -1, 25, NAR, HEBRA); rasgo(-0.095, rodillaY - 0.14, 0.025, 0.06, 1, 26, NAR, HEBRA);
-        rasgoM(M.uaR, 0.4, 0.1, 0.22, 0.6, 27, NAR, HEBRA);
+        raja(enT(-0.09, rodillaY + 0.08, -1), 0.075, 0.018, 1.45, 25, NAR, 0x07080b, HEBRA, 0x111218); raja(enT(-0.095, rodillaY - 0.14, 1), 0.062, 0.016, 1.7, 26, NAR, 0x07080b, HEBRA);
+        raja(enM(M.uaR, largo('UpperArmR', 'ForearmR'), 0.45, 0.1), 0.065, 0.018, 0.35, 27, NAR, 0x07080b, HEBRA);
         parche(-0.07, 0.895, 0.052, 0.036, -1, CUERO, 0.18); parche(-0.092, rodillaY - 0.19, 0.05, 0.042, -1, CUERO, 0.12);
         venda(M.faR, 0.16, 0.13, CUERO); venda(M.faR, 0.34, 0.12, 0x4a382a);
         // la mitad izquierda ya es hielo: tronco, brazo entero y parte de la pierna
-        const semT = [[0.03, 1.15], [0.12, 1.12], [0.05, 1.05], [0.16, 1.02], [0.09, 0.97], [0.03, 0.92], [0.17, 0.92], [0.26, 1.1], [0.3, 0.98], [0.38, 1.14], [0.42, 1.03], [0.4, 0.9], [0.24, 0.88]];
         const ang = (u, v) => { const y = 0.855 + 0.335 * v, ini = 0.02 + Math.abs(Math.sin(y * 41)) * 0.42 + Math.max(0, Math.sin(y * 17)) * 0.2, fin = Math.PI - 0.02 - Math.abs(Math.sin(y * 29 + 1)) * 0.4 - Math.max(0, Math.sin(y * 13)) * 0.18; return [ini + (fin - ini) * u, y]; };
-        placa(40, 30, (u, v) => { const [a, y] = ang(u, v), d = V(Math.sin(a), 0, -Math.cos(a)), c = V(0, y, -0.04), h = cast(c.clone().addScaledVector(d, 0.45), c, tronco); return h && { p: h.p.clone().addScaledVector(d, 0.0065 + azar(Math.round(u * 9), 3) * 0.002), sk: wOf(h) }; },
-          (u, v) => { const [a, y] = ang(u, v); return [a * 0.14, y]; }, semT);
-        const semB = [[0.02, 0], [0.2, 0.09], [0.3, -0.06], [0.5, 0.03], [0.62, -0.1], [0.75, 0.1], [0.9, -0.02], [1, 0.08], [0.45, 0.14], [0.45, -0.15], [0.15, -0.14], [0.85, -0.14], [0.7, 0.18]];
-        for (const [m, t0, t1] of [[M.uaL, 0.02, 1.0], [M.faL, 0.0, 0.68]]) placa(20, 28, (u, v) => ({ p: m.p(t0 + (t1 - t0) * v, -2.7 + 5.4 * u, 0.008), sk: m.sk }), (u, v) => [v, (u - 0.5) * 0.36], semB);
-        for (const [m, t0, t1, a0, a1] of [[M.thL, 0.18, 1.0, -0.9, 1.3], [M.shL, 0.0, 0.42, -1.3, 0.9]]) placa(14, 22, (u, v) => { const t = t0 + (t1 - t0) * v, borde = Math.abs(Math.sin(t * 19)) * 0.45; return { p: m.p(t, a0 + borde + (a1 - a0 - borde) * u, 0.006), sk: m.sk }; }, (u, v) => [v, (u - 0.5) * 0.3], semB);
-        veta(enCuerpo(camino([[0.02, 1.1], [-0.04, 1.075], [-0.045, 1.02]], 31), -1), 0.006); veta(enCuerpo(camino([[0.015, 0.93], [-0.035, 0.9], [-0.06, 0.915]], 32), -1), 0.005);
+        costra(48, 36, (u, v) => { const [a, y] = ang(u, v), d = V(Math.sin(a), 0, -Math.cos(a)), c = V(0, y, -0.04), h = cast(c.clone().addScaledVector(d, 0.45), c, tronco); return h && { p: h.p, n: d, sk: wOf(h), c: [a * 0.13, y], e: Math.min(borde01(u), borde01(v, 0.08)) * 0.8 + 0.2 }; });
+        costraM(M.uaL, largo('UpperArmL', 'ForearmL'), 0.0, 1.02, -2.7, 2.7, 28, 30, 1.25);
+        costraM(M.faL, largo('ForearmL', 'HandL'), 0.0, 0.68, -2.7, 2.7, 28, 22, 1.1);
+        costraM(M.thL, largo('ThighL', 'ShinL'), 0.16, 1.0, -0.9, 1.3, 14, 32, 0.9);
+        costraM(M.shL, largo('ShinL', 'FootL'), 0.0, 0.42, -1.3, 0.9, 14, 16, 0.8);
         // púas, de la mano hacia arriba: brazo, hombro, espalda, pierna y por último el cuello y el casco
         puaM(M.faL, 0.58, 0.2, 0.04, 0.022, 0.2); puaM(M.faL, 0.44, -0.3, 0.07, 0.032, 0.35); puaM(M.faL, 0.3, 0.5, 0.05, 0.026, 0.3); puaM(M.faL, 0.14, -0.7, 0.06, 0.028, 0.45); puaM(M.faL, 0.04, 0.0, 0.08, 0.034, 0.4);
         puaM(M.uaL, 0.85, 0.3, 0.07, 0.03, 0.4); puaM(M.uaL, 0.6, -0.4, 0.095, 0.038, 0.55); puaM(M.uaL, 0.36, 0.2, 0.08, 0.034, 0.7);
@@ -7643,33 +7786,38 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         puaM(M.thL, 0.55, 0.2, 0.065, 0.03, 0.3); puaM(M.thL, 0.82, -0.3, 0.05, 0.026, 0.2); puaM(M.shL, 0.2, 0.1, 0.04, 0.022, 0.2);
         puaH(0.095, -0.06, 0.4, 1, -0.3, 0.045, 0.022); puaH(0.085, -0.02, 0.55, 1, 0.3, 0.06, 0.024);
         const hc = cast(V(0.4, 1.47, -0.07), V(0, 1.47, -0.07), casco); if (hc) { const sk = only('Head'); pua(hc.p, V(1, 0.6, 0.2), 0.06, 0.026, sk); pua(hc.p.clone().add(V(-0.012, 0.035, 0.03)), V(0.8, 1, 0.45), 0.045, 0.022, sk); }
+        puaM(M.uaR, 0.55, 0.1, 0.038, 0.021, 0.4); puaH(-0.175, -0.04, -0.6, 1, -0.05, 0.06, 0.028); puaH(-0.15, -0.02, -0.3, 1, 0.3, 0.042, 0.022);
       } else {
         // Clásico roto: la tela gris de abajo asoma, hay manchas, parches y una venda; en la mano queda una sola veta
-        const GRIS = 0x4d535f, ROTO = 0x22252c, MUGRE = 0xc4691c;
-        rasgo(-0.078, 1.0, 0.038, 0.03, -1, 31, GRIS, ROTO); rasgo(0.07, 1.095, 0.022, 0.05, -1, 32, GRIS, ROTO); rasgo(-0.062, 1.105, 0.024, 0.04, 1, 33, GRIS, ROTO); rasgo(0.07, 0.95, 0.045, 0.028, 1, 34, GRIS, ROTO);
+        const GRIS = 0x3c404a, ROTO = 0x22252c, MUGRE = 0xc4691c;
+        const OR = 0x6e2f08, HEB = 0xd8d2c2, TELA = 0xd9701c;
+        raja(enT(-0.072, 1.0, -1), 0.062, 0.02, 0.55, 31, GRIS, OR, HEB, TELA); raja(enT(0.072, 1.095, -1), 0.055, 0.014, -1.1, 32, GRIS, OR, HEB);
+        raja(enT(-0.062, 1.11, 1), 0.052, 0.015, 0.9, 33, GRIS, OR, HEB); raja(enT(0.06, 0.95, 1), 0.07, 0.019, -0.35, 34, GRIS, OR, HEB, TELA);
         rasgo(0.02, 0.935, 0.05, 0.03, -1, 41, MUGRE, MUGRE, 0.0025); rasgo(-0.1, 1.075, 0.035, 0.03, -1, 42, MUGRE, MUGRE, 0.0025); rasgo(0.085, 1.06, 0.04, 0.038, 1, 43, MUGRE, MUGRE, 0.0025); rasgo(-0.04, 0.89, 0.06, 0.024, 1, 44, MUGRE, MUGRE, 0.0025);
-        rasgoM(M.uaL, 0.45, 0.1, 0.26, 0.55, 35, GRIS, ROTO); rasgoM(M.uaR, 0.6, 0.5, 0.18, 0.5, 45, MUGRE, MUGRE, 0.0025); rasgoM(M.faL, 0.24, -0.4, 0.14, 0.6, 46, MUGRE, MUGRE, 0.0025);
-        rasgo(-0.092, rodillaY + 0.09, 0.022, 0.065, -1, 36, GRIS, ROTO); rasgo(0.095, rodillaY + 0.14, 0.022, 0.058, 1, 37, GRIS, ROTO);
+        raja(enM(M.uaL, largo('UpperArmL', 'ForearmL'), 0.45, 0.1), 0.07, 0.019, 0.3, 35, GRIS, OR, HEB, TELA); rasgoM(M.uaR, 0.6, 0.5, 0.18, 0.5, 45, MUGRE, MUGRE, 0.0025); rasgoM(M.faL, 0.24, -0.4, 0.14, 0.6, 46, MUGRE, MUGRE, 0.0025);
+        raja(enT(-0.092, rodillaY + 0.09, -1), 0.07, 0.016, 1.35, 36, GRIS, 0x070d24, HEB, 0x17264f); raja(enT(0.095, rodillaY + 0.14, 1), 0.06, 0.015, 1.75, 37, GRIS, 0x070d24, HEB);
         for (const s of [1, -1]) parche(s * 0.092, rodillaY - 0.17, 0.05, 0.042, -1, CUERO, s * 0.14);
         parche(0.072, 0.9, 0.052, 0.036, -1, CUERO, -0.16);
         for (const t of [0.13, 0.245, 0.36]) venda(M.faR, t, 0.085, 0xd8d2c2, 0.025);
         veta(enMiembro(M.faL, camino([[0.68, 0.1], [0.48, -0.35], [0.26, 0.15]], 51)), 0.006);
         // sin casco: el pelo (bajo el casco la cabeza queda abierta). Casquete con la línea del pelo alta delante y baja en la nuca, y mechones
-        { const HD = only('Head'), c = V(0, 1.42, -0.137), NL = 44, NA = 16, PELO = 0x1c110a, LUZ = 0x342218;
-          const punto = (lo, el, extra = 0) => { const alto = Math.pow(Math.max(0, Math.sin(el)), 3) * Math.max(0, 0.6 + 0.4 * Math.cos(lo)) * 0.022;   // más volumen arriba y adelante
+        { const HD = only('Head'), c = V(0, 1.42, -0.137), NL = 56, NA = 18, PELO = 0x21140c, LUZ = 0x46301f, MEDIO = 0x32200f;
+          const punto = (lo, el, extra = 0) => { const alto = Math.pow(Math.max(0, Math.sin(el)), 3) * Math.max(0, 0.6 + 0.4 * Math.cos(lo)) * 0.018;   // más volumen arriba y adelante
             const h = el < 0 ? 1 + 0.06 * el : Math.cos(el), y = el < 0 ? el : Math.sin(el);   // bajo las orejas no se cierra: cae recto, como melena
-            return V(Math.sin(lo) * h * (0.107 + extra), y * (0.1 + extra) + alto, -Math.cos(lo) * h * (0.106 + extra)).add(c); };
-          // el borde: línea del pelo delante, melena que tapa las orejas y la nuca (la cabeza bajo el casco no tiene la parte de atrás)
+            return V(Math.sin(lo) * h * (0.106 + extra), y * (0.099 + extra) + alto, -Math.cos(lo) * h * (0.105 + extra)).add(c); };
           const borde = lo => { const f = Math.cos(lo), paso = (x, a, b) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
             return f > 0.3 ? -0.18 + 0.09 * paso(f, 0.3, 0.95) : -0.18 - 0.42 * paso(-f, -0.3, 0.05) - 0.5 * paso(-f, 0.05, 0.75); };
           const rows = [];
-          for (let k = 0; k <= NA; k++) { const ring = []; for (let j = 0; j <= NL; j++) { const lo = j / NL * Math.PI * 2, e0 = borde(lo), el = Math.PI / 2 - (Math.PI / 2 - e0) * k / NA, jj = j % NL;
-              ring.push([punto(lo, el, k === NA ? 0 : (azar(jj * 13 + k, 5) - 0.35) * 0.011 * Math.min(1, k / 2)), lin(azar(jj, 8) > 0.7 ? LUZ : PELO)]); } rows.push(ring); }
+          for (let k = 0; k <= NA; k++) { const ring = []; for (let j = 0; j <= NL; j++) { const lo = j / NL * Math.PI * 2, e0 = borde(lo), el = Math.PI / 2 - (Math.PI / 2 - e0) * k / NA;
+              ring.push([punto(lo, el, -0.002), lin(PELO)]); } rows.push(ring); }
           grid(rows, HD);
-          // mechones peinados hacia un lado y arriba (despeinado de haberse sacado el casco)
-          for (let i = 0; i < 90; i++) { const lo = (azar(i, 11) - 0.5) * Math.PI * 2, el = 0.25 + azar(i, 12) * 1.15; if (el < borde(lo) + 0.18) continue;
-            const p = punto(lo, el, -0.004), tip = punto(lo + 0.28 + (azar(i, 13) - 0.5) * 0.4, Math.min(1.5, el + 0.16), 0.016 + azar(i, 14) * 0.016), lado = V(Math.cos(lo), 0, Math.sin(lo)).multiplyScalar(0.012), med = p.clone().lerp(tip, 0.5).addScaledVector(p.clone().sub(c).normalize(), 0.008);
-            const i0 = vert(p.clone().add(lado), lin(PELO), HD); vert(p.clone().sub(lado), lin(PELO), HD); vert(med, lin(LUZ), HD); vert(tip, lin(PELO), HD); idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3, i0 + 1, i0 + 3, i0 + 2); } }
+          // mecha: cinta curva que se afina. Arriba y adelante va peinada hacia un lado y levantada; atrás y a los lados cae
+          for (let i = 0; i < 620; i++) { const lo = azar(i, 11) * Math.PI * 2, e0 = borde(lo), el = e0 + Math.pow(azar(i, 12), 0.75) * (1.5 - e0), arriba = Math.cos(lo) > 0.15 && el > 0.55;
+            const giro = (azar(i, 13) - 0.5) * 0.35 + (arriba ? 0.55 : 0.12 * Math.sin(lo * 3)), baja = arriba ? 0.14 + azar(i, 14) * 0.2 : -(0.22 + azar(i, 14) * 0.24), sube = arriba ? 0.008 + azar(i, 15) * 0.018 : 0.003 + azar(i, 15) * 0.006;
+            const col = azar(i, 16) > 0.78 ? LUZ : azar(i, 16) > 0.45 ? MEDIO : PELO, pts = [0, 1, 2, 3].map(k => { const f = k / 3, l = lo + giro * f, e = Math.max(e0 - 0.08, Math.min(1.55, el + baja * f)); return punto(l, e, 0.001 + sube * Math.sin(f * Math.PI * 0.75)); });
+            const ids = pts.map((p, k) => { const t = pts[Math.min(3, k + 1)].clone().sub(pts[Math.max(0, k - 1)]), lado = t.cross(p.clone().sub(c)).normalize().multiplyScalar(0.0042 * (1 - k / 3.4));
+              return [vert(p.clone().add(lado), lin(col), HD), vert(p.clone().sub(lado), lin(col), HD)]; });
+            caras(ids); } }
       }
       if (PU.pos.length) puas = PU;
     } else if (kind === 'condor') {
@@ -7944,7 +8092,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       const gp = new THREE.BufferGeometry();
       gp.setAttribute('position', new THREE.Float32BufferAttribute(puas.pos, 3)); gp.setAttribute('color', new THREE.Float32BufferAttribute(puas.col, 3));
       gp.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(puas.sin, 4)); gp.setAttribute('skinWeight', new THREE.Float32BufferAttribute(puas.swe, 4)); gp.computeVertexNormals();
-      const mp = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0, side: THREE.DoubleSide, skinning: true }); mp.name = 'Puas'; mp.envMapIntensity = 0.35;
+      const mp = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.12, side: THREE.DoubleSide, skinning: true }); mp.name = 'Puas'; mp.envMapIntensity = 1.0;   // hielo: liso y reflejante, sin luz propia
       const sp = new THREE.SkinnedMesh(gp, mp); sp.name = 'Puas_' + kind; sp.bind(ref.skeleton, ref.bindMatrix); sp.castShadow = true; sp.frustumCulled = false; sp.userData = { v3: true, noSlim: true, cortes: puas.cortes };
       sm.add(sp); sm.userData.puas = sp; }
   }
@@ -8105,7 +8253,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       const V3 = !!(model.userData.v3 && !SKIN.v && !SKIN.yeti && !SKIN.orig);   // orig: el esquiador original de las primeras versiones
       if (real) { const hb = model.getObjectByName('Head'); if (hb) hb.scale.setScalar(0.96 * (V3 || SKIN.yeti ? V3_HEAD : 1) / REAL_BODY); }   // trajes que usan el cuerpo v3 (hiperrealista)
       (model.userData.v3 || []).forEach(m => { { const soloOn = SKIN.solo && (!SKIN.mod || modOk(SKIN.mod)); m.userData.on = V3 && !(soloOn && (m.userData.nk || !SKIN.solo.test(m.name.slice(3)))) && !(NICO.on && !soloOn && NICO.CVIEJA.test(m.name)) && !(SKIN.sin && SKIN.sin.test(m.name.slice(3))); } m.visible = m.userData.on && v5vis(m); if (SKIN.cara && m.name === 'V3_Skin') m.geometry = caraGeo(m); else if (SKIN.solo && SKIN.pl && m.name === 'V3_GloveSeam') m.geometry = sinCuello(m);
-        else if (SKIN.fino) m.geometry = finoGeo(model, m); else if (m.userData.g0) m.geometry = m.userData.g0; const mt = m.material; const dk = mt.userData.deco; if (dk) { dk.uDeco.value = V3 ? SKIN.deco || 0 : 0; dk.uEsp.value = V3 ? SKIN.esp || 0 : 0; dk.uBib.value = decoBib(SKIN.num || '1'); } if (!mt.userData.c0) mt.userData.c0 = mt.color.clone();
+        else if (SKIN.fino) m.geometry = finoGeo(model, m); else if (m.userData.g0) m.geometry = m.userData.g0; const mt = m.material; const dk = mt.userData.deco; if (dk) { dk.uDeco.value = V3 ? SKIN.deco || 0 : 0; dk.uEsp.value = V3 ? SKIN.esp || 0 : 0; dk.uBib.value = decoBib(SKIN.num || '1'); } const hu = mt.userData.hiel; if (hu) { if (V3 && SKIN.hielo) hu.value.fromArray(SKIN.hielo); else hu.value.set(0, 0, 0); } if (!mt.userData.c0) mt.userData.c0 = mt.color.clone();
         const hex = CC[mt.name]; if (hex == null) mt.color.copy(mt.userData.c0); else mt.color.setHex(hex).convertSRGBToLinear().multiplyScalar(mt.userData.k * (V5 && /^(JacketSeam|Collar)$/.test(mt.name) && hex !== CC.Shirt ? 0.66 : 1)); skinTone(mt); });
       if (real) (model.userData.v3 || []).forEach(m => fabSkin(m.material, !!SKIN.fab && V3));
       const KV = V3 || (real && SKIN.yeti);   // Bruno tiene cuerpo propio: su pieza se ve sin el cuerpo v3
@@ -9837,42 +9985,82 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
   const TOD = { mediodia: null,
     manana: { sun: 0xffd6c4, sunK: 0.92, hemi: 0xa9bde8, fog: 0xc9d6ee, mix: 0.35, el: 24, horT: [1, 0.78, 0.66], horK: 0.35, fillK: 0.85, rimK: 1.15, exp: 1.02, hi: [0.02, 0.008, -0.012], lo: [-0.01, 0, 0.022], soft: 1.2 },
     dorada: { sun: 0xffb06a, sunK: 0.95, hemi: 0xa7b2dc, fog: 0xf0d2b8, mix: 0.42, el: 12, horT: [1, 0.66, 0.38], horK: 0.55, fillK: 0.6, rimK: 1.6, exp: 1.1, hi: [0.045, 0.018, -0.03], lo: [-0.014, -0.004, 0.03], soft: 1.5 },
-    ocaso: { sun: 0xff8a50, sunK: 0.85, hemiK: 1.45, fogK: 1.8, hemi: 0xa2afd6, fog: 0xefc6b2, mix: 0.4, el: 5, horT: [1, 0.45, 0.3], horK: 0.7, fillK: 0.45, rimK: 1.8, exp: 1.18, hi: [0.055, 0.012, -0.03], lo: [-0.012, -0.006, 0.036], soft: 1.9 } };
+    ocaso: { sun: 0xff8a50, sunK: 0.85, hemiK: 1.45, fogK: 1.8, hemi: 0xa2afd6, fog: 0xefc6b2, mix: 0.4, el: 5, horT: [1, 0.45, 0.3], horK: 0.7, fillK: 0.45, rimK: 1.8, exp: 1.18, hi: [0.055, 0.012, -0.03], lo: [-0.012, -0.006, 0.036], soft: 1.9 },
+    // horas de la historia (2026-12-23, ambiente): sky/skyK tapan el cielo, cov/tint las nubes, sat apaga el color, part los copos
+    nublado: { sun: 0xdfe4ee, sunK: 0.5, hemi: 0xb3bfd6, hemiK: 1.35, fog: 0xb4bed0, mix: 0.75, el: 30, horT: [0.8, 0.82, 0.86], horK: 0, fillK: 0.9, rimK: 0.4, exp: 0.86, hi: [0, 0, 0.004], lo: [-0.008, 0, 0.018], soft: 2.6, sky: 0x8d99ae, skyK: 0.84, cov: 0.35, tint: 0xc0c7d4, sat: 0.84, part: 0.85 },
+    plomizo: { sun: 0xd8ae98, sunK: 0.36, hemi: 0x8490b4, hemiK: 1.25, fog: 0x78839e, mix: 0.82, el: 11, horT: [1, 0.55, 0.36], horK: 0.25, fillK: 0.7, rimK: 0.6, exp: 0.74, hi: [0.022, 0.004, -0.012], lo: [-0.012, -0.002, 0.032], soft: 2.2, sky: 0x505a76, skyK: 0.9, cov: 0.45, tint: 0x868ea4, sat: 0.8, part: 0.7 },
+    anochecer: { sun: 0xa6b4ec, sunK: 0.3, hemi: 0x5f74b8, hemiK: 1.45, fog: 0x34456e, mix: 0.86, el: 15, horT: [1, 0.42, 0.3], horK: 0.3, fillK: 0.6, rimK: 0.8, exp: 0.56, hi: [-0.004, 0, 0.014], lo: [-0.014, -0.004, 0.045], soft: 2, sky: 0x1b2a56, skyK: 0.92, cov: 0.3, tint: 0x55618a, sat: 0.82, part: 0.55 },
+    tormenta: { sun: 0x93a2da, sunK: 0.24, hemi: 0x58679f, hemiK: 1.4, fog: 0x232d4c, mix: 0.9, el: 22, horT: [0.4, 0.45, 0.6], horK: 0, fillK: 0.55, rimK: 0.9, exp: 0.48, hi: [-0.006, -0.002, 0.012], lo: [-0.016, -0.006, 0.048], soft: 2, sky: 0x0e1632, skyK: 0.95, cov: 0.55, tint: 0x333c5e, sat: 0.76, part: 0.45 },
+    helada: { sun: 0xbcd4ff, sunK: 0.55, hemi: 0x8fb4f0, hemiK: 1.4, fog: 0x9db8e4, mix: 0.78, el: 16, horT: [0.55, 0.75, 1], horK: 0.35, fillK: 0.8, rimK: 0.9, exp: 0.8, hi: [-0.014, 0, 0.022], lo: [-0.022, 0, 0.055], soft: 2.2, sky: 0x5472b4, skyK: 0.86, cov: 0.2, tint: 0xa6bcea, sat: 0.55, part: 0.8 },
+    // luz para momentos de escena (window.__luz): la nieve se ve crema en una mañana feliz y azul grisácea cuando algo sale mal (no se pinta: es la luz)
+    calida: { sun: 0xff8a30, sunK: 1.0, hemi: 0xf4b890, fog: 0xf8c8a0, mix: 0.5, el: 13, horT: [1, 0.62, 0.34], horK: 0.7, fillK: 0.6, rimK: 1.3, exp: 0.86, hi: [0.085, 0.03, -0.06], lo: [0.014, -0.002, -0.014], soft: 1.4 },
+    fria: { sun: 0xaebfee, sunK: 0.4, hemi: 0x8ea4dc, hemiK: 1.4, fog: 0x8fa2c8, mix: 0.78, el: 24, horT: [0.7, 0.8, 1], horK: 0, fillK: 0.85, rimK: 0.6, exp: 0.76, hi: [-0.014, 0, 0.018], lo: [-0.022, -0.002, 0.052], soft: 2.5, sky: 0x60719a, skyK: 0.88, cov: 0.42, tint: 0x93a0c2, sat: 0.72, part: 0.75 } };
   const GRADE0 = { hi: [0.014, 0.005, -0.012], lo: [-0.012, 0, 0.022] };
   const todBase = { styl: fogStyl.color.clone(), bg: bgStyl.clone(), real: fogReal.color.clone() }, domBase = new THREE.Color(0xa9c7ee), SUN0 = SUN_DIR.clone();
   let todName = 'mediodia', envTod = 'mediodia'; try { todName = localStorage.getItem('skiTOD') || 'mediodia'; } catch (e) {}
   if (TOD[todName] === undefined) todName = 'mediodia';
+  let todFade = null, todTm = 0;   // valores intermedios mientras cambia la hora
+  function todParams(n) {
+    const t = TOD[n], real = MODE === 'real', C = h => new THREE.Color(h), g = t || GRADE0;
+    return { sun: C(t ? t.sun : 0xffffff), sunMix: t ? (real ? 0.85 : 0.7) : 0, sunK: t ? t.sunK : 1, hemi: C(t ? t.hemi : 0xffffff), hemiMix: t ? 0.6 : 0, hemiK: t && t.hemiK || 1,
+      fog: C(t ? t.fog : 0xffffff), mix: t ? t.mix : 0, fogK: t && t.fogK || 1, el: t && t.el ? t.el * Math.PI / 180 : Math.asin(SUN0.y), horT: (t ? t.horT : [1, 0.6, 0.4]).slice(), horK: t ? t.horK : 0,
+      fillK: t ? t.fillK : 1, rimK: t ? t.rimK : 1, rim: C(t ? t.sun : 0xfff1dc), rimMix: t ? 0.6 : 0, exp: t ? t.exp : 1, hi: g.hi.slice(), lo: g.lo.slice(), soft: t ? t.soft : 1,
+      sky: C(t && t.sky || 0x8e9aae), skyK: t && t.skyK || 0, cov: t && t.cov || 0, tint: C(t && t.tint || 0xffffff), sat: t && t.sat || 1, part: t && t.part || 1 };
+  }
+  const todNow = () => todFade || todParams(todName);
+  function todLerp(a, b, k) {
+    const o = {};
+    for (const n in a) { const x = a[n], y = b[n]; o[n] = x.isColor ? x.clone().lerp(y, k) : Array.isArray(x) ? x.map((v, i) => v + (y[i] - v) * k) : x + (y - x) * k; }
+    return o;
+  }
   // niebla del clima (idempotente: se puede llamar sola al cambiar de clima, sin recompilar nada)
   function applyFog() {
-    const dom = domOn(), t = TOD[todName], b = dom ? domBase : todBase.styl, k = WX.fog;
+    const dom = domOn(), t = todNow(), b = dom ? domBase : todBase.styl, k = WX.fog;
     fogStyl.color.copy(b); bgStyl.copy(todBase.bg); fogReal.color.copy(dom ? domBase : todBase.real);
-    fogReal.density = (dom ? 0.00009 : 0.00065) * (t && t.fogK || 1);
-    if (t) { const fc = new THREE.Color(t.fog); fogReal.color.lerp(fc, t.mix); fogStyl.color.lerp(fc, t.mix); bgStyl.lerp(fc, t.mix); }
+    fogReal.density = (dom ? 0.00009 : 0.00065) * t.fogK;
+    if (t.mix > 0) { fogReal.color.lerp(t.fog, t.mix); fogStyl.color.lerp(t.fog, t.mix); bgStyl.lerp(t.fog, t.mix); }
     fogStyl.near = dom ? 2500 : 110; fogStyl.far = dom ? 22000 : 560;
-    if (k > 0) { const g = new THREE.Color(0xe3e9f0); fogStyl.color.lerp(g, k * 0.6); fogReal.color.lerp(g, k * 0.6); bgStyl.lerp(g, k * 0.45);
+    if (k > 0) { const g = new THREE.Color(0xe3e9f0); if (t.skyK > 0) g.lerp(t.fog, t.skyK); fogStyl.color.lerp(g, k * 0.6); fogReal.color.lerp(g, k * 0.6); bgStyl.lerp(g, k * 0.45);
       fogStyl.near = dom ? 2500 - 2440 * k : 110 - 95 * k; fogStyl.far = dom ? 22000 - 19800 * k : 560 - 330 * k; fogReal.density += k * (dom ? 0.0012 : 0.0028); }
   }
   function setWeather(n, nosave) { if (!WXS[n]) n = 'normal'; wxName = n; Object.assign(WX, WXS[n]); if (!nosave) try { localStorage.setItem('skiWX', n); } catch (e) {}
     applyFog(); fxQuality(quality); if (SND.ag && SND.ctx) SND.ag.gain.setTargetAtTime(SND.ambK(), SND.ctx.currentTime, 0.8); }
   window.__setWX = setWeather;
   function applyTOD() {
-    const dom = domOn(), t = TOD[todName];
-    const hz = Math.hypot(SUN0.x, SUN0.z), e = t && t.el ? t.el * Math.PI / 180 : Math.asin(SUN0.y);   // el sol conserva su rumbo y cambia de altura
+    const dom = domOn(), t = todNow();
+    const hz = Math.hypot(SUN0.x, SUN0.z), e = t.el;   // el sol conserva su rumbo y cambia de altura
     SUN_DIR.set(SUN0.x / hz * Math.cos(e), Math.sin(e), SUN0.z / hz * Math.cos(e));
-    const hk = t ? t.horK : 0, ht = t ? t.horT : [1, 0.6, 0.4]; sky.material.uniforms.horK.value = hk; sky.material.uniforms.horT.value.set(ht[0], ht[1], ht[2]);
-    if (envTod !== todName) { envTod = todName; rebuildEnv(); }   // reflejos de la hora (el cielo y el mapa se rehacen solo al cambiar de hora)
+    sky.material.uniforms.horK.value = t.horK; sky.material.uniforms.horT.value.fromArray(t.horT);
+    skyTint.uSkyC.value.copy(t.sky); skyTint.uSkyK.value = t.skyK; cloudTint.uTint.value.copy(t.tint); cloudTint.uCov.value = t.cov;
+    if (!todFade && envTod !== todName) { envTod = todName; rebuildEnv(); }   // reflejos de la hora (el cielo y el mapa se rehacen solo al cambiar de hora)
     // paso 5: relleno más débil y contraluz más fuerte (y del color del sol) cuanto más bajo está el sol; exposición y gradación de la hora
     const real = MODE === 'real';
-    fill.intensity = (real ? 0.34 : 0.1) * (t ? t.fillK : 1); rim.intensity = (real ? 0.9 : 0.18) * (t ? t.rimK : 1);
-    rim.color.setHex(0xfff1dc); if (t) rim.color.lerp(new THREE.Color(t.sun), 0.6);
-    if (real) renderer.toneMappingExposure = REAL_EXP * (t ? t.exp : 1);
-    try { if (grade) { const g = t || GRADE0; grade.uniforms.hiT.value.fromArray(g.hi); grade.uniforms.loT.value.fromArray(g.lo); } } catch (e) {}   // grade se crea más abajo
-    sun.shadow.radius = (real ? 2 : 3) * (t ? t.soft : 1);   // paso 6: con el sol bajo, sombras largas y de borde más suave
+    fill.intensity = (real ? 0.34 : 0.1) * t.fillK; rim.intensity = (real ? 0.9 : 0.18) * t.rimK;
+    rim.color.setHex(0xfff1dc).lerp(t.rim, t.rimMix);
+    if (real) renderer.toneMappingExposure = REAL_EXP * t.exp;
+    try { if (grade) { grade.uniforms.hiT.value.fromArray(t.hi); grade.uniforms.loT.value.fromArray(t.lo); grade.uniforms.sat.value = lookOf()[1] * t.sat; } } catch (e) {}   // grade se crea más abajo
+    try { for (const pm of [spray.material, flakes.material, dustMat, wdMat, drift.material]) pm.color.setScalar((real ? 1.7 : 1) * t.part); } catch (e) {}   // de noche los copos no brillan como de día
+    sun.shadow.radius = (real ? 2 : 3) * t.soft;   // paso 6: con el sol bajo, sombras largas y de borde más suave
     applyFog();   // incluye el ocaso: más bruma cálida a lo lejos (las montañas del fondo no quedan negras)
-    if (!t) return;
-    sun.color.lerp(new THREE.Color(t.sun), real ? 0.85 : 0.7); sun.intensity *= t.sunK; hemi.color.lerp(new THREE.Color(t.hemi), 0.6); if (t.hemiK) hemi.intensity *= t.hemiK;   // ocaso: con el sol a 5° las laderas a contraluz quedaban casi negras
+    sun.color.lerp(t.sun, t.sunMix); sun.intensity *= t.sunK; hemi.color.lerp(t.hemi, t.hemiMix); hemi.intensity *= t.hemiK;   // ocaso: con el sol a 5° las laderas a contraluz quedaban casi negras
   }
-  window.__setTOD = n => { todName = TOD[n] !== undefined ? n : 'mediodia'; try { localStorage.setItem('skiTOD', todName); } catch (e) {} applyMode(MODE, false); };
+  // vuelve a la luz base y aplica la hora encima (sin recompilar materiales, al contrario de applyMode)
+  function relight() {
+    const real = MODE === 'real', dom = domOn();
+    hemi.color.setHex(real ? 0x8fb0e6 : dom ? 0xb4cbf6 : 0x93b8f6); hemi.intensity = dom ? (real ? 0.4 : 0.8) : (real ? 0.44 : 0.56);
+    sun.color.setHex(dom ? 0xffe6c6 : real ? 0xffe3c4 : 0xffeedd); sun.intensity = dom ? (real ? 3.0 : 1.1) : (real ? 3.3 : 0.92);
+    applyTOD();
+  }
+  // cambia la hora de a poco (secs segundos): el cielo se va tapando mientras juegas
+  function fadeTOD(n, secs) {
+    if (TOD[n] === undefined) n = 'mediodia';
+    if (n === todName && !todFade) return;
+    const from = todNow(), to = todParams(n), t0 = performance.now(); todName = n; clearInterval(todTm);
+    if (!secs) { todFade = null; relight(); return; }
+    todFade = from;
+    todTm = setInterval(() => { const k = Math.min(1, (performance.now() - t0) / (secs * 1000)); todFade = k < 1 ? todLerp(from, to, k * k * (3 - 2 * k)) : null; relight(); if (k >= 1) clearInterval(todTm); }, 100);
+  }
+  window.__setTOD = n => { clearInterval(todTm); todFade = null; todName = TOD[n] !== undefined ? n : 'mediodia'; try { localStorage.setItem('skiTOD', todName); } catch (e) {} applyMode(MODE, false); };
   function applyMode(mode, save) {
     MODE = 'real';   // el estilo estilizado se eliminó: siempre hiperrealista
     const real = MODE === 'real';
@@ -10075,7 +10263,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     ball([0, 1.54, -0.2], 0.135, C.skin); ball([0, 1.575, -0.18], 0.16, C.helmet, 1, 0.92, 1.05);
     box(C.det ? 0.27 : 0.24, C.det ? 0.09 : 0.075, 0.06, [0, 1.55, -0.335], C.goggle);
     if (C.det) {
-      box(0.29, 0.022, 0.07, [0, 1.602, -0.325], C.metal); box(0.035, 0.035, 0.34, [0, 1.725, -0.18], C.trim); for (const k of [-1, 1]) ball([k * 0.158, 1.54, -0.18], 0.05, C.metal, 0.6, 1, 1);   // visera, cresta y orejeras
+      box(0.29, 0.022, 0.07, [0, 1.602, -0.325], C.metal); ball([0, 1.575, -0.18], 0.164, C.trim, 0.11, 0.93, 1.06); for (const k of [-1, 1]) ball([k * 0.158, 1.54, -0.18], 0.05, C.metal, 0.6, 1, 1);   // visera, cresta y orejeras
       ball([0, 1.485, -0.265], 0.09, C.pants, 1.1, 0.75, 0.8);   // máscara que tapa la boca
       limb([0, 1.3, -0.12], [0, 1.4, -0.155], 0.13, 0.095, C.trim);   // cuello subido
       box(0.028, 0.4, 0.02, [0, 1.09, -0.19], C.metal, 0.4);   // cierre
@@ -10280,9 +10468,11 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         this.buf = buf;
         const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
         const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1800; f.Q.value = 0.7; this.f = f;
-        this.out = ctx.createGain(); this.out.gain.value = this.muted ? 0 : 1; this.out.connect(ctx.destination);   // salida general (silencio total)
+        this.out = ctx.createGain(); this.out.gain.value = this.muted ? 0 : 1; this.muf = ctx.createBiquadFilter(); this.muf.type = 'lowpass'; this.muf.frequency.value = 20000; this.out.connect(this.muf); this.muf.connect(ctx.destination);   // salida general (silencio total)
         this.master = ctx.createGain(); this.master.gain.value = this.volS; this.master.connect(this.out);   // efectos
-        this.musG = ctx.createGain(); this.musG.gain.value = 0; this.musG.connect(this.out);   // música (bus aparte)
+        this.musG = ctx.createGain(); this.musG.gain.value = 0; { const cp = ctx.createDynamicsCompressor(); cp.threshold.value = -16; cp.ratio.value = 4; this.musG.connect(cp); cp.connect(this.out); }   // música (bus aparte, con compresor para que el clímax no sature)
+        { const hs = ctx.createBufferSource(); hs.buffer = buf; hs.loop = true; hs.playbackRate.value = 0.7; const hf = ctx.createBiquadFilter(); hf.type = 'bandpass'; hf.frequency.value = 520; hf.Q.value = 7; this.hg = ctx.createGain(); this.hg.gain.value = 0; hs.connect(hf).connect(this.hg).connect(this.master); hs.start();   // aullido del viento (tensión): el tono sube y baja solo
+          const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 0.11; lg.gain.value = 190; lfo.connect(lg).connect(hf.frequency); lfo.start(); }
         { const as = ctx.createBufferSource(); as.buffer = buf; as.loop = true; as.playbackRate.value = 0.8; const af = ctx.createBiquadFilter(); af.type = 'lowpass'; af.frequency.value = 520; this.ag = ctx.createGain(); this.ag.gain.value = 0; as.connect(af).connect(this.ag).connect(this.master); as.start();   // ambiente: viento lejano que sopla con rachas (según el clima)
           const ls = ctx.createBufferSource(); ls.buffer = buf; ls.loop = true; ls.playbackRate.value = 0.5; const lf = ctx.createBiquadFilter(); lf.type = 'lowpass'; lf.frequency.value = 160; this.lg = ctx.createGain(); this.lg.gain.value = 0; ls.connect(lf).connect(this.lg).connect(this.master); ls.start();   // rumor del cable del andarivel
           this.ambT = setInterval(() => { if (this.ctx && this.ag) this.ag.gain.setTargetAtTime(this.ambK() * (0.55 + 0.9 * Math.random()), this.ctx.currentTime, 1.4); }, 1800); }
@@ -10294,37 +10484,92 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     },
     update(k) { if (this.g && !this.q) this.g.gain.setTargetAtTime(0.16 * k, this.ctx.currentTime, 0.05); },
     // silencia el bucle de nieve (pausa, mapa, taller, andarivel, pestaña oculta); los avisos cortos no se tocan
-    quiet(on) { this.q = !!on; if (on && this.g && this.ctx) this.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03); if (on && this.wg && this.ctx) this.wg.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03); },
+    quiet(on) { this.q = !!on; if (on && this.g && this.ctx) this.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03); if (on && this.wg && this.ctx) this.wg.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03); if (on && this.hg && this.ctx) this.hg.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1); },
+    howl(k) { if (this.hg && this.ctx) this.hg.gain.setTargetAtTime(this.q ? 0 : k, this.ctx.currentTime, 1.2); },
+    muffle(on) { if (this.muf && this.ctx) this.muf.frequency.setTargetAtTime(on ? 1300 : 20000, this.ctx.currentTime, 1.5); },   // helada negra: todo suena lejano
+    // efectos de tensión (bus de efectos): trueno, avalancha lejana y golpe cuando la historia se oscurece
+    boom(vol, dur, f0, f1) { if (!this.ctx || !this.master || this.muted) return; const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.buf; s.loop = true; s.playbackRate.value = 0.55; f.type = 'lowpass'; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.06); for (let k = 1; k < 5; k++) g.gain.linearRampToValueAtTime(vol * (1 - k / 5) * (0.5 + Math.random()), t + dur * k / 6); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.connect(f).connect(g).connect(this.master); s.start(t); s.stop(t + dur + 0.1); },
+    thunder(k = 1) { this.boom(0.9 * k, 3.4, 900, 60); },
+    rumble() { this.boom(0.55, 4.5, 170, 55); },
+    sting() { if (!this.ctx || !this.musG || !this.musicOn) return; const t = this.ctx.currentTime; this.drum(t, 80, 26, 1.6, 0.6); this.tone(t, 43.65, 3, 0.2, 'sawtooth', 260, 0.03); this.tone(t, 46.25, 3, 0.14, 'sawtooth', 260, 0.03); this.boom(0.35, 2.2, 1400, 90); },
     wind(k) { if (!this.wg || !this.wf || this.q) return; const t = this.ctx.currentTime; this.wf.frequency.setTargetAtTime(250 + 900 * k, t, 0.1); this.wg.gain.setTargetAtTime(0.20 * k * k, t, 0.1); },
     setMute(on) { this.muted = !!on; try { localStorage.setItem('skiMute', on ? '1' : '0'); } catch (e) {} if (this.out) this.out.gain.value = on ? 0 : 1; },
     setVol(kind, v) { v = Math.max(0, Math.min(1, v)); try { localStorage.setItem(kind === 'm' ? 'skiVolM' : 'skiVolS', String(v)); } catch (e) {}
-      if (kind === 'm') { this.volM = v; if (this.musG && this.musicOn) this.musG.gain.setTargetAtTime(0.5 * v, this.ctx.currentTime, 0.1); } else { this.volS = v; if (this.master) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05); } },
-    // música generativa (sin archivos, sin licencias). 2026-12-22 (Willy: «que se sienta la vibra»): nada de campanitas; tensión en menor, y cambia con Zorro, en los duelos y al caer
-    //   calma = pad grave en La menor y un latido de bajo · zorro = zumbido disonante y corazón · duelo = bajo en corcheas, bombo y platillo · caída = golpe grave y casi silencio
+      if (kind === 'm') { this.volM = v; if (this.musG && this.musicOn) this.musG.gain.setTargetAtTime(0.9 * v, this.ctx.currentTime, 0.1); } else { this.volS = v; if (this.master) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05); } },
+    // música generativa (sin archivos, sin licencias). 2026-12-22 (Willy: «que se sienta la vibra»): nada de campanitas; tensión en menor, y cambia con Zorro, en los duelos y al caer.
+    // 2026-12-23 (ambiente): además sube con la historia. El módulo de ambiente (ENVX) deja en window.__amb el momento:
+    //   dia = claro y con esperanza · calma = como antes · nublado = entra un pulso · plomo = bajo y timbal · noche = corazón y cuerdas que tiemblan
+    //   recuerdo = caja lejana · climax = persecución · quieto = Zorro caído, casi silencio · alivio = por primera vez resuelve en mayor
+    //   y encima: zorro = zumbido disonante y corazón · duelo = bajo en corcheas, bombo y platillo · caída = golpe grave y casi silencio
     musicSet(on) { this.musicOn = !!on; try { localStorage.setItem('skiMus', on ? '1' : '0'); } catch (e) {}
       if (!this.ctx || !this.musG) return; const c = this.ctx, t = c.currentTime;
-      if (on) { this.musG.gain.setTargetAtTime(0.5 * this.volM, t, 1.5); if (!this.musT) { this.mStep = 0; this.mNext = t + 0.1; this.musT = setInterval(() => this.musTick(), 120); } }
+      if (on) { this.musG.gain.setTargetAtTime(0.9 * this.volM, t, 1.5); if (!this.musT) { this.mStep = 0; this.mNext = t + 0.1; this.musT = setInterval(() => this.musTick(), 120); } }
       else { this.musG.gain.setTargetAtTime(0, t, 0.4); clearInterval(this.musT); this.musT = 0; } },
     mood: 'calma', zorroT: 0,
     scare() { this.zorroT = Date.now() + 9000; if (!this.ctx || !this.musG || !this.musicOn) return; const t = this.ctx.currentTime; this.tone(t, 36.7, 2.6, 0.3, 'sawtooth', 220, 0.02); this.tone(t, 38.9, 2.6, 0.22, 'sawtooth', 220, 0.02); this.drum(t, 60, 28, 1.2, 0.5); },
-    moodNow() { try { const p = DOM.p; if (DOM.on && p && p.fallT > 0) return 'caida'; if (window.__duel) return 'duelo'; if (Date.now() < this.zorroT) return 'zorro'; } catch (e) {} return 'calma'; },
+    moodNow() { try { const p = DOM.p; if (DOM.on && p && p.fallT > 0) return 'caida'; } catch (e) {} const a = window.__amb || {}; if (a.m === 'climax') return a.ph === 5 ? 'quieto' : 'climax'; if (a.m === 'recuerdo' || a.m === 'alivio' || a.m === 'helada' || a.m === 'hielo') return a.m; if (window.__duel) return 'duelo'; if (Date.now() < this.zorroT) return 'zorro'; return a.m || 'calma'; },
     tone(t, f, dur, vol, type, lp, att) { const c = this.ctx, o = c.createOscillator(), g = c.createGain(), fl = c.createBiquadFilter(); o.type = type; o.frequency.value = f; fl.type = 'lowpass'; fl.frequency.value = lp || 900;
       g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + (att || 0.02)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(fl).connect(g).connect(this.musG); o.start(t); o.stop(t + dur + 0.05); },
     drum(t, f0, f1, dur, vol) { const c = this.ctx, o = c.createOscillator(), g = c.createGain(); o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur * 0.7); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); o.connect(g).connect(this.musG); o.start(t); o.stop(t + dur + 0.05); },
     hat(t, vol) { const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.buf; f.type = 'highpass'; f.frequency.value = 6000; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05); s.connect(f).connect(g).connect(this.musG); s.start(t); s.stop(t + 0.06); },
-    musTick() { if (!this.ctx || !this.musicOn || this.ctx.state !== 'running') return; const c = this.ctx, mf = m => 440 * Math.pow(2, (m - 69) / 12);
-      const md = this.moodNow(); if (md !== this.mood) { if (md === 'caida') { this.drum(c.currentTime, 90, 30, 0.9, 0.55); this.tone(c.currentTime, mf(34), 2.2, 0.2, 'sawtooth', 300, 0.01); } this.mood = md; this.mStep = 0; this.mNext = c.currentTime + (md === 'caida' ? 1.6 : 0.05); }
+    musTick() { if (!this.ctx || !this.musicOn || this.ctx.state !== 'running') return; const c = this.ctx;
+      { let v = 0.9 * this.volM; try { if (document.hidden) v = 0; else if (document.body.classList.contains('cut')) v *= 0.6; } catch (e) {}   // en las escenas baja para que se oigan las voces
+        this.musG.gain.setTargetAtTime(v, c.currentTime, 0.4); }
+      const md = this.moodNow(); if (md !== this.mood) { if (md === 'caida') { this.drum(c.currentTime, 90, 30, 0.9, 0.55); this.tone(c.currentTime, 58.27, 2.2, 0.2, 'sawtooth', 300, 0.01); } else if (md === 'climax') this.sting(); this.mood = md; this.mStep = 0; this.mNext = c.currentTime + (md === 'caida' ? 1.6 : md === 'climax' ? 0.9 : 0.05); }
       if (this.mNext < c.currentTime) this.mNext = c.currentTime + 0.05;
-      while (this.mNext < c.currentTime + 0.35) { const t = this.mNext, n = this.mStep++;
-        if (md === 'duelo') { const bar = Math.floor(n / 8) % 4, root = [33, 33, 29, 31][bar];   // 150 pulsos por minuto en corcheas
-          this.tone(t, mf(root + (n % 8 === 6 ? 12 : 0)), 0.18, 0.16, 'sawtooth', 500); if (n % 4 === 0) this.drum(t, 130, 40, 0.18, 0.5); if (n % 4 === 2) this.hat(t, 0.14); else this.hat(t, 0.05);
-          if (n % 16 === 0) for (const m of [root + 24, root + 27, root + 31]) this.tone(t, mf(m), 3.0, 0.035, 'sawtooth', 1400, 0.4);
-          this.mNext += 0.2; }
-        else if (md === 'zorro') { if (n % 16 === 0) { this.tone(t, mf(26), 7, 0.14, 'sawtooth', 240, 1.5); this.tone(t, mf(27), 7, 0.1, 'sawtooth', 240, 2); } if (n % 4 === 0 || n % 4 === 1) this.drum(t, 70, 32, 0.22, n % 4 ? 0.22 : 0.4); if (n % 32 === 20) this.tone(t, mf(75), 2.5, 0.025, 'sine', 3000, 1.2); this.mNext += 0.24; }
-        else { const bar = Math.floor(n / 16) % 4, ch = [[33, 57, 60, 64], [29, 57, 60, 65], [26, 57, 62, 65], [28, 56, 59, 64]][bar];   // La menor, Fa, Re menor, Mi: nunca termina de resolver
-          if (n % 16 === 0 && md !== 'caida') ch.forEach((m, i) => this.tone(t, mf(m), 7.5, i ? 0.03 : 0.08, i ? 'sawtooth' : 'sine', i ? 700 : 400, 2));
-          if (n % 8 === 0) this.tone(t, mf(ch[0] + 12), 0.9, 0.09, 'triangle', 400); if (n % 8 === 3) this.tone(t, mf(ch[0] + 12), 0.5, 0.05, 'triangle', 400);
-          this.mNext += 0.4; } } },
+      while (this.mNext < c.currentTime + 0.35) this.mNext += this.musStep(md, this.mStep++, this.mNext); },
+    // programa el paso n del momento md a la hora t y devuelve cuánto dura
+    musStep(md, n, t) {
+      const mf = m => 440 * Math.pow(2, (m - 69) / 12), pad = (ch, dur, v, v0) => ch.forEach((m, i) => this.tone(t, mf(m), dur, i ? v : v0, i ? 'sawtooth' : 'sine', i ? 700 : 400, 2));
+      if (md === 'duelo') { const bar = Math.floor(n / 8) % 4, root = [33, 33, 29, 31][bar];   // 150 pulsos por minuto en corcheas
+        this.tone(t, mf(root + (n % 8 === 6 ? 12 : 0)), 0.18, 0.16, 'sawtooth', 500); if (n % 4 === 0) this.drum(t, 130, 40, 0.18, 0.5); if (n % 4 === 2) this.hat(t, 0.14); else this.hat(t, 0.05);
+        if (n % 16 === 0) for (const m of [root + 24, root + 27, root + 31]) this.tone(t, mf(m), 3.0, 0.035, 'sawtooth', 1400, 0.4);
+        return 0.2; }
+      if (md === 'zorro') { if (n % 16 === 0) { this.tone(t, mf(26), 7, 0.14, 'sawtooth', 240, 1.5); this.tone(t, mf(27), 7, 0.1, 'sawtooth', 240, 2); } if (n % 4 === 0 || n % 4 === 1) this.drum(t, 70, 32, 0.22, n % 4 ? 0.22 : 0.4); if (n % 32 === 20) this.tone(t, mf(75), 2.5, 0.025, 'sine', 3000, 1.2); return 0.24; }
+      if (md === 'climax') {   // re menor, 160 por minuto; cada fase suma una capa
+        const ph = (window.__amb && window.__amb.ph) || 1, i = n % 8, root = [26, 26, 26, 22][Math.floor(n / 16) % 4];
+        this.tone(t, mf(root + [0, 0, 3, 0, 5, 0, 3, 2][i]), 0.17, 0.17, 'sawtooth', 620);
+        if (i === 0 || i === 3 || i === 4 || (ph >= 3 && i % 2 === 0)) this.drum(t, i ? 110 : 150, 36, 0.2, i ? 0.34 : 0.55);
+        this.hat(t, i % 4 === 2 ? 0.12 : 0.035);
+        if (n % 16 === 0) for (const m of [50, 53, 57]) this.tone(t, mf(m), 1.1, 0.06, 'sawtooth', 1600, 0.04);   // golpe de metales
+        if (n % 16 === 10) for (const m of [51, 54]) this.tone(t, mf(m), 0.4, 0.05, 'sawtooth', 1600, 0.02);
+        if (ph >= 3 && i % 2 === 0) this.tone(t, mf([74, 77, 76, 73][Math.floor(n / 2) % 4]), 0.34, 0.028, 'sawtooth', 2600, 0.02);   // cuerdas que se desesperan
+        if (ph === 4 && n % 32 === 0) { this.tone(t, mf(62), 5.8, 0.05, 'sawtooth', 1200, 5); this.tone(t, mf(63), 5.8, 0.04, 'sawtooth', 1200, 5); }
+        return 0.1875; }
+      if (md === 'quieto') { if (n % 16 === 0) this.tone(t, mf(26), 8, 0.12, 'sine', 200, 2); if (n % 8 === 0 || n % 8 === 1) this.drum(t, 62, 30, 0.3, n % 8 ? 0.18 : 0.34); if (n % 24 === 12) this.tone(t, mf(74), 3.5, 0.018, 'sine', 3000, 1.5); return 0.17; }
+      if (md === 'noche') { if (n % 16 === 0) { this.tone(t, mf(21), 9, 0.1, 'sawtooth', 160, 2.5); this.tone(t, mf(33), 9, 0.08, 'sine', 300, 3); }
+        if (n % 6 === 0 || n % 6 === 1) this.drum(t, 66, 30, 0.3, n % 6 ? 0.16 : 0.3);   // corazón
+        if (n % 24 === 8) for (const m of [76, 77]) for (let k = 0; k < 14; k++) this.tone(t + k * 0.22, mf(m), 0.24, 0.007 + 0.009 * Math.sin(Math.PI * k / 13), 'sawtooth', 2400, 0.08);   // cuerdas que tiemblan (segunda menor)
+        if (n % 8 === 4) this.tone(t, mf([69, 68, 64, 63][Math.floor(n / 8) % 4]), 2.6, 0.045, 'triangle', 1500, 0.01);
+        return 0.42; }
+      if (md === 'plomo') { const bar = Math.floor(n / 16) % 4, root = [33, 33, 29, 28][bar];
+        this.tone(t, mf(root + (n % 16 === 14 ? 1 : 0)), 0.26, n % 4 ? 0.07 : 0.12, 'sawtooth', 280);
+        if (n % 16 === 0 || n % 16 === 10) this.drum(t, 85, 38, 0.6, n % 16 ? 0.24 : 0.4);
+        if (n % 16 === 0) pad([root + 12, root + 24, root + 31], 5, 0.025, 0.06);
+        if (n % 32 === 16) for (const m of [64, 65]) this.tone(t, mf(m), 4.4, 0.022, 'sawtooth', 1100, 2.5);
+        return 0.28; }
+      if (md === 'recuerdo') { const m = [76, 72, 69, 72, 74, 71, 68, 0, 76, 72, 69, 72, 71, 68, 69, 0][n % 16]; if (m) this.tone(t, mf(m), 1.7, 0.095, 'triangle', 1800, 0.008);
+        if (n % 8 === 0) pad([[33, 57, 60], [28, 56, 59]][Math.floor(n / 8) % 2], 4.6, 0.022, 0.06); return 0.45; }
+      if (md === 'dia' || md === 'alivio') { const al = md === 'alivio', bar = Math.floor(n / 16) % 4,
+          ch = (al ? [[38, 62, 66, 69], [43, 59, 62, 67], [45, 61, 64, 69], [38, 62, 66, 69]] : [[33, 57, 60, 64], [29, 57, 60, 65], [36, 55, 60, 64], [31, 55, 59, 62]])[bar];
+        if (n % 16 === 0) pad(ch, 6.6, 0.045, 0.13);
+        const k = [0, 3, 6, 10].indexOf(n % 16); if (k >= 0) this.tone(t, mf(ch[[1, 2, 3, 2][k]] + 12), 1.1, 0.085, 'triangle', 1300, 0.015);
+        return al ? 0.42 : 0.36; }
+      if (md === 'helada') { if (n % 16 === 0) { this.tone(t, mf(33), 8, 0.07, 'sine', 300, 3); this.tone(t, mf(88), 7, 0.01, 'sine', 4000, 3); } if (n % 12 === 6) this.tone(t, mf([81, 80, 76, 75][Math.floor(n / 12) % 4]), 3.2, 0.032, 'sine', 2500, 0.3); return 0.5; }   // casi nada: aire helado y notas sueltas
+      if (md === 'hielo') {   // empieza eufórico y cada vez queda más solo
+        const full = n < 96, half = n < 192, bar = Math.floor(n / 16) % 4, ch = [[38, 62, 66, 69], [35, 62, 66, 71], [31, 62, 67, 71], [33, 61, 64, 69]][bar];
+        if (n % 16 === 0 && half) pad(ch, 4, 0.022, 0.07);
+        if (full) { if (n % 4 === 0) this.drum(t, 120, 40, 0.18, 0.4); if (n % 2 === 0) this.hat(t, 0.05); }
+        if (full || (half ? n % 4 === 0 : n % 16 === 0)) this.tone(t, mf(ch[[1, 2, 3, 2][n % 4]] + 12), full ? 0.4 : 2.4, full ? 0.05 : 0.035, 'triangle', full ? 2200 : 1200, 0.012);
+        if (!half && n % 32 === 0) this.tone(t, mf(26), 7, 0.08, 'sine', 200, 2);
+        return 0.21; }
+      // calma y nublado: La menor, Fa, Re menor, Mi: nunca termina de resolver
+      const nb = md === 'nublado', bar = Math.floor(n / 16) % 4, ch = [[33, 57, 60, 64], [29, 57, 60, 65], [26, 57, 62, 65], [28, 56, 59, 64]][bar];
+      if (n % 16 === 0 && md !== 'caida') pad(ch, 7.5, 0.045, 0.12);
+      if (n % 8 === 0) this.tone(t, mf(ch[0] + 12), 0.9, 0.13, 'triangle', 400); if (n % 8 === 3) this.tone(t, mf(ch[0] + 12), 0.5, 0.075, 'triangle', 400);
+      if (nb) { if (n % 2 === 0) this.hat(t, n % 8 ? 0.012 : 0.028); if (n % 64 === 0) this.tone(t, mf(21), 12, 0.07, 'sawtooth', 150, 4); if (n % 32 === 24) this.tone(t, mf(70), 3, 0.022, 'sine', 3000, 1.4); }
+      return 0.4; },
     lift(on) { if (this.lg && this.ctx) this.lg.gain.setTargetAtTime(on ? 0.16 : 0, this.ctx.currentTime, on ? 0.6 : 0.3); },
     clack() { if (!this.ctx) return; const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.buf; f.type = 'bandpass'; f.frequency.value = 700; f.Q.value = 1.5;
       g.gain.setValueAtTime(0.0001, c.currentTime); g.gain.linearRampToValueAtTime(0.2, c.currentTime + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.22); s.connect(f).connect(g).connect(this.master); s.start(); s.stop(c.currentTime + 0.25); },
@@ -10355,7 +10600,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
   };
   // el audio arranca con la primera interacción (clic, toque o tecla)
   addEventListener('pointerdown', () => { if (!SND.ctx) SND.init(); if (SND.ctx && SND.ctx.state === 'suspended') SND.ctx.resume(); }, { passive: true });
-  function sndSync() { try { if (SND.musG && SND.musicOn) SND.musG.gain.setTargetAtTime(document.hidden ? 0 : 0.5 * SND.volM, SND.ctx.currentTime, 0.3); } catch (e) {}
+  function sndSync() { try { if (SND.musG && SND.musicOn) SND.musG.gain.setTargetAtTime(document.hidden ? 0 : 0.9 * SND.volM, SND.ctx.currentTime, 0.3); } catch (e) {}
     try { SND.quiet(paused || document.hidden || (DOM.on && (DOM.big || DOM.shop || !!DOM.ride))); } catch (e) { SND.quiet(document.hidden); } }
   // ¿la esfera de la cámara (0,5 m) toca el suelo, una copa o una roca?
   function camBlocked(p) {
@@ -15053,9 +15298,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       all: [], v: new THREE.Vector3(), q: new THREE.Quaternion(), q2: new THREE.Quaternion(), dn: new THREE.Vector3(0, -1, 0), nat: new THREE.Vector3(0, -Math.cos(1.35), Math.sin(1.35)), id: new THREE.Quaternion(),
       // etapa de la historia: 1 campeón (hasta que se sabe que rompió la medalla), 2 campeón oscuro, 3 venganza (desde cx0). Acepta el número o el id de la escena
       de(e) { if (e >= 1 && e <= 3) return e | 0; if (e === 'intro' || e === 'mem') return 1; if (/^(cx|fin$)/.test(String(e))) return 3; if (e) return 2; const c = (PROG.d && PROG.d.cs) || {}; return c.cx1r || c.cx1s || c.cx1v ? 2 : c.cx0 ? 3 : c.c1 ? 2 : 1; },
-      etapa(T, e) { if (!T || !T.zor) return; T.ze = this.de(e); this.pon(T); },
+      etapa(T, e) { if (!T || !(T.zor || T.zp)) return; T.ze = T.zor ? this.de(e) : 1; this.pon(T); },   // Tomás (zp) tiene un solo traje
       pon(T) {
-        const e = T.ze; let n = 'zorro_t' + e + (quality >= 3 ? '' : 'l'); if (T.zn === n || !NEWLOAD) return; const otro = 'zorro_t' + e + (quality >= 3 ? 'l' : '');
+        const e = T.ze, pre = (T.zp || 'zorro_t') + e, n = pre + (quality >= 3 ? '' : 'l'); if (T.zn === n || !NEWLOAD) return; const otro = pre + (quality >= 3 ? 'l' : '');
         if (!NEW[n] && NEW[otro] && T.zn !== otro) this.viste(T, NEW[otro], otro);
         if (NEW[n]) { this.viste(T, NEW[n], n); return; }
         if (!NEWP[n]) NEWLOAD(n); if (T.zw === n) return; T.zw = n; NEWP[n].then(() => { if (T.zw === n) T.zw = null; if (T.ze === e && NEW[n]) this.viste(T, NEW[n], n); });
@@ -15069,7 +15314,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
             Z.on = 1; const del = []; T.g.traverse(o => { if (o.isMesh && o !== T.bl) { let q = o; while (q && q !== T.hd) q = q.parent; if (!q) del.push(o); } }); for (const o of del) { o.parent.remove(o); if (o.isSkinnedMesh) o.skeleton.dispose(); }
             T.pv.rotation.order = 'YXZ'; Object.assign(G, { pv: T.pv, cin: T.bW, pec: T.bS, cue: T.bN }); grp('cab', T.bN); for (const k of ['cola1', 'faR', 'faL']) grp(k, T.pv); for (let i = 2; i < 5; i++) grp('cola' + i, G['cola' + (i - 1)]);
             for (const s of ['R', 'L']) { G['cl' + s] = T['cl' + s]; G['sh' + s] = T['sh' + s]; G['el' + s] = T['el' + s]; G['mu' + s] = T.bWr[s]; G['hp' + s] = T['hp' + s]; G['kn' + s] = T['kn' + s]; G['ft' + s] = T['ft' + s]; }
-            T.bd.position.set(0, 0, 0); T.hd.scale.setScalar(0.76);
+            T.bd.position.set(0, 0, 0); if (T.zor) T.hd.scale.setScalar(0.76);
           } else { T.g.remove(Z.sk); Z.sk.skeleton.dispose(); for (const o of T.poles.concat(T.skis)) o.parent.remove(o); }
           at(T.ch, 'cin', 'pv'); T.bW.position.set(0, 0, 0); at(T.bS, 'pec', 'cin'); at(T.bN, 'cue', 'pec'); at(G.cab, 'cab', 'cue'); for (const k of ['cola1', 'faR', 'faL']) at(G[k], k, 'pv'); for (let i = 2; i < 5; i++) at(G['cola' + i], 'cola' + i, 'cola' + (i - 1));
           const L = (a, b) => J[a].distanceTo(J[b]); Z.L1 = L('hpR', 'knR'); Z.L2 = L('knR', 'ftR'); Z.an = J.ftR.y; Z.ho = J.pv.y - J.hpR.y; Z.L = Z.L1 + Z.L2; T.pv.position.z = -(J.hpR.z - J.pv.z) - J.ftR.z * 0;
@@ -15077,7 +15322,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
           for (const s of ['R', 'L']) { const sd = s === 'R' ? 1 : -1; at(G['cl' + s], 'cl' + s, 'pec'); at(G['sh' + s], 'sh' + s, 'cl' + s); G['el' + s].position.set(0, -L('sh' + s, 'el' + s), 0); G['mu' + s].position.set(0, -L('el' + s, 'mu' + s), 0); at(G['hp' + s], 'hp' + s, 'pv'); G['kn' + s].position.set(0, -Z.L1, 0); G['ft' + s].position.set(0, -Z.L2, 0); G['hp' + s].rotation.z = sd * th; G['ft' + s].rotation.z = -sd * th; }
           const sk = Z.sk = new THREE.SkinnedMesh(S0.geometry, S0.material); sk.castShadow = !T.lite; T.g.add(sk); sk.bind(new THREE.Skeleton(names.map(k => G[k]), sk0.boneInverses), new THREE.Matrix4()); if (!S0.geometry.userData.r) { S0.geometry.userData.r = 1; S0.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.1, 0), 2.6); }
           const put = (k, par) => { const o = src.getObjectByName(k), m = new THREE.Mesh(o.geometry, o.material); m.castShadow = !T.lite; par.add(m); return m; };
-          T.poles = ['R', 'L'].map(s => { const m = put('pole' + s, T.bWr[s]); m.position.set(0, -0.085, 0); return m; }); T.skis = ['R', 'L'].map(s => put('ski' + s, T.g));
+          T.poles = ['R', 'L'].map(s => { const m = put('pole' + s, T.bWr[s]); m.position.set(0, -0.085, 0); return m; }); T.skis = ['R', 'L'].map(s => put('ski' + s, T.g)); Z.pl = 1.11; if (!T.zor) { Z.pl = 0.86; for (const o of T.poles) o.scale.y = 0.775; for (const o of T.skis) o.scale.set(0.95, 1, 0.8); }   // bastones y esquís a la medida de un niño
           // casco del mismo color que el traje: es la textura del equipo de la cabeza, pintada otra vez
           const hm = T.hd.children.find(o => o.isMesh && o !== T.f5.M && o !== T.f5.eR && o !== T.f5.eL && !o.userData.fc); if (hm) { if (!Z.hm) Z.hm = hm.material; const k = src.getObjectByName('casco'); if (k) { hm.material = Z.hm.clone(); hm.material.map = k.material.map; } else hm.material = Z.hm; }
         } catch (err) { console.warn('zorro adulto', err); }
@@ -15085,19 +15330,20 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       // se llama al final de applyPose: cola, faldón del abrigo, muñecas y bastones
       vive(T, P, dt, sm, fl) {
         const Z = T.za, G = Z.G, t = performance.now() * 0.001, run = Math.max(0, Math.min(1, (P.lean - 0.24) / 0.25)) * (1 - sm); Z.l += (run - Z.l) * (1 - Math.exp(-dt * 4)); const r = Z.l;
-        for (let i = 1; i < 5; i++) { const c = G['cola' + i]; c.rotation.set((i === 1 ? -0.42 : -0.14) * r + Math.sin(t * (1.3 + 5 * r) - i * 0.8) * (0.035 + 0.05 * r) - (i === 1 ? 0.75 * sm : i === 4 ? 0.12 : 0), Math.sin(t * (0.9 + 2.2 * r) - i * 0.7) * (0.10 - 0.03 * r) + (i < 3 ? 0.75 * sm : 0), 0); }
+        // la cola va cargada a un lado: así no tapa el dibujo de la espalda
+        for (let i = 1; i < 5; i++) { const c = G['cola' + i]; c.rotation.set((i === 1 ? -0.28 : -0.08) * r + Math.sin(t * (1.3 + 5 * r) - i * 0.8) * (0.035 + 0.05 * r) - (i === 1 ? 0.75 * sm : i === 4 ? 0.12 : 0), Math.sin(t * (0.9 + 2.2 * r) - i * 0.7) * (0.10 - 0.03 * r) + (i < 3 ? 0.75 * sm + (i === 1 ? 0.34 : 0.16) * (1 - sm) : 0), 0); }
         const al = Math.max(0, Math.min(1, P.hop)) * 0.45; G.faR.rotation.set(-0.38 * r - al + 0.3 * sm + Math.sin(t * 9) * 0.07 * r + Math.sin(t * 1.1) * 0.012, 0, 0.04 * r); G.faL.rotation.set(-0.38 * r - al + 0.3 * sm + Math.sin(t * 9.7 + 1) * 0.07 * r + Math.sin(t * 1.1 + 1) * 0.012, 0, -0.04 * r);
         G.cab.quaternion.copy(T.hd.quaternion); if (P.poles < 0.5 || fl) return;
         // bastón: la punta apoya al lado de los esquís; al ir rápido va hacia atrás. La muñeca acompaña una parte y el puño el resto
         const v = this.v, q = this.q, tk = Math.max(0, Math.min(1, (P.lean - 0.22) / 0.25)); T.g.updateWorldMatrix(true, false); 
         for (let i = 0; i < 2; i++) { const s = i ? 'L' : 'R', sd = i ? -1 : 1, el = T['el' + s], w = T.bWr[s]; el.updateWorldMatrix(true, false);
-          v.copy(w.position); el.localToWorld(v); T.g.worldToLocal(v); const h = v.y - 0.03, a = Math.max(h < 1.11 ? Math.acos(Math.max(0.05, h / 1.11)) : 0, 0.10 + 1.0 * tk), yw = P.spin; v.set(sd * 0.10 * (1 - tk * 0.4), -Math.cos(a), Math.sin(a)); if (yw) v.applyAxisAngle(THREE.Object3D.DefaultUp, yw);
+          v.copy(w.position); el.localToWorld(v); T.g.worldToLocal(v); const h = v.y - 0.03, a = Math.max(h < Z.pl ? Math.acos(Math.max(0.05, h / Z.pl)) : 0, 0.10 + 1.0 * tk), yw = P.spin; v.set(sd * 0.10 * (1 - tk * 0.4), -Math.cos(a), Math.sin(a)); if (yw) v.applyAxisAngle(THREE.Object3D.DefaultUp, yw);
           v.normalize().transformDirection(T.g.matrixWorld); const e = el.matrixWorld.elements; const x = v.x, y = v.y, z = v.z; v.set(e[0] * x + e[1] * y + e[2] * z, e[4] * x + e[5] * y + e[6] * z, e[8] * x + e[9] * y + e[10] * z).normalize();   // al sistema del antebrazo
           const be = Math.acos(Math.max(-1, Math.min(1, -v.y))), bt = Math.max(0.62, Math.min(1.9, be)); if (bt !== be) { const k = Math.hypot(v.x, v.z) || 1; v.set(v.x / k * Math.sin(bt), -Math.cos(bt), v.z / k * Math.sin(bt)); }
           q.setFromUnitVectors(this.nat, v); const an = 2 * Math.acos(Math.min(1, Math.abs(q.w))); w.quaternion.copy(this.id).slerp(q, an > 1e-3 ? Math.min(0.6, 0.62 / an) : 0); T.poles[i].quaternion.copy(w.quaternion).invert().multiply(this.q2.setFromUnitVectors(this.dn, v)); }
       }
     };
-    function mkPJ(src, zorro, lite) {
+    function mkPJ(src, zorro, lite, mochi) {
       const g = new THREE.Group(), grp = (x, y, z, par) => { const o = new THREE.Group(); o.position.set(x, y, z); par.add(o); return o; };
       const T = { g, pv: grp(0, 0.92, 0, g), skis: [], poles: [], v2: true };
       T.bd = grp(0, 0, 0, T.pv); T.ch = grp(0, 0.02, 0, T.bd); T.hd = grp(0, 0.6, 0, T.ch);
@@ -15121,13 +15367,14 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (lite) { const bl = new THREE.Mesh(new THREE.CircleGeometry(1, 16), new THREE.MeshBasicMaterial({ color: 0x0a1020, transparent: true, opacity: 0.3, depthWrite: false })); bl.rotation.x = -Math.PI / 2; bl.position.y = 0.03; bl.scale.set(0.55, 1.1, 1); bl.renderOrder = 2; g.add(bl); T.bl = bl; }
       g.scale.setScalar(zorro ? 0.95 : 0.74);   // Tomás es un niño bajito (~1,35 m); Zorro, un adolescente
       if (zorro && T.f5 && T.bS && T.bWr) { T.lite = lite; ZAD.all.push(T); if (lite) { T.zauto = 1; ZAD.etapa(T, 0); } }
+      if (!zorro && !mochi && T.f5 && T.bS && T.bWr) { T.lite = lite; T.zp = 'tomas_t'; T.zauto = 1; ZAD.etapa(T, 0); }   // Tomás con cuerpo de niño; el de la mochila sigue con el suyo
       g.visible = false; return T;
     }
     const TOMS = [];   // todos los Tomás creados (no Zorro ni recoloreados): la mochila se vacía si hay otro a la vista
     function mkTomas(C, lite) {
       C = C || {};
       const reg = T => { if (!C.ears && !C.j) TOMS.push(T); return T; };
-      { const z = !!C.ears, ok = z || !C.j, hi = quality >= 3, src = PJ2 && ok && ((hi && NEW[z ? 'zorro_v3' : 'tomas_v3']) || NEW[z ? 'zorro_v3l' : 'tomas_v3l'] || NEW[z ? 'zorro_v2' : 'tomas_v2']); if (src) return reg(mkPJ(src, z, lite)); }
+      { const z = !!C.ears, ok = z || !C.j, hi = quality >= 3, src = PJ2 && ok && ((hi && NEW[z ? 'zorro_v3' : 'tomas_v3']) || NEW[z ? 'zorro_v3l' : 'tomas_v3l'] || NEW[z ? 'zorro_v2' : 'tomas_v2']); if (src) return reg(mkPJ(src, z, lite, C.mochi)); }
       const g = new THREE.Group(), lin = typeof renderer !== 'undefined' && renderer.outputEncoding === THREE.sRGBEncoding;
       const MAT = new THREE.MeshLambertMaterial({ vertexColors: true });
       const SPH = new THREE.SphereGeometry(1, lite ? 12 : 22, lite ? 9 : 16), BOX = new THREE.BoxGeometry(1, 1, 1), CY = (a, b) => new THREE.CylinderGeometry(a, b, 1, lite ? 10 : 18, 1);   // en las escenas (no lite) más segmentos: se ve más redondo
@@ -15321,12 +15568,19 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       pout: { ey: 0.8, ex: 1, mw: 0.7, mh: 0.5, bu: 0, bt: 0.35, lu: 0.42, ll: 1.05, sm: -0.8, op: 0, sk: 0, sr: 0.04, pk: 0.55 },
       focus: { ey: 0.8, ex: 1, mw: 0.9, mh: 0.5, bu: 0, bt: -0.14, lu: 0.42, ll: 0.85, sm: 0.25, op: 0, sk: 0.15, sr: 0, to: 0.42 },
       smug: { ey: 0.7, ex: 1, mw: 1.3, mh: 0.5, bu: 0.1, bt: -0.12, lu: 0.4, ll: 0.8, sm: 0.35, op: 0, sk: 1.1, sr: 0, hb: 0.12 },
+      // la tensión (2026-12-22): firm decidido (ceño abajo, labios apretados) · tense preocupado de verdad (cejas en pena, dientes juntos)
+      firm: { ey: 0.8, ex: 1, mw: 0.85, mh: 0.4, bu: 0, bt: -0.34, lu: 0.46, ll: 0.8, sm: -0.12, op: 0, sk: 0, sr: 0.03, bd: 0.58, pk: 0.12, sq: 0.18 },
+      tense: { ey: 1.1, ex: 1, mw: 0.95, mh: 0.5, bu: 0.75, bt: 0.62, lu: 0.86, ll: 1.05, sm: -0.85, op: 0.04, sk: 0, sr: 0.14, gr: 0.22, bd: 0.25 },
     };
     for (const k in FACES) FACES[k] = Object.assign({ wk: 0, to: 0, gr: 0, pk: 0, hb: 0, sq: 0, bd: 0 }, FACES[k]);
     // Zorro, el rival: ceño fruncido y sonrisa torcida siempre; al reír o alegrarse, se burla
-    const FZ = { laugh: 'smug', wow: 'angry', wink: 'smug', ask: 'n', think: 'n', happy: 'smug', cheeky: 'smug', proud: 'smug', worry: 'angry', scared: 'angry', pout: 'angry', focus: 'n', tongue: 'smug' };
+    const FZ = { laugh: 'smug', wow: 'angry', wink: 'smug', ask: 'n', think: 'n', happy: 'smug', cheeky: 'smug', proud: 'smug', worry: 'angry', scared: 'angry', pout: 'angry', focus: 'n', tongue: 'smug', firm: 'angry', tense: 'angry' };
     const ZB = { n: { sk: 0.28, sm: 0, bd: 0.95, hb: 0.2, lu: 0.46 }, ask: { bd: 0.35, sk: 0.4 }, think: { bd: 0.5 }, smug: { bd: 0.65 }, laugh: { bd: 0.55, sk: 0.5 }, angry: { bd: 0.4 }, wow: {}, sad: { bd: 0.2 }, grit: { bd: 0.6 }, wink: { bd: 0.5 } };
     const FACZ = {}; for (const k in FACES) { const b = FZ[k] || k; FACZ[k] = Object.assign({}, FACES[b], ZB[b]); }
+    // Tomás va sintiendo la tensión: 0 tierno, 1 desde que se sabe lo de la medalla, 2 desde que Zorro lo ataca y en todo el clímax; tras el final vuelve a 0. En 1 y 2 sonríe menos y deja las morisquetas
+    const FT1 = { n: ['n', { sm: 0.06, bt: 0.06 }], tongue: ['n', { sm: 0.1 }], laugh: ['happy', { op: 0.35 }], wink: ['proud', {}], worry: ['tense', { sm: -0.65, gr: 0 }] }, FT2 = { n: ['firm', { bd: 0.45, bt: -0.12, pk: 0.05 }], happy: ['proud', { sm: 0.5 }], laugh: ['proud', { sm: 0.6 }], cheeky: ['firm', {}], wink: ['firm', {}], tongue: ['firm', {}], focus: ['firm', {}], proud: ['firm', { sm: 0.25, pk: 0 }], ask: ['tense', { gr: 0 }], think: ['tense', { gr: 0, sm: -0.4 }], worry: ['tense', {}], pout: ['tense', {}], wow: ['scared', {}] };
+    const FACT = [FACES, FT1, FT2].map((m, i) => { if (!i) return FACES; const o = {}; for (const k in FACES) o[k] = m[k] ? Object.assign({}, FACES[m[k][0]], m[k][1]) : FACES[k]; return o; });
+    const tension = () => { const c = (PROG.d && PROG.d.cs) || {}, id = S.on ? ZAD.cid : 0; if (!id && (c.cx1r || c.cx1s || c.cx1v)) return 0; return id === 'epi' ? 0 : ZAD.de(id) - 1; };
     const faceFor = t => {
       t = String(t || '').toLowerCase();
       if (/ja ?ja|jeje|risa|gracioso/.test(t)) return 'laugh';
@@ -15348,11 +15602,12 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     function face_(T, e, sec) { const f = faceInit(T); f.e = FACES[e] ? e : 'n'; f.eu = sec || 1.5; }
     function applyFace(T, dt, P) {
       if (!T.ey || !T.mo || !T.ey.scale) return; const f = faceInit(T), now = performance.now() / 1000;
+      if (T.zp && (f.tk = (f.tk || 0) - dt) <= 0) { f.tk = 0.5; T.ten = tension(); }
       if (f.eu > 0) { f.eu -= dt; if (f.eu <= 0) f.e = 'n'; } if (f.talk > 0) { f.talk -= dt; f.tt += dt; }
       if (P.mo > 0.3 && f.e === 'n' && f.eu <= 0) f.e = 'happy';   // gestos con risa/susto: P.mo
       // gestos chicos cuando no habla: al esquiar se concentra (a veces con la lengua afuera), quieto sonríe, mira o hace una mueca
-      if (T.f5 && f.eu <= 0 && f.talk <= 0) { f.mt = (f.mt == null ? 2 + Math.random() * 3 : f.mt) - dt; if (f.mt <= 0) { const sk = P.lean > 0.24 && P.poles > 0.5, L = T.zor ? ['n', 'smug', 'angry', 'n'] : sk ? ['focus', 'grit', 'focus', 'happy', 'wow'] : ['happy', 'ask', 'wink', 'tongue', 'happy', 'think']; f.e = L[Math.random() * L.length | 0]; f.eu = f.e === 'wink' ? 0.55 : 0.9 + Math.random() * 1.1; f.mt = f.eu + 2.5 + Math.random() * 5; } }
-      const FT_ = T.f5 && T.zor ? FACZ : FACES, tg = FT_[f.e] || FT_.n, k = 1 - Math.exp(-dt * 13), c = f.c;
+      if (T.f5 && f.eu <= 0 && f.talk <= 0) { f.mt = (f.mt == null ? 2 + Math.random() * 3 : f.mt) - dt; if (f.mt <= 0) { const sk = P.lean > 0.24 && P.poles > 0.5, L = T.zor ? ['n', 'smug', 'angry', 'n'] : T.ten > 1 ? ['tense', 'firm', 'firm', 'worry'] : T.ten ? (sk ? ['focus', 'firm', 'grit', 'happy'] : ['worry', 'ask', 'think', 'firm', 'happy']) : sk ? ['focus', 'grit', 'focus', 'happy', 'wow'] : ['happy', 'ask', 'wink', 'tongue', 'happy', 'think']; f.e = L[Math.random() * L.length | 0]; f.eu = f.e === 'wink' ? 0.55 : 0.9 + Math.random() * 1.1; f.mt = f.eu + 2.5 + Math.random() * 5; } }
+      const FT_ = T.f5 && T.zor ? FACZ : T.f5 ? FACT[T.ten || 0] : FACES, tg = FT_[f.e] || FT_.n, k = 1 - Math.exp(-dt * 13), c = f.c;
       for (const q in tg) c[q] += (tg[q] - c[q]) * k;
       // boca: sílabas al hablar (voz VOX o globo de texto)
       let op = 0; if (f.talk > 0) { const s = Math.abs(Math.sin(f.tt * 11.5 + f.seed)) * (0.55 + 0.45 * Math.abs(Math.sin(f.tt * 4.1 + f.seed))); op = f.talk < 0.25 ? s * f.talk * 4 : s; } op = Math.max(op, P.mo * 0.6);
@@ -15564,7 +15819,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       show(true); skip.style.display = 'block'; try { SND.whoosh(); } catch (e) {}
       if (typeof BUD !== 'undefined') BUD.hide();
       if (typeof RAFAC !== 'undefined') RAFAC.hide();
-      ZAD.etapa(S.riv, id); shotStart(); return true;
+      ZAD.cid = id; ZAD.etapa(S.riv, id); shotStart(); return true;
     }
     function finish() {
       if (!S.on) return; S.on = false; const sc = S.sc; VOX.stop(); HUD3D.restore(); S.mhT = null;
@@ -15594,7 +15849,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     addEventListener('keydown', e => { if (!S.on) return; if (['Enter', 'NumpadEnter', 'Escape'].includes(e.code) && !e.repeat && S.t > 1.2 && !S.ask) { e.preventDefault(); e.stopImmediatePropagation(); finish(); } }, true);
     skip.onclick = () => { if (S.on) finish(); };
     return {
-      get on() { return S.on; }, VOX, S, tick, begin, finish, GEST, mkTomas, TOMS, applyPose, P0, zorroEtapa: (T, e) => { if (T) T.zauto = 0; ZAD.etapa(T, e); }, ZAD, say: say_, face: face_, FACES, faceFor,
+      get on() { return S.on; }, VOX, S, tick, begin, finish, GEST, mkTomas, TOMS, applyPose, P0, zorroEtapa: (T, e) => { if (T && T.zor) T.zauto = 0; ZAD.etapa(T, e); }, ZAD, tension, say: say_, face: face_, FACES, faceFor,
       queue(id) { if (id && !S.pend.includes(id)) S.pend.push(id); },
       poll(p, dt) {   // cada fotograma desde LGR.tick: espera a que sea seguro (en el aire, caído o con el cronómetro corriendo no)
         if (!S.pend.length) { S.wait = 0; return; }
@@ -15789,7 +16044,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       chest.add(hold);
       for (const [b, q, p] of saved) { b.quaternion.copy(q); b.position.copy(p); }
       E.hold = hold; E.pack = packMesh(); hold.add(E.pack);
-      E.T = CUT.mkTomas({}, true); CUT.TOMS.splice(CUT.TOMS.indexOf(E.T), 1); E.cur = Object.assign({}, CUT.P0); E.T.g.rotation.order = 'YXZ';
+      E.T = CUT.mkTomas({ mochi: 1 }, true); CUT.TOMS.splice(CUT.TOMS.indexOf(E.T), 1); E.cur = Object.assign({}, CUT.P0); E.T.g.rotation.order = 'YXZ';
       for (const o of E.T.skis.concat(E.T.poles)) o.parent && o.parent.remove(o); E.T.skis = []; E.T.poles = []; if (E.T.bl) { E.T.g.remove(E.T.bl); E.T.bl = null; }
       botitas(); tela();
       sit();
@@ -20261,8 +20516,12 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (E.t > 5) { const nE = domNearRun(E.cx, E.cz), sp2 = nE && nE.on && nE.run.free ? sp * 0.92 : sp; if (E.pts && E.cum) { E.s = Math.min(E.cum[E.cum.length - 1], E.s + sp2 * dt); let i = 0; while (i < E.cum.length - 2 && E.cum[i + 1] < E.s) i++; const f = (E.s - E.cum[i]) / Math.max(1e-6, E.cum[i + 1] - E.cum[i]); E.cx = E.pts[i][0] + (E.pts[i + 1][0] - E.pts[i][0]) * f; E.cz = E.pts[i][1] + (E.pts[i + 1][1] - E.pts[i][1]) * f; }
         else { const dx = p.x - E.cx, dz = p.z - E.cz, d = Math.hypot(dx, dz) || 1; E.cx += dx / d * sp2 * dt; E.cz += dz / d * sp2 * dt; } }
       const dx = p.x - E.cx, dz = p.z - E.cz; E.gap = Math.hypot(dx, dz); E.c.position.set(E.cx, dH(E.cx, E.cz), E.cz); E.c.rotation.order = 'YXZ'; E.c.rotation.y = Math.atan2(dx, dz);
-      { const a = E.c.rotation.y, fx = Math.sin(a), fz = Math.cos(a), rx = fz, rz = -fx;   /* inclinado como la nieve: horizontal, en bajada las colas quedaban enterradas y solo asomaban las puntas */
-        E.c.rotation.x = Math.atan2(dH(E.cx - fx, E.cz - fz) - dH(E.cx + fx, E.cz + fz), 2); E.c.rotation.z = Math.atan2(dH(E.cx + rx * 0.5, E.cz + rz * 0.5) - dH(E.cx - rx * 0.5, E.cz - rz * 0.5), 1) + Math.sin(E.t * 3.1) * 0.13; }
+      { const a = E.c.rotation.y, fx = Math.sin(a), fz = Math.cos(a), rx = fz, rz = -fx, surf = (x, z) => Math.max(dS(x, z), dH(x, z) + 0.13);   /* la cinta pisada queda ~0,12 m sobre el terreno */
+        E.c.rotation.x = Math.atan2(surf(E.cx - fx * 1.15, E.cz - fz * 1.15) - surf(E.cx + fx * 1.15, E.cz + fz * 1.15), 2.3); E.c.rotation.z = Math.atan2(surf(E.cx + rx * 0.5, E.cz + rz * 0.5) - surf(E.cx - rx * 0.5, E.cz - rz * 0.5), 1) + Math.sin(E.t * 3.1) * 0.09;
+        /* altura: la mínima con la que ningún punto de los dos esquís queda bajo la nieve (lomos y rampas incluidos) */
+        E.c.position.y = 0; E.c.updateMatrix(); let y = -1e9; const v = E.v || (E.v = new THREE.Vector3());
+        for (const x of [-0.24, 0.24]) for (const z of [-1.15, -0.6, 0, 0.6, 1.05, 1.25]) { v.set(x, z > 1.1 ? 0.09 : 0.028, z).applyMatrix4(E.c.matrix); y = Math.max(y, surf(v.x, v.z) - v.y); }
+        E.c.position.y = y; }
       E.c.updateMatrix(); E.c.updateMatrixWorld(true); E.bar(E.gap); if (E.t > 5) E.sound(E.gap, dt);
       for (const c of E.cuts || []) if (!c.told && Math.hypot(c.ax - p.x, c.az - p.z) < 55) { c.told = true; domHint('Atajo por las banderas moradas: ahorras ' + Math.round(c.save) + ' m · nieve virgen y empinado, si te caes te alcanza', 4); }
       let nh = null, nd = 1e9; for (const h of E.hide) { const d = Math.hypot(h.x - p.x, h.z - p.z); if (!h.used && d < nd) { nd = d; nh = h; } }
@@ -20753,39 +21012,112 @@ body.photoOn #photoUI{display:block}
     window.__photo = { X, start, stop, shoot, can, dbg: () => [DOM.on, paused, CUT.on, RP.on, DOM.ride, DOM.big, DOM.shop, window.__split && window.__split.on, window.__loading, window.__skiFreeze] };
     return { X, start, stop, shoot, can };
   })();
-  // ---------- hora y clima de la historia ----------
+  // ---------- ambiente de la historia: luz, clima, música y efectos (2026-12-23) ----------
+  // Willy: «al inicio sea todo de día y después más oscuro... que hay un ambiente y tensión». Solo LEE el estado de la historia (no toca escenas ni el clímax):
+  // decide el momento y de ahí salen la hora y el clima (ENVX.K), la música (window.__amb → SND.moodNow), el viento, los truenos y los bordes oscuros.
+  // ?ambiente abre un panel para probar cada momento sin avanzar la historia (no toca la partida).
   const ENVX = (() => {
     const chip = document.createElement('div'); chip.id = 'envChip'; document.body.appendChild(chip);
-    const NAMES = { mediodia: ['☀', 'Mediodía'], manana: ['🌄', 'Mañana'], dorada: ['🌇', 'Hora dorada'], ocaso: ['🌆', 'Ocaso'] }, WN = { normal: '', despejado: 'despejado', niebla: 'niebla', nevada: 'nevada', ventisca: 'ventisca' };
+    const css = document.createElement('style');
+    css.textContent = '#tVig,#tBolt{position:fixed;inset:0;pointer-events:none;opacity:0}#tVig{transition:opacity 2.5s;background:radial-gradient(ellipse at 50% 55%,transparent 48%,rgba(2,4,16,.88) 100%)}#tVig.beat{animation:tbeat 1.05s infinite}#tBolt{background:linear-gradient(#cfdcff,#8ea2dd 60%,transparent)}#tBolt.on{animation:tbolt .9s ease-out}' +
+      '@keyframes tbeat{0%,100%{filter:none;transform:scale(1.06)}12%{transform:scale(1)}24%{transform:scale(1.05)}36%{transform:scale(1.01)}}@keyframes tbolt{0%{opacity:0}6%{opacity:.34}14%{opacity:.05}24%{opacity:.26}100%{opacity:0}}body.split #tVig,body.split #tBolt,body.replay #tVig,body.replay #tBolt{display:none}';
+    document.head.appendChild(css);
+    const vg = document.createElement('div'); vg.id = 'tVig'; const bolt = document.createElement('div'); bolt.id = 'tBolt';
+    { const v = document.getElementById('vig'); if (v) v.after(bolt, vg); }
+    const NAMES = { mediodia: ['☀', 'Mediodía'], manana: ['🌄', 'Mañana'], dorada: ['🌇', 'Hora dorada'], ocaso: ['🌆', 'Ocaso'], nublado: ['☁', 'Se está nublando'], plomizo: ['🌥', 'Tarde plomiza'], anochecer: ['🌘', 'Anochece'], tormenta: ['⛈', 'Noche de tormenta'] }, WN = { normal: '', despejado: 'despejado', niebla: 'niebla', nevada: 'nevada', ventisca: 'ventisca' };
+    // momento → hora, clima, música, aullido del viento, bordes oscuros; rank = cuánta tensión hay (al subir suena un golpe)
+    const K = {
+      dia: { tod: 'manana', wx: 'despejado', m: 'dia', howl: 0, vig: 0, rank: 0 },
+      tarde: { tod: 'mediodia', wx: 'normal', m: 'calma', howl: 0, vig: 0, rank: 1 },
+      nublado: { tod: 'nublado', wx: 'normal', m: 'nublado', howl: 0.05, vig: 0, rank: 2 },
+      nieve: { tod: 'nublado', wx: 'nevada', m: 'nublado', howl: 0.09, vig: 0.12, rank: 2 },
+      plomo: { tod: 'plomizo', wx: 'nevada', m: 'plomo', howl: 0.14, vig: 0.26, rank: 3 },
+      ventisca: { tod: 'plomizo', wx: 'ventisca', m: 'plomo', howl: 0.3, vig: 0.34, rank: 3 },
+      noche: { tod: 'anochecer', wx: 'nevada', m: 'noche', howl: 0.2, vig: 0.38, rank: 4 },
+      recuerdo: { tod: 'anochecer', wx: 'nevada', m: 'recuerdo', howl: 0.12, vig: 0.42, rank: 4 },
+      climax: { tod: 'tormenta', wx: 'ventisca', m: 'climax', howl: 0.45, vig: 0.5, rank: 5 },
+      helada: { tod: 'helada', wx: 'normal', m: 'helada', howl: 0.02, vig: 0.3, rank: 3, muf: 1 },
+      hielo: { tod: 'helada', wx: 'despejado', m: 'hielo', howl: 0.04, vig: 0.22, rank: 3, muf: 1 },
+      libre: { tod: 'manana', wx: 'despejado', m: 'alivio', howl: 0, vig: 0, rank: 0 },
+      calida: { tod: 'calida', wx: 'despejado', m: 'dia', howl: 0, vig: 0, rank: 0, cut: 1 },
+      fria: { tod: 'fria', wx: 'nevada', m: 'nublado', howl: 0.12, vig: 0.24, rank: 2, cut: 1 },
+      alba: { tod: 'manana', wx: 'despejado', m: 'dia', howl: 0, vig: 0, rank: 0 },
+    };
     const ls = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
-    const E = { key: '', on: ls('skiStoryEnv', '1') !== '0', forced: false };
-    // paso de STORY → [hora, clima]; Cap. 1 mañana despejada, Cap. 2 mediodía, Cap. 3 ocaso en el parque, Cap. 4 hora dorada con nevada y ventisca en Momia, epílogo mañana
-    function want() {
-      const sx = PROG.d.sx, q = STORY[sx]; if (!q) return null;
-      const c = q.c, g = k => DEC.get(k);   // tus respuestas (DEC) cambian la hora y el clima de cada capítulo
-      if (/^Cap.tulo 1/.test(c)) return g('why') === 'win' ? ['mediodia', 'despejado'] : g('why') === 'rafa' ? ['manana', 'niebla'] : ['manana', 'despejado'];
-      if (/^Cap.tulo 2/.test(c)) return g('rafa') === 'search' ? ['dorada', 'niebla'] : g('rafa') === 'trust' ? ['mediodia', 'despejado'] : ['mediodia', 'normal'];
-      if (/^Cap.tulo 3/.test(c)) return g('park') === 'audaz' ? ['ocaso', 'nevada'] : g('park') === 'cauto' || g('zorro') === 'peace' ? ['dorada', 'despejado'] : ['ocaso', 'despejado'];
-      if (/^Cap.tulo 4/.test(c)) { if (g('ruta') === 'risk' || g('momia') === 'fear' && sx > 11) return ['ocaso', 'ventisca']; return sx <= 11 ? ['dorada', 'nevada'] : g('momia') === 'team' ? ['dorada', 'nevada'] : ['dorada', 'ventisca']; }
-      return g('medal') === 'give' ? ['dorada', 'despejado'] : g('medal') === 'share' ? ['mediodia', 'despejado'] : ['manana', 'despejado'];
+    const qs = new URLSearchParams(location.search).get('ambiente');
+    const E = { key: '', on: ls('skiStoryEnv', '1') !== '0', forced: false, k: '', force: qs && K[qs] ? qs : '', rank: -1, ph: 0, clx: null, alivio: 0, bolt: 0, rum: 0, amb: null };
+    // qué momento toca: primero el prólogo y el clímax (cambian mientras juegas), después el paso de la historia
+    function moment() {
+      if (E.force) return { k: E.force, ph: E.force === 'climax' ? 3 : 0 };
+      if (window.__luz && K[window.__luz]) return { k: window.__luz };   // una escena o carrera pide su luz: 'calida', 'fria' o cualquier momento de K (se suelta con null)
+      let C = null, P = null; try { C = window.__clx && window.__clx.E; } catch (e) {} try { P = PROL.S; } catch (e) {}
+      if (C && C.on) return C.mode === 'fin' ? { k: 'climax', ph: C.ph } : C.mode === 'hielo' ? { k: 'hielo' } : C.mode === 'libre' ? { k: 'libre' } : { k: 'recuerdo' };
+      if (window.__hielo) return { k: 'helada' };   // helada negra: frío azul y sonido apagado
+      if (P && P.on) return P.mode === 'pl' ? { k: 'noche' } : P.mode === 'tom' ? null : { k: 'dia', m: P.crash || P.end ? 'noche' : '' };   // el comienzo suena y se ve de día; se oscurece al caer
+      if (PROG.all) return null;   // «Jugar libre» y ?todo=1: sin historia, manda lo que elegiste
+      const d = PROG.d, sx = d.sx | 0, r = d.ri || {}, g = k => DEC.get(k);
+      let st = null; try { st = ENDG.cur(); } catch (e) { return null; }
+      if (st && (st === ENDG.PLS || st === ENDG.CLXS)) return { k: 'noche' };
+      if (st && st === ENDG.C1S) return { k: 'dia' };
+      if (sx < STORY.length) {
+        const c = STORY[sx].c;   // tus respuestas (DEC) cambian el clima dentro de cada capítulo, sin salirse del momento
+        if (/^Cap.tulo 1/.test(c)) return { k: 'dia', wx: g('why') === 'rafa' ? 'niebla' : '' };
+        if (/^Cap.tulo 2/.test(c)) return { k: sx < 4 ? 'tarde' : 'nublado', wx: g('rafa') === 'search' ? 'niebla' : '' };
+        if (/^Cap.tulo 3/.test(c)) return { k: 'nieve', wx: g('park') === 'cauto' ? 'normal' : '' };
+        if (/^Cap.tulo 4/.test(c)) return { k: sx <= 11 ? 'plomo' : 'ventisca', wx: sx > 11 && g('momia') === 'team' ? 'nevada' : '' };
+        return { k: 'noche' };
+      }
+      if (!r.clx && !r.fd) return { k: 'noche' };
+      return { k: 'alba' };
     }
-    function setAll(tod, wx, say) {
-      const t0 = todName, w0 = wxName; if (TOD[tod] === undefined) tod = 'mediodia'; if (!WXS[wx]) wx = 'normal'; if (t0 === tod && w0 === wx) return;
-      if (t0 !== tod) { try { whiteout(); } catch (e) {} setTimeout(() => { todName = tod; applyMode(MODE, false); if (w0 !== wx) setWeather(wx, true); }, 120); } else setWeather(wx, true);
-      if (say) { const n = NAMES[tod]; chip.textContent = n[0] + ' ' + n[1] + (WN[wx] ? ' · ' + WN[wx] : ''); chip.classList.remove('on'); void chip.offsetWidth; chip.classList.add('on'); clearTimeout(chip._t); chip._t = setTimeout(() => chip.classList.remove('on'), 4100); }
-    }
+    function say(tod, wx) { const n = NAMES[tod]; chip.textContent = n[0] + ' ' + n[1] + (WN[wx] ? ' · ' + WN[wx] : ''); chip.classList.remove('on'); void chip.offsetWidth; chip.classList.add('on'); clearTimeout(chip._t); chip._t = setTimeout(() => chip.classList.remove('on'), 4100); }
     function sync() {
-      if (!DOM.on || window.__split && window.__split.on) return;
-      const ni = SIDE.act() === 'ni', w = E.on && !PROG.all ? want() : null, k = (ni ? 'n' : '') + (w ? w.join() : 'u');
-      if (k === E.key) return; const first = E.key === ''; E.key = k;
-      if (w || ni) { E.forced = true; setAll(w ? w[0] : ls('skiTOD', 'mediodia'), ni ? 'niebla' : w[1], !first || true); }
-      else if (E.forced) { E.forced = false; setAll(ls('skiTOD', 'mediodia'), ls('skiWX', 'normal'), true); }
+      if (window.__split && window.__split.on) return;
+      const ni = SIDE.act() === 'ni'; let q = null; try { q = moment(); } catch (e) {}
+      const clx = !!(PROG.d.ri && PROG.d.ri.clx); if (E.clx === false && clx) E.alivio = Date.now() + 60000; E.clx = clx;   // recién ganado el clímax: la música por fin resuelve
+      const k = q && K[q.k]; E.k = k ? q.k : ''; E.ph = q && q.ph || 0;
+      window.__amb = E.amb = { k: E.k, m: k ? (q.k === 'alba' && Date.now() < E.alivio ? 'alivio' : q.m || k.m) : 'calma', ph: E.ph };
+      if (!DOM.on) return;
+      if (k && !k.cut && k.rank > E.rank && E.rank >= 0 && !paused) { try { SND.sting(); } catch (e) {} }
+      if (k && !k.cut) E.rank = k.rank;
+      const light = k && (E.on || E.force) ? [k.tod, q.wx || k.wx] : null, key = (ni ? 'n' : '') + (light ? light.join() : 'u');
+      if (key === E.key) return; const first = E.key === ''; E.key = key;
+      if (light || ni) {
+        const tod = light ? light[0] : ls('skiTOD', 'mediodia'), wx = ni ? 'niebla' : light[1];
+        E.forced = true; const change = tod !== todName; const cut = k && k.cut || E.cut; E.cut = !!(k && k.cut); fadeTOD(tod, first ? 0 : cut ? 0.6 : q && q.k === 'climax' ? 2.5 : 6); setWeather(wx, true); if ((change || !first) && !cut) say(tod, wx);
+      } else if (E.forced) { E.forced = false; fadeTOD(ls('skiTOD', 'mediodia'), 2); setWeather(ls('skiWX', 'normal'), true); }
     }
+    // efectos: viento que aúlla, truenos con relámpago en la tormenta, avalanchas lejanas y los bordes que se cierran cuando hay peligro
+    function fx() {
+      if (window.__split && window.__split.on) return;
+      const k = K[E.k], live = DOM.on && !paused && !document.hidden, now = Date.now();
+      let zorro = false; try { zorro = window.__duel || now < SND.zorroT; } catch (e) {}
+      const v = live ? Math.min(0.75, (k ? k.vig : 0) + (zorro ? 0.28 : 0)) : 0; vg.style.opacity = v;
+      vg.classList.toggle('beat', !!(live && (zorro || E.k === 'climax')));
+      try { SND.howl(live && k ? k.howl : 0); SND.muffle(!!(live && k && k.muf)); } catch (e) {}
+      if (!live || !k) return;
+      if (E.k === 'climax' && now > E.bolt) {
+        if (E.bolt) { if (!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) { bolt.classList.remove('on'); void bolt.offsetWidth; bolt.classList.add('on'); } setTimeout(() => { try { SND.thunder(); } catch (e) {} }, 350 + Math.random() * 1100); }
+        E.bolt = now + 9000 + Math.random() * 9000; }
+      if (k.rank >= 3 && now > E.rum) { if (E.rum) { try { SND.rumble(); } catch (e) {} } E.rum = now + 22000 + Math.random() * 26000; }
+    }
+    setInterval(() => { try { sync(); fx(); } catch (e) {} }, 500);
     function ui() {
       document.querySelectorAll('#pSEnv button').forEach(b => { b.classList.toggle('on', (b.dataset.senv === '1') === E.on); b.onclick = () => { E.on = b.dataset.senv === '1'; try { localStorage.setItem('skiStoryEnv', E.on ? '1' : '0'); } catch (e) {} E.key = ''; sync(); ui(); }; });
     }
+    // panel de prueba (?ambiente): salta entre los momentos sin avanzar la historia
+    if (qs !== null) {
+      const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:8px;top:50%;transform:translateY(-50%);z-index:200;background:#000c;color:#fff;border-radius:12px;padding:8px;font:600 12px system-ui;width:150px';
+      box.innerHTML = '<b>Probar ambiente</b>';
+      for (const [k, n] of [['', 'Según la historia'], ['dia', '1 · Día (cap. 1)'], ['nublado', '2 · Se nubla (Zorro)'], ['nieve', '3 · Nieve (cap. 3)'], ['plomo', '4 · Plomizo (cap. 4)'], ['ventisca', '4b · Ventisca (Momia)'], ['noche', '5 · Anochece'], ['climax', '6 · Clímax'], ['helada', 'Helada negra'], ['calida', 'Mañana cálida'], ['fria', 'Fría (empujón)']]) {
+        const b = document.createElement('button'); b.textContent = n; b.dataset.k = k; b.style.cssText = 'display:block;width:100%;margin-top:4px;padding:5px 7px;border-radius:8px;border:1px solid #fff8;background:#222;color:#fff;cursor:pointer;font:inherit;text-align:left';
+        b.onclick = e => { e.stopPropagation(); b.blur(); E.force = k; E.key = ''; if (!SND.ctx) SND.init(); sync(); box.querySelectorAll('button').forEach(x => { x.style.background = x.dataset.k === k ? '#2b7be0' : '#222'; }); };
+        box.appendChild(b);
+      }
+      document.body.appendChild(box);
+    }
     ui(); window.__envx = E;
-    return { E, sync, want, ui };
+    return { E, K, sync, ui, moment };
   })();
   // ---------- encargos de Tomás ----------
   const SIDE = (() => {

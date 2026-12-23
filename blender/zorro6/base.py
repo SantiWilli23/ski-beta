@@ -11,8 +11,8 @@ import equipo as E, xatlas
 from leeglb import lee
 ZV = os.environ.get('ZV', '/tmp/zv/o') + '/'; QUE, LV, OUT = sys.argv[1:4]; ALTA = LV == 'alta'; TX = 2048 if ALTA else 1024
 ss = lambda a, b, x: (lambda u: u * u * (3 - 2 * u))(np.clip((np.asarray(x, float) - a) / (b - a), 0, 1)); hx = lambda h: np.array([int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]); lin = lambda c: np.where(np.asarray(c) <= .04045, np.asarray(c) / 12.92, ((np.asarray(c) + .055) / 1.055) ** 2.4)
-z = np.load(ZV + 'cuerpo.npz', allow_pickle=True); BN = list(z['N']) + ['cola1', 'cola2', 'cola3', 'cola4', 'faR', 'faL']; SUELA = .046   # la bota sube el cuerpo
-J = {k: v + [0, SUELA, 0] for k, v in zip(z['N'], z['J'])}; J['faR'], J['faL'] = [np.array([x, J['pv'][1] + .02, .10]) for x in (.09, -.09)]; TP = z['TP'] + [0, SUELA, 0]; TF, TW = z['TF'], z['TW']; bi = {k: i for i, k in enumerate(BN)}; nB = len(BN)
+z = np.load(ZV + ('nino.npz' if QUE.startswith('tomas') else 'cuerpo.npz'), allow_pickle=True); BN = list(z['N']) + ['cola1', 'cola2', 'cola3', 'cola4', 'faR', 'faL']; SUELA = .046   # la bota sube el cuerpo
+J = {k: v + [0, SUELA, 0] for k, v in zip(z['N'], z['J'])}; J['faR'], J['faL'] = [np.array([x, J['pv'][1] + .02, .10]) for x in (.09, -.09)]; J.update({'cola%d' % i: J['pv'] + [0, 0, .1] for i in range(1, 5)}); TP = z['TP'] + [0, SUELA, 0]; TF, TW = z['TF'], z['TW']; bi = {k: i for i, k in enumerate(BN)}; nB = len(BN)
 W0 = lambda n, **k: np.eye(nB)[[bi[n]]][0] if not k else None
 def pesos(n, *ks):   # todo el objeto a un hueso
     w = np.zeros((n, nB)); w[:, bi[ks[0]]] = 1; return w
@@ -99,20 +99,20 @@ def cola(pal, k='pelo'):
     from scipy.interpolate import CubicSpline
     pa = COLA + [0, J['pv'][1] + .015, J['pv'][2]]
     for i, j in enumerate(JC): J['cola%d' % (i + 1)] = pa[j]
-    tt = np.linspace(0, 1, len(pa)); cs = CubicSpline(tt, pa); rad = lambda t: .018 + .010 * ss(0, .12, t) + .060 * np.sin(np.clip(t, 0, 1) ** .72 * np.pi * .93) ** .85
+    tt = np.linspace(0, 1, len(pa)); cs = CubicSpline(tt, pa); rad = lambda t: .015 + .006 * ss(0, .12, t) + .048 * np.sin(np.clip(t, 0, 1) ** .72 * np.pi * .93) ** .85
     def peso(t): x = np.clip(t * 7 / 2, 0, 3); i = np.minimum(x.astype(int), 2); f = ss(.15, .85, x - i); W = np.zeros((len(t), nB)); W[np.arange(len(t)), bi['cola1'] + i] = 1 - f; W[np.arange(len(t)), bi['cola1'] + i + 1] += f; r = ss(.10, 0, t); W *= (1 - r)[:, None]; W[:, bi['pv']] += r; return W
     def color(t, j=0): c = pal['base'] * (1 - ss(.0, .35, t))[:, None] * .75 + pal['medio'] * (1 - (1 - ss(.0, .35, t)) * .75)[:, None]; q = ss(.70 + j, .80 + j, t)[:, None]; return c * (1 - q) + pal['punta'] * q
     nt, ns = (34, 14) if ALTA else (18, 9); t = np.linspace(0, .97, nt); c = cs(t); d = cs(t, 1); d /= np.linalg.norm(d, axis=1, keepdims=True); s = np.array([1., 0, 0]); u = np.cross(s, d); a = np.linspace(0, 2 * np.pi, ns + 1); r = rad(t) * .86
     P = c[:, None] + r[:, None, None] * (np.cos(a)[None, :, None] * s + np.sin(a)[None, :, None] * u[:, None]); g = E.grid(P, np.zeros((nt, ns + 1, 2))); tv = np.repeat(t, ns + 1); Nn = (P - c[:, None]).reshape(-1, 3); Nn /= np.linalg.norm(Nn, axis=1, keepdims=True)
-    T = g['T']; f = normales(g['P'], T); T = T if (f * Nn).sum() > 0 else T[:, ::-1]; pon(g['P'], T, peso(tv), lin(color(tv)) * .62, UV=tuv(k, np.tile(a / 6.283 * 2 % 1.0001, nt), tv * 3 % 1, len(tv)), N=Nn)
+    T = g['T']; f = normales(g['P'], T); T = T if (f * Nn).sum() > 0 else T[:, ::-1]; pon(g['P'], T, peso(tv), lin(color(tv)) * .40, UV=tuv('piel', np.tile(a / 6.283 * 2 % 1.0001, nt), tv * 3 % 1, len(tv)), N=Nn)
     rng = np.random.default_rng(4); Ps, Ts, Ns, Us, Tv, Cs = [], [], [], [], [], []; o = 0; filas = 30 if ALTA else 15; por = 15 if ALTA else 9
     for i in range(filas):
         for j in range(por):
             t0 = np.clip((i + rng.uniform(-.35, .35)) / filas * .97, .012, .985); an = (j + (i % 2) * .5 + rng.uniform(-.25, .25)) / por * 6.283; c = cs(t0); dd = cs(t0, 1); dd /= np.linalg.norm(dd); uu = np.cross(s, dd); n = np.cos(an) * s + np.sin(an) * uu; R_ = rad(t0); la = R_ * rng.uniform(1.05, 1.75) + .012 + .023 * ss(.05, .2, t0); ab = rng.uniform(.22, .50) * (1 + .3 * (t0 > .9)); di = dd * (1 - ab) + n * ab; di /= np.linalg.norm(di)
-            p, q, tl = mechon(c + n * R_ * .80, di, la, (.026 if ALTA else .040) * (.35 + .20 * ss(0, .15, t0) + R_ * 6), n, 3 if ALTA else 2, .10); Ps.append(p); Ts.append(q + o); o += len(p); no = n * .82 + dd * .25 + (p - p.mean(0)) * 2.5; Ns.append(no / np.linalg.norm(no, axis=1, keepdims=True)); u0 = rng.uniform(0, .75); Us.append(tuv(k, u0 + .25 * np.r_[np.tile([0, .5, 1], (len(p) - 1) // 3), .5], tl, len(p))); Tv.append(np.full(len(p), t0) + .10 * tl); cc = color(np.full(len(p), t0) + .05 * tl, rng.uniform(-.05, .05)); Cs.append(lin(cc) * (.60 + .62 * tl[:, None]) * rng.uniform(.80, 1.12))
+            p, q, tl = mechon(c + n * R_ * .80, di, la, (.034 if ALTA else .050) * (.35 + .20 * ss(0, .15, t0) + R_ * 6), n, 3 if ALTA else 2, .10); Ps.append(p); Ts.append(q + o); o += len(p); no = n * .82 + dd * .25 + (p - p.mean(0)) * 2.5; Ns.append(no / np.linalg.norm(no, axis=1, keepdims=True)); u0 = rng.uniform(0, .75); Us.append(tuv(k, u0 + .25 * np.r_[np.tile([0, .5, 1], (len(p) - 1) // 3), .5], tl, len(p))); Tv.append(np.full(len(p), t0) + .10 * tl); cc = color(np.full(len(p), t0) + .05 * tl, rng.uniform(-.05, .05)); Cs.append(lin(cc) * (.60 + .62 * tl[:, None]) * rng.uniform(.80, 1.12))
     e = cs(.97); de = cs(.97, 1); de /= np.linalg.norm(de); ue = np.cross(s, de)      # pincel de la punta
     for i in range(44 if ALTA else 18):
-        an = i * 2.39996; q_ = np.sqrt((i + .5) / (44 if ALTA else 18)); n = np.cos(an) * s + np.sin(an) * ue; di = de + n * q_ * .55; di /= np.linalg.norm(di); p, q, tl = mechon(e + n * q_ * rad(.97) * .8 - de * .02, di, (.15 - .05 * q_) * rng.uniform(.85, 1.15), .022 if ALTA else .036, n, 3 if ALTA else 2, .05); Ps.append(p); Ts.append(q + o); o += len(p); no = n * q_ + de * .5 + (p - p.mean(0)) * 2; Ns.append(no / np.linalg.norm(no, axis=1, keepdims=True)); Us.append(tuv(k, .3 + .25 * np.r_[np.tile([0, .5, 1], (len(p) - 1) // 3), .5], tl, len(p))); Tv.append(np.full(len(p), 1.)); Cs.append(np.clip(lin(np.repeat(pal['punta'][None], len(p), 0)) * (.95 + .25 * tl[:, None]), 0, 1))
+        an = i * 2.39996; q_ = np.sqrt((i + .5) / (44 if ALTA else 18)); n = np.cos(an) * s + np.sin(an) * ue; di = de + n * q_ * .55; di /= np.linalg.norm(di); p, q, tl = mechon(e + n * q_ * rad(.97) * .8 - de * .02, di, (.13 - .05 * q_) * rng.uniform(.85, 1.15), .026 if ALTA else .040, n, 3 if ALTA else 2, .05); Ps.append(p); Ts.append(q + o); o += len(p); no = n * q_ + de * .5 + (p - p.mean(0)) * 2; Ns.append(no / np.linalg.norm(no, axis=1, keepdims=True)); Us.append(tuv(k, .3 + .25 * np.r_[np.tile([0, .5, 1], (len(p) - 1) // 3), .5], tl, len(p))); Tv.append(np.full(len(p), 1.)); Cs.append(np.clip(lin(np.repeat(pal['punta'][None], len(p), 0)) * (.95 + .25 * tl[:, None]), 0, 1))
     PP, TT, NN = np.concatenate(Ps), np.concatenate(Ts), np.concatenate(Ns); fl = (np.cross(PP[TT[:, 1]] - PP[TT[:, 0]], PP[TT[:, 2]] - PP[TT[:, 0]]) * NN[TT].sum(1)).sum(1) < 0; TT[fl] = TT[fl][:, ::-1]
     pon(PP, TT, peso(np.clip(np.concatenate(Tv), 0, 1)), np.clip(np.concatenate(Cs), 0, 1), UV=np.concatenate(Us), N=NN)['ao'] = .25; partes[-2]['ao'] = .25
 def cil(p0, p1, r0, r1, n=10, cap=True, m=2): p0, p1 = np.array(p0, float), np.array(p1, float); t = np.linspace(0, 1, m)[:, None]; d = p1 - p0; up = [0, 0, 1] if abs(d[2]) < .9 * np.linalg.norm(d) else [0, 1, 0]; g = E.tube(p0 + d * t, r0 + (r1 - r0) * t[:, 0], r0 + (r1 - r0) * t[:, 0], up, 'tela', n, cap); return g['P'], arregla(g['P'], g['T'])
@@ -228,7 +228,7 @@ def destapa(lo, y0, y1, a0=.95, a1=2.95):
 def pelaje(pa, rad, pal, W, n, larg, ancho, k='pelo', cae=.10, semilla=5, sal=(.3, .7), hol=.8, raiz=.62):
     """cuello de piel: tubo + mechones. pa(t) = línea central, rad(t); pal(t, tl, r) = color sRGB"""
     rng = np.random.default_rng(semilla); nt, ns = (30, 12) if ALTA else (16, 7); t = np.linspace(0, 1, nt); c = np.array([pa(x) for x in t]); d = np.gradient(c, axis=0); d /= np.linalg.norm(d, axis=1, keepdims=True); up = np.array([0, 1., 0]); s = np.cross(d, up); s /= np.linalg.norm(s, axis=1, keepdims=True); u = np.cross(s, d); a = np.linspace(0, 2 * np.pi, ns + 1); r = np.array([rad(x) for x in t]) * .80; ap = np.minimum(1, np.minimum(t, 1 - t) / .06) ** .5; r = r * (.15 + .85 * ap)
-    G = c[:, None] + r[:, None, None] * (np.cos(a)[None, :, None] * s[:, None] + np.sin(a)[None, :, None] * u[:, None]); g = E.grid(G, np.zeros((nt, ns + 1, 2))); P = g['P']; N = (G - c[:, None]).reshape(-1, 3); N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-9; T = hacia(P, g['T'], N); tt = np.repeat(t, ns + 1); pon(P, T, W(P), lin(pal(tt, np.zeros(len(tt)), 0)) * (raiz - .1), UV=tuv(k, np.tile(a / 6.283 * 2 % 1.0001, nt), tt * 5 % 1, len(tt)), N=N)['ao'] = .3
+    G = c[:, None] + r[:, None, None] * (np.cos(a)[None, :, None] * s[:, None] + np.sin(a)[None, :, None] * u[:, None]); g = E.grid(G, np.zeros((nt, ns + 1, 2))); P = g['P']; N = (G - c[:, None]).reshape(-1, 3); N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-9; T = hacia(P, g['T'], N); tt = np.repeat(t, ns + 1); pon(P, T, W(P), lin(pal(tt, np.zeros(len(tt)), 0)) * (raiz - .22), UV=tuv('piel', np.tile(a / 6.283 * 2 % 1.0001, nt), tt * 5 % 1, len(tt)), N=N)['ao'] = .3
     Ps, Ts, Ns, Us, Cs = [], [], [], [], []; o = 0
     for i in range(n):
         x = (i + rng.random()) / n; an = (i * 2.39996) % 6.28318; cc = pa(x); dd = np.array(pa(min(1, x + .01))) - np.array(pa(max(0, x - .01))); dd /= np.linalg.norm(dd); ss_ = np.cross(dd, up); ss_ /= np.linalg.norm(ss_); uu = np.cross(ss_, dd); no = np.cos(an) * ss_ + np.sin(an) * uu; R_ = rad(x) * (.4 + .6 * min(1, min(x, 1 - x) / .06) ** .5); ab = rng.uniform(*sal); gi = dd * rng.uniform(-.5, .5) + np.array([0, -1., 0]) * rng.uniform(.3, 1); gi -= no * (gi @ no); gi /= np.linalg.norm(gi) + 1e-9; di = no * ab + gi * (1 - ab); di /= np.linalg.norm(di); la = larg * rng.uniform(.7, 1.3)
@@ -298,6 +298,13 @@ def hornea(piezas, pinta):
         if kk in PINTA: v, u = np.mgrid[y0:y1, x0:x1]; u, v = ((u + .5) / TX - x) / a, ((v + .5) / TX - y) / b; u, v = (u - .06) / .88, (v - .06) / .88; cc, rr_, mm_ = PINTA[kk](u, v); C[y0:y1, x0:x1] = cc; O[y0:y1, x0:x1, 1] = rr_; O[y0:y1, x0:x1, 2] = mm_
         if kk == 'tela': v, u = np.mgrid[y0:y1, x0:x1]; C[y0:y1, x0:x1] = (.88 + .12 * np.sin(u * 1.2) * np.sin(v * 1.2))[..., None]
     return dict(P=P2, N=N2, T=ix, UV=uv, W=W2, C=np.ones_like(P2)), C, O, NM, bv, (len(T))
+def hebras(C):
+    """azulejo `pelo`: hebras finas recortadas (canal alfa) con luz propia; así cada mechón se ve como pelo y no como una hoja"""
+    x, y, a, b = TILES['pelo']; x0, y0, x1, y1 = [int(np.clip(round(v * TX), 0, TX)) for v in (x - .004, y - .004, x + a + .004, y + b + .004)]; v, u = np.mgrid[y0:y1, x0:x1]; u, v = ((u + .5) / TX - x) / a, ((v + .5) / TX - y) / b; u, v = (u - .06) / .88, np.clip((v - .06) / .88, 0, 1); rng = np.random.default_rng(12); n = 44 if ALTA else 30
+    A = np.zeros(u.shape); L = np.full(u.shape, .42)
+    for i in rng.permutation(n + 2) - 1:
+        largo = rng.uniform(.62, 1.02); c = (i + .5 + rng.uniform(-.25, .25)) / n + rng.uniform(-.5, .5) / n * v * 1.6; w = (.62 * (1 - ss(.10, 1, v / largo)) + .16) / n; q = np.abs(u - c) / w; m = (q < 1) & (v < largo); L[m] = (rng.uniform(.62, 1.0) * (1 - .45 * q ** 2) * (.62 + .38 * ss(0, .5, v)))[m]; A = np.maximum(A, m)
+    al = np.ones((TX, TX, 1)); al[y0:y1, x0:x1, 0] = np.maximum(A, v < .12); C = C.copy(); C[y0:y1, x0:x1] = L[..., None]; return np.concatenate([C, al], 2)
 def escribe(cuerpo, C, O, NM, R, casc=None):
     """nodo `cuerpo` con piel y huesos en reposo; bastones y esquís sueltos."""
     B = bytearray(); bvw, ac = [], []
@@ -320,11 +327,11 @@ def escribe(cuerpo, C, O, NM, R, casc=None):
     for k, L in sueltas.items(): pr, _, n = malla(L, False); ms.append(dict(name=k, primitives=[pr])); nodes.append(dict(name=k, mesh=len(ms) - 1)); info[k] = n
     if casc is not None:   # triángulo mínimo que solo lleva la textura del casco
         p = np.zeros((3, 3), '<f4'); p[1, 0] = p[2, 1] = .001; ms.append(dict(name='casco', primitives=[dict(attributes=dict(POSITION=acc(p, 'VEC3', 5126, mm=True), TEXCOORD_0=acc(np.zeros((3, 2), '<f4'), 'VEC2', 5126)), indices=acc(np.arange(3, dtype='<u4'), 'SCALAR', 5125, 34963), material=1)])); nodes.append(dict(name='casco', mesh=len(ms) - 1))
-    im = [png(C), png(O if ALTA else O[::2, ::2]), png(NM)] + ([png(casc)] if casc is not None else []); ims = []
+    im = [png(C if QUE.startswith('tomas') else hebras(C)), png(O if ALTA else O[::2, ::2]), png(NM)] + ([png(casc)] if casc is not None else []); ims = []
     for b in im:
         while len(B) % 4: B.append(0)
         bvw.append(dict(buffer=0, byteOffset=len(B), byteLength=len(b))); B.extend(b); ims.append(dict(mimeType='image/png', bufferView=len(bvw) - 1))
-    mt = dict(name='traje_' + QUE, doubleSided=True, pbrMetallicRoughness=dict(baseColorTexture=dict(index=0), metallicRoughnessTexture=dict(index=1), metallicFactor=1, roughnessFactor=1), normalTexture=dict(index=2, scale=1))
+    mt = dict(name='traje_' + QUE, doubleSided=True, **({} if QUE.startswith('tomas') else dict(alphaMode='MASK', alphaCutoff=.42)), pbrMetallicRoughness=dict(baseColorTexture=dict(index=0), metallicRoughnessTexture=dict(index=1), metallicFactor=1, roughnessFactor=1), normalTexture=dict(index=2, scale=1))
     G = dict(asset=dict(version='2.0', generator='ski-beta zorro6'), scene=0, scenes=[dict(nodes=list(range(len(nodes))))], nodes=nodes, meshes=ms, skins=[sk], materials=[mt] + ([dict(name='casco', pbrMetallicRoughness=dict(baseColorTexture=dict(index=3), metallicFactor=0))] if casc is not None else []), accessors=ac, bufferViews=bvw, buffers=[dict(byteLength=len(B))], images=ims, textures=[dict(source=i, sampler=0) for i in range(len(ims))], samplers=[dict(magFilter=9729, minFilter=9987, wrapS=33071, wrapT=33071)])
     js = json.dumps(G, separators=(',', ':')).encode(); js += b' ' * (-len(js) % 4)
     while len(B) % 4: B.append(0)
