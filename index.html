@@ -1257,6 +1257,7 @@
   #lgGoal .gt { font: 800 16px/1.2 var(--ui); margin: 0; }
   #lgGoal .gsub { display: flex; justify-content: space-between; gap: 10px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); font: 600 13px/1.2 var(--ui); } #lgGoal .gsub .now { color: var(--txt); font-weight: 600; } #lgGoal .gsub .now::before { content: '› '; color: var(--accent); font-weight: 800; } #lgGoal .gsub i { font-style: normal; color: var(--mute); font-size: 12px; }
   #lgGoal .gy, #lgGoal .gm { display: none; }
+  #lgGoal .gmeta { color: var(--mute); font-size: 12px; border: 0; padding-top: 0; }
   #lgGoal .gp { border-radius: 0; height: 12px; background: var(--soft); } #lgGoal .gp i { background: var(--accent2); }
   #lgGoal .gw { color: var(--ice); letter-spacing: 0; font-size: 13px; }
   /* ---- UI v3 · pausa: sin mayúsculas ni letra abierta, títulos legibles ---- */
@@ -15066,11 +15067,21 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         lab = '<em>' + (d >= 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d / 5) * 5 + ' m') + '</em>' + shortL(ob.lab);
       } else { x = W - 70; y = 110; }
       for (const id of ['runT', 'lgGoal', 'sSpeed', 'nav']) { const r = uiBox(id); if (r && x > r.left - 60 && x < r.right + 60 && y > r.top - 40 && y < r.bottom + 36) y = r.top < H / 2 ? r.bottom + 36 : r.top - 72; }   // el rombo del objetivo no se mete debajo del cronómetro ni de los paneles
+      { const ps = ob.st.nav ? pasoRuta() : null; if (ps) lab = lab.replace(/<\/em>[\s\S]*$/, '</em>' + shortL(ps.now)); }
       markEl.style.display = 'block'; markEl.className = (off ? 'off ' : '') + (y > H / 2 ? 'bot ' : 'top ') + (x < W * 0.3 ? 'L' : x > W * 0.7 ? 'R' : '');
       markEl.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)';
       const gl = off ? '➤' : T ? '▼' : '★'; if (markP.firstChild.textContent !== gl) markP.firstChild.textContent = gl;
       markP.firstChild.style.transform = off ? 'rotate(' + ang.toFixed(2) + 'rad)' : '';
       if (markL.innerHTML !== lab) markL.innerHTML = lab;
+    }
+    // 2026-12-23 (Willy: «capítulo 2 confunde, no sé dónde está Retorno Bajo»): en grande solo el paso de AHORA desde donde estás; lo que viene y la meta, en chico
+    function pasoRuta() {
+      const rt = !DOM.pick && !DOM.ride && DOM.graph && NAV.route; if (!rt || !rt.length || NAV.dest !== GD.node) return null;
+      const R = DOM.graph.R, lift = i => rt[i].node >= R, nm = i => '«' + nodeName(rt[i].node) + '»';
+      const now = lift(0) ? (NAV.off ? 'Ve a ' + nm(0) + ' y súbete' : 'Súbete en ' + nm(0)) : NAV.off ? 'Ve a la pista ' + nm(0) : rt.length < 2 ? 'Baja ' + nm(0) : lift(1) ? 'Baja ' + nm(0) + ' hasta ' + nm(1) : 'Baja ' + nm(0) + ' y sigue por ' + nm(1);
+      const next = rt.length < 2 ? '' : lift(1) ? 'Después: súbete en ' + nm(1) : 'Después: baja ' + nm(1);
+      const meta = rt[0].node === NAV.dest ? '' : 'Meta: ' + (NAV.dest >= R ? 'subir en ' : 'bajar ') + '«' + nodeName(NAV.dest) + '»';
+      return { now, next, meta };
     }
     let goalH = '', lgTab = 'hist';
     // barra de avance de la historia: un tramo por capítulo (5), en vez de una estrella por paso; k = pasos cumplidos
@@ -15099,10 +15110,11 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     function goal(p) {
       const k = PROG.d.sx, st = curStep(), fn = ENDG.is(st), xp = XPS.includes(st) || fn, fr = PROG.d.ri || {}, fE = fn ? ENDG.END[fr.fin] : null;
       if (!st) { const sl0 = window.__side ? window.__side.line() : ''; if (!sl0 || !DOM.on) { goalEl.style.display = 'none'; goalH = ''; return; } if (sl0 !== goalH) { goalH = sl0; goalEl.innerHTML = sl0; } goalEl.style.display = 'block'; return; }
-      p = p || DOM.p; const S = stepView(stats()); const sl = window.__side ? window.__side.line() : ''; const g = st.nav ? guide(st, S, p) : null; let h = '<small><span>' + (fn ? (st.c || fE.c) : xp ? 'Modo experto' : st.c.replace('Capítulo ', 'Cap. ')) + '</span><em>' + (fn ? (st.zf ? '★' : ((fr.fi | 0) + 1) + '/' + fE.steps.length) : xp ? PROG.d.xi + 1 + '/' + XPS.length : (k + 1) + '/' + STORY.length) + '</em></small>' + (fn ? '<span class="cb"><i class="c"><u style="width:' + (st.zf ? 0 : Math.round(100 * (fr.fi | 0) / fE.steps.length)) + '%"></u></i></span>' : xp ? '<span class="cb"><i class="c"><u style="width:' + Math.round(100 * PROG.d.xi / XPS.length) + '%"></u></i></span>' : chapBar(k)) + '<div class="gt"' + (st.why ? ' title="' + st.why.replace(/"/g, '&quot;') + '"' : '') + '>' + goalShort(g ? st.tg(g) : st.t) + '</div>';
+      p = p || DOM.p; const S = stepView(stats()); const sl = window.__side ? window.__side.line() : ''; const g = st.nav ? guide(st, S, p) : null, ps = g ? pasoRuta() : null; let h = '<small><span>' + (fn ? (st.c || fE.c) : xp ? 'Modo experto' : st.c.replace('Capítulo ', 'Cap. ')) + '</span><em>' + (fn ? (st.zf ? '★' : ((fr.fi | 0) + 1) + '/' + fE.steps.length) : xp ? PROG.d.xi + 1 + '/' + XPS.length : (k + 1) + '/' + STORY.length) + '</em></small>' + (fn ? '<span class="cb"><i class="c"><u style="width:' + (st.zf ? 0 : Math.round(100 * (fr.fi | 0) / fE.steps.length)) + '%"></u></i></span>' : xp ? '<span class="cb"><i class="c"><u style="width:' + Math.round(100 * PROG.d.xi / XPS.length) + '%"></u></i></span>' : chapBar(k)) + '<div class="gt"' + (st.why ? ' title="' + st.why.replace(/"/g, '&quot;') + '"' : '') + '>' + (ps ? goalShort(ps.now, 60) : goalShort(g ? st.tg(g) : st.t)) + '</div>';
       if (window.__coachLine) h += window.__coachLine();
       h += epiLine(p);
-      if (g && g.sub && g.sub.length) { const nw = g.sub.find(o => !o.d), nd = g.sub.filter(o => o.d).length; if (nw) h += '<div class="gsub"><div class="now">' + goalShort(nw.t, 44) + '</div><i>' + (nd + 1) + '/' + g.sub.length + '</i></div>'; }
+      if (ps) { if (ps.next) h += '<div class="gsub"><div class="now">' + goalShort(ps.next, 44) + '</div></div>'; if (ps.meta) h += '<div class="gsub gmeta">' + goalShort(ps.meta, 44) + '</div>'; }
+      else if (g && g.sub && g.sub.length && !st.tour) { const nw = g.sub.find(o => !o.d), nd = g.sub.filter(o => o.d).length; if (nw) h += '<div class="gsub"><div class="now">' + goalShort(nw.t, 44) + '</div><i>' + (nd + 1) + '/' + g.sub.length + '</i></div>'; }
       if (st.p) { const q = st.p(S), cur = Math.min(q[0] || 0, q[1]), pc = Math.round(100 * cur / q[1]); h += '<div class="gp"><i style="width:' + pc + '%"></i><span>' + Math.floor(cur) + ' / ' + q[1] + q[2] + '</span></div>'; }
       if (p && Number.isFinite(p.x)) {   // 8A: la flecha y la distancia van dentro de esta caja (si elegiste destino en la silla, apuntan a ese)
         const pk = DOM.pick, o = pk ? null : objective(), T = pk ? (pk.run && runAhead(pk.run, p)) || pk : o && o.T;
