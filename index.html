@@ -14752,7 +14752,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       for (const a of ACH) if (!d.ach[a.id] && a.f(S)) {
         d.ach[a.id] = Date.now(); ch = true; const sk = a.skin && SKINS.find(q => q.id === a.skin);
         achFx(a, sk);   // medalla animada (reemplaza el aviso de texto); el traje se muestra después con su propia tarjeta
-        if (sk) { (d.wq || (d.wq = [])).push(sk.id); if (DOM.on) CUT.queue('tj_' + sk.id); }   // primero su escena (si tiene); wearPump te lo pone después
+        if (sk) { (d.wq || (d.wq = [])).push(sk.id); if (DOM.on && !(sk.id === 'glaciar' && r1Pend())) CUT.queue('tj_' + sk.id); }   // primero su escena (si tiene); wearPump te lo pone después
       }
       let say = '', cutQ = false;
       while (d.sx < STORY.length && !ENDG.c1Pend() && !ENDG.plPend() && !ENDG.ytPend() && STORY[d.sx].f(stepView(S))) { if (cutQ) break; const q = STORY[d.sx]; if (q.cut) { const cc = typeof q.cut === 'function' ? q.cut(S) : q.cut; for (const c1 of [].concat(cc)) CUT.queue(c1); cutQ = true; } else say = q.say; d.sx++; ch = true; }   // una sola escena por revisión: si dos pasos se cumplen a la vez (p. ej. «Cuando» y el salto de 8 m), el segundo espera a que termine la escena del primero
@@ -14771,9 +14771,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       goal();
     }
     // 2026-12-22: cada traje que ganas se te pone solo, cuando no hay escena ni evento en curso; se anuncia con su tarjeta
+    const r1Pend = () => !PROG.all && PROG.d.sx >= 3 && PROG.d.sx < 12 && !(PROG.d.ri || {}).r1;
     function wearPump() {
       const q = PROG.d.wq; if (!q || !q.length || document.getElementById('achFx') || CUT.on || CUT.S.pend.length || paused || window.__prolOn || TRJ.busy() || (window.__split && window.__split.on) || document.getElementById('unlockFx') || (window.__evx && window.__evx.S.ev)) return;
-      const id = q.shift(), sk = SKINS.find(s => s.id === id); PROG.save(); if (!sk) return;
+      const iq = q.findIndex(s => !(s === 'glaciar' && r1Pend())); if (iq < 0) return; const id = q.splice(iq, 1)[0], sk = SKINS.find(s => s.id === id); PROG.save(); if (!sk) return;
       const puesto = LINEA.includes(sk.id) || trajesLibres();   // en la historia solo te cambian los de su línea; los demás quedan guardados
       try { if (puesto) { const now = trajesLibres() ? sk.id : storySkin(); applySkin(now, true, true); gearSum(); } skinLocks(); } catch (e) { console.warn('traje', e); }
       unlockFx(sk, !puesto);
@@ -15697,7 +15698,13 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const VOX = { map: null, a: null, who: '', off: new URLSearchParams(location.search).get('voz') === '0',
       load() { if (this.map || this.ld || this.off) return; this.ld = 1; fetch('audio/voces/voces.json').then(r => r.json()).then(m => { this.map = m; }).catch(() => {}); },
       stop() { if (this.a) { try { this.a.pause(); } catch (e) {} this.a = null; } },
-      play(who, t) { this.stop(); try { VZ.stop(); } catch (e) {} if (who === 'ZORRO') { try { SND.scare(); } catch (e) {} } const id = this.map && this.map[who + '|' + t]; if (!id && !SND.muted && !this.off) { try { VZ.say(who, t); } catch (e) {} } if (!id || SND.muted) return; const a = new Audio('audio/voces/' + id + '.mp3'); a.t0 = performance.now(); a.volume = Math.max(0, Math.min(1, SND.volS)); this.a = a; this.who = who; a.play().catch(() => {}); },
+      play(who, t) { this.stop(); try { VZ.stop(); } catch (e) {} if (who === 'ZORRO') { try { SND.scare(); } catch (e) {} } const id = this.map && this.map[who + '|' + t]; if (!id && !SND.muted && !this.off) { try { VZ.say(who, t); } catch (e) {} } if (!id || SND.muted) return; const a = new Audio('audio/voces/' + id + '.mp3'); a.t0 = performance.now(); const tn = this.tono(who); a.preservesPitch = a.mozPreservesPitch = a.webkitPreservesPitch = false; a.defaultPlaybackRate = a.playbackRate = tn[0]; a.volume = Math.max(0, Math.min(1, SND.volS * tn[1])); this.a = a; this.who = who; a.play().catch(() => {}); },
+      // Willy (2026-12-23): las voces cambian con la historia y la tuya es más grave. Devuelve [velocidad sin corregir el tono, volumen]: menos de 1 = más grave y más lenta
+      tono(who) { const d = PROG.d, r = d.ri || {}, cs = d.cs || {}, os = r.os | 0, ice = os === 1 || os === 2, hunted = !!cs.cx0 && !r.clx;
+        if (who === 'TÚ') return [os === 2 ? 0.84 : ice ? 0.86 : os === 3 || r.clx ? 0.93 : (d.sx | 0) >= 10 ? 0.89 : 0.91, 1];   // grave; con la helada, más grave y plana; al liberarte se abre
+        if (who === 'TOMÁS') return ice ? [0.98, 0.72] : hunted ? [1.1, 1] : [(d.sx | 0) < 4 && !r.clx ? 1.06 : 1, 1];   // chico y saltón al inicio; con la helada lo oyes lejos; cazado, la voz se le dispara
+        if (who === 'ZORRO') return [hunted || r.r2 && !r.clx ? 0.91 : 0.97, 1];
+        return [1, 1]; },
       speaking() { const a = this.a; return !!a && !a.paused && !a.ended && !a.error && (a.readyState > 0 || performance.now() - a.t0 < 6000); },
       talking(who) { const a = this.a; return !!a && !a.paused && !a.ended && this.who === who; } };
     VOX.load();
@@ -15752,6 +15759,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     function ev(sh, name) {
       try {
         if (name.startsWith('wear:')) { if (!S.replay) { applySkin(name.slice(5), true, true); gearSum(); SND.ding(3); emitSpray(S.A.x, S.A.z, 0, 0, 90, 2.4); fade.style.transition = 'none'; fade.style.background = '#fff'; fade.style.opacity = 0.9; void fade.offsetWidth; fade.style.transition = 'opacity .7s'; fade.style.opacity = 0; } return; }
+        if (name.startsWith('os:')) { if (!S.replay || window.__probar) { (PROG.d.ri || (PROG.d.ri = {})).os = +name.slice(3); PROG.d.osv = PROG.d.ri.os; applySkin(storySkin(), true, true); gearSum(); SND.ding(3); emitSpray(S.A.x, S.A.z, 0, 0, 90, 2.4); fade.style.transition = 'none'; fade.style.background = '#cfe9ff'; fade.style.opacity = 0.85; void fade.offsetWidth; fade.style.transition = 'opacity .8s'; fade.style.opacity = 0; } return; }
         if (name === 'whoosh') SND.whoosh(); else if (name === 'ding') SND.ding(2); else if (name === 'cp') SND.ui('cp');
         else if (name === 'shake') S.shk = 0.5; else if (name === 'flash') { fade.style.transition = 'none'; fade.style.background = '#fff'; fade.style.opacity = 0.85; void fade.offsetWidth; fade.style.transition = 'opacity .45s'; fade.style.opacity = 0; }
         else if (name === 'burst') emitSpray(S.tpos.x, S.tpos.z, 0, 0, 34, 1.5);
@@ -17731,20 +17739,20 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
           tom: { from: [56, -22], at: [5.5, -2.4], mv: 2.6, g: 'glide', g2: 'slip', g2t: 0.82, face: 'move' }, ev: [[2.2, 'big'], [2.3, 'shake']] },
         { d: 3.6, cam: [[-0.6, 5.0, 1.0], [0.3, 4.2, 1.05]], look: [[5.5, -2.4, 0.6], [5.5, -2.4, 1.0]], fov: [46, 40], you: { g: 'idle', face: 'tom' }, tom: { at: [5.5, -2.4], g: 'getup', g2: 'laugh', g2t: 2.4, face: 'you' }, say: ['😅', '¡Estoy bien!'] },
         { d: 3.0, cam: [[-0.6, 5.4, 1.7], [0.3, 4.4, 1.65]], look: [[2.8, -1.1, 1.3]], fov: [52, 46], you: { g: 'idle', face: 'tom' }, tom: { at: [5.5, -2.4], g: 'wave', face: 'you' }, say: ['👋', '¡Soy Tomás, tu instructor!'] },
-        { d: 3.8, cam: [[7.6, 2.0, 1.75], [6.6, 1.0, 1.72]], look: [[5.5, -2.4, 1.55]], fov: [40, 34], you: { g: 'idle', face: 'tom' }, tom: { at: [5.5, -2.4], g: 'present', face: 'you' }, say: ['⭐', 'Aquí el nivel de experiencia es muy importante. Por eso Rafa era tan buena: lo tenía todo al máximo'] },
-        { d: 3.4, cam: [[7.6, 2.0, 1.75], [6.6, 1.0, 1.72]], look: [[5.5, -2.4, 1.55]], fov: [40, 34], you: { g: 'idle', face: 'tom' }, tom: { at: [5.5, -2.4], g: 'stand', face: 'you' }, who: 'TÚ', say: ['😳', '¿Tú eres mi instructor? ¿Cuántos años tienes?'] },
-        { d: 3.4, cam: [[-0.6, 5.0, 1.0], [0.3, 4.2, 1.05]], look: [[5.5, -2.4, 0.6], [5.5, -2.4, 1.0]], fov: [46, 40], you: { g: 'idle', face: 'tom' }, tom: { at: [5.5, -2.4], g: 'shrug', face: 'you' }, say: ['😎', 'Cinco. Pero llevo más tiempo esquiando que tú'] },
-        { d: 3.4, cam: [[7.6, 2.0, 1.75], [6.6, 1.0, 1.72]], look: [[5.5, -2.4, 1.55]], fov: [40, 34], you: { g: 'idle', face: 'tom' }, tom: { at: [5.5, -2.4], g: 'stand', face: 'you' }, who: 'TÚ', say: ['😩', 'Un niño de cinco años me va a enseñar a esquiar. Qué humillación'] },
-        { d: 4.6, fade: 'w', wide: true, cam: [[2.6, 3.4, 1.9], [3.4, 3.0, 1.95]], look: [[6.2, 0.8, 1.35]], fov: [44, 38], card: ['LEYENDA', 'RAFA', 'Campeona Copa Cóndor ×3'], you: { g: 'idle', face: 'fwd' }, rafa: { at: [6.2, 0.8], g: 'cheer', g2: 'stand', g2t: 2.2, face: 'cam' }, who: 'TÚ', say: ['🏆', 'Vine por mi hermana Rafa, la Leyenda de Valle Nevado. Hace tres años dejó de esquiar y desapareció'] },
-        { d: 3.4, cam: [[3.2, -4.6, 2.1], [4.0, -4.4, 2.2]], look: [[5.5, -2.4, 1.6]], fov: [52, 44], you: { g: 'idle', face: 'fwd' }, tom: { at: [5.5, -2.4], g: 'think', face: 'you' }, who: 'TÚ', say: ['🧭', 'Voy a averiguar por qué'] },
-        { d: 3.4, cam: [[-0.6, 5.0, 1.0], [0.3, 4.2, 1.05]], look: [[5.5, -2.4, 0.6], [5.5, -2.4, 1.0]], fov: [46, 40], you: { g: 'idle', face: 'tom' }, tom: { at: [5.5, -2.4], g: 'think', face: 'you' }, say: ['🤔', '¿Rafa es tu hermana? …Primero veamos cómo esquías'] },
+        { d: 3.8, cam: [[7.6, 2.0, 1.75], [6.6, 1.0, 1.72]], look: [[5.5, -2.4, 1.55]], fov: [40, 34], you: { g: 'idle', face: 'tom' }, tom: { at: [5.5, -2.4], g: 'present', face: 'you' }, say: ['⭐', 'Regla uno: la montaña sabe cuánto sabes. Rafa le sabía todos los secretos'] },
+        { d: 3.4, cam: [[7.6, 2.0, 1.75], [6.6, 1.0, 1.72]], look: [[5.5, -2.4, 1.55]], fov: [40, 34], you: { g: 'idle', face: 'tom' }, tom: { at: [5.5, -2.4], g: 'stand', face: 'you' }, who: 'TÚ', say: ['😳', '¿Instructor? Te llego a la rodilla'] },
+        { d: 3.4, cam: [[-0.6, 5.0, 1.0], [0.3, 4.2, 1.05]], look: [[5.5, -2.4, 0.6], [5.5, -2.4, 1.0]], fov: [46, 40], you: { g: 'idle', face: 'tom' }, tom: { at: [5.5, -2.4], g: 'shrug', face: 'you' }, say: ['😎', 'Cinco años. Cinco. Y ninguno de ellos llorando'] },
+        { d: 3.4, cam: [[7.6, 2.0, 1.75], [6.6, 1.0, 1.72]], look: [[5.5, -2.4, 1.55]], fov: [40, 34], you: { g: 'idle', face: 'tom' }, tom: { at: [5.5, -2.4], g: 'stand', face: 'you' }, who: 'TÚ', say: ['😩', 'Esto no se lo cuento a nadie'] },
+        { d: 4.6, fade: 'w', wide: true, cam: [[2.6, 3.4, 1.9], [3.4, 3.0, 1.95]], look: [[6.2, 0.8, 1.35]], fov: [44, 38], card: ['LEYENDA', 'RAFA', 'Campeona Copa Cóndor ×3'], you: { g: 'idle', face: 'fwd' }, rafa: { at: [6.2, 0.8], g: 'cheer', g2: 'stand', g2t: 2.2, face: 'cam' }, who: 'TÚ', say: ['🏆', 'Vine por mi hermana. Rafa'] },
+        { d: 3.4, cam: [[3.2, -4.6, 2.1], [4.0, -4.4, 2.2]], look: [[5.5, -2.4, 1.6]], fov: [52, 44], you: { g: 'idle', face: 'fwd' }, tom: { at: [5.5, -2.4], g: 'think', face: 'you' }, who: 'TÚ', say: ['🧭', 'Hace tres años dejó de esquiar. Quiero saber quién la dejó así'] },
+        { d: 3.4, cam: [[-0.6, 5.0, 1.0], [0.3, 4.2, 1.05]], look: [[5.5, -2.4, 0.6], [5.5, -2.4, 1.0]], fov: [46, 40], you: { g: 'idle', face: 'tom' }, tom: { at: [5.5, -2.4], g: 'think', face: 'you' }, say: ['🤔', '¿LA Rafa? …Entonces tienes que esquiar mucho mejor'] },
         { d: 3.4, cam: [[2.4, 1.6, 1.5], [2.6, 1.7, 1.5]], look: [[5.0, 1.0, 1.4]], fov: [48, 40], roll: [0, -5], you: { g: 'idle', face: 'riv' }, tom: { at: [5.5, -2.4], g: 'shock', face: 'riv' },
           riv: { from: [44, 8], at: [-22, -4], mv: 1.9, g: 'glide', face: 'move' }, who: 'ZORRO', say: ['😏', '¡Quítate, novato!'], ev: [[0.9, 'whoosh'], [1.0, 'big'], [1.1, 'shake']] },
         EVR('riv'),
-        { d: 3.6, cam: [[7.6, 2.0, 1.75], [6.6, 1.0, 1.72]], look: [[5.5, -2.4, 1.55]], fov: [40, 34], you: { g: 'idle', face: 'riv' }, tom: { at: [5.5, -2.4], g: 'point', face: 'riv' }, say: ['🦊', 'Ese es Zorro, el capitán del club. No le mires las botas'] },
-        { d: 3.4, cam: [[3.2, -4.6, 2.1], [4.0, -4.4, 2.2]], look: [[5.5, -2.4, 1.6]], fov: [52, 44], you: { g: 'idle', face: 'riv' }, tom: { at: [5.5, -2.4], g: 'stand', face: 'you' }, who: 'TÚ', say: ['😠', 'Algún día le voy a ganar a ese zorro'] },
-        { d: 3.6, cam: [[7.6, 2.0, 1.75], [6.6, 1.0, 1.72]], look: [[5.5, -2.4, 1.55]], fov: [40, 34], you: { g: 'idle', face: 'tom' }, tom: { at: [5.5, -2.4], g: 'laugh', g2: 'point', g2t: 1.6, face: 'tgt' }, say: ['⛷️', 'Jaja. Primero, a la cima'] },
-        { d: 3.6, cam: [[3.2, -4.6, 2.1], [4.0, -4.4, 2.2]], look: [[5.5, -2.4, 1.6], { t: 1, h: 7 }], fov: [55, 44], you: { g: 'idle', face: 'tgt' }, tom: { at: [5.5, -2.4], g: 'point', face: 'tgt' }, bea: 'gold', say: ['🚡', 'Allá. Párate en la marca del andarivel y bájame una pista'], ev: [[0.2, 'whoosh']] },
+        { d: 3.6, cam: [[7.6, 2.0, 1.75], [6.6, 1.0, 1.72]], look: [[5.5, -2.4, 1.55]], fov: [40, 34], you: { g: 'idle', face: 'riv' }, tom: { at: [5.5, -2.4], g: 'point', face: 'riv' }, say: ['🦊', 'Ese es Zorro. No le mires las botas. Muerde'] },
+        { d: 3.4, cam: [[3.2, -4.6, 2.1], [4.0, -4.4, 2.2]], look: [[5.5, -2.4, 1.6]], fov: [52, 44], you: { g: 'idle', face: 'riv' }, tom: { at: [5.5, -2.4], g: 'stand', face: 'you' }, who: 'TÚ', say: ['😠', 'Me cayó pésimo'] },
+        { d: 3.6, cam: [[7.6, 2.0, 1.75], [6.6, 1.0, 1.72]], look: [[5.5, -2.4, 1.55]], fov: [40, 34], you: { g: 'idle', face: 'tom' }, tom: { at: [5.5, -2.4], g: 'laugh', g2: 'point', g2t: 1.6, face: 'tgt' }, say: ['⛷️', 'A todos. Súbete antes de que vuelva'] },
+        { d: 3.6, cam: [[3.2, -4.6, 2.1], [4.0, -4.4, 2.2]], look: [[5.5, -2.4, 1.6], { t: 1, h: 7 }], fov: [55, 44], you: { g: 'idle', face: 'tgt' }, tom: { at: [5.5, -2.4], g: 'point', face: 'tgt' }, bea: 'gold', say: ['🚡', '¡Una carrera hasta el andarivel! Ya gané'], ev: [[0.2, 'whoosh']] },
       ] },
     // (introducción reescrita 2026-12-21: tu historia, quién es Rafa, Zorro presentado como villano)
     // 1b · Fin de la primera bajada: Tomás te esperaba abajo, te vio esquiar y te propone el salto
@@ -17752,10 +17760,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       shots: [
         { d: 3.0, fade: 'k', cam: [[-4.2, 4.0, 1.5], [-3.0, 3.1, 1.4]], look: [[2.4, -1, 1.2]], fov: [56, 50], you: { g: 'idle', face: 'tom' },
           tom: { from: [-30, 8], at: [3.4, -2.2], mv: 2.2, g: 'glide', g2: 'brake', g2t: 0.78, face: 'move' }, say: ['👀', '¡Te vi bajar!'], ev: [[1.8, 'big']] },
-        { d: 3.2, cam: [[8.4, -0.6, 1.8], [6.0, -1.5, 1.72]], look: [[3.4, -2.2, 1.6]], fov: [38, 28], you: { g: 'idle', face: 'tom' }, tom: { at: [3.4, -2.2], g: 'clap', face: 'cam' }, say: ['😂', 'Bajas como un mueble por una escalera. Pero llegaste'] },
-        { d: 3.2, cam: [[8.4, -0.6, 1.8], [6.0, -1.5, 1.72]], look: [[3.4, -2.2, 1.6]], fov: [38, 28], you: { g: 'idle', face: 'tom' }, tom: { at: [3.4, -2.2], g: 'think', face: 'you' }, say: ['🤔', 'Espera… ese estilo es el de tu hermana'] },
-        { d: 3.0, cam: [[2.4, -3.4, 2.0], [3.0, -3.2, 2.1]], look: [[3.4, -2.2, 1.7]], fov: [50, 44], you: { g: 'idle', face: 'tom' }, tom: { at: [3.4, -2.2], g: 'sigh', face: 'you' }, who: 'TÚ', say: ['😮', '¿La conociste bien?'] },
-        { d: 2.8, cam: [[8.4, -0.6, 1.8], [6.0, -1.5, 1.72]], look: [[3.4, -2.2, 1.6]], fov: [38, 28], you: { g: 'idle', face: 'tom' }, tom: { at: [3.4, -2.2], g: 'think', face: 'you' }, say: ['🙋', 'Luego te cuento. Primero dime: ¿por qué esquías tú?'],
+        { d: 3.2, cam: [[8.4, -0.6, 1.8], [6.0, -1.5, 1.72]], look: [[3.4, -2.2, 1.6]], fov: [38, 28], you: { g: 'idle', face: 'tom' }, tom: { at: [3.4, -2.2], g: 'clap', face: 'cam' }, say: ['😂', 'Bajaste como un refrigerador rodando. Un diez'] },
+        { d: 3.2, cam: [[8.4, -0.6, 1.8], [6.0, -1.5, 1.72]], look: [[3.4, -2.2, 1.6]], fov: [38, 28], you: { g: 'idle', face: 'tom' }, tom: { at: [3.4, -2.2], g: 'think', face: 'you' }, say: ['🤔', 'Oye… esa forma de girar. Es la de ella'] },
+        { d: 3.0, cam: [[2.4, -3.4, 2.0], [3.0, -3.2, 2.1]], look: [[3.4, -2.2, 1.7]], fov: [50, 44], you: { g: 'idle', face: 'tom' }, tom: { at: [3.4, -2.2], g: 'sigh', face: 'you' }, who: 'TÚ', say: ['😮', '¿Te acuerdas de Rafa?'] },
+        { d: 2.8, cam: [[8.4, -0.6, 1.8], [6.0, -1.5, 1.72]], look: [[3.4, -2.2, 1.6]], fov: [38, 28], you: { g: 'idle', face: 'tom' }, tom: { at: [3.4, -2.2], g: 'think', face: 'you' }, say: ['🙋', 'Yo tenía dos años. Me acuerdo del olor de sus guantes. ¿Y tú por qué esquías?'],
           ask: { k: 'why', o: [['fun', '😄', 'Por diversión'], ['win', '🏆', 'Por ganar'], ['rafa', '🧭', 'Por Rafa']] } },
         { d: 3.0, cam: [[8.4, -0.6, 1.8], [6.0, -1.5, 1.72]], look: [[3.4, -2.2, 1.6]], fov: [38, 28], you: { g: 'idle', face: 'tom' }, tom: { at: [3.4, -2.2], g: 'thumbs', face: 'you' },
           say: () => DEC.pick('why', { fun: ['😄', 'Eso es lo mejor. Que no se te pase nunca'], win: ['🏆', 'Me caes bien. Pero ganar no lo es todo'], rafa: ['🧭', 'Entonces tenemos algo en común'] }, ['🙂', 'Buena respuesta']) },
@@ -17765,51 +17773,51 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     c1: { tgt: null,
       shots: [
         { d: 3.0, fade: 'k', cam: [[-4.2, 4.0, 1.5], [-3.0, 3.1, 1.4]], look: [[2.4, -1, 1.2]], fov: [56, 50], you: { g: 'cheer', face: 'tom' },
-          tom: { from: [-34, 9], at: [3.6, -2.2], mv: 2.5, g: 'glide', g2: 'cheer', g2t: 0.9, face: 'move' }, say: ['🎉', '¡Gran salto! Para ser tú, claro'], ev: [[2.0, 'big']] },
+          tom: { from: [-34, 9], at: [3.6, -2.2], mv: 2.5, g: 'glide', g2: 'cheer', g2t: 0.9, face: 'move' }, say: ['🎉', '¡Volaste! Feo, pero volaste'], ev: [[2.0, 'big']] },
         { d: 3.6, cam: [[8.6, -0.6, 1.8], [6.6, -1.5, 1.7]], look: [[3.6, -2.2, 1.5]], fov: [40, 34], you: { g: 'idle', face: 'tom' }, tom: { at: [3.6, -2.2], g: 'present', face: 'cam' }, med: { hold: true, lit: 'all', sc: 1.3 }, say: ['🏅', 'Mira: la medalla del Cóndor. Rafa me la colgó el día que ganó la Copa'], ev: [[0.2, 'ding']] },
         { d: 3.4, cam: [[-1.0, 2.6, 1.7], [0.2, 2.2, 1.7]], look: [[4.0, 0.4, 1.6]], fov: [38, 30], you: { g: 'idle', face: 'riv' }, tom: { at: [3.6, -2.2], g: 'shock', face: 'riv' }, riv: { from: [40, 14], at: [4.0, 0.4], mv: 2.0, g: 'glide', g2: 'brake', g2t: 0.75, face: 'move' }, who: 'ZORRO', say: ['😏', '¡Qué linda medalla, mocoso! Déjame verla'], ev: [[1.6, 'big'], [1.7, 'shake']] },
         { d: 3.4, cam: [[8.0, -1.0, 1.7], [11, -2, 3.2]], look: [[3.6, -2.2, 1.9]], fov: [42, 50], roll: [0, 6], you: { g: 'idle', face: 'riv' }, tom: { at: [3.6, -2.2], g: 'shock', face: 'cam' }, riv: { at: [4.0, 0.4], g: 'taunt', face: 'tom' }, med: { hold: true, lit: 'all', sc: 1.3, scatter: [0, 1], sd: 2.4 }, who: 'ZORRO', say: ['😈', 'Ups. Se me rompió en ocho. Qué torpe soy'], ev: [[0.1, 'whoosh'], [1.4, 'shake'], [1.4, 'flash']] },
         EVR('riv'),
-        { d: 3.4, cam: [[8.0, -1.0, 1.7], [6.6, -1.4, 1.7]], look: [[3.6, -2.2, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'tom' }, tom: { at: [3.6, -2.2], g: 'sigh', face: 'cam' }, say: ['💔', '¡Es lo único que me queda de Rafa!'] },
+        { d: 3.4, cam: [[8.0, -1.0, 1.7], [6.6, -1.4, 1.7]], look: [[3.6, -2.2, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'tom' }, tom: { at: [3.6, -2.2], g: 'sigh', face: 'cam' }, say: ['💔', '¡No! ¡Era de Rafa! ¡Me la dio a mí!'] },
         { d: 3.8, cam: [[-1.0, 2.6, 1.7], [0.2, 2.2, 1.7]], look: [[4.0, 0.4, 1.6]], fov: [38, 30], you: { g: 'idle', face: 'riv' }, tom: { at: [3.6, -2.2], g: 'stand', face: 'riv' }, riv: { at: [4.0, 0.4], g: 'taunt', face: 'you' }, who: 'ZORRO', say: ['🦊', 'Escondí los pedazos por toda la montaña. Búscalos. Y tú, novato: no tienes cómo alcanzarme'] },
-        { d: 3.2, cam: [[2.4, -3.4, 2.0], [3.0, -3.2, 2.1]], look: [[3.6, -2.2, 1.7]], fov: [50, 44], you: { g: 'idle', face: 'riv' }, tom: { at: [3.6, -2.2], g: 'stand', face: 'you' }, riv: { from: [4.0, 0.4], at: [60, 30], mv: 2.6, g: 'glide', face: 'move' }, who: 'TÚ', say: ['😠', '¡Eso fue cruel! ¿Por qué lo hace?'], ev: [[1.2, 'whoosh']] },
+        { d: 3.2, cam: [[2.4, -3.4, 2.0], [3.0, -3.2, 2.1]], look: [[3.6, -2.2, 1.7]], fov: [50, 44], you: { g: 'idle', face: 'riv' }, tom: { at: [3.6, -2.2], g: 'stand', face: 'you' }, riv: { from: [4.0, 0.4], at: [60, 30], mv: 2.6, g: 'glide', face: 'move' }, who: 'TÚ', say: ['😠', 'Le rompió la medalla a un niño'], ev: [[1.2, 'whoosh']] },
         { d: 4.2, cam: [[8.0, -1.0, 1.7], [6.6, -1.4, 1.7]], look: [[3.6, -2.2, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'tom' }, tom: { at: [3.6, -2.2], g: 'think', face: 'you' }, say: ['🤫', 'El pedazo 8 tiene grabado un secreto de la Copa. Rafa dejó de esquiar ese mismo día… y yo vi algo en El Plomo'] },
-        { d: 3.6, cam: [[8.0, -1.0, 1.7], [6.6, -1.4, 1.7]], look: [[3.6, -2.2, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'tom' }, tom: { at: [3.6, -2.2], g: 'shrug', face: 'you' }, say: ['😔', 'Nadie me creyó. Yo era muy chico'] },
-        { d: 3.0, cam: [[2.4, -3.4, 2.0], [3.0, -3.2, 2.1]], look: [[3.6, -2.2, 1.7]], fov: [50, 44], you: { g: 'idle', face: 'tom' }, tom: { at: [3.6, -2.2], g: 'stand', face: 'you' }, who: 'TÚ', say: ['😶', 'Rafa nunca me contó nada…'] },
+        { d: 3.6, cam: [[8.0, -1.0, 1.7], [6.6, -1.4, 1.7]], look: [[3.6, -2.2, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'tom' }, tom: { at: [3.6, -2.2], g: 'shrug', face: 'you' }, say: ['😔', 'Lo conté. Se rieron. Me dieron leche'] },
+        { d: 3.0, cam: [[2.4, -3.4, 2.0], [3.0, -3.2, 2.1]], look: [[3.6, -2.2, 1.7]], fov: [50, 44], you: { g: 'idle', face: 'tom' }, tom: { at: [3.6, -2.2], g: 'stand', face: 'you' }, who: 'TÚ', say: ['😶', 'A mí nunca me contó nada'] },
         { d: 2.8, cam: [[3.0, -1.6, 1.5], [3.4, -1.4, 1.5]], look: [[3.6, -2.2, 1.7]], fov: [46, 40], you: { g: 'idle', face: 'tom' }, tom: { at: [3.6, -2.2], g: 'think', face: 'you' }, say: ['🤔', '¿La buscamos, o confías en que volverá?'],
           ask: { k: 'rafa', o: [['search', '🔎', 'Buscarla'], ['trust', '⏳', 'Confiar en ella']] } },
         { d: 3.0, cam: [[3.0, -1.6, 1.5], [3.4, -1.4, 1.5]], look: [[3.6, -2.2, 1.7]], fov: [46, 40], you: { g: 'idle', face: 'tom' }, tom: { at: [3.6, -2.2], g: 'point', face: 'you' },
           say: () => DEC.pick('rafa', { search: ['🔎', 'Entonces busca: sus pistas brillan'], trust: ['⏳', 'Lo sé. Algo la trajo aquí, y volverá'] }, ['✨', 'Sigamos']) },
         { d: 3.2, cam: [[5.4, -6, 1.8], [6.6, -5, 2.0]], look: [[3.6, -2.2, 1.6]], fov: [48, 42], you: { g: 'idle', face: 'tom' }, tom: { at: [3.6, -2.2], g: 'point', face: 'fwd' }, say: ['✨', 'Mira los haces de luz: cada uno es un pedazo'] },
         { d: 3.4, cam: [[3.0, -1.6, 1.5], [3.4, -1.4, 1.5]], look: [[30, 14, 2.4]], fov: [26, 15], you: { g: 'idle', face: 'fwd' }, tom: { at: [3.6, -2.2], g: 'think', face: 'riv' },
-          riv: { at: [46, 22], g: 'taunt', face: 'cam' }, who: 'ZORRO', say: ['😏', 'Los encuentro yo primero'], ev: [[0.2, 'whoosh']] },
+          riv: { at: [46, 22], g: 'taunt', face: 'cam' }, who: 'ZORRO', say: ['😏', 'Suerte buscando, novato'], ev: [[0.2, 'whoosh']] },
       ] },
     // ---- Eventos con causa (2026-12-21): antes de cada peligro, una escena muestra quién lo provoca (Zorro) y qué hará ----
     ev_pn: { tgt: null,
       shots: [
-        EVW({ fade: 'k', cat: { from: [96, 34], at: [66, 22] }, tom: { at: [3.6, -2.2], g: 'point', face: 'tgt' }, ev: [[0.2, 'whoosh']], who: 'TOMÁS', say: ['👀', 'Mira allá arriba. Ese es el pisanieves'] }),
-        EVT('🚜', 'De noche aplana y peina la pista para que sea esquiable. Es enorme y lento. Normalmente', 'think'),
-        EVT('😬', 'Pero ese lo maneja Zorro. Le encanta perseguir a los novatos', 'shock', { you: { g: 'idle', face: 'tom' } }),
+        EVW({ fade: 'k', cat: { from: [96, 34], at: [66, 22] }, tom: { at: [3.6, -2.2], g: 'point', face: 'tgt' }, ev: [[0.2, 'whoosh']], who: 'TOMÁS', say: ['👀', 'Shh. ¿Oyes eso? Es el pisanieves'] }),
+        EVT('🚜', 'Peina la nieve de noche. Es lento y bueno. Casi siempre', 'think'),
+        EVT('😬', 'Ese lo maneja Zorro. No es bueno', 'shock', { you: { g: 'idle', face: 'tom' } }),
         EVW({ d: 3.6, cat: { from: [66, 22], at: [34, 10] }, ev: [[0.2, 'whoosh'], [2.4, 'shake']], who: 'ZORRO', say: ['🦊', 'Corre, novato. ¡Que te aplasto!'] }),
-        EVT('🏃', 'Baja por la pista sin parar y mira adelante, no atrás. ¡Yo voy delante!', 'point', { cam: [[3.2, -4.6, 2.1], [4.0, -4.4, 2.2]], look: [[3.6, -2.2, 1.6]], fov: [52, 44] }),
+        EVT('🏃', '¡Sin parar y sin mirar atrás! Yo miro por los dos', 'point', { cam: [[3.2, -4.6, 2.1], [4.0, -4.4, 2.2]], look: [[3.6, -2.2, 1.6]], fov: [52, 44] }),
       ] },
     ev_av: { tgt: null,
       shots: [
         EVZ('😈', 'Aquí cayó tu amiguito. Qué lindo sería que se repitiera', { riv: { from: [30, 16], at: [4.0, 0.4], mv: 1.6, g: 'glide', g2: 'brake', g2t: 0.72, face: 'move' }, ev: [[1.5, 'big']] }),
-        EVT('😠', 'Va a soltar la nieve de arriba. Es capaz de todo', 'shock', { you: { g: 'idle', face: 'riv' }, tom: { at: [3.6, -2.2], g: 'shock', face: 'riv' } }),
+        EVT('😠', 'Va a tirar la montaña encima. En serio', 'shock', { you: { g: 'idle', face: 'riv' }, tom: { at: [3.6, -2.2], g: 'shock', face: 'riv' } }),
         EVZ('😏', 'Nos vemos abajo. Si llegan', { riv: { at: [4.0, 0.4], g: 'taunt', face: 'you' } }),
-        EVY('😤', 'No me voy a caer. Esta vez no'),
-        EVT('🔥', 'Agáchate con W y no frenes. Yo voy contigo', 'point'),
+        EVY('😤', 'Que la tire'),
+        EVT('🔥', 'Hazte chiquito con W. Como yo. No frenes', 'point'),
       ] },
     ev_rb: { tgt: null,
       shots: [
         EVZ('😏', 'Esta ladera es mía. Si pasan, que sea rápido', { riv: { from: [30, 16], at: [4.0, 0.4], mv: 1.6, g: 'glide', g2: 'brake', g2t: 0.72, face: 'move' }, ev: [[1.5, 'big']] }),
-        EVT('😬', 'Va a patear la nieve para taparnos. Baja recto y agáchate', 'shock', { you: { g: 'idle', face: 'riv' }, tom: { at: [3.6, -2.2], g: 'shock', face: 'riv' } }),
+        EVT('😬', '¡Va a patearnos nieve! Derecho y agachado', 'shock', { you: { g: 'idle', face: 'riv' }, tom: { at: [3.6, -2.2], g: 'shock', face: 'riv' } }),
       ] },
     ev_sp: { tgt: null,
       shots: [
         EVZ('😈', 'Le abrí la compuerta de nieve al parque. Corran', { riv: { from: [30, 16], at: [4.0, 0.4], mv: 1.6, g: 'glide', g2: 'brake', g2t: 0.72, face: 'move' }, ev: [[1.5, 'big']] }),
-        EVT('😬', 'Una trampa de Zorro. No te frenes ni un segundo', 'shock', { you: { g: 'idle', face: 'riv' }, tom: { at: [3.6, -2.2], g: 'shock', face: 'riv' } }),
+        EVT('😬', 'Es trampa. Con Zorro siempre es trampa', 'shock', { you: { g: 'idle', face: 'riv' }, tom: { at: [3.6, -2.2], g: 'shock', face: 'riv' } }),
       ] },
     // 3 · Fin del capítulo 2: Tomás hace un 360 y presenta el Snow Park; Zorro le pasa rozando
     c2: { tgt: () => liftA0(/Candonga/i),
@@ -17829,9 +17837,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     // 3c · Candonga (2026-12-20): primera Sesión de parque. Tomás explica los objetivos y Zorro suelta un reto corto.
     cand: { tgt: () => liftA0(/Candonga/i),
       shots: [
-        { d: 3.0, fade: 'k', cam: [[-3.6, 4.2, 1.5], [-2.8, 3.4, 1.4]], look: [[3, -1.2, 1.2]], fov: [56, 50], you: { g: 'idle', face: 'tom' }, tom: { from: [32, 14], at: [3.8, -1.8], mv: 2.4, g: 'glide', g2: 'brake', g2t: 0.74, face: 'move' }, say: ['🏔', 'Sesión de parque: 5 bajadas'] },
-        { d: 3.2, cam: [[2.4, -4.8, 2.0], [3.2, -4.6, 2.2]], look: [[3.8, -1.8, 1.5]], fov: [55, 44], you: { g: 'idle', face: 'tom' }, tom: { at: [3.8, -1.8], g: 'point', face: 'tgt' }, who: 'TOMÁS', say: ['🎯', 'Cada bajada tiene un objetivo. Cúmplelo y suma 400'] },
-        { d: 3.2, cam: [[5.8, -1.0, 1.6], [5.0, -1.2, 1.6]], look: [[3.8, -1.8, 1.5]], fov: [40, 32], you: { g: 'idle', face: 'tom' }, tom: { at: [3.8, -1.8], g: 'think', face: 'you' }, who: 'TOMÁS', say: ['🏅', 'Bronce, plata u oro según tus puntos'] },
+        { d: 3.0, fade: 'k', cam: [[-3.6, 4.2, 1.5], [-2.8, 3.4, 1.4]], look: [[3, -1.2, 1.2]], fov: [56, 50], you: { g: 'idle', face: 'tom' }, tom: { from: [32, 14], at: [3.8, -1.8], mv: 2.4, g: 'glide', g2: 'brake', g2t: 0.74, face: 'move' }, say: ['🏔', '¡Parque! Cinco bajadas, cinco oportunidades de partirte'] },
+        { d: 3.2, cam: [[2.4, -4.8, 2.0], [3.2, -4.6, 2.2]], look: [[3.8, -1.8, 1.5]], fov: [55, 44], you: { g: 'idle', face: 'tom' }, tom: { at: [3.8, -1.8], g: 'point', face: 'tgt' }, who: 'TOMÁS', say: ['🎯', 'Cada vez te pido algo. Si me cumples, 400'] },
+        { d: 3.2, cam: [[5.8, -1.0, 1.6], [5.0, -1.2, 1.6]], look: [[3.8, -1.8, 1.5]], fov: [40, 32], you: { g: 'idle', face: 'tom' }, tom: { at: [3.8, -1.8], g: 'think', face: 'you' }, who: 'TOMÁS', say: ['🏅', 'Bronce, plata u oro. El oro lo muerdo yo'] },
         { d: 3.4, cam: [[3.0, 6.0, 1.6], [2.0, 4.8, 1.7]], look: [[4.4, 0.4, 1.5]], fov: [48, 40], you: { g: 'idle', face: 'riv' }, tom: { at: [3.2, -2.2], g: 'shock', face: 'riv' }, riv: { from: [34, 16], at: [5.6, 2.0], mv: 2.0, g: 'glide', g2: 'brake', g2t: 0.75, face: 'move' }, who: 'ZORRO', say: ['🦊', 'Yo saco oro. Sorpréndeme'] },
       ] },
     // 3b · Capítulo 3 a medias: Zorro te reta en la Línea (su récord = 1.500 pts)
@@ -17839,9 +17847,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       shots: [
         { d: 3.0, fade: 'k', cam: [[-4.2, 4.0, 1.5], [-3.0, 3.1, 1.4]], look: [[2.8, 0, 1.2]], fov: [56, 50], you: { g: 'idle', face: 'riv' }, riv: { from: [40, 12], at: [4.0, 0.4], mv: 2.2, g: 'glide', g2: 'brake', g2t: 0.74, face: 'move' }, ev: [[1.7, 'big']] },
         { d: 3.2, cam: [[-1.0, 2.6, 1.7], [0.2, 2.2, 1.7]], look: [[4.0, 0.4, 1.6]], fov: [38, 30], you: { g: 'idle', face: 'riv' }, riv: { at: [4.0, 0.4], g: 'taunt', face: 'you' }, who: 'ZORRO', say: () => DEC.pick('park', { cauto: ['😏', 'Vas despacito, novato'], audaz: ['😮', 'Vienes fuerte hoy…'], copia: ['🤨', '¿Me estás copiando?'] }, ['😏', '¿Eso es todo?']), ev: [[0.1, 'whoosh']] },
-        { d: 3.2, cam: [[-1.0, 2.6, 1.7], [0.2, 2.2, 1.7]], look: [[4.0, 0.4, 1.6]], fov: [38, 30], you: { g: 'idle', face: 'riv' }, riv: { at: [4.0, 0.4], g: 'think', face: 'you' }, who: 'ZORRO', say: ['🧐', 'Esa postura… es de Rafa'] },
-        { d: 3.0, cam: [[2.0, 3.6, 1.8], [3.0, 3.2, 1.8]], look: [[4.0, 0.4, 1.7]], fov: [44, 36], you: { g: 'idle', face: 'riv' }, riv: { at: [4.0, 0.4], g: 'taunt', face: 'you' }, who: 'TÚ', say: ['😠', 'Es mi hermana. ¿Y qué?'] },
-        { d: 2.8, cam: [[2.0, 3.6, 1.8], [3.0, 3.2, 1.8]], look: [[4.0, 0.4, 1.7]], fov: [44, 36], you: { g: 'idle', face: 'riv' }, riv: { at: [4.0, 0.4], g: 'taunt', face: 'you' }, who: 'ZORRO', say: ['😏', '¿Y qué piensas hacer conmigo, novato?'],
+        { d: 3.2, cam: [[-1.0, 2.6, 1.7], [0.2, 2.2, 1.7]], look: [[4.0, 0.4, 1.6]], fov: [38, 30], you: { g: 'idle', face: 'riv' }, riv: { at: [4.0, 0.4], g: 'think', face: 'you' }, who: 'ZORRO', say: ['🧐', 'Bajas como ella. Me dio frío'] },
+        { d: 3.0, cam: [[2.0, 3.6, 1.8], [3.0, 3.2, 1.8]], look: [[4.0, 0.4, 1.7]], fov: [44, 36], you: { g: 'idle', face: 'riv' }, riv: { at: [4.0, 0.4], g: 'taunt', face: 'you' }, who: 'TÚ', say: ['😠', 'Es mi hermana'] },
+        { d: 2.8, cam: [[2.0, 3.6, 1.8], [3.0, 3.2, 1.8]], look: [[4.0, 0.4, 1.7]], fov: [44, 36], you: { g: 'idle', face: 'riv' }, riv: { at: [4.0, 0.4], g: 'taunt', face: 'you' }, who: 'ZORRO', say: ['😏', 'Eso explica la cara. ¿Y qué vienes a hacer conmigo?'],
           ask: { k: 'zorro', o: [['rival', '🔥', 'Ganarte'], ['peace', '🤝', 'Entenderte'], ['cold', '😐', 'Ignorarte']] } },
         { d: 3.0, cam: [[2.0, 3.6, 1.8], [3.0, 3.2, 1.8]], look: [[4.0, 0.4, 1.7]], fov: [44, 36], you: { g: 'idle', face: 'riv' }, riv: { at: [4.0, 0.4], g: 'think', face: 'you' }, who: 'ZORRO',
           say: () => DEC.pick('zorro', { rival: ['🔥', 'Eso quiero ver'], peace: ['🤨', '…Raro. Pero me gusta'], cold: ['😒', 'Me ignoras… veremos cuánto'] }, ['😏', 'Ya veremos']) },
@@ -17857,7 +17865,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         { d: 4.4, cam: [[8, -40, 2.0], [26, -38, 2.6]], look: [[14, -24, 2], [28, -24, 5]], fov: [44, 34], you: { g: 'idle', face: 'riv' }, riv: { from: [-14, -24], at: [50, -24], mv: 4.0, g: 'glide', g2: 'trick', g2t: 0.5, arc: [0.34, 0.66, 5.5, 1], face: 'move' }, who: 'ZORRO', say: ['🔥', '¡Giro y mortal sobre la rampa!'], ev: [[0.2, 'whoosh'], [2.6, 'big']] },
         { d: 3.4, cam: [[40, -40, 2.2], [46, -38, 2.4]], look: [[52, -24, 1.6]], fov: [48, 40], you: { g: 'idle', face: 'riv' }, riv: { at: [50, -24], g: 'taunt', face: 'cam' }, who: 'ZORRO', say: ['🏆', '1.500 puntos. Ahora te toca a ti'], ev: [[0.3, 'ding']] },
         { d: 2.4, cam: [[2.0, 3.6, 1.8], [3.0, 3.2, 1.8]], look: [[4.0, 0.4, 1.7]], fov: [44, 36], you: { g: 'idle', face: 'riv' }, riv: { at: [4.0, 0.4], g: 'taunt', face: 'you' }, who: 'ZORRO', say: ['😏', 'Si no llegas, algo cambia. Si llegas, también'] },
-        { d: 3.0, cam: [[0.4, -3.4, 1.4], [1.4, -3.0, 1.5]], look: [[3.6, -2.4, 1.4]], fov: [48, 42], you: { g: 'idle', face: 'tom' }, tom: { from: [-30, -8], at: [3.2, -2.6], mv: 2.0, g: 'glide', g2: 'think', g2t: 0.85, face: 'move' }, riv: { at: [4.0, 0.4], g: 'taunt', face: 'you' }, say: ['🤨', 'No le hagas caso… pero gánale'] },
+        { d: 3.0, cam: [[0.4, -3.4, 1.4], [1.4, -3.0, 1.5]], look: [[3.6, -2.4, 1.4]], fov: [48, 42], you: { g: 'idle', face: 'tom' }, tom: { from: [-30, -8], at: [3.2, -2.6], mv: 2.0, g: 'glide', g2: 'think', g2t: 0.85, face: 'move' }, riv: { at: [4.0, 0.4], g: 'taunt', face: 'you' }, say: ['🤨', 'No le contestes. Gánale'] },
         { d: 3.6, cam: [[0.4, -3.4, 1.4], [1.2, -3.0, 1.5]], look: [[3.6, -2.4, 1.4]], fov: [46, 40], you: { g: 'idle', face: 'tom' }, tom: { at: [3.2, -2.6], g: 'think', face: 'you' }, riv: { at: [4.0, 0.4], g: 'taunt', face: 'you' }, say: ['🎯', 'Puntos = trucos en el aire: giro, mortal, agarre'] },
         { d: 3.4, cam: [[3.0, 5.0, 1.0], [3.8, 4.4, 1.7]], look: [[2.0, 0, 1.6], { t: 1, h: 8 }], fov: [58, 46], roll: [-4, 0], you: { g: 'cheer', face: 'tgt' }, tom: { at: [3.2, -2.6], g: 'cheer', face: 'tgt' }, riv: { at: [4.0, 0.4], g: 'cut', face: 'tgt' }, bea: 'gold', say: ['🔥', 'Baja la Línea entera y supera su intento: 1.500 pts'], ev: [[0.2, 'whoosh'], [0.2, 'burstY']] },
       ] },
@@ -17917,8 +17925,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         { d: 3.0, fade: 'k', cam: [[-4.0, 4.4, 1.5], [-3.0, 3.4, 1.4]], look: [[2.4, -1, 1.2]], fov: [56, 50], you: { g: 'cheer', face: 'tom' }, tom: { from: [-36, 8], at: [3.6, -2.2], mv: 2.4, g: 'glide', g2: 'cheer', g2t: 0.9, face: 'move' }, say: ['🏆', '¡Terminaste Momia!'], ev: [[2.0, 'big']] },
         { d: 3.2, cam: [[3.0, 6.0, 1.6], [2.0, 4.8, 1.7]], look: [[4.4, 0.4, 1.5]], fov: [48, 40], you: { g: 'idle', face: 'riv' }, tom: { at: [3.2, -2.2], g: 'shock', face: 'riv' }, riv: { from: [34, 16], at: [5.6, 2.0], mv: 2.0, g: 'glide', g2: 'brake', g2t: 0.75, face: 'move' }, ev: [[1.6, 'big'], [1.6, 'shake']] },
         { d: 3.2, cam: [[8.4, -0.4, 1.7], [7.0, 0.2, 1.7]], look: [[5.6, 2.0, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'riv' }, tom: { at: [3.2, -2.2], g: 'stand', face: 'riv' }, riv: { at: [5.6, 2.0], g: 'thumbs', face: 'you' }, who: 'ZORRO', say: ['👍', '…Buena bajada'], ev: [[0.3, 'ding']] },
-        { d: 3.4, cam: [[8.4, -0.4, 1.7], [7.0, 0.2, 1.7]], look: [[5.6, 2.0, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'riv' }, tom: { at: [3.2, -2.2], g: 'stand', face: 'riv' }, riv: { at: [5.6, 2.0], g: 'sigh', face: 'cam' }, who: 'ZORRO', say: ['🦊', 'Yo aprendí mirando a Rafa. Me dolió que dejara de esquiar'] },
-        { d: 3.2, cam: [[8.4, -0.4, 1.7], [7.0, 0.2, 1.7]], look: [[5.6, 2.0, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'riv' }, tom: { at: [3.2, -2.2], g: 'stand', face: 'riv' }, riv: { at: [5.6, 2.0], g: 'sigh', face: 'cam' }, who: 'ZORRO', say: ['😔', 'De ese día hay algo que no te he contado'] },
+        { d: 3.4, cam: [[8.4, -0.4, 1.7], [7.0, 0.2, 1.7]], look: [[5.6, 2.0, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'riv' }, tom: { at: [3.2, -2.2], g: 'stand', face: 'riv' }, riv: { at: [5.6, 2.0], g: 'sigh', face: 'cam' }, who: 'ZORRO', say: ['🦊', 'Yo aprendí mirando a Rafa. Qué pena lo suyo'] },
+        { d: 3.2, cam: [[8.4, -0.4, 1.7], [7.0, 0.2, 1.7]], look: [[5.6, 2.0, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'riv' }, tom: { at: [3.2, -2.2], g: 'stand', face: 'riv' }, riv: { at: [5.6, 2.0], g: 'sigh', face: 'cam' }, who: 'ZORRO', say: ['😔', 'Hay días que es mejor no escarbar'] },
         { d: 3.0, cam: [[8.4, -0.4, 1.7], [7.0, 0.2, 1.7]], look: [[5.6, 2.0, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'riv' }, tom: { at: [3.2, -2.2], g: 'stand', face: 'riv' }, riv: { at: [5.6, 2.0], g: 'thumbs', face: 'you' }, who: 'ZORRO', when: () => DEC.is('apuesta', 'bet'), say: () => ((PROG.d.ri || {}).rw | 0) >= 1 ? ['🎲', 'Perdí la apuesta. Me debes la revancha'] : ['🎲', 'Gané la apuesta… hoy me la dejas pasar'] },
         { d: 3.0, cam: [[8.4, -0.4, 1.7], [7.0, 0.2, 1.7]], look: [[5.6, 2.0, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'riv' }, tom: { at: [3.2, -2.2], g: 'stand', face: 'riv' }, riv: { at: [5.6, 2.0], g: 'thumbs', face: 'you' }, who: 'ZORRO', when: () => DEC.is('tregua', 'share') || DEC.is('tregua', 'space'), say: () => DEC.pick('tregua', { share: ['🤝', 'Entrenar contigo no estuvo mal'], space: ['🚪', 'Cada uno con lo suyo… pero bajaste bien'] }, ['🤝', 'Nada mal']) },
         { d: 3.0, cam: [[8.4, -0.4, 1.7], [7.0, 0.2, 1.7]], look: [[5.6, 2.0, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'riv' }, tom: { at: [3.2, -2.2], g: 'stand', face: 'riv' }, riv: { at: [5.6, 2.0], g: 'thumbs', face: 'you' }, who: 'ZORRO', when: () => DEC.is('ruta', 'risk'), say: ['⚡', 'Bajaste por mi atajo. Ni yo me atrevía'] },
@@ -17936,17 +17944,17 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       ] },
     pl1: { tgt: null,
       shots: [
-        EVT('😠', 'Ahí fue. Zorro se le cruzó en pleno salto', 'shock', { fade: 'k' }),
+        EVT('😠', 'Ahí. Yo vi algo morado cruzarse. Morado como él', 'shock', { fade: 'k' }),
         EVR('riv'),
         EVY('😶', 'Rafa no se cayó sola'),
-        EVZ('😔', 'Yo tenía catorce años. Solo quería ganar. No pensé que no volvería a esquiar', { riv: { at: [5.6, 2.0], g: 'sigh', face: 'cam' } }),
-        EVY('😠', 'Y dejaste que todos creyeran que fue culpa suya'),
-        EVZ('😔', 'Dile a Rafa… que lo siento', { riv: { at: [5.6, 2.0], g: 'sigh', face: 'cam' } }),
-        { d: 2.8, cam: [[8.4, -0.4, 1.7], [7.0, 0.2, 1.7]], look: [[5.6, 2.0, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'riv' }, tom: { at: [3.2, -2.2], g: 'stand', face: 'riv' }, riv: { at: [5.6, 2.0], g: 'sigh', face: 'you' }, who: 'TÚ', say: ['🕊️', 'Zorro… ¿se lo digo yo?'],
-          ask: () => ({ k: 'zend', o: [['forgive', '🤝', DEC.is('apuesta', 'bet') ? 'Se lo diré. Lo apostado queda atrás' : 'Se lo diré'], ['cold', '🧊', DEC.is('apuesta', 'bet') ? 'Que cumpla su apuesta primero' : 'Díselo tú']] }) },
+        EVZ('😔', 'Ese día yo no subí. Pregúntale a quien quieras', { riv: { at: [5.6, 2.0], g: 'sigh', face: 'cam' } }),
+        EVY('😠', 'Nadie te preguntó si habías subido'),
+        EVZ('😔', 'Cuida lo que dices. Y cuida al chiquito: de noche el cerro es traicionero', { riv: { at: [5.6, 2.0], g: 'sigh', face: 'cam' } }),
+        { d: 2.8, cam: [[8.4, -0.4, 1.7], [7.0, 0.2, 1.7]], look: [[5.6, 2.0, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'riv' }, tom: { at: [3.2, -2.2], g: 'stand', face: 'riv' }, riv: { at: [5.6, 2.0], g: 'sigh', face: 'you' }, who: 'TÚ', say: ['🕊️', 'Acaba de amenazar a Tomás'],
+          ask: () => ({ k: 'zend', o: [['forgive', '🤝', DEC.is('apuesta', 'bet') ? 'Guardo la calma. Lo apostado queda atrás' : 'Guardo la calma'], ['cold', '🧊', DEC.is('apuesta', 'bet') ? 'Primero paga tu apuesta' : 'Tócalo y verás']] }) },
         { d: 3.0, cam: [[8.4, -0.4, 1.7], [7.0, 0.2, 1.7]], look: [[5.6, 2.0, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'riv' }, tom: { at: [3.2, -2.2], g: 'stand', face: 'riv' }, riv: { at: [5.6, 2.0], g: 'thumbs', face: 'you' }, who: 'ZORRO',
-          say: () => DEC.pick('zend', { forgive: ['🙂', 'Gracias, Cóndor'], cold: ['😔', 'Tienes razón. Lo haré yo'] }, ['🙂', 'Gracias']) },
-        EVT('🏅', 'Ahora sí. Juntemos los pedazos que faltan', 'point'),
+          say: () => DEC.pick('zend', { forgive: ['🙂', 'Muy sensato, Cóndor'], cold: ['😔', 'Uy, qué miedo'] }, ['🙂', 'Ya veremos']) },
+        EVT('🏅', '…No me gustó cómo me miró. Vamos por los pedazos', 'point'),
       ] },
     // 6 · Epílogo: los 8 brillos reunidos, la medalla completa, Tomás baila
     epi: { tgt: null,
@@ -17963,7 +17971,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
           ask: { k: 'cima', o: [['bajar', '🎿', 'Bajemos juntos'], ['mirar', '🌅', 'Mirar la vista un rato'], ['foto', '📸', 'Una foto los tres']] } },
         { d: 4.2, when: () => DEC.is('cima', 'bajar'), cam: [[-3.5, -5.0, 1.2], [-9, 6, 4.0]], look: [[3.0, -0.6, 1.4]], fov: [56, 48], you: { g: 'glide', face: 'fwd' }, tom: { at: [3.2, -1.8], g: 'glide', face: 'fwd' }, say: ['🎿', 'A la cuenta de tres… ¡vamos!'], ev: [[1.4, 'whoosh'], [2.4, 'big']] },
         { d: 4.6, when: () => DEC.is('cima', 'mirar'), cam: [[-5.5, 0.6, 1.2], [-4.2, 0.4, 1.9]], look: [[6.0, 0.4, 2.4]], fov: [54, 40], you: { g: 'idle', face: 'fwd' }, tom: { at: [3.2, -1.8], g: 'stand', face: 'fwd' }, say: ['🌅', 'Desde aquí se ve toda la montaña'], ev: [[0.4, 'ding']] },
-        { d: 4.0, when: () => DEC.is('cima', 'foto'), cam: [[-1.6, 3.6, 1.7], [-0.8, 2.8, 1.7]], look: [[2.8, -0.4, 1.5]], fov: [50, 44], you: { g: 'cheer', face: 'cam' }, tom: { at: [3.2, -1.6], g: 'cheer', face: 'cam' }, riv: { from: [-8, 10], at: [3.0, 1.8], mv: 2.0, g: 'glide', g2: 'thumbs', g2t: 0.9, face: 'cam' }, say: ['📸', '¡Zorro también sale! Di «nieve»'], ev: [[2.6, 'big'], [2.6, 'burstY']] },
+        { d: 4.0, when: () => DEC.is('cima', 'foto'), cam: [[-1.6, 3.6, 1.7], [-0.8, 2.8, 1.7]], look: [[2.8, -0.4, 1.5]], fov: [50, 44], you: { g: 'cheer', face: 'cam' }, tom: { at: [3.2, -1.6], g: 'cheer', face: 'cam' }, riv: { from: [-8, 10], at: [3.0, 1.8], mv: 2.0, g: 'glide', g2: 'thumbs', g2t: 0.9, face: 'cam' }, say: ['📸', '¡Una foto! Di «nieve»'], ev: [[2.6, 'big'], [2.6, 'burstY']] },
         { d: 4.6, cam: [[-6, -6, 1.0], [-14, 8, 14]], look: [[2, -1, 1.6]], fov: [60, 50], you: { g: 'cheer', face: 'cam' }, tom: { at: [3.2, -2.0], g: 'dance', face: 'cam' }, riv: { from: [-8, 10], at: [3.0, 2.4], mv: 1.6, g: 'glide', g2: 'shrug', g2t: 0.9, face: 'move' }, med: { pos: [1.2, 1.6, 2.6], lit: 'all', sc: 2.0 }, say: () => DEC.is('medal', 'give') ? ['🏔️', 'Tomás tiene su Cóndor. Y tú, su familia'] : DEC.is('medal', 'share') ? ['🏔️', 'Los tres Cóndores'] : ['🏔️', 'Eres el nuevo Cóndor'], ev: [[0.1, 'burstY'], [0.1, 'big']] },
       ],
       after: () => { setTimeout(() => { if (typeof LGR !== 'undefined') LGR.check(); }, 700); } },
@@ -18004,10 +18012,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       after: () => { setTimeout(() => { if (typeof LGR !== 'undefined') LGR.check(); }, 700); } },
     // 8 · Trajes (2026-12-22): la escena en que ganas cada traje; al terminar se te pone solo (wearPump)
     tj_glaciar: { tgt: null, shots: [
-      EVT('😂', '¡Mírate! Llevas media montaña encima', 'clap', { fade: 'k' }),
-      EVY('🥶', 'Me caí más veces de las que conté'),
-      EVT('❄️', 'Eso es aprender. Quédate con la nieve: te la ganaste', 'present', { ev: [[0.3, 'ding']] }),
-      EVY('😎', 'Primer capítulo, listo', { d: 3.8, ev: [[0.5, 'wear:glaciar']] }),
+      EVT('😂', '¡Te caíste solo y seguiste igual!', 'clap', { fade: 'k' }),
+      EVY('😤', 'Perdí por muy poco'),
+      EVT('❄️', 'Quédate con la nieve: te la ganaste', 'present', { ev: [[0.3, 'ding']] }),
+      EVY('😎', 'La próxima le gano', { d: 3.8, ev: [[0.5, 'wear:glaciar']] }),
     ] },
     tj_reforzado: { tgt: null, shots: [
       EVT('🤨', 'Al Snow Park no se entra así', 'think', { fade: 'k' }),
@@ -18070,40 +18078,77 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       { d: 4.2, cam: [[-3.5, -6.5, 1.0], [-7, 6.5, 6.5]], look: [[1.6, -0.6, 1.4]], fov: [60, 48], you: { g: 'cheer', face: 'cam' }, rafa: { at: [2.8, -0.2], g: 'thumbs', face: 'cam' }, who: 'RAFA', say: ['👑', 'Toma mis colores. Eres mi heredero'], ev: [[0.2, 'ding'], [0.2, 'wear:finrival'], [0.2, 'big']] },
     ] },
   };
+  // 2026-12-22 (Willy): la helada negra. No da superpoderes: da confianza, y la confianza te cambia. Solo te pasa a ti; Zorro lo hizo sin nada y nunca pide perdón.
+  // las dos carreras contra Zorro (Willy, 2026-12-23): en la primera te caes solo y quedas nevado; en la segunda vas adelante y te empuja
+  SCENES.ra1 = { tgt: null, shots: [
+    EVZ('😏', 'Una carrera. ¿O te da miedo, como a ella al final?', { fade: 'k' }),
+    EVY('😤', 'No la nombres'),
+    EVT('😟', 'Ojo con la curva de abajo', 'point'),
+  ] };
+  SCENES.ra2 = { tgt: null, shots: [
+    EVZ('🦊', 'Traje nuevo. Las mismas piernas', { fade: 'k' }),
+    EVY('😎', 'Hoy miras mi espalda'),
+    EVT('🏁', '¡Te espero en el salto! ¡Gritando!', 'cheer'),
+  ] };
+  SCENES.hel0 = { tgt: null,
+    shots: [
+      EVT('😨', '¿Estás bien? ¡Te empujó!', 'shock', { fade: 'k' }),
+      EVY('😡', 'Iba ganando. Y me botó'),
+      EVY('😳', 'Si me lo hizo a mí… ¿a ella también?'),
+      EVY('🤜', '¡Siempre él! ¡Siempre!', { ev: [[0.5, 'shake'], [0.5, 'burstY']] }),
+      EVY('🧊', 'Au… se me clavó un cristal en la mano', { ev: [[0.4, 'shake']] }),
+      EVY('😖', 'Este traje ya no me sirve. Quiero algo simple', { ev: [[1.0, 'os:1']] }),
+      EVT('😟', 'Tu mano. Está azul', 'shock'),
+      EVY('😌', 'No duele. Si soy uno con el frío, soy uno con la pista', { d: 4, ev: [[0.3, 'whoosh']] }),
+    ] };
   SCENES.cx0 = { tgt: null,
     shots: [
-      EVY('😤', 'Ya sé lo que pasó. Zorro mintió', { fade: 'k' }),
-      EVZ('🧊', 'Solo hay un testigo. Y tiene cinco años', { riv: { from: [30, 14], at: [4.0, -1.0], mv: 1.8, g: 'glide', g2: 'stand', g2t: 0.8, face: 'you' }, ev: [[1.4, 'big']] }),
-      EVT('😨', 'No. ¡No me toques!', 'shock', { riv: { at: [3.8, -1.8], g: 'cut', face: 'tom' }, ev: [[0.6, 'shake']] }),
-      EVY('😡', '¡Suéltalo!', { riv: { from: [3.8, -1.8], at: [40, 16], mv: 2.2, g: 'glide', face: 'move' }, tom: { vis: false }, ev: [[0.3, 'whoosh']] }),
-      EVZ('🦊', 'Sube. Por donde bajó ella. Si te atreves', { riv: { at: [12, 4], g: 'stand', face: 'you' }, tom: { vis: false } }),
+      EVY('😎', '¿Viste cómo bajé?', { fade: 'k', tom: { vis: false } }),
+      EVZ('🧊', 'Lo dejaste atrás. Qué fácil', { riv: { from: [30, 14], at: [4.0, -1.0], mv: 1.8, g: 'glide', g2: 'stand', g2t: 0.8, face: 'you' }, ev: [[1.4, 'big']] }),
+      EVT('😨', '¡No! ¡Suéltame! ¡Dónde estás!', 'shock', { riv: { at: [3.8, -1.8], g: 'cut', face: 'tom' }, ev: [[0.6, 'shake']] }),
+      EVY('😡', '¡Suéltalo!', { riv: { from: [3.8, -1.8], at: [40, 16], mv: 2.2, g: 'glide', face: 'move' }, tom: { vis: false }, ev: [[0.3, 'whoosh'], [1.4, 'os:2']] }),
+      EVZ('🦊', 'Estabas muy ocupado ganando. Ven. Por donde bajó ella', { riv: { at: [12, 4], g: 'stand', face: 'you' }, tom: { vis: false } }),
     ] };
   SCENES.cx1r = { tgt: null,
     shots: [
-      EVT('😢', 'No eres como él. No lo seas', 'think', { fade: 'k' }),
-      EVY('😔', 'Es verdad. Yo no soy como él'),
+      EVT('😨', 'Me das miedo. Tú, no él', 'shock', { fade: 'k' }),
+      EVY('😶', 'Me está mirando como lo miraba a él'),
+      EVY('🧊', 'Es verdad. Yo no soy como él', { ev: [[0.5, 'shake'], [0.5, 'flash']] }),
+      EVY('😖', 'Duele. Me lo arranco igual', { d: 4.4, ev: [[0.5, 'shake'], [1.0, 'os:1'], [2.4, 'shake'], [2.8, 'os:3']] }),
       EVZ('😔', 'Fui yo. Me le crucé en El Plomo. Y después mentí', { cam: [[7.4, 3.6, 1.8], [6.6, 3.2, 1.8]], look: [[4.0, 0.4, 1.6]], riv: { at: [4.0, 0.4], g: 'sigh', face: 'you' } }),
       EVY('😐', 'Lo vas a decir abajo. Delante de todos'),
       EVT('🎿', 'Rafa está abajo. Trae los esquís', 'point', { rafa: { at: [6.2, 0.8], g: 'stand', face: 'you' } }),
-      EVY('💙', 'No te voy a perdonar hoy. Hoy voy a esquiar', { who: 'RAFA', rafa: { at: [6.2, 0.8], g: 'stand', face: 'cam' } }),
+      EVY('💙', 'Lo que hizo se queda con él. Yo voy a esquiar', { who: 'RAFA', rafa: { at: [6.2, 0.8], g: 'stand', face: 'cam' } }),
     ] };
   SCENES.cx1v = { tgt: null,
     shots: [
       EVY('😐', 'No te saqué por bueno. Te saqué para que hables', { fade: 'k' }),
+      EVY('💙', 'Vine a vengarte, Rafa. Te llevo la verdad', { ev: [[0.6, 'shake'], [0.6, 'flash']] }),
+      EVY('😖', 'Ya no lo necesito', { ev: [[0.4, 'os:1'], [1.8, 'os:3']] }),
       EVT('😶', 'Están todos en la base. Y Rafa también', 'point', { rafa: { at: [6.2, 0.8], g: 'stand', face: 'riv' } }),
       EVZ('😔', 'Fui yo. Me le crucé en El Plomo. Y después mentí tres años', { cam: [[7.4, 3.6, 1.8], [6.6, 3.2, 1.8]], look: [[4.0, 0.4, 1.6]], riv: { at: [4.0, 0.4], g: 'sigh', face: 'cam' }, rafa: { at: [6.2, 0.8], g: 'stand', face: 'riv' } }),
-      EVY('😐', 'No te perdono. Todavía no', { who: 'RAFA', rafa: { at: [6.2, 0.8], g: 'stand', face: 'riv' } }),
-      EVY('💙', 'Pero voy a volver a esquiar. Vamos', { who: 'RAFA', rafa: { at: [6.2, 0.8], g: 'cheer', face: 'you' } }),
+      EVY('😐', 'No quiero tus excusas. Quería la verdad', { who: 'RAFA', rafa: { at: [6.2, 0.8], g: 'stand', face: 'riv' } }),
+      EVY('💙', 'Voy a volver a esquiar. Vamos', { who: 'RAFA', rafa: { at: [6.2, 0.8], g: 'cheer', face: 'you' } }),
     ] };
   SCENES.cx1s = { tgt: null,
     shots: [
       EVZ('😶', '¿Por qué me sacaste?', { fade: 'k', riv: { at: [4.0, 0.4], g: 'sigh', face: 'you' } }),
       EVY('😤', 'Porque quiero que lo digas. Vivo y delante de todos'),
+      EVY('🤝', 'Le di la mano. Y el hielo se partió solo', { ev: [[0.5, 'shake'], [0.5, 'flash'], [1.0, 'os:1'], [2.2, 'os:3']] }),
       EVZ('😔', 'Fui yo. Me le crucé en El Plomo. Y después mentí', { cam: [[7.4, 3.6, 1.8], [6.6, 3.2, 1.8]], look: [[4.0, 0.4, 1.6]], riv: { at: [4.0, 0.4], g: 'sigh', face: 'cam' } }),
-      EVY('😐', 'Te escuché tres años tarde. No me pidas que te perdone', { who: 'RAFA', rafa: { at: [6.2, 0.8], g: 'stand', face: 'riv' } }),
+      EVY('😐', 'Te escuché tres años tarde', { who: 'RAFA', rafa: { at: [6.2, 0.8], g: 'stand', face: 'riv' } }),
       EVT('🌅', 'Pasaron semanas. Él sigue viniendo a la base', 'stand', { fade: 'k', rafa: { at: [6.2, 0.8], g: 'stand', face: 'you' } }),
-      EVY('💙', 'Ahora sí. Te perdono. Pero no lo olvido', { who: 'RAFA', rafa: { at: [6.2, 0.8], g: 'stand', face: 'riv' } }),
+      EVY('💙', 'No me debe nada. Ya dijo la verdad', { who: 'RAFA', rafa: { at: [6.2, 0.8], g: 'stand', face: 'riv' } }),
     ] };
+  // el cierre: después de la última bajada sin la helada. La celebración de la cima va acá (antes salía antes del clímax, con Zorro bailando)
+  { const rest = SCENES.epi.shots.splice(2); for (const sh of rest) delete sh.riv;
+    SCENES.hfin = { tgt: null, shots: [
+      EVT('🥹', 'Más lento, pero llegamos juntos', 'stand', { fade: 'k' }),
+      EVY('😔', 'Perdóname, Tomás. Te dejé atrás'),
+      EVT('🙂', 'Ya. Pero ahora espérame siempre', 'thumbs'),
+      EVY('✋', 'La marca de la mano no se va'),
+      EVY('💙', 'El hielo nunca me dio nada. Era yo'),
+    ].concat(rest) }; }
   // ---------- MEDALLAS POR PUNTAJE (2026-12-20) ----------
   // Puntaje de 0 a 1000 = tiempo (550: velocidad media contra la de referencia de la pista) + pista limpia (300: cada salida de más de 1,5 s fuera resta) + saltos (150: puntos de trucos de la bajada).
   // Cada pista tiene sus mínimos: suben con la dificultad (verde < azul < roja < negra), con el largo y si la pista tiene saltos (la Línea Candonga). Terminar siempre da al menos bronce.
@@ -21694,7 +21739,7 @@ body.photoOn #photoUI{display:block}
     const ri = () => PROG.d.ri || (PROG.d.ri = {});
     const ZC = { j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 };
     const css = document.createElement('style');
-    css.textContent = '#cxHud{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:56;display:none;text-align:center;color:#fff;font:800 19px system-ui,sans-serif;text-shadow:0 2px 6px #000;width:min(620px,94vw)}#cxHud small{display:block;font-weight:600;font-size:13px}#cxWarn{position:fixed;left:50%;top:30%;transform:translateX(-50%);z-index:57;display:none;color:#fff;background:#b3122acc;border-radius:14px;padding:10px 22px;font:900 22px system-ui,sans-serif;text-align:center;white-space:nowrap}#cxWhite{position:fixed;inset:0;z-index:40;pointer-events:none;background:#eef4ff;opacity:0}#cxBtn{position:fixed;left:50%;bottom:120px;transform:translateX(-50%);z-index:57;display:none;padding:12px 22px;border-radius:14px;border:2px solid #fff;background:#2b7be0;color:#fff;font:800 17px system-ui}#cxOut{position:fixed;left:14px;bottom:10px;z-index:100;display:none;background:#0009;color:#fff;border:0;border-radius:8px;padding:8px 12px;font:600 13px system-ui}body.clx #lgGoal,body.clx #lgMark,body.clx #lgToast,body.clx #nav,body.clx #hint,body.clx #budTag,body.clx #runT,body.clx #trick,body.clx #trickRes,body.clx #trickNow,body.clx #trickScore,body.clx #coach,body.clx #tags,body.clx #bdP,body.clx #unlockFx,body.clx #lgBox,body.clx #achFx,body.clx #sAlt{display:none!important}';
+    css.textContent = 'body.clx #rwBtn{display:none!important}body.helada::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:40;box-shadow:inset 0 0 90px 22px rgba(150,205,255,.55)}#cxHud{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:56;display:none;text-align:center;color:#fff;font:800 19px system-ui,sans-serif;text-shadow:0 2px 6px #000;width:min(620px,94vw)}#cxHud small{display:block;font-weight:600;font-size:13px}#cxWarn{position:fixed;left:50%;top:30%;transform:translateX(-50%);z-index:57;display:none;color:#fff;background:#b3122acc;border-radius:14px;padding:10px 22px;font:900 22px system-ui,sans-serif;text-align:center;white-space:nowrap}#cxWhite{position:fixed;inset:0;z-index:40;pointer-events:none;background:#eef4ff;opacity:0}#cxBtn{position:fixed;left:50%;bottom:120px;transform:translateX(-50%);z-index:57;display:none;padding:12px 22px;border-radius:14px;border:2px solid #fff;background:#2b7be0;color:#fff;font:800 17px system-ui}#cxOut{position:fixed;left:14px;bottom:10px;z-index:100;display:none;background:#0009;color:#fff;border:0;border-radius:8px;padding:8px 12px;font:600 13px system-ui}body.clx #lgGoal,body.clx #lgMark,body.clx #lgToast,body.clx #nav,body.clx #hint,body.clx #budTag,body.clx #runT,body.clx #trick,body.clx #trickRes,body.clx #trickNow,body.clx #trickScore,body.clx #coach,body.clx #tags,body.clx #bdP,body.clx #unlockFx,body.clx #lgBox,body.clx #achFx,body.clx #sAlt{display:none!important}';
     document.head.appendChild(css);
     const mk = (tag, id, txt) => { const e = document.createElement(tag); e.id = id; if (txt) e.textContent = txt; document.body.appendChild(e); return e; };
     const hud = mk('div', 'cxHud'), warn = mk('div', 'cxWarn'), white = mk('div', 'cxWhite'), btn = mk('button', 'cxBtn', '❄ Lanzar nieve (G)'), out = mk('button', 'cxOut', 'Salir');
@@ -21724,15 +21769,19 @@ body.photoOn #photoUI{display:block}
     function start(mode, m) {
       const p = DOM.p; if (!p || E.on || window.__prolOn || !can()) return false; E.R = null; const R = route(); if (!R) return false;
       if (DOM.ride) domEndRide(); if (DOM.shop) shopClose(); try { EVX.clear(); EVX.S.ev = null; } catch (_) {} try { BUD.hide(); ENC.hide(); RAFAC.hide(); } catch (_) {}
-      Object.assign(E, { shoves: 0, hits: 0, fc: '', shot: 0, on: true, mode, m: mode === 'mem' ? (m === undefined ? count() : m) : 0, t: 0, said: {}, carry: false, back: { x: p.x, z: p.z, h: p.h, sk: SKIN.id, sc: skier.scale.x } });
+      Object.assign(E, { deaf: false, heard: false, miss: 0, shoves: 0, hits: 0, fc: '', shot: 0, on: true, mode, m: mode === 'mem' ? (m === undefined ? count() : m) : 0, t: 0, said: {}, carry: false, back: { x: p.x, z: p.z, h: p.h, sk: SKIN.id, sc: skier.scale.x } });
       window.__prolOn = true; document.body.classList.add('clx'); out.style.display = hud.style.display = 'block';
       if (mode === 'mem') { const M = MEM[E.m]; if (M.tom) { applySkin('tomas', false, true); skier.scale.setScalar(E.back.sc * 0.62); } document.body.classList.add('fotoOld'); E.s0 = R.tot * M.a; E.s1 = R.tot * M.b; E.gs = E.s0 + M.g; place(p, R, E.s0, 0); E.wait = 2.2; PROL.S.R = R; PROL.arrows(true); }
-      else { phase(1); PROL.S.R = R; PROL.arrows(true); }
+      else if (mode === 'fin') { phase(1); PROL.S.R = R; PROL.arrows(true); }
+      else if (mode === 'race1' || mode === 'race2') { const one = mode === 'race1'; E.s0 = R.tot * (one ? 0.02 : 0.36); E.s1 = R.tot * (one ? 0.22 : 0.56); place(p, R, E.s0, 0); E.wait = 2.2; E.z.s = E.s0 + (one ? 2 : -3); E.fell = 0; E.jumped = false; E.pushed = false; window.__luz = one ? 'calida' : 'fria'; if (one) applySkin('clasico', false, true); PROL.S.R = R; PROL.arrows(true); }
+      else { E.s0 = R.tot * (mode === 'hielo' ? 0.04 : 0.70); E.s1 = R.tot * (mode === 'hielo' ? 0.28 : 0.88); place(p, R, E.s0, 4); PROL.S.R = R; PROL.arrows(true); }
       return true;
     }
     function stop(back) {
       if (!E.on) return; const p = DOM.p, B = E.back; E.on = false; window.__prolOn = false; window.__duel = false; hideAll(); hud.style.display = out.style.display = 'none'; document.body.classList.remove('clx', 'fotoOld'); PROL.arrows(false);
       if (E.mode === 'mem' && MEM[E.m].tom) { applySkin(B.sk, false, true); skier.scale.setScalar(B.sc); }
+      if (E.mode === 'race1') applySkin(E.fell ? 'glaciar' : B.sk, false, true);
+      window.__luz = null;
       if (p && B && back !== false) { Object.assign(p, { x: B.x, z: B.z, h: B.h, v: 0, fallT: 0, air: false, vy: 0, yy: dH(B.x, B.z), cam: null }); snapCam = true; DOM.trk = null; }
     }
     // ---- clímax: fases 1 persecución · 2 rescate con avalancha · 3 duelo con contacto · 4 el cruce de El Plomo
@@ -21760,6 +21809,8 @@ body.photoOn #photoUI{display:block}
       else if (n === 3) say('ZORRO', 'Ella tampoco supo cuándo parar.');
       else say('ZORRO', 'Aquí fue. ¿Quieres verlo de nuevo?');
     }
+    // la segunda vez que te golpean sin oírlo, Tomás grita y vuelves a escucharlo (primera grieta del hielo)
+    function miss() { if (E.deaf && !E.heard && ++E.miss >= 2) { E.heard = true; say('TOMÁS', '¡ESCÚCHAME! ¡Soy yo!'); } }
     function alert(t, d) { warn.textContent = t; warn.style.display = 'block'; E.warnT = d; try { SND.buzz(); } catch (_) {} }
     function fire() {
       if (!E.on || E.mode !== 'fin' || E.ph === 2 || E.wait > 0 || E.z.cd > 0 || E.z.stun > 0 || E.ball && E.ball.visible) return;
@@ -21776,12 +21827,12 @@ body.photoOn #photoUI{display:block}
     function shoveMe(p, R, dir, m) { const q = at(R, R.cum[E.i], 0); p.x += -q.tz * dir * m; p.z += q.tx * dir * m; }
     function tickFin(dt, p, me, lat) {
       const R = E.R, Z = E.z, n = E.ph; E.pt += dt; Z.cd -= dt; Z.stun -= dt;
-      const tom = actor('tom', {}, 0.9), zor = actor('zor', ZC, 1.35);
+      const tom = actor('tom', {}, 0.9), zor = actor('zor', ZC, 1.35); if (CUT.zorroEtapa && zor.et && zor.et !== 3) { CUT.zorroEtapa(zor, 3); zor.et = 3; }
       window.__duel = n === 3 || n === 1 || n === 4 || (n === 5 && E.fc === 'rabia'); if (n === 2) { try { SND.zorroT = Date.now() + 600; } catch (_) {} }
       let zg = 'glide', q;
       if (n === 1) {   // Zorro escapa con Tomás: no te deja atrás del todo, pero tampoco se deja alcanzar
-        const gap = Z.s - me, v = Z.stun > 0 ? 6 : gap > 45 ? 9 : gap < 9 ? 17 : 13; Z.s += v * dt; Z.l = 2.5 * Math.sin(E.pt * 0.9);
-        once('a', 'TOMÁS', '¡Suéltame! ¡Ella viene por mí!'); if (E.pt > 7) once('b', 'ZORRO', 'Cada paso que das, él lo paga.');
+        const gap = Z.s - me, v = Z.stun > 0 ? 6 : gap > 90 ? 2 : gap > 45 ? 9 : gap < 9 ? 17 : 13; Z.s += v * dt; Z.l = 2.5 * Math.sin(E.pt * 0.9);
+        once('a', 'TOMÁS', '¡Suéltame! ¡Ella viene por mí!'); if (E.pt > 7) once('b', 'ZORRO', 'Cada paso que das, él lo paga.'); if (E.pt > 15) once('c', 'TOMÁS', '¡No me dejes atrás otra vez!');
         if (me >= R.tot * CUTS[2] - 4) return phase(2);
         q = at(R, Z.s, Z.l); put(zor, q.x, q.z, q.h, Z.stun > 0 ? 'shock' : 'glide', dt); put(tom, q.x - q.tx * 0.45, q.z - q.tz * 0.45, q.h, 'cheer', dt, 0.75);
         hud.innerHTML = PH[1] + '<small>Zorro va ' + Math.max(0, Math.round(Z.s - me)) + ' m delante · G lanza nieve</small>';
@@ -21799,17 +21850,17 @@ body.photoOn #photoUI{display:block}
       } else if (n === 3) {
         const gap = Z.s - me, v = Z.stun > 0 ? 5.5 : gap > 14 ? 10.5 : gap < -14 ? 17.5 : clamp(p.v + 0.6 - gap * 0.25, 11, 19); Z.s += v * dt;
         once('a', 'TOMÁS', 'Lo tengo a la vista. Yo te aviso.');
-        Z.atk -= dt; if (Z.atk <= 0 && !Z.kind && Z.stun <= 0 && Math.abs(gap) < 14) { Z.kind = Math.random() < 0.6 ? 'shove' : 'snow'; Z.k = 0; Z.hit = false; alert(Z.kind === 'shove' ? '¡Te va a chocar! Aléjate o salta' : '¡Te va a tirar nieve! Salta', 1); say('TOMÁS', Z.kind === 'shove' ? (Z.l > lat ? '¡Por la derecha!' : '¡Por la izquierda!') : '¡La nieve! ¡Salta!'); }
+        Z.atk -= dt; if (Z.atk <= 0 && !Z.kind && Z.stun <= 0 && Math.abs(gap) < 14) { Z.kind = Math.random() < 0.6 ? 'shove' : 'snow'; Z.k = 0; Z.hit = false; if (E.deaf && !E.heard) once('dz', 'TÚ', 'Tomás grita algo. No lo escucho.'); else { alert(Z.kind === 'shove' ? '¡Te va a chocar! Aléjate o salta' : '¡Te va a tirar nieve! Salta', 1); say('TOMÁS', Z.kind === 'shove' ? (Z.l > lat ? '¡Por la derecha!' : '¡Por la izquierda!') : '¡La nieve! ¡Salta!'); } } E.deaf = E.pt > 6;
         let tl = lat + (Z.l >= lat ? 3.2 : -3.2), rate = 2.6;
         if (Z.kind) { Z.k += dt; if (Z.kind === 'shove' && Z.k > 0.9) { tl = lat; rate = 7; zg = 'cut'; } else zg = 'taunt';
-          if (Z.kind === 'snow' && Z.k > 1 && !Z.hit) { Z.hit = true; if (!p.air) { E.white = 1.1; p.v *= 0.65; try { SND.thud(); } catch (_) {} } }
+          if (Z.kind === 'snow' && Z.k > 1 && !Z.hit) { Z.hit = true; if (!p.air) { miss(); E.white = 1.1; p.v *= 0.65; try { SND.thud(); } catch (_) {} } }
           if (Z.k > 1.7 || Z.stun > 0) { Z.kind = ''; Z.atk = 3 + Math.random() * 2.5; } }
         Z.l += clamp(tl - Z.l, -rate * dt, rate * dt); Z.l = clamp(Z.l, -9, 9);
         const dl = Z.l - lat, dir = dl >= 0 ? 1 : -1; E.bump = (E.bump || 0) - dt;
         if (Math.abs(gap) < 3.2 && Math.abs(dl) < 1.7 && !p.air && !(p.fallT > 0) && E.bump <= 0) {   // choque esquí con esquí
           const toward = dir > 0 ? (keys.KeyD || keys.ArrowRight) : (keys.KeyA || keys.ArrowLeft);
           E.bump = 1.1; DOM.trauma = Math.max(DOM.trauma || 0, 0.55); try { SND.thud(); emitSpray((p.x), (p.z), 0, 0, 30, 1.6); } catch (_) {}
-          if (Z.kind === 'shove' && Z.k > 0.9 && !toward) { E.push = 0.35; E.pushDir = -dir; p.v *= 0.6; say('ZORRO', 'Quítate.'); Z.kind = ''; Z.atk = 3.5; }
+          if (Z.kind === 'shove' && Z.k > 0.9 && !toward) { miss(); E.push = 0.35; E.pushDir = -dir; p.v *= 0.6; say('ZORRO', 'Quítate.'); Z.kind = ''; Z.atk = 3.5; }
           else if (toward) { Z.stun = 1.5; Z.l += dir * 2.4; E.push = 0.15; E.pushDir = -dir; say('TÚ', ['¡Por Rafa!', '¡Ahora te toca!', '¡No me muevo!'][(E.shoves = (E.shoves | 0) + 1) % 3]); Z.kind = ''; Z.atk = 3.5; }
           else { E.push = 0.15; E.pushDir = -dir; p.v *= 0.9; Z.l += dir * 1.2; } }
         if (me >= R.tot * CUTS[4] - 4) { if (Z.s - me > 9) { toast('Llegó antes que tú', 'Lánzale nieve con G y empújalo con A o D.'); return phase(3, true); } return phase(4); }
@@ -21827,7 +21878,7 @@ body.photoOn #photoUI{display:block}
           hud.innerHTML = 'Está en el suelo<small>G: lánzale nieve</small>';
           if (E.pt < 14) { p.v = Math.min(p.v, d < 14 ? 2 : p.v); if (me > E.zd - 6) p.v = Math.max(0, p.v - 30 * dt); }
           snowball(dt, p, q.x, q.z, 0);
-          if (E.rage >= 1) once('f', 'TOMÁS', 'Para… ya no se mueve.');
+          if (E.rage >= 1) once('f', 'TOMÁS', 'Para… ya no se mueve.'); if (E.rage >= 2) once('g', 'TOMÁS', 'No me gusta tu cara. Para.');
           if (E.rage >= 3 || E.pt > 14) { say('TOMÁS', 'Basta. Por favor, basta.'); return win(); } }
         btn.style.display = E.fc === 'rabia' ? 'block' : 'none'; btn.style.opacity = Z.cd > 0 ? 0.45 : 1;
         if (p.fallT > 0) p.fallT = Math.min(p.fallT, 1.1);
@@ -21854,7 +21905,7 @@ body.photoOn #photoUI{display:block}
       E.av = Math.min(E.zd, me) - 40;
     }
     function win() {
-      const r = ri(); r.clx = 1; r.zfd = 1; r.fc = E.fc || outcome(); try { PROG.save(); SND.ui('cp'); } catch (_) {} const id = r.fc === 'rabia' ? 'cx1r' : r.fc === 'verdad' ? 'cx1v' : 'cx1s'; stop(true); if (window.__probar) { CUT.replay(id); return; } delete r.fin; delete r.fd; CUT.queue(id); try { LGR.check(); LGR.goalRefresh(); } catch (_) {}
+      const r = ri(); r.clx = 1; r.zfd = 1; r.lib = 0; r.fc = E.fc || outcome(); E.nextAt = Date.now() + 1500; try { PROG.save(); SND.ui('cp'); } catch (_) {} const id = r.fc === 'rabia' ? 'cx1r' : r.fc === 'verdad' ? 'cx1v' : 'cx1s'; stop(true); if (window.__probar) { CUT.queue(id); return; } delete r.fin; delete r.fd; CUT.queue(id); try { LGR.check(); LGR.goalRefresh(); } catch (_) {}
     }
     function memDone() {
       const r = ri(), n = E.m; if ((r.dia | 0) <= n) r.dia = n + 1;
@@ -21873,26 +21924,86 @@ body.photoOn #photoUI{display:block}
       if (p.fallT > 0) p.fallT = Math.min(p.fallT, 1.2);
       if (f >= 1) memDone();
     }
+    // la confianza (modo 'hielo'): bajas sin miedo y Tomás se va quedando. 'libre': la última, sin la helada, lento y con él al lado
+    const HL = { hielo: [[0.03, 'TÚ', 'Qué raro. No tengo nada de miedo.'], [0.2, 'TOMÁS', '¡Frena antes de esa, viene cerrada!'], [0.33, 'TÚ', 'No hace falta.'], [0.5, 'TOMÁS', '¡Espérame!'], [0.66, 'TÚ', 'Nunca había bajado así.'], [0.82, 'TÚ', 'Este frío me está consumiendo… y me gusta.']],
+      libre: [[0.03, 'TÚ', 'Me tiemblan las manos.'], [0.2, 'TOMÁS', 'A mí también me temblaban.'], [0.4, 'TOMÁS', 'Mírame a mí. Ahora gira.'], [0.62, 'TÚ', 'Voy lento.'], [0.78, 'TOMÁS', 'Lento está bien. Así puedo ir contigo.']] };
+    function tickRun(dt, p, me) {
+      const R = E.R, hi = E.mode === 'hielo', f = (me - E.s0) / (E.s1 - E.s0), tom = actor('tom', {}, 0.9);
+      for (let k = 0; k < HL[E.mode].length; k++) if (f >= HL[E.mode][k][0]) once('h' + k, HL[E.mode][k][1], HL[E.mode][k][2]);
+      const gap = hi ? 5 + clamp(f, 0, 1) * clamp(f, 0, 1) * 70 : 0.5, q = at(R, Math.max(0, me - gap), hi ? 2.5 : 2.8); put(tom, q.x, q.z, q.h, hi && f > 0.45 ? 'wave' : 'glide', dt);
+      if (!hi) p.v = Math.min(p.v, 11);
+      hud.innerHTML = hi ? 'Nada te asusta<small>' + (f < 0.55 ? 'Tomás ' + Math.round(gap) + ' m atrás' : '…') + '</small>' : 'La última, sin la helada<small>Con Tomás al lado · ' + Math.round(clamp(f, 0, 1) * 100) + ' %</small>';
+      if (p.fallT > 0) p.fallT = Math.min(p.fallT, 1.4);
+      if (f >= 1) runDone();
+    }
+    function tickRace(dt, p, me) {
+      const R = E.R, Z = E.z, one = E.mode === 'race1', f = (me - E.s0) / (E.s1 - E.s0), zor = actor('zor', ZC, 1.35), gap = Z.s - me;
+      if (CUT.zorroEtapa && zor.et !== 2) { CUT.zorroEtapa(zor, 2); zor.et = 2; }
+      window.__duel = true;
+      // primera: Zorro adelante por poco. Segunda: vas adelante tú, y él se te acerca en el salto
+      const tgt = one ? (f < 0.45 ? 2 : 5) : (E.jumped ? 0 : -7);
+      Z.s += clamp(p.v + (tgt - gap) * 0.7, p.fallT > 0 ? 9 : 7, E.jumped ? 30 : 23) * dt;
+      const q = at(R, Z.s, E.pushed ? -1.6 : 3.4); put(zor, q.x, q.z, q.h, E.pushed ? 'cut' : 'glide', dt, E.jumped ? Math.max(0, p.yy - dH(q.x, q.z)) : 0);
+      if (one) {
+        once('a', 'ZORRO', 'Trata de seguirme.');
+        if (f > 0.45 && !E.fell && !p.air) { E.fell = 1; p.fallT = 2.5; p.fallWhy = 'edge'; p.v = Math.max(p.v, 11); try { SND.thud(); } catch (_) {} say('TOMÁS', '¡La curva!'); }
+        if (E.fell === 1 && p.fallT > 0 && p.fallT < 1.2) { E.fell = 2; try { window.__linea('glaciar'); } catch (_) {} applySkin('glaciar', false, true); emitSpray(p.x, p.z, 0, 0, 90, 2.4); say('TÚ', 'No. Todavía no termina.'); }
+        hud.innerHTML = 'Carrera contra Zorro<small>' + (gap > 0 ? 'Zorro ' + Math.round(gap) + ' m delante' : 'Vas adelante por ' + Math.round(-gap) + ' m') + '</small>';
+        if (f >= 1) { say('ZORRO', 'Casi.'); return runDone(); }
+      } else {
+        once('a', 'TÚ', 'Voy adelante. Esta vez voy adelante.');
+        if (f > 0.7) once('b', 'TOMÁS', '¡Ahí viene el salto!');
+        if (f > 0.86 && !E.jumped && !p.air && !(p.fallT > 0)) { E.jumped = true; E.jt = 0; p.air = true; p.airT = 0; p.vy = 11; p.yy = dH(p.x, p.z) + 0.15; p.v = Math.max(p.v, 18); p.jumpReq = 0; p.chg = false; p.charge = 0; alert('¡El gran salto!', 1); }
+        if (E.jumped) { E.jt += dt; if (!E.pushed && E.jt > 0.45) { E.pushed = true; say('ZORRO', 'Tú no.'); try { window.__linea('pronevado'); } catch (_) {} p.fallT = 2.6; p.fallWhy = 'rock'; p.vy = Math.min(p.vy, 1); DOM.trauma = 1; DOM.hitStop = 0.12; try { SND.thud(); SND.buzz(); } catch (_) {} }
+          if (E.jt > 2.6 && !p.air) return runDone(); }
+        hud.innerHTML = 'La revancha<small>' + (gap < 0 ? 'Vas adelante por ' + Math.round(-gap) + ' m' : 'Zorro a tu lado') + '</small>';
+      }
+      if (p.fallT > 0 && !E.pushed) p.fallT = Math.min(p.fallT, 2.5);
+    }
+    function runDone() {
+      if (E.mode === 'race1' || E.mode === 'race2') { const r = ri(), one = E.mode === 'race1'; window.__duel = false; if (one) r.r1 = 1; else r.r2 = 1;
+        try { PROG.save(); SND.ui('cp'); } catch (_) {} stop(true);
+        if (!one) { try { applySkin(SKINS.some(k => k.id === 'pronevado') ? 'pronevado' : 'pro', false, true); } catch (_) {} }
+        const id = one ? 'tj_glaciar' : 'hel0'; if (one) E.tj = 1; if (window.__probar) { CUT.queue(id); return; } CUT.queue(id); try { LGR.check(); LGR.goalRefresh(); } catch (_) {}
+        return; }
+      const r = ri(), hi = E.mode === 'hielo'; if (hi) r.hl = 1; else r.lib = 1;
+      try { PROG.save(); SND.ui('cp'); } catch (_) {} stop(true);
+      if (window.__probar) { if (hi) { E.next = 'fin'; E.nextAt = Date.now() + 1500; CUT.queue('cx0'); } else CUT.queue('hfin'); return; }
+      CUT.queue(hi ? 'cx0' : 'hfin'); try { LGR.check(); LGR.goalRefresh(); } catch (_) {}
+    }
     function tick(dt) {
       if (!E.on) return; const p = DOM.p, R = E.R; if (!p || !DOM.on) { stop(false); return; }
       if (paused || CUT.on) return;
       E.t += dt; if (E.warnT > 0) { E.warnT -= dt; if (E.warnT <= 0) warn.style.display = 'none'; }
+      if (PROL.S.arr) for (const m of PROL.S.arr.children) m.visible = m.position.distanceToSquared(camera.position) > 500 && (m.position.x - p.x) ** 2 + (m.position.z - p.z) ** 2 > 144;   // ninguna flecha encima de la pantalla
       let bd = 1e9, bi = E.i; for (let i = Math.max(0, E.i - 25), e = Math.min(R.N, E.i + 45); i <= e; i++) { const d = Math.hypot(R.xs[i] - p.x, R.zs[i] - p.z); if (d < bd) { bd = d; bi = i; } }
       E.i = bi; const tx = R.tx[bi], tz = R.tz[bi], along = (p.x - R.xs[bi]) * tx + (p.z - R.zs[bi]) * tz, me = R.cum[bi] + clamp(along, -6, 6), lat = (p.x - R.xs[bi]) * -tz + (p.z - R.zs[bi]) * tx;
       E.far = bd > 45 || DOM.ride ? E.far + dt : 0;
       if (E.far > 2) { toast('Te saliste del camino de Rafa', 'Vuelves al comienzo de este tramo.'); if (E.mode === 'fin') phase(E.ph, true); else place(p, R, E.s0, 6); return; }
+      if (E.wait > 0 && (E.mode === 'race1' || E.mode === 'race2')) { E.wait -= dt; p.v = 0; hud.innerHTML = 'Carrera contra Zorro<small>' + (E.wait > 0 ? Math.ceil(E.wait) : '¡YA!') + '</small>'; const q = at(R, E.z.s, 3.4); put(actor('zor', ZC, 1.35), q.x, q.z, q.h, 'stand', dt); if (E.wait <= 0) p.v = 9; return; }
       if (E.wait > 0 && E.mode === 'mem') { E.wait -= dt; p.v = 0; hud.innerHTML = MEM[E.m].t + '<small>Hace tres años</small>'; const q = at(R, E.gs, 2); put(rafa(), q.x, q.z, q.h, 'stand', dt); return; }
       E.wait -= dt;
-      if (E.mode === 'mem') tickMem(dt, p, me); else tickFin(dt, p, me, lat);
+      if (E.mode === 'mem') tickMem(dt, p, me); else if (E.mode === 'fin') tickFin(dt, p, me, lat); else if (E.mode === 'race1' || E.mode === 'race2') tickRace(dt, p, me); else tickRun(dt, p, me);
     }
     // ---- se dispara solo: recuerdo al llegar a su largada; clímax tras su escena
     function watch(dt, p) {
-      if (E.on || window.__probar) return; E.cool -= dt;
+      const os = ri().os | 0; window.__hielo = os === 1 || os === 2 ? 1 : 0; document.body.classList.toggle('helada', !!(window.__hielo && DOM.on));
+      if (E.on) return; E.cool -= dt;
+      if (window.__probar && CUT.S.pend && CUT.S.pend.length) CUT.S.pend.splice(0, CUT.S.pend.length, ...CUT.S.pend.filter(id => /^(ra[12]|hel0|cx|hfin)/.test(id) || (E.tj && id === 'tj_glaciar')));   // en modo prueba no se cuelan escenas de logros
+      if (window.__probar && !E.next && ri().lib !== 0) return;
       if (!p || PROG.all || !DOM.on || CUT.on || paused || window.__prolOn || DOM.ride || DOM.big || DOM.shop || p.air || p.fallT > 0 || (CUT.S.pend && CUT.S.pend.length)) return;
+      if (ri().clx && ri().lib === 0) { if (can() && !(Date.now() < E.nextAt)) start('libre'); return; }
+      if (window.__probar) { const n = E.next; if (n && !(Date.now() < E.nextAt) && can() && start(n)) E.next = ''; return; }
+      // primera carrera: apenas termina el Capítulo 1 (de ahí sale el traje nevado)
+      if (PROG.d.sx >= 3 && PROG.d.sx < 12 && !ri().r1) { if (can()) { if (!(PROG.d.cs && PROG.d.cs.ra1)) CUT.queue('ra1'); else start('race1'); } return; }
       let st = null; try { st = ENDG.cur(); } catch (_) {}
       const fin = st === ENDG.CLXS, mem = !fin && PROG.d.sx === STORY.length - 1 && !!(PROG.d.cs && PROG.d.cs.c4) && !!ri().pl && count() < 4;
       if (!fin && !mem) return;
       if (!can()) return;
+      // segunda carrera, antes de los recuerdos: Zorro te empuja y ahí se clava el cristal
+      if (mem && !ri().r2 && !(PROG.d.cs && PROG.d.cs.hel0)) { if (!(PROG.d.cs && PROG.d.cs.ra2)) CUT.queue('ra2'); else start('race2'); return; }
+      // antes del clímax: la helada se clava (escena), bajas con ella y dejas atrás a Tomás; recién ahí Zorro se lo lleva
+      if (fin && !(PROG.d.cs && PROG.d.cs.cx0) && !ri().hl) { if (!(PROG.d.cs && PROG.d.cs.hel0)) CUT.queue('hel0'); else start('hielo'); return; }
       if (fin && !(PROG.d.cs && PROG.d.cs.cx0)) { CUT.queue('cx0'); return; }
       const q = spot(fin ? 'fin' : 'mem'), near = q && Math.hypot(q.x - p.x, q.z - p.z) < 40;
       if (!near) E.left = true;
@@ -21903,7 +22014,7 @@ body.photoOn #photoUI{display:block}
     // ?probar: botones para entrar directo a cada parte (cada uno recarga la página, así parte limpio)
     function probar() {
       const q = (/[?&]probar=([a-z0-9-]+)/.exec(location.search) || [])[1];
-      const L = [['climax', 'Clímax entero'], ['recuerdo1', 'Recuerdo 1'], ['recuerdo2', 'Recuerdo 2'], ['recuerdo3', 'Recuerdo 3'], ['recuerdo4', 'Recuerdo 4'], ['basta', 'Final · Basta'], ['sacaste', 'Final · Lo sacaste'], ['verdad', 'Final · La verdad']];
+      const L = [['carrera1', 'Carrera 1 (te caes)'], ['carrera2', 'Carrera 2 (te empuja)'], ['helada', 'La helada (desde la púa)'], ['climax', 'Clímax entero'], ['recuerdo1', 'Recuerdo 1'], ['recuerdo2', 'Recuerdo 2'], ['recuerdo3', 'Recuerdo 3'], ['recuerdo4', 'Recuerdo 4'], ['basta', 'Final · Basta'], ['sacaste', 'Final · Lo sacaste'], ['verdad', 'Final · La verdad']];
       const box = mk('div', 'cxTry'); box.style.cssText = 'position:fixed;right:10px;top:90px;z-index:200;background:#000c;color:#fff;border-radius:12px;padding:10px;font:600 13px system-ui;max-width:200px';
       const head = document.createElement('button'), list = document.createElement('div'); head.style.cssText = 'all:unset;cursor:pointer;font-weight:800;display:block'; head.textContent = 'Modo prueba ▾'; box.appendChild(head); box.appendChild(list); head.onclick = () => { list.style.display = list.style.display === 'none' ? 'block' : 'none'; };
       for (const [k, n] of L) { const b = document.createElement('button'); b.textContent = n; b.style.cssText = 'display:block;width:100%;margin-top:5px;padding:6px 8px;border-radius:8px;border:1px solid #fff8;background:' + (k === q ? '#2b7be0' : '#222') + ';color:#fff;cursor:pointer;font:inherit'; b.onclick = () => { const u = new URL(location.href); u.searchParams.set('probar', k); location.href = u.href; }; list.appendChild(b); }
@@ -21914,8 +22025,10 @@ body.photoOn #photoUI{display:block}
         if (!DOM.on || DOM.hold) { if (asked++ % 40 === 0) { try { const m = document.getElementById('msg'); if (m) m.classList.add('hide'); document.body.classList.remove('menuBg'); g.startDomain(); } catch (_) {} } return; }
         if (!DOM.p || !PROL.vals()) return;
         const d = PROG.d, cs = d.cs || (d.cs = {}), r = ri();
-        if (!started) { started = true; try { TUT.stop(true); WHO.tutDone = true; } catch (_) {} for (const k of ['intro', 'prol', 'c0', 'c1', 'c2', 'c3', 'c4', 'cx0', 'epi', 'pl0', 'pl1']) cs[k] = 1; r.pl = 1; r.yt = 1; d.sx = STORY.length - 1; d.wq = []; E.cool = 1e9;
-          if (q === 'climax') { waitScene = 6; CUT.replay('cx0'); started = 'scene'; return; } }
+        if (!started) { started = true; try { TUT.stop(true); WHO.tutDone = true; } catch (_) {} for (const k of ['intro', 'prol', 'c0', 'c1', 'c2', 'c3', 'c4', 'cx0', 'epi', 'pl0', 'pl1']) cs[k] = 1; r.pl = 1; r.yt = 1; d.sx = STORY.length - 1; d.wq = []; E.cool = 1e9; delete r.lib; delete r.clx; r.os = q === 'helada' || /^recuerdo/.test(q) ? 0 : q === 'climax' ? 1 : 2; r.hl = 1;
+          if (q === 'carrera1' || q === 'carrera2') { r.os = 0; E.next = q === 'carrera1' ? 'race1' : 'race2'; E.nextAt = Date.now() + 1500; CUT.queue(q === 'carrera1' ? 'ra1' : 'ra2'); clearInterval(iv); return; }
+          if (q === 'helada') { E.next = 'hielo'; E.nextAt = Date.now() + 1500; CUT.queue('hel0'); clearInterval(iv); return; }
+          if (q === 'climax') { waitScene = 6; CUT.queue('cx0'); started = 'scene'; return; } }
         if (started === 'scene') { if (CUT.on) { waitScene = 0; return; } if (waitScene > 0) { waitScene--; return; } }
         if (CUT.on || E.on) return;
         const mem = /^recuerdo([1-4])$/.exec(q);
