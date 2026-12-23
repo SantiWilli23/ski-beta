@@ -7232,8 +7232,8 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       const G = typeof nm === 'string' ? (get(nm) || {}).geometry : nm; if (!G) continue;
       const P = G.attributes.position, N = G.attributes.normal, SI = G.attributes.skinIndex, SW = G.attributes.skinWeight, I = G.index ? G.index.array : null, nI = I ? I.length : P.count;
       const campo = p => { let f = -9, T = 0; for (const [c, r, t] of manchas) { const v = 1 - Math.hypot((p.x - c[0]) / r[0], (p.y - c[1]) / r[1], (p.z - c[2]) / r[2]); if (v > f) { f = v; T = t; } }
-        f += (ruido(p.x * 30, p.y * 30, p.z * 30) - 0.5) * 0.85 + (ruido(p.x * 68 + 9, p.y * 68, p.z * 68) - 0.5) * 0.4;
-        if (f < 0 && f > -1.1) { const chispa = (ruido(p.x * 52 + 3, p.y * 52, p.z * 52 + 5) - 0.7 + f * 0.12) * 2.6; if (chispa > f) { f = chispa; T = 0.009; } }   // salpicaduras alrededor de cada mancha
+        f += (ruido(p.x * 30, p.y * 30, p.z * 30) - 0.5) * (o && o.liso ? 0.45 : 0.85) + (ruido(p.x * 68 + 9, p.y * 68, p.z * 68) - 0.5) * (o && o.liso ? 0.15 : 0.4);
+        if (!(o && o.liso) && f < 0 && f > -1.1) { const chispa = (ruido(p.x * 52 + 3, p.y * 52, p.z * 52 + 5) - 0.7 + f * 0.12) * 2.6; if (chispa > f) { f = chispa; T = 0.009; } }   // salpicaduras alrededor de cada mancha
         return [f, T]; };
       // soldar las costuras de UV (si no, la capa se abre al separarse de la tela)
       const V = [], clave = new Map(), de = new Int32Array(P.count);
@@ -7256,7 +7256,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         tris = out; }
       const usado = new Map(), copos = o ? o.copos ?? 650 : 2600, info = V.map(v => { const r = campo(v.p); if (o && o.arriba != null) r[0] -= Math.max(0, o.arriba - v.n.y) * 2.4; return r; });   // arriba: se posa como nieve, limpio por debajo
       const poner = q => { let i = usado.get(q); if (i != null) return i; const v = V[q], [f, T] = info[q];
-        const g = f <= 0 ? 0.0035 : 0.0045 + Math.max(0, Math.pow(Math.min(1, f / 0.62), 0.9) * T * (0.75 + 0.45 * Math.max(0, v.n.y)) + Math.min(1, f * 2.5) * (ruido(v.p.x * 75, v.p.y * 75, v.p.z * 75) - 0.42) * 0.012);   // nunca se hunde en la tela: borde limpio
+        const g = f <= 0 ? 0.0035 : 0.0045 + Math.max(0, Math.pow(Math.min(1, f / 0.62), 0.9) * T * (0.75 + 0.45 * Math.max(0, v.n.y)) + Math.min(1, f * 2.5) * (ruido(v.p.x * 75, v.p.y * 75, v.p.z * 75) - 0.42) * (o && o.liso ? 0.0025 : 0.012));   // nunca se hunde en la tela: borde limpio
         const p = v.p.clone().addScaledVector(v.n, g), top4 = Object.keys(v.w).sort((a, b) => v.w[b] - v.w[a]).slice(0, 4), tot = top4.reduce((a, b) => a + v.w[b], 0);
         i = pos.length / 3; pos.push(p.x, p.y, p.z); cc.copy(sombra).lerp(blanco, Math.max(0, Math.min(1, f * 2.2))); col.push(cc.r, cc.g, cc.b); aN.push(g, tela, Math.max(-0.3, Math.min(1, f)));
         for (let k = 0; k < 4; k++) { sin.push(k < top4.length ? +top4[k] : 0); swe.push(k < top4.length ? v.w[top4[k]] / tot : 0); }
@@ -7718,17 +7718,32 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       const raja = (sf, largoR, ancho, rot, seed, dentro, orilla, hebra, solapa) => { const N = 12, c = Math.cos(rot), sn = Math.sin(rot), P = (a, b, off) => { const q = sf(a * c - b * sn, a * sn + b * c); return q && { p: q.p.clone().addScaledVector(q.n, off), sk: q.sk }; };
         const media = i => { const t = i / N * 2 - 1; return ancho * 0.75 * Math.pow(Math.max(0, 1 - t * t), 0.6) * (i === 0 || i === N ? 0 : 0.75 + azar(i, seed) * 0.45); };
         const media2 = i => media(i) * (0.8 + azar(i, seed + 1) * 0.4), eje = i => (i / N * 2 - 1) * largoR, curva = i => Math.sin(i / N * 5 + seed) * ancho * 0.35;
-        const filas = [[i => -media2(i) - 0.0025, orilla, 0.003], [i => -media2(i), orilla, 0.0038], [i => -media2(i) * 0.6, dentro, 0.0042], [i => media(i) * 0.15, dentro, 0.0042], [i => media(i) * 0.6, tono(dentro, kind === 'muy' ? 0.45 : 1), 0.0042], [i => media(i), orilla, 0.0038], [i => media(i) + 0.0025, orilla, 0.003]];
+        const filas = [[i => -media2(i) - 0.0025, orilla, 0.003], [i => -media2(i), orilla, 0.0038], [i => -media2(i) * 0.6, dentro, 0.0042], [i => media(i) * 0.6, dentro, 0.0042], [i => media(i), orilla, 0.0038], [i => media(i) + 0.0025, orilla, 0.003]];
         const rows = []; for (const [f, col, off] of filas) { const row = []; for (let i = 0; i <= N; i++) { const q = P(eje(i), curva(i) + f(i), off); if (!q) return; row.push(vert(q.p, lin(col), q.sk)); } rows.push(row); }
         caras(rows);
         if (hebra != null) for (const k of [3, 6, 9]) { const a = P(eje(k), curva(k) - media2(k), 0.0055), b = P(eje(k + (azar(k, seed + 2) > 0.5 ? 1 : -1)), curva(k) + media(k), 0.0055); if (!a || !b) continue;
           const i0 = vert(a.p, lin(hebra), a.sk); vert(a.p.clone().add(V(0.0022, 0.001, 0)), lin(hebra), a.sk); vert(b.p, lin(hebra), b.sk); vert(b.p.clone().add(V(0.0022, 0.001, 0)), lin(hebra), b.sk); idx.push(i0, i0 + 2, i0 + 1, i0 + 1, i0 + 2, i0 + 3); }
         if (solapa != null) { const a = P(eje(3), curva(3) + media(3), 0.0048), b = P(eje(9), curva(9) + media(9), 0.0048), t = P(eje(6) + largoR * 0.12, curva(6) - media2(6) * 0.7, 0.019); if (a && b && t) {
           const i0 = vert(a.p, lin(solapa), a.sk); vert(b.p, lin(solapa), b.sk); vert(t.p, lin(orilla), t.sk); idx.push(i0, i0 + 1, i0 + 2); } } };
+      const tono = (c, k) => (Math.min(255, (c >> 16) * k) << 16) | (Math.min(255, ((c >> 8) & 255) * k) << 8) | Math.min(255, (c & 255) * k);
+      // desgarro: colorEn(dx, dy) pinta lo que asoma; labios de tela levantados y deshilachados, sombra bajo el de arriba
+      const desgarro = (sf, largoR, ancho, rot, seed, colorEn) => { const N = 40, K = 16, c = Math.cos(rot), sn = Math.sin(rot);
+        const P = (a, b, off) => { const dx = a * c - b * sn, dy = a * sn + b * c, q = sf(dx, dy); return q && { p: q.p.clone().addScaledVector(q.n, off), sk: q.sk, dx, dy }; };
+        const eje = i => (i / N * 2 - 1) * largoR, curva = i => Math.sin(i / N * 5 + seed) * ancho * 0.3;
+        const suave = (i, l, paso) => { const k = Math.floor(i / paso), f = i / paso - k; return azar(k, seed + l) * (1 - f) + azar(k + 1, seed + l) * f; };
+        const media = (i, l) => i === 0 || i === N ? 0 : ancho * Math.pow(Math.max(0, 1 - (i / N * 2 - 1) ** 2), 0.42) * (0.6 + 0.6 * suave(i, l, 7) + 0.14 * azar(i, seed + l + 7));   // borde roto irregular, sin dientes de sierra
+        const banda = (nk, fb, col, off) => { const rows = []; for (let k = 0; k <= nk; k++) { const row = []; for (let i = 0; i <= N; i++) { const q = P(eje(i), curva(i) + fb(i, k / nk), off(k / nk)); if (!q) return; row.push(vert(q.p, lin(col(q, i, k / nk)), q.sk)); } rows.push(row); } caras(rows); };
+        banda(K, (i, f) => -media(i, 1) + (media(i, 1) + media(i, 2)) * f, (q, i, f) => tono(colorEn(q.dx, q.dy), (f > 0.8 ? 0.42 : f > 0.62 ? 0.68 : f < 0.08 ? 0.75 : 1) * (0.94 + 0.12 * azar(i, seed + 3))), () => 0.0045);
+        banda(2, (i, f) => media(i, 2) + f * (media(i, 2) > 0 ? 0.004 + 0.007 * azar(i, seed + 4) : 0), (q, i, f) => f < 0.4 ? 0x040507 : 0x5a606e, f => 0.0095 - f * 0.005);
+        banda(2, (i, f) => -media(i, 1) - f * (media(i, 1) > 0 ? 0.003 + 0.005 * azar(i, seed + 5) : 0), (q, i, f) => f < 0.4 ? 0x07080b : 0x383c47, f => 0.0075 - f * 0.003);
+        for (const [i0, i1, largo] of [[8, 16, 0.75], [25, 31, 0.55]]) { const a = P(eje(i0), curva(i0) + media(i0, 2), 0.009), b = P(eje(i1), curva(i1) + media(i1, 2), 0.009), t = P(eje((i0 + i1) >> 1) + largoR * 0.06, curva((i0 + i1) >> 1) + media((i0 + i1) >> 1, 2) - ancho * largo, 0.02); if (!a || !b || !t) continue;
+          const va = vert(a.p, lin(0x16181f), a.sk), vb = vert(b.p, lin(0x16181f), b.sk), vt = vert(t.p, lin(0x4a4f5c), t.sk); idx.push(va, vb, vt); }
+        for (const i of [6, 20, 33]) { const a = P(eje(i), curva(i) - media(i, 1), 0.0085), b = P(eje(i + 2), curva(i + 2) + media(i + 2, 2), 0.0085); if (!a || !b) continue;
+          const i0 = vert(a.p, lin(0x767d8c), a.sk); vert(a.p.clone().add(V(0.0016, 0.0008, 0)), lin(0x767d8c), a.sk); vert(b.p, lin(0x767d8c), b.sk); vert(b.p.clone().add(V(0.0016, 0.0008, 0)), lin(0x767d8c), b.sk); idx.push(i0, i0 + 2, i0 + 1, i0 + 1, i0 + 2, i0 + 3); } };
+      const aLinea = (x, y, pts) => { let m = 9; for (let i = 0; i + 1 < pts.length; i++) { const [ax, ay] = pts[i], [bx, by] = pts[i + 1], t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2))); m = Math.min(m, Math.hypot(x - ax - (bx - ax) * t, y - ay - (by - ay) * t)); } return m; };
       const enT = (x, y, z) => (dx, dy) => { const h = sup(x + dx, y + dy, z); return h && { p: h.p, n: V(0, 0, z), sk: wOf(h) }; };
       const enM = (m, L, t, an) => (dx, dy) => { const tt = t + dx / L, a = an + dy / 0.055; return { p: m.p(tt, a), n: m.dir(a), sk: m.sk }; };
       // parche cosido (cuadrado, con la puntada por dentro del borde)
-      const tono = (c, k) => ((c >> 16) * k << 16) | (((c >> 8) & 255) * k << 8) | ((c & 255) * k | 0);
       const cosido = (u, v, c) => { const e = Math.max(Math.abs(u), Math.abs(v)), largo = Math.abs(u) > Math.abs(v) ? v : u;
         return e > 0.86 ? tono(c, 0.6) : e > 0.6 && e < 0.74 && Math.floor(largo * 3.5 + 8) % 2 === 0 ? 0xbfb4a0 : c; };
       const parche = (x, y, w, h_, z, color, giro = 0) => patch((u, v) => { const a = u * w / 2 * (1 + 0.07 * v * Math.sin(x * 90 + 1)), b = v * h_ / 2 * (1 + 0.08 * u * Math.cos(y * 60)), px = x + a * Math.cos(giro) - b * Math.sin(giro), py = y + a * Math.sin(giro) + b * Math.cos(giro);
@@ -7757,7 +7772,14 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         for (let k = 0; k < 4; k++) { const b0 = base[k], b1 = base[(k + 1) % 4], m0 = b0.clone().lerp(tip, 0.68), m1 = b1.clone().lerp(tip, 0.68), oscuro = lin(k % 2 ? HIELO3 : HIELO), medio = lin(k % 2 ? 0x9db0bf : HIELO2), claro = lin(FILO);
           for (const [q, c] of [[b0, oscuro], [b1, oscuro], [m1, medio], [b0, oscuro], [m1, medio], [m0, medio], [m0, medio], [m1, medio], [tip, claro]]) pone(q, c, sk); } };
       // una púa = un cristal grande y dos chicos que nacen con él
-      const pua = (p, d, len, wid, sk) => { cristal(p, d, len, wid, sk); const n = PU.cortes.length;
+      // nieve apelmazada: un montón bajo y redondo, de borde irregular (Muy oscuro: nada de conos)
+      const monton = (p, d0, len, wid, sk) => { const d = d0.clone().normalize(), a = Math.abs(d.y) > 0.9 ? V(1, 0, 0) : V(0, 1, 0), u = V().crossVectors(d, a).normalize(), w = V().crossVectors(d, u).normalize(), n = PU.cortes.length;
+        const R = wid * 1.3, H = Math.min(len * 0.2, wid * 0.42), S = 18, P = [];
+        for (let k = 0; k <= 4; k++) { const th = k / 4 * Math.PI / 2, ring = []; for (let j = 0; j < S; j++) { const f = j / S * Math.PI * 2, r = R * Math.cos(th) * (0.84 + 0.3 * azar((j >> 1) + n * 7, 60));
+            ring.push(p.clone().addScaledVector(u, Math.cos(f) * r).addScaledVector(w, Math.sin(f) * r * 0.8).addScaledVector(d, -0.007 + (H + 0.007) * Math.sin(th) * (0.85 + 0.3 * azar(j + k * 31 + n, 61)) * (k === 4 ? 0.9 : 1))); } P.push(ring); }
+        for (let k = 0; k < 4; k++) for (let j = 0; j < S; j++) { const q = [[k, j], [k, (j + 1) % S], [k + 1, j], [k, (j + 1) % S], [k + 1, (j + 1) % S], [k + 1, j]];
+          for (const [kk, jj] of q) pone(P[kk][jj], lin(kk < 2 ? 0xbccbe0 : 0xd6e2f2), sk); } };
+      const pua = (p, d, len, wid, sk) => { if (kind === 'muy') { monton(p, d, len, wid, sk); PU.cortes.push(PU.pos.length / 3); return; } cristal(p, d, len, wid, sk); const n = PU.cortes.length;
         for (let i = 0; i < 2; i++) { const o = V(azar(n, 20 + i) - 0.5, azar(n, 30 + i) - 0.5, azar(n, 40 + i) - 0.5).multiplyScalar(wid * 1.1); cristal(p.clone().add(o), d.clone().normalize().addScaledVector(o, 18), len * (0.34 + 0.2 * azar(n, 50 + i)), wid * 0.6, sk); }
         PU.cortes.push(PU.pos.length / 3); };
       const puaM = (m, t, an, len, wid, lean = 0) => { const d = m.dir(an), q = m.p(t, an); d.add(V(0, lean, 0)); pua(q, d, len, wid, m.sk); };
@@ -7780,20 +7802,18 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         puaM(M.faL, 0.62, 0.1, 0.022, 0.012, 0.25); puaM(M.faL, 0.46, -0.4, 0.03, 0.015, 0.4); puaM(M.faL, 0.3, 0.3, 0.024, 0.013, 0.35);
       } else if (kind === 'muy') {
         // lo que queda del Clásico asoma por los desgarros del lado sano
-        const NAR = 0x8f3d0c, TELA = 0x8f3d0c, HEBRA = 0x555a66;
-        raja(enT(-0.07, 0.975, -1), 0.085, 0.024, 1.25, 21, NAR, 0x050608, HEBRA, 0x16171d); raja(enT(-0.085, 1.11, -1), 0.045, 0.016, 0.5, 22, NAR, 0x07080b, HEBRA);
-        tira(enCuerpo(camino([[-0.095, 0.975], [-0.072, 0.964], [-0.05, 0.972]], 2, 6), -1), 0.006, 0x9ca1ac, 0.0055, false);
-        raja(enT(-0.035, 1.0, 1), 0.125, 0.065, 0.75, 23, TELA, 0x050608, HEBRA, 0x16171d); raja(enT(0.045, 0.93, 1), 0.05, 0.018, -0.5, 24, TELA, 0x050608, HEBRA);
-        tira(enCuerpo(camino([[-0.083, 0.958], [-0.055, 0.995], [-0.038, 0.978], [-0.012, 1.02]], 5, 5), 1), 0.008, 0xb9bec8, 0.0058, false);   // un pedazo de la montaña de la chaqueta vieja
-        raja(enT(-0.09, rodillaY + 0.08, -1), 0.062, 0.013, 1.45, 25, NAR, 0x050608, HEBRA, 0x111218); raja(enT(-0.095, rodillaY - 0.14, 1), 0.062, 0.016, 1.7, 26, NAR, 0x07080b, HEBRA);
-        raja(enM(M.uaR, largo('UpperArmR', 'ForearmR'), 0.45, 0.1), 0.065, 0.018, 0.35, 27, NAR, 0x07080b, HEBRA);
+        const NAR = 0xc45612, OSC = 0x8a3c18, BLANCO = 0xe4e8f0, AZUL = 0x1b2760, MONTE = [[-0.13, 0.925], [-0.065, 1.0], [-0.025, 0.962], [0.032, 1.028], [0.13, 0.925]];
+        // la espalda: la montaña y las rayas de la chaqueta vieja
+        desgarro(enT(-0.038, 0.99, 1), 0.098, 0.056, 0.34, 23, (dx, dy) => { const x = -0.035 + dx, y = 0.992 + dy; return aLinea(x, y, MONTE) < 0.008 ? BLANCO : y < 0.944 && y > 0.931 ? AZUL : y > 1.055 ? OSC : NAR; });
+        // el pecho: la línea blanca
+        desgarro(enT(-0.07, 0.975, -1), 0.082, 0.024, 1.2, 21, (dx, dy) => Math.abs(dy - 0.012 - dx * 0.3) < 0.007 ? BLANCO : dy > 0.04 ? OSC : NAR);
+        desgarro(enT(-0.082, 1.11, -1), 0.042, 0.012, 0.5, 22, () => OSC);
+        desgarro(enT(-0.09, rodillaY + 0.08, -1), 0.058, 0.012, 1.45, 25, dx => Math.abs(dx) < 0.004 ? 0x3d8fc4 : AZUL);
+        desgarro(enM(M.uaR, largo('UpperArmR', 'ForearmR'), 0.45, 0.1), 0.06, 0.015, 0.35, 27, dx => Math.abs(dx - 0.008) < 0.006 || Math.abs(dx + 0.012) < 0.004 ? BLANCO : NAR);
         parche(-0.07, 0.895, 0.052, 0.036, -1, CUERO, 0.18); parche(-0.092, rodillaY - 0.19, 0.05, 0.042, -1, CUERO, 0.12);
         venda(M.faR, 0.16, 0.13, CUERO); venda(M.faR, 0.34, 0.12, 0x4a382a);
         // la helada le toma el brazo, el hombro y algo del otro lado: puntas cortas entre la nieve
-        puaM(M.faL, 0.58, 0.2, 0.028, 0.015, 0.2); puaM(M.faL, 0.42, -0.3, 0.04, 0.019, 0.35); puaM(M.faL, 0.22, 0.4, 0.032, 0.016, 0.3);
-        puaM(M.uaL, 0.75, 0.1, 0.035, 0.018, 0.4); puaM(M.uaL, 0.45, -0.3, 0.042, 0.02, 0.55);
         puaH(0.19, -0.035, 0.65, 1, -0.05, 0.062, 0.028); puaH(0.155, -0.02, 0.25, 1, 0.3, 0.07, 0.03); puaH(0.21, -0.02, 1, 0.45, 0.2, 0.045, 0.022); puaH(0.13, -0.07, 0.1, 1, -0.5, 0.035, 0.018);
-        puaM(M.faR, 0.3, 0.1, 0.025, 0.013, 0.35); puaM(M.faR, 0.55, -0.3, 0.02, 0.011, 0.3);
       } else {
         // Clásico roto: la tela gris de abajo asoma, hay manchas, parches y una venda; en la mano queda una sola veta
         const GRIS = 0x3c404a, ROTO = 0x22252c, MUGRE = 0xc4691c;
@@ -8098,10 +8118,10 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     if ((kind === 'osc' || kind === 'muy') && get('Shirt')) {   // nieve pegada donde lo toma el frío (la misma de la caída)
       // [centro, radios, grosor]; +x es la derecha del esquiador
       const M = kind === 'osc' ? [[[0.212, 0.885, -0.2], [0.06, 0.055, 0.065], 0.013], [[0.238, 0.94, -0.11], [0.07, 0.07, 0.09], 0.016], [[0.252, 0.982, -0.02], [0.058, 0.05, 0.065], 0.012]]
-        : [[[0.212, 0.885, -0.2], [0.065, 0.06, 0.07], 0.015], [[0.24, 0.945, -0.1], [0.075, 0.075, 0.11], 0.022], [[0.235, 1.07, -0.045], [0.07, 0.11, 0.075], 0.018], [[0.17, 1.2, -0.035], [0.1, 0.06, 0.11], 0.024],
-          [[-0.212, 0.885, -0.2], [0.058, 0.052, 0.062], 0.012], [[-0.24, 0.945, -0.1], [0.062, 0.064, 0.09], 0.016], [[-0.168, 1.205, -0.04], [0.065, 0.045, 0.085], 0.016]];
+        : [[[0.212, 0.885, -0.2], [0.065, 0.06, 0.07], 0.007], [[0.24, 0.945, -0.1], [0.075, 0.075, 0.11], 0.006], [[0.235, 1.07, -0.045], [0.07, 0.11, 0.075], 0.007], [[0.17, 1.2, -0.035], [0.1, 0.06, 0.11], 0.022],
+          [[-0.212, 0.885, -0.2], [0.058, 0.052, 0.062], 0.006], [[-0.24, 0.945, -0.1], [0.062, 0.064, 0.09], 0.005], [[-0.168, 1.205, -0.04], [0.065, 0.045, 0.085], 0.015]];
       const capas = [[get('Shirt').geometry, M, 1]]; if (get('Gloves')) capas.push([get('Gloves').geometry, M, 0]);
-      const nv = kitNieve(model, kits, { ref, capas, copos: 0, arriba: 0.3 }); if (nv) sm.add(nv); }
+      const nv = kitNieve(model, kits, { ref, capas, copos: 0, arriba: kind === 'muy' ? 0.15 : 0.3, liso: kind === 'muy' }); if (nv) sm.add(nv); }
     if (puas) {   // las púas van en su propia malla (hija del kit) para poder mostrar de ninguna a todas
       const gp = new THREE.BufferGeometry();
       gp.setAttribute('position', new THREE.Float32BufferAttribute(puas.pos, 3)); gp.setAttribute('color', new THREE.Float32BufferAttribute(puas.col, 3));
