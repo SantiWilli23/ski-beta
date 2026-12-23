@@ -11,3 +11,8 @@ Cuerpo: MakeHuman (CC0). Botas y guantes: los del esquiador v5. Lo demás está 
 Traje nuevo: una función en `trajes.py` que use `cuerpo` (tela ceñida o suelta), `faldon`, `cinta`, `calco`, `puno`, `aro`, `piel` y devuelva `B.hornea(...)`; agregar su etapa en `ETAPA`.
 En el juego: objeto `ZAD` en `index.html`. `CUT.zorroEtapa(T, 1|2|3 o id de escena)` cambia el traje y baja solo ese modelo. Los huesos del modelo son los grupos que ya mueve `applyPose`; `ZAD.vive` mueve cola, abrigo, muñecas y bastones.
 Trampas: cada hueso de brazo y pierna se exporta con un giro de reposo (giro 0 = recto hacia abajo); no poner en cero `rotation.z` de cadera y tobillo; el blanco va en gris claro (#a6a8b4) porque el sol del juego lo quema.
+
+## Tomás (2026-12-22)
+Mismo camino, con cuerpo de unos 5 años: `NINO=1 python cuerpo.py $ZV/nino.npz`, `python base.py tomas alta|baja salida.glb`, `node empaca.mjs salida.glb models/tomas_t1.wasm` (con `l` = Baja). Función `tomas` en `trajes.py`. El Tomás de la mochila sigue con su cuerpo propio (`mkTomas({ mochi: 1 })`).
+Caras de tensión: `firm` (decidido) y `tense` (preocupado). `CUT.tension()` da 0, 1 o 2 según la historia y `FACT` cambia los gestos de Tomás en cada nivel.
+Pelo: el azulejo `pelo` va recortado con canal alfa (`hebras`), por eso el material de Zorro usa alphaTest.
