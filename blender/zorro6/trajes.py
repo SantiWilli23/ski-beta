@@ -63,7 +63,7 @@ def panos(S, pes, forro, k_f='liso', dientes=0, col=None):
     for sd in (1, -1):
         for nu, nv, L in ((26 if ALTA else 13, 18 if ALTA else 9, A), (90, 64, Hh)):
             U, V = np.meshgrid(np.linspace(0, 1, nu), np.linspace(0, 1, nv)); P, th = S(sd, U, V); g = B.E.grid(P, np.zeros(U.shape + (2,))); q = P.reshape(-1, 3); T = hacia(q, g['T'], q * [1, 0, 1]); L.append((q, T, pes(sd, th, V)))
-        U, V = np.meshgrid(np.linspace(0, 1, 18 if ALTA else 9), np.linspace(.0, 1, 10 if ALTA else 6)); P, th = S(sd, U, V, -.006); g = B.E.grid(P, np.zeros(U.shape + (2,))); q = P.reshape(-1, 3); pon(q, hacia(q, g['T'], q * [-1, 0, -1]), pes(sd, th, V), forro, k_f)
+        U, V = np.meshgrid(np.linspace(0, 1, 26 if ALTA else 13), np.linspace(0, 1, 18 if ALTA else 9)); P, th = S(sd, U, V, -.007); g = B.E.grid(P, np.zeros(U.shape + (2,))); q = P.reshape(-1, 3); pon(q, hacia(q, g['T'], q * [-1, 0, -1]), pes(sd, th, V), forro, k_f)
     j = lambda L: (np.concatenate([q[0] for q in L]), np.concatenate([L[0][1], L[1][1] + len(L[0][0])]), np.concatenate([q[2] for q in L])); a, h = j(A), j(Hh); return a, h[:2]
 def piel(sup, pal, n, larg, anc, cy=0., gr=1., ini=0, **k):
     """cuello de piel sobre los hombros, abierto adelante"""
@@ -113,7 +113,7 @@ def principe():
         z = f & (P[:, 1] > CINT) & (b < .6); l = linea(lat - 1.62, .02) * z * (P[:, 1] < 1.46); rel -= .002 * l; c *= (1 - .3 * l)[:, None]
         for s in 'RL': t, r, g = B.tramo(P, 'el' + s, 'mu' + s); m = f & (W[:, [bi['el' + s], bi['mu' + s]]].sum(1) > .5) & (t > .84); c[m] = hx('#17161b')
         v = i == 1; c[v] *= .985; return c * SOMB(ao, .50), rg, mt, rel
-    return B.hornea([(lo, hi), pan], pinta)
+    return B.hornea([(B.destapa(lo, CINT - .05, .78), hi), pan], pinta)
 def hombros(sup, c1, c2, k1='metal'):
     """insignia en el brazo: escudo con galones"""
     t = lambda s, u, w: J['sh' + s] + (J['el' + s] - J['sh' + s]) * u
@@ -184,4 +184,4 @@ def cazador():
         ab_ = (v | (f & ~ch & ~pj)); g = ss(.35, .75, r1 + .35 * r2) * ab_; c = c * (1 - .55 * g)[:, None] + hx('#565058') * (.55 * g)[:, None]; rg += .12 * g    # cuero gastado
         q = ss(.95, .52, P[:, 1]) * v; c *= (1 - .45 * q * (.6 + .4 * r3))[:, None]; e = v & (r2 + r3 * .6 > .62 + .9 * (P[:, 1] - .52)); c[e] = c[e] * .5 + hx('#8d8a90') * .45      # ruedo quemado, ceniza y nieve
         cos = (f & (b < .6) & es & (P[:, 1] > CINT)); l = linea(P[:, 0], .004) * cos; rel -= .003 * l; l2 = linea(P[:, 1] - 1.545, .004) * cos; rel -= .003 * l2; c *= (1 - .4 * np.maximum(l, l2))[:, None]; return c * SOMB(ao, .40), np.clip(rg, .3, .9), mt, rel
-    return B.hornea([(lo, hi), pan], pinta)
+    return B.hornea([(B.destapa(lo, CINT - .05, .78), hi), pan], pinta)

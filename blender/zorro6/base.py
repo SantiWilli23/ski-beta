@@ -4,7 +4,7 @@ BOTAS alta/baja: skier_v5u.glb / skier_v5.glb sin Draco (gltf-transform copy), e
 import sys, os, io, json, struct, importlib, numpy as np
 from PIL import Image
 from scipy.spatial import cKDTree
-from scipy.ndimage import gaussian_filter, distance_transform_edt
+from scipy.ndimage import gaussian_filter, map_coordinates, distance_transform_edt
 AQ = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [AQ, os.path.join(AQ, '..', 'personajes5')]
 import bpy; from mathutils import Vector, Matrix; from mathutils.bvhtree import BVHTree
 import equipo as E, xatlas
@@ -208,9 +208,23 @@ def faldon(sup, y0, bajo, vuelo, frente, atras, nv=None, nu=None, hol=.012, roto
     def S(sd, u, v, des=0):
         u, v = np.broadcast_arrays(np.asarray(u, float), np.asarray(v, float)); a0, a1 = frente(v), atras(v); th = a0 + (a1 - a0) * u; yh = bajo(th); y = y0 + (yh - y0) * v + (0 if roto is None else roto(th) * ss(.72, 1, v)); iy = np.clip((y0 - y) / (y0 - .80) * 14, 0, 14); it = th / np.pi * 40; i0, j0 = np.minimum(iy.astype(int), 13), np.minimum(it.astype(int), 39); fy, fx = iy - i0, it - j0; r = (R[i0, j0] * (1 - fx) + R[i0, j0 + 1] * fx) * (1 - fy) + (R[i0 + 1, j0] * (1 - fx) + R[i0 + 1, j0 + 1] * fx) * fy; d = y0 - y
         r = np.maximum(r + hol, R[0].mean() * 0 + (R[0][np.round(it).astype(int)] + hol) + d * vuelo(th)); r = r + k_an * ss(.12, 1, v) * (np.cos(th * 9 + fa[0] + sd) + .5 * np.cos(th * 15 + fa[1] - sd)) + des; zc = EJE(y); return np.stack([sd * np.sin(th) * r, y, zc - np.cos(th) * r], -1), th
+    gv = np.linspace(0, .45, 19); gC = np.zeros((19, 41, nB))   # pesos de la ropa de debajo, suavizados (lado R)
+    for a, q in enumerate(gv):
+        y = y0 + (bajo(ths) - y0) * q; r = np.array([sup.rad(max(b, .80), t) for b, t in zip(y, ths)]) + hol; c = sup.pesos(np.stack([np.sin(ths) * r, y, EJE(y) - np.cos(ths) * r], -1), 8)
+        for k in ('hp', 'kn'): c[:, bi['pv']] += c[:, bi[k + 'L']]; c[:, bi[k + 'L']] = 0
+        gC[a] = c
+    gC = gaussian_filter(gC, (1.5, 2.5, 0), mode='nearest'); nom = {i: k for k, i in bi.items()}; ESP = np.array([bi.get(nom[i][:-1] + {'R': 'L', 'L': 'R'}[nom[i][-1]], i) if nom[i][-1] in 'RL' else i for i in range(nB)])
     def pes(sd, th, v):
-        W = np.zeros((th.size, nB)); th, v = th.ravel(), v.ravel(); s = 'R' if sd > 0 else 'L'; b = ss(.06, .75, v); at = ss(1.25, 2.3, th); W[:, bi['hp' + s]] = b * (1 - at) * .92; W[:, bi['fa' + s]] = b * at; W[:, bi['pv']] = 1 - W.sum(1); return W
+        W = np.zeros((th.size, nB)); th, v = th.ravel(), v.ravel(); s = 'R' if sd > 0 else 'L'; b = ss(.03, .50, v); at = ss(1.45, 2.4, th); W[:, bi['hp' + s]] = b * (1 - at) * .92; W[:, bi['fa' + s]] = b * at; W[:, bi['pv']] = 1 - W.sum(1)
+        C = np.stack([map_coordinates(gC[..., k], [np.clip(v / .45, 0, 1) * 18, th / np.pi * 40], order=1, mode='nearest') for k in range(nB)], 1)
+        if sd < 0: C = C[:, ESP]
+        q = ss(.12, .40, v)[:, None]   # arriba se mueve igual que la ropa y el cinturón
+        return C * (1 - q) + W * q
     return S, pes
+def destapa(lo, y0, y1, a0=.95, a1=2.95):
+    """quita del cuerpo la cara de afuera del muslo que siempre tapa el abrigo: así no lo atraviesa al agacharse"""
+    P, T, W = lo; c = P[T].mean(1); n = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]); n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12; d = c - np.c_[np.zeros(len(c)), c[:, 1], EJE(c[:, 1])]; th = np.arctan2(np.abs(d[:, 0]), -d[:, 2]); d /= np.linalg.norm(d, axis=1, keepdims=True)
+    p = W[T][:, :, [bi[k + q] for k in ('sh', 'el', 'mu') for q in 'RL']].sum((1, 2)) < .01; m = p & (c[:, 1] < y0) & (c[:, 1] > y1) & (th > a0) & (th < a1) & ((n * d).sum(1) > .25); T = T[~m]; u = np.unique(T); r = -np.ones(len(P), int); r[u] = np.arange(len(u)); return P[u], r[T], W[u]
 def pelaje(pa, rad, pal, W, n, larg, ancho, k='pelo', cae=.10, semilla=5, sal=(.3, .7), hol=.8, raiz=.62):
     """cuello de piel: tubo + mechones. pa(t) = línea central, rad(t); pal(t, tl, r) = color sRGB"""
     rng = np.random.default_rng(semilla); nt, ns = (30, 12) if ALTA else (16, 7); t = np.linspace(0, 1, nt); c = np.array([pa(x) for x in t]); d = np.gradient(c, axis=0); d /= np.linalg.norm(d, axis=1, keepdims=True); up = np.array([0, 1., 0]); s = np.cross(d, up); s /= np.linalg.norm(s, axis=1, keepdims=True); u = np.cross(s, d); a = np.linspace(0, 2 * np.pi, ns + 1); r = np.array([rad(x) for x in t]) * .80; ap = np.minimum(1, np.minimum(t, 1 - t) / .06) ** .5; r = r * (.15 + .85 * ap)
