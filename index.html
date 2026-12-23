@@ -15945,6 +15945,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       S.bea.visible = !!(sh.bea && S.T);
       if (sh.med) { S.med.w.visible = true; }
       else S.med.w.visible = false;
+      try { direct(sh); } catch (e) { S.dc = null; console.warn('dir', e.message); }
     }
     function ev(sh, name) {
       try {
@@ -15983,18 +15984,79 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (VOX.talking(T === S.riv ? (VOX.who === 'RAFA' ? 'RAFA' : 'ZORRO') : 'TOMÁS')) { const f = faceInit(T); f.talk = Math.max(f.talk, 0.3); if (f.eu <= 0.3 && f.e === 'n') { f.e = faceFor(S.lineTxt || ''); f.eu = 0.6; } }   // la boca se mueve mientras suena su voz
       if (mv > 0 && uu < 0.97 && g === (ts_.g || 'stand') && (ts_.g === 'glide') && Math.random() < 0.6) emitSpray(px - vx * 2, pz - vz * 2, 0, 0, 2, 0.9);
     }
+    // ---------- director de cámara (2026-12-23, pedido de Willy: «la cámara gira porque sí»). Cada plano se decide UNA vez al cortar y queda fijo (solo un leve acercamiento, o sigue
+    // al personaje sin rotar): antes se ponía respecto del giro EN VIVO de quien habla y, si él miraba a la cámara, los dos se perseguían dando vueltas. Regla de cine: siempre del mismo lado de la conversación.
+    // Tipos (sh.v los fuerza): dos (ubica a los dos) · medio · cerca (emoción) · hombro (por sobre el hombro del otro) · bajo (contrapicado) · cara (primerísimo) · libre (cámara escrita en la escena)
     const mBox = new THREE.Box3();
-    function midShot(sh, A, e) {
-      if (!sh.say || sh.me || sh.wide || sh.sep || sh.title || sh.card || sh.cat || (sh.med && !sh.med.hold) || sh.who === 'TÚ') return false;
-      const T = sh.who === 'ZORRO' ? S.riv : sh.who === 'RAFA' ? S.raf : S.tom; if (!T || !T.g.visible) return false;
-      const g = T.g, gp = g.position;
-      if (S.mhT !== g || S.mhS !== S.si) { mBox.setFromObject(g); S.mh = Math.max(1, Math.min(2.7, mBox.max.y - gp.y)); S.mh = Math.max(S.mh, sh.who === 'ZORRO' ? 2.45 : sh.who === 'RAFA' ? 1.8 : 1.45); S.mhT = g; S.mhS = S.si;
-        const f = -Math.sin(g.rotation.y), h = -Math.cos(g.rotation.y), ox = camera.position.x - gp.x, oz = camera.position.z - gp.z; let sd = f * oz - h * ox >= 0 ? 1 : -1;   // de qué lado estaba la cámara original
-        const others = [[A.x, A.z]].concat([S.tom, S.riv, S.raf].filter(q => q && q !== T && q.g.visible).map(q => [q.g.position.x, q.g.position.z]));
-        const d0 = S.mh * 1.65, blocked = k => { const a = g.rotation.y + k, dx = -Math.sin(a), dz = -Math.cos(a); return others.some(q => { const rx = q[0] - gp.x, rz = q[1] - gp.z, al = rx * dx + rz * dz; return al > -0.1 && al < d0 + 0.8 && Math.abs(rx * dz - rz * dx) < 0.95; }); };
-        S.msd = [sd * 0.45, -sd * 0.45, sd * 1.05, -sd * 1.05, sd * 1.6, -sd * 1.6].find(k => !blocked(k)); if (S.msd === undefined) S.msd = sd * 1.3; }
-      const h = S.mh, a = g.rotation.y + S.msd, d = h * 1.85 * (1.06 - 0.06 * e);
-      camera.position.set(gp.x - Math.sin(a) * d, gp.y + h * 0.86, gp.z - Math.cos(a) * d); lk.set(gp.x, gp.y + h * 0.58, gp.z); return true;
+    const PRE = { 'ZORRO': 'r', 'RAFA': 'f', 'TOMÁS': 't' }, FUERTE = /angry|wow|scared|worry|sad|pout|smug|grit|tense|firm|laugh/;
+    const actorOf = k => k === 'you' ? null : k === 'r' ? S.riv : k === 'f' ? S.raf : S.tom;
+    const posOf = k => { if (k === 'you') return { x: S.A.x, z: S.A.z }; const p = S[k + 'p1'] || S[k + 'pos'], T = actorOf(k); return T && T.g.visible && p ? p : null; };
+    // altura de los ojos medida en el hueso de la cabeza (los tres miden muy distinto)
+    const altura = k => { const obj = k === 'you' ? skier : actorOf(k).g, hd = k === 'you' ? skier.getObjectByName('Head') : actorOf(k).hd; let h = 0; if (hd) { obj.updateMatrixWorld(true); hd.getWorldPosition(v3); h = v3.y - obj.position.y + 0.1; } return h > 0.6 && h < 3 ? h : k === 'r' ? 2.1 : k === 't' ? 1.05 : 1.7; };
+    function direct(sh) {
+      S.dc = null; const A = S.A;
+      const tieneTexto = !!sh.say && !sh.wide && !sh.sep && !sh.title && !sh.card && !sh.cat && !(sh.med && !sh.med.hold);
+      if (sh.v === 'libre' || !(tieneTexto || sh.me || sh.v)) return;
+      const who = sh.me || sh.who === 'TÚ' ? 'you' : sh.of || PRE[sh.who || 'TOMÁS'] || 't', P = posOf(who); if (!P) return;
+      const spec = k => k === 'you' ? (sh.you && sh.you.face) : (({ t: sh.tom, r: sh.riv, f: sh.rafa })[k] || {}).face || 'you';
+      // con quién está hablando
+      let otro = { you: 'you', tom: 't', riv: 'r' }[spec(who)]; if (otro === who || (otro && !posOf(otro))) otro = null;
+      if (!otro) otro = who !== 'you' ? 'you' : [S.lastWho, 'r', 't', 'f'].find(k => k && k !== 'you' && posOf(k)) || null;
+      const Q = otro && posOf(otro), dist = Q ? Math.hypot(Q.x - P.x, Q.z - P.z) : 0;
+      const haciaQ = Q && dist > 0.3 ? yawOf(Q.x - P.x, Q.z - P.z) : -A.h;
+      // hacia dónde mira quien habla (decidido ahora, no según dónde esté la cámara)
+      const sp = spec(who);
+      let yaw = haciaQ;
+      if (who !== 'you') {   // la misma regla con la que después gira el actor
+        const ts = ({ t: sh.tom, r: sh.riv, f: sh.rafa })[who] || {};
+        if (typeof sp === 'number') yaw = -A.h + sp; else if (sp === 'you') yaw = yawOf(A.x - P.x, A.z - P.z); else if (sp === 'tgt') yaw = S.T ? yawOf(S.T.x - P.x, S.T.z - P.z) : -A.h;
+        else if (sp === 'tom' || sp === 'riv') { const q = posOf(sp === 'tom' ? 't' : 'r'); yaw = q ? yawOf(q.x - P.x, q.z - P.z) : -A.h; }
+        else if (sp === 'move') { const p0 = S[who + 'p0'], p1 = S[who + 'p1']; yaw = ts.mv > 0 && p0 && p1 && Math.hypot(p1.x - p0.x, p1.z - p0.z) > 0.2 ? yawOf(p1.x - p0.x, p1.z - p0.z) : (S[who + 'yaw'] != null ? S[who + 'yaw'] : -A.h); }
+        else if (sp !== 'cam') yaw = -A.h;
+      } else if (typeof sp === 'number') yaw = -A.h + sp;
+      const fx = -Math.sin(yaw), fz = -Math.cos(yaw), h = altura(who), esc = Math.max(0.72, Math.min(1.3, h / 1.6));
+      // de qué lado de la conversación va la cámara: se fija al empezar y no se cruza
+      let ux = Q ? Q.x - P.x : fx, uz = Q ? Q.z - P.z : fz; { const l = Math.hypot(ux, uz) || 1; ux /= l; uz /= l; }
+      let nx = -uz, nz = ux;
+      if (!S.n0) { pt(sh.cam[0], v3); const d = (v3.x - P.x) * nx + (v3.z - P.z) * nz; if (d < 0) { nx = -nx; nz = -nz; } } else if (nx * S.n0.x + nz * S.n0.z < 0) { nx = -nx; nz = -nz; }
+      S.n0 = { x: nx, z: nz };
+      const lado = (fx * nz - fz * nx) >= 0 ? 1 : -1;   // giro (desde el frente de quien habla) que deja la cámara en ese lado
+      const emo = who === 'you' && sh.you && sh.you.fx ? sh.you.fx : faceFor(S.lineTxt || ''), fuerte = FUERTE.test(sh.me ? 'angry' : emo);
+      let v = sh.v;
+      if (!v) {
+        if (sh.me) v = 'cerca';
+        else if (!S.lastWho && Q && dist > 1.2 && dist < 8 && !fuerte) v = 'dos';
+        else if (S.lastWho === who) v = S.lastV === 'cerca' || S.lastV === 'cara' ? 'medio' : 'cerca';
+        else if (who === 'r') v = fuerte && S.lastV !== 'cerca' ? 'cerca' : (S.nz = (S.nz | 0) + 1) % 2 ? 'bajo' : 'medio';
+        else if (fuerte && S.lastV !== 'cerca') v = 'cerca';
+        else v = Q && dist > 1.3 && dist < 6.5 && S.lastV !== 'hombro' ? 'hombro' : 'medio';
+      }
+      if ((v === 'hombro' || v === 'dos') && !(Q && dist > 0.8)) v = 'medio';
+      const otros = ['you', 't', 'r', 'f'].filter(k => k !== who && !(v === 'hombro' && k === otro)).map(posOf).filter(Boolean);
+      const libre = (cx, cz) => { const dx = cx - P.x, dz = cz - P.z, L = Math.hypot(dx, dz) || 1; return !otros.some(q => { const rx = q.x - P.x, rz = q.z - P.z, al = (rx * dx + rz * dz) / L; return al > 0.15 && al < L + 0.7 && Math.abs(rx * dz - rz * dx) / L < 0.8; }); };
+      const orbita = (ang, d) => { const try_ = [ang * lado, ang * lado * 1.8, -ang * lado, ang * lado * 2.8, -ang * lado * 2.2].map(k => ({ x: P.x - Math.sin(yaw + k) * d, z: P.z - Math.cos(yaw + k) * d })); return try_.find(c => libre(c.x, c.z)) || try_[0]; };
+      const gy = dS(P.x, P.z), T2 = f => Math.tan(f * Math.PI / 360);
+      let c, y, lx = P.x, ly, lz = P.z, fov;
+      // cada encuadre = cuánto se ve de alto (V) y a qué altura queda la cara (k): el tercio de abajo lo tapa el subtítulo, así que la cara va arriba
+      const plano = (f, V, ang, dy, k) => { fov = f; const D = V * esc / (2 * T2(f)); c = orbita(ang, D); y = gy + h + dy; ly = gy + h - k * V * esc / 2; };
+      if (v === 'hombro') { c = { x: Q.x + ux * 1.15 + nx * 0.66, z: Q.z + uz * 1.15 + nz * 0.66 }; y = dS(Q.x, Q.z) + Math.max(altura(otro), h) + 0.1; const D = Math.hypot(c.x - P.x, c.z - P.z); fov = Math.max(16, Math.min(44, 2 * Math.atan(1.45 * esc / 2 / D) * 57.3)); ly = gy + h - 0.34 * 1.45 * esc / 2; }
+      else if (v === 'dos') { lx = (P.x + Q.x) / 2; lz = (P.z + Q.z) / 2; const D = dist * 1.05 + 2.8; c = { x: lx + nx * D - ux * dist * 0.25, z: lz + nz * D - uz * dist * 0.25 }; ly = (gy + dS(Q.x, Q.z)) / 2 + 0.85; y = ly + 0.55; fov = 36; }
+      else if (v === 'cerca') plano(30, 1.05, 0.36, -0.02, 0.3);
+      else if (v === 'cara') plano(26, 0.6, 0.16, 0, 0.22);
+      else if (v === 'bajo') { plano(42, 2.2, 0.34, 0, 0.4); y = gy + 0.55; }
+      else plano(36, 1.75, 0.55, 0.05, 0.36);
+      // todos ya miran donde corresponde en el corte (antes se veía el giro dentro del plano)
+      const quieto = k => { const ts = ({ t: sh.tom, r: sh.riv, f: sh.rafa })[k]; return ts && !(ts.mv > 0) && !ts.turn; };
+      if (quieto('t')) S.tyaw = null; if (quieto('r')) S.ryaw = null; if (quieto('f')) S.fyaw = null;
+      S.dc = { v, who, p: new THREE.Vector3(c.x, y, c.z), l: new THREE.Vector3(lx, ly, lz), fov, p0: { x: P.x, z: P.z }, yaw: who === 'you' || (otro === 'you' && !(sh.you && sh.you.face)) ? (who === 'you' ? yaw : yawOf(P.x - A.x, P.z - A.z)) : null };
+      if (S.dc.yaw != null) S.you.yaw = S.dc.yaw;
+      if (!sh.me) { S.lastWho = who; S.lastV = v; }
+    }
+    function dirCam(sh, e) {
+      const D = S.dc; if (!D) return false;
+      const now = D.who === 'you' ? null : (S[D.who + 'pos'] || null), ox = now && D.who !== 'you' ? now.x - D.p0.x : 0, oz = now ? now.z - D.p0.z : 0;   // si camina o esquía, lo sigue sin girar
+      lk.set(D.l.x + ox, D.l.y, D.l.z + oz); const z = 1.035 - 0.07 * e;
+      camera.position.set(D.l.x + (D.p.x - D.l.x) * z + ox, D.l.y + (D.p.y - D.l.y) * z, D.l.z + (D.p.z - D.l.z) * z + oz); return true;
     }
     function tick(dt) {
       if (!S.on) return;
@@ -16010,6 +16072,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       { const y = sh.you || {}, ph = y.g === 'cheer' ? 'finish' : 'idle';
         let tgtYaw = 0, F = y.face || 'fwd';
         if (F === 'tom' && S.tpos) tgtYaw = yawOf(S.tpos.x - A.x, S.tpos.z - A.z); else if (F === 'riv' && S.rpos) tgtYaw = yawOf(S.rpos.x - A.x, S.rpos.z - A.z); else if (F === 'tgt' && S.T) tgtYaw = yawOf(S.T.x - A.x, S.T.z - A.z); else if (F === 'cam') tgtYaw = yawOf(camera.position.x - A.x, camera.position.z - A.z); else tgtYaw = -A.h;
+        if (S.dc && S.dc.yaw != null) tgtYaw = S.dc.yaw;
         S.you.yaw += wrapA(tgtYaw - S.you.yaw) * (1 - Math.exp(-dt * 5));
         const fx = -Math.sin(S.you.yaw), fz = -Math.cos(S.you.yaw), along = (dS(A.x + fx, A.z + fz) - dS(A.x - fx, A.z - fz)) / 2;
         skier.visible = true; skier.position.set(A.x, gy, A.z); skier.rotation.order = 'YXZ'; skier.rotation.set(-Math.atan(along), S.you.yaw, 0); skier.scale.set(1, 1, 1);
@@ -16025,7 +16088,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         S.medSec.forEach((s, i) => { s.material = i < lit ? S.medLit : S.medOff; for (const c of s.children) c.visible = i < lit; const a = s.userData.a; s.position.set(Math.cos(a) * 0.9 * sca * 3, Math.sin(a) * 0.9 * sca * 3 + sca * 2.2, 0); s.visible = sca < 0.995; s.scale.setScalar(1 - sca * 0.6); s.rotation.set(0, 0, 0); });
         if (m.pos) { pt(m.pos, v3); W.position.copy(v3); } else if (m.hold && T.g.visible) {
           const fx = -Math.sin(S.tyaw), fz = -Math.cos(S.tyaw); const k = m.give ? ease(S.st / sh.d) : 0, tx = A.x, tz = A.z;
-          const hx = T.g.position.x + fx * 0.42, hz = T.g.position.z + fz * 0.42, hy = T.g.position.y + (S.mh || 1.4) * 0.45;
+          const hx = T.g.position.x + fx * 0.42, hz = T.g.position.z + fz * 0.42, hy = T.g.position.y + 0.63;
           W.position.set(hx + (tx - hx) * k, hy + (dS(tx, tz) + 1.25 - hy) * k, hz + (tz - hz) * k); }
         W.scale.setScalar(m.hold && !m.pos ? sc_ * 0.72 : sc_);
       }
@@ -16034,15 +16097,12 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       { const ca = sh.cam, la = sh.look, e = sh.lin ? u : ease(u);
         pt(ca[0], cA); pt(ca[1] || ca[0], cB); pt(la[0], lA); pt(la[1] || la[0], lB);
         camera.position.lerpVectors(cA, cB, e); lk.lerpVectors(lA, lB, e);
-        if (sh.me || (sh.who === 'TÚ' && !sh.sep && !sh.wide)) { const y = S.you.yaw, fx = -Math.sin(y), fz = -Math.cos(y), dd = 2.55 - 0.3 * e, side = S.si % 2 ? 0.7 : -0.7;   // plano de tu personaje cuando habla o reacciona
-          camera.position.set(A.x + fx * dd - fz * side, gy + 1.74, A.z + fz * dd + fx * side); lk.set(A.x, gy + 1.5, A.z); }
-        const mid = midShot(sh, A, e);   // quien habla, de medio cuerpo y de frente
-        camera.position.y = Math.max(camera.position.y, dS(camera.position.x, camera.position.z) + 0.6);
-        camera.position.x += Math.sin(time * 1.7) * 0.012; camera.position.y += Math.sin(time * 2.3) * 0.012;
+        const mid = dirCam(sh, e);
+        camera.position.y = Math.max(camera.position.y, dS(camera.position.x, camera.position.z) + 0.35);
         if (S.shk > 0.001) { S.shk *= Math.exp(-dt * 5); camera.position.x += (Math.random() - 0.5) * S.shk; camera.position.y += (Math.random() - 0.5) * S.shk; lk.y += (Math.random() - 0.5) * S.shk * 0.6; }
         camera.up.set(0, 1, 0); camera.lookAt(lk); if (sh.med) S.med.w.lookAt(camera.position);   // la medalla mira a la cámara de ESTE cuadro (antes se veía de canto)
         if (sh.roll) camera.rotateZ((sh.roll[0] + (sh.roll[1] - sh.roll[0]) * e) * Math.PI / 180);
-        const fv = mid ? 38 : sh.me || (sh.who === 'TÚ' && !sh.sep && !sh.wide) ? 40 : sh.fov ? sh.fov[0] + (sh.fov[1] - sh.fov[0]) * e : 50; if (Math.abs(camera.fov - fv) > 0.01) { camera.fov = fv; camera.updateProjectionMatrix(); } }
+        const fv = mid ? S.dc.fov : sh.fov ? sh.fov[0] + (sh.fov[1] - sh.fov[0]) * e : 50; if (Math.abs(camera.fov - fv) > 0.01) { camera.fov = fv; camera.updateProjectionMatrix(); } }
       if (S.bea.visible) S.bea.material.opacity = 0.3 + 0.12 * Math.sin(time * 3);
       domBackground(); HUD3D.hide(); placeSun(A.x, gy, A.z, 150);
       if (S.st >= sh.d) { if (sh.ask && S.ask) { S.st = sh.d; return; }
@@ -16061,7 +16121,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     function begin(id, replay) {
       const sc = SCENES[id]; if (!sc || S.on) return false; build();
       try { if (id !== 'tj_tomas' && MOCHI.E.on && sc.shots.some(h => h.tom)) { MOCHI.E.hold.visible = false; MOCHI.E.on = false; const k = skierReal.userData.kit; if (k && k.mochila) k.mochila.visible = false; } } catch (e) {}   // en una escena con Tomás de pie, no va además en la mochila (vuelve solo al terminar)
-      const p = DOM.p; mudar(p, id); S.sc = sc; S.id = id; S.on = true; S.t = 0; S.si = 0; S.replay = !!replay; S.tp0 = null; S.tpos = null; S.tyaw = null; S.rp0 = null; S.rpos = null; S.ryaw = null; S.fp0 = null; S.fpos = null; S.fyaw = null; S.shk = 0; S.curR = Object.assign({}, P0);
+      const p = DOM.p; mudar(p, id); S.sc = sc; S.id = id; S.on = true; S.t = 0; S.si = 0; S.replay = !!replay; S.n0 = null; S.lastWho = null; S.lastV = null; S.nz = 0; S.dc = null; S.tp0 = null; S.tpos = null; S.tyaw = null; S.rp0 = null; S.rpos = null; S.ryaw = null; S.fp0 = null; S.fpos = null; S.fyaw = null; S.shk = 0; S.curR = Object.assign({}, P0);
       const h = p.h; S.A = { x: p.x, z: p.z, h, fx: Math.sin(h), fz: -Math.cos(h), rx: Math.cos(h), rz: Math.sin(h) }; S.you.yaw = -h;
       S.T = sc.tgt ? sc.tgt() : null;
       S.cur = Object.assign({}, P0); S.cam0 = { fov: camera.fov };
@@ -16072,7 +16132,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       ZAD.cid = id; ZAD.etapa(S.riv, id); shotStart(); return true;
     }
     function finish() {
-      if (!S.on) return; S.on = false; const sc = S.sc; VOX.stop(); HUD3D.restore(); S.mhT = null;
+      if (!S.on) return; S.on = false; const sc = S.sc; VOX.stop(); HUD3D.restore(); S.dc = null;
       if (!S.replay && S.id.startsWith('tj_') && !trajesLibres() && (!LINEA.includes(S.id.slice(3)) || LINEA.indexOf(storySkin()) > LINEA.indexOf(S.id.slice(3)))) try { applySkin(storySkin(), true, true); gearSum(); } catch (e) {}   // te lo probaste en la escena; queda guardado
       fade.style.transition = 'none'; fade.style.background = '#000'; fade.style.opacity = 1; void fade.offsetWidth; fade.style.transition = 'opacity .6s'; fade.style.opacity = 0;
       show(false); askHide(); skip.style.display = 'none'; sub.style.display = 'none'; title.style.display = 'none'; sep.style.display = 'none'; medH.style.display = 'none'; try { AVAL.cutCat(null); } catch (e) {} { const cd = document.getElementById('cutCard'); if (cd) cd.classList.remove('on'); }
