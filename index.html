@@ -7237,14 +7237,54 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     const sm = new THREE.SkinnedMesh(g, mat); sm.name = 'Kit_nieve'; sm.bind(ref.skeleton, ref.bindMatrix);
     sm.castShadow = true; sm.receiveShadow = true; sm.frustumCulled = false; sm.visible = false; sm.userData.v3 = true; sm.userData.noSlim = true; body.add(sm); kits.nieve = sm;
   }
+  // rayo contra el cuerpo para armar los trajes. El de THREE prueba los ~100 mil triángulos en cada uno de miles de rayos y en un notebook
+  // congelaba el juego al ponerse Copa o Bruno (hasta 30 s). Aquí los triángulos van en una rejilla y cada rayo solo mira las celdas que cruza.
+  function rejillaKit(cache, meshes) {   // una rejilla por lista de mallas; el cache dura lo que dura armar el traje
+    let G = cache.get(meshes); if (G) return G;
+    const T = [], ia = [], geo = [];
+    for (const m of meshes) { const g = m.geometry, P = g.attributes.position, I = g.index, n = I ? I.count : P.count;
+      for (let k = 0; k + 2 < n; k += 3) { const a = I ? I.getX(k) : k, b = I ? I.getX(k + 1) : k + 1, c = I ? I.getX(k + 2) : k + 2; ia.push(a); geo.push(g);
+        T.push(P.getX(a), P.getY(a), P.getZ(a), P.getX(b), P.getY(b), P.getZ(b), P.getX(c), P.getY(c), P.getZ(c)); } }
+    const t = Float64Array.from(T), nt = ia.length, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    for (let i = 0; i < t.length; i++) { const k = i % 3; if (t[i] < lo[k]) lo[k] = t[i]; if (t[i] > hi[k]) hi[k] = t[i]; }
+    for (let k = 0; k < 3; k++) { lo[k] -= 1e-4; hi[k] += 1e-4; }
+    const C = 0.035, N = [0, 1, 2].map(k => Math.max(1, Math.min(96, Math.ceil((hi[k] - lo[k]) / C)))), S = [0, 1, 2].map(k => (hi[k] - lo[k]) / N[k]);
+    const cel = new Array(N[0] * N[1] * N[2]), ci = (v, k) => Math.max(0, Math.min(N[k] - 1, Math.floor((v - lo[k]) / S[k])));
+    for (let f = 0; f < nt; f++) { const o = f * 9, r = [0, 1, 2].map(k => [ci(Math.min(t[o + k], t[o + 3 + k], t[o + 6 + k]) - 1e-6, k), ci(Math.max(t[o + k], t[o + 3 + k], t[o + 6 + k]) + 1e-6, k)]);
+      for (let z = r[2][0]; z <= r[2][1]; z++) for (let y = r[1][0]; y <= r[1][1]; y++) for (let x = r[0][0]; x <= r[0][1]; x++) { const q = (z * N[1] + y) * N[0] + x; (cel[q] || (cel[q] = [])).push(f); } }
+    G = { t, ia, geo, lo, hi, N, S, cel, seen: new Uint32Array(nt), stamp: 0 }; cache.set(meshes, G); return G;
+  }
+  function rayoKit(cache, meshes, from, to) {
+    const G = rejillaKit(cache, meshes), t = G.t, o = [from.x, from.y, from.z], d = [to.x - from.x, to.y - from.y, to.z - from.z], len = Math.hypot(d[0], d[1], d[2]) || 1;
+    for (let k = 0; k < 3; k++) d[k] /= len;
+    let t0 = 0, t1 = 1e9;   // tramo del rayo dentro de la rejilla
+    for (let k = 0; k < 3; k++) { if (Math.abs(d[k]) < 1e-12) { if (o[k] < G.lo[k] || o[k] > G.hi[k]) return null; continue; } let a = (G.lo[k] - o[k]) / d[k], b = (G.hi[k] - o[k]) / d[k]; if (a > b) { const x = a; a = b; b = x; } if (a > t0) t0 = a; if (b < t1) t1 = b; }
+    if (t0 > t1) return null;
+    const c = [0, 0, 0], st = [0, 0, 0], nx = [1e9, 1e9, 1e9], dt = [1e9, 1e9, 1e9];
+    for (let k = 0; k < 3; k++) { c[k] = Math.max(0, Math.min(G.N[k] - 1, Math.floor((o[k] + d[k] * t0 - G.lo[k]) / G.S[k]))); st[k] = d[k] > 0 ? 1 : -1; if (Math.abs(d[k]) >= 1e-12) { nx[k] = (G.lo[k] + (c[k] + (d[k] > 0 ? 1 : 0)) * G.S[k] - o[k]) / d[k]; dt[k] = G.S[k] / Math.abs(d[k]); } }
+    const stamp = ++G.stamp; let best = 1e9, bf = -1;
+    for (;;) {
+      const L = G.cel[(c[2] * G.N[1] + c[1]) * G.N[0] + c[0]];
+      if (L) for (let i = 0; i < L.length; i++) { const f = L[i]; if (G.seen[f] === stamp) continue; G.seen[f] = stamp; const q = f * 9,
+        ax = t[q], ay = t[q + 1], az = t[q + 2], e1x = t[q + 3] - ax, e1y = t[q + 4] - ay, e1z = t[q + 5] - az, e2x = t[q + 6] - ax, e2y = t[q + 7] - ay, e2z = t[q + 8] - az,
+        px = d[1] * e2z - d[2] * e2y, py = d[2] * e2x - d[0] * e2z, pz = d[0] * e2y - d[1] * e2x, det = e1x * px + e1y * py + e1z * pz;
+        if (det === 0) continue; const inv = 1 / det, sx = o[0] - ax, sy = o[1] - ay, sz = o[2] - az, u = (sx * px + sy * py + sz * pz) * inv; if (u < 0 || u > 1) continue;
+        const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x, v = (d[0] * qx + d[1] * qy + d[2] * qz) * inv; if (v < 0 || u + v > 1) continue;
+        const h = (e2x * qx + e2y * qy + e2z * qz) * inv; if (h >= 0 && h < best) { best = h; bf = f; } }
+      const k = nx[0] < nx[1] ? (nx[0] < nx[2] ? 0 : 2) : (nx[1] < nx[2] ? 1 : 2);
+      if (best <= nx[k] || nx[k] > t1) break; c[k] += st[k]; if (c[k] < 0 || c[k] >= G.N[k]) break; nx[k] += dt[k];
+    }
+    if (bf < 0) return null; const q = bf * 9, a = new THREE.Vector3(t[q], t[q + 1], t[q + 2]), n = new THREE.Vector3(t[q + 3], t[q + 4], t[q + 5]).sub(a).cross(new THREE.Vector3(t[q + 6], t[q + 7], t[q + 8]).sub(a)).normalize();
+    if (n.x * d[0] + n.y * d[1] + n.z * d[2] > 0) n.negate();
+    return { p: new THREE.Vector3(o[0] + d[0] * best, o[1] + d[1] * best, o[2] + d[2] * best), n, i: G.ia[bf], g: G.geo[bf] };
+  }
   function buildKit(model, kind) {
     const ud = model.userData, kits = ud.kit || (ud.kit = {}); if (kind === 'pro' && ud.v3) return kitPro(model, kits); if (kind === 'nieve' && ud.v3) return kitNieve(model, kits); if (kits[kind] || !ud.v3) return;
     const body = model.getObjectByName('SkierBody'), ms = ud.v3.filter(m => !m.userData.lv || m.userData.lv === 'b'), get = n => ms.find(m => m.name === 'V3_' + n);
     const srcs = ['Shirt', 'JacketSeam', 'Zipper', 'Collar', 'Pants', 'Helmet'].map(get).filter(Boolean); if (!body || !srcs.length) return;
     const ref = srcs[0], bones = ref.skeleton.bones.map(b => b.name), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-    const dbl = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), targets = srcs.filter(m => m !== get('Helmet')).map(m => new THREE.Mesh(m.geometry, dbl)), casco = get('Helmet') ? [new THREE.Mesh(get('Helmet').geometry, dbl)] : targets, ray = new THREE.Raycaster();
-    const cast = (from, to, t = targets) => { ray.set(from, to.clone().sub(from).normalize()); const h = ray.intersectObjects(t, false)[0]; if (!h) return null;
-      const n = h.face.normal.clone(); if (n.dot(ray.ray.direction) > 0) n.negate(); return { p: h.point.clone(), n, i: h.face.a, g: h.object.geometry }; };
+    const dbl = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), targets = srcs.filter(m => m !== get('Helmet')).map(m => new THREE.Mesh(m.geometry, dbl)), casco = get('Helmet') ? [new THREE.Mesh(get('Helmet').geometry, dbl)] : targets;
+    const rej = new Map(), cast = (from, to, t = targets) => rayoKit(rej, t, from, to);
     const wOf = h => { const si = h.g.attributes.skinIndex, sw = h.g.attributes.skinWeight; return { i: [si.getX(h.i), si.getY(h.i), si.getZ(h.i), si.getW(h.i)], w: [sw.getX(h.i), sw.getY(h.i), sw.getZ(h.i), sw.getW(h.i)] }; };
     const only = name => ({ i: [Math.max(0, bones.indexOf(name)), 0, 0, 0], w: [1, 0, 0, 0] });
     let puas = null;
