@@ -14915,7 +14915,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         d.ach[a.id] = Date.now(); ch = true; const sk = a.skin && SKINS.find(q => q.id === a.skin);
         const sq = SKI_DESIGNS.find(q => q.ach === a.id); if (sq) { SKI.design = sq.id; saveGear(); applySkis(); gearSync(); setTimeout(() => toast('Esquís nuevos', sq.n + ': ya los llevas puestos. Puedes cambiarlos en Equipo.'), 2500); }
         achFx(a, sk);   // medalla animada (reemplaza el aviso de texto); el traje se muestra después con su propia tarjeta
-        if (sk) { (d.wq || (d.wq = [])).push(sk.id); if (DOM.on && !(sk.id === 'glaciar' && r1Pend())) CUT.queue('tj_' + sk.id); }   // primero su escena (si tiene); wearPump te lo pone después
+        if (sk) { (d.wq || (d.wq = [])).push(sk.id); if (DOM.on && !(sk.id === 'glaciar' && r1Pend())) { CUT.queue('tj_' + sk.id); if (sk.id === 'reforzado') CUT.queue('bruno1'); } }   // primero su escena (si tiene); wearPump te lo pone después
       }
       let say = '', cutQ = false;
       while (d.sx < STORY.length && !ENDG.c1Pend() && !ENDG.plPend() && !ENDG.ytPend() && STORY[d.sx].f(stepView(S))) { if (cutQ) break; const q = STORY[d.sx]; if (q.cut) { const cc = typeof q.cut === 'function' ? q.cut(S) : q.cut; for (const c1 of [].concat(cc)) CUT.queue(c1); cutQ = true; } else say = q.say; d.sx++; ch = true; }   // una sola escena por revisión: si dos pasos se cumplen a la vez (p. ej. «Cuando» y el salto de 8 m), el segundo espera a que termine la escena del primero
@@ -15756,6 +15756,41 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     }
     // ----- coordenadas -----
     const loc = (a, f, r) => ({ x: a.x + a.fx * f + a.rx * r, z: a.z + a.fz * f + a.rz * r });
+    // ---- Bruno en persona (2026-12-23, pedido de Willy): el mismo cuerpo del traje Yeti, sin esquís, como actor mudo (shot.bru = { at:[adelante, derecha], g:'stand'|'chest'|'fall' })
+    function brunoMake() {
+      if (S.bru !== undefined) return S.bru; S.bru = null;
+      try {
+        const antes = SKIN.id; applySkin('yeti', false, true);
+        const pieza = skierReal.userData.kit && skierReal.userData.kit.gorila; if (!pieza) { applySkin(antes, false, true); return S.bru; } pieza.userData.bru = 1;
+        const A = []; skierReal.traverse(o => A.push(o)); const saved = A.map(o => o.userData);
+        A.forEach(o => { const u = {}; for (const k in o.userData) { const v = o.userData[k]; if (v === null || typeof v !== 'object') u[k] = v; } o.userData = u; });
+        let cl; try { cl = THREE.SkeletonUtils.clone(skierReal); } finally { A.forEach((o, i) => { o.userData = saved[i]; }); applySkin(antes, false, true); }
+        const rest = ANIM_REST.get(skierReal) || {}; for (const n in rest) { const b = cl.getObjectByName(n); if (b) { b.quaternion.copy(rest[n].q); b.position.copy(rest[n].p); } }
+        const nada = new THREE.MeshBasicMaterial({ visible: false });   // el resto se apaga por material: algunas piezas del yeti cuelgan de mallas que no se ven
+        cl.traverse(o => { o.matrixAutoUpdate = true; if (!o.isMesh) return; let suya = false; for (let q = o; q; q = q.parent) if (q.userData.bru) suya = true; if (suya) { o.frustumCulled = false; o.castShadow = true; } else { o.material = nada; o.castShadow = false; } });
+        cl.traverse(o => { if (o.userData.bru) o.visible = true; });
+        cl.visible = true; cl.position.set(0, 0, 0); cl.rotation.set(0, 0, 0); cl.scale.multiplyScalar(1.3);
+        const g = new THREE.Group(), inner = new THREE.Group(); inner.add(cl); g.add(inner); g.rotation.order = 'YXZ'; g.visible = false; DOM.group.add(g);
+        const bone = {}; for (const n of ['UpperArmL', 'UpperArmR', 'ForearmL', 'ForearmR', 'ThighL', 'ThighR', 'Head', 'Chest']) { const b = cl.getObjectByName(n); if (b) bone[n] = { b, q: b.quaternion.clone() }; }
+        g.updateMatrixWorld(true); const pie = cl.getObjectByName('FootL'); cl.position.y = pie ? -(pie.getWorldPosition(new THREE.Vector3()).y - g.position.y) - 0.06 : 0;   // las patas pisan la nieve
+        S.bru = { g, inner, bone, t: 0 };
+      } catch (e) { console.warn('Bruno', e); }
+      return S.bru;
+    }
+    const bruEu = new THREE.Euler(), bruQ = new THREE.Quaternion();
+    function brunoTick(sh, dt) {
+      const B = S.bru; if (!B) return; const k = sh && sh.bru; if (!k) { B.g.visible = false; return; }
+      if (B.shot !== sh) { B.shot = sh; B.t = 0; } B.t += dt;
+      const q = loc(S.A, k.at[0], k.at[1]), t = B.t, c = camera.position; B.g.visible = true; B.g.position.set(q.x, dS(q.x, q.z), q.z); B.g.rotation.set(0, Math.atan2(c.x - q.x, c.z - q.z), 0);
+      const rot = (n, x, y, z) => { const o = B.bone[n]; if (o) o.b.quaternion.copy(o.q).multiply(bruQ.setFromEuler(bruEu.set(x, y, z))); };
+      let lean = 0, hop = 0, ua = [-0.15, 0.3], fa = -0.4, pound = 0, leg = 0, head = Math.sin(t * 1.3) * 0.12;
+      if (k.g === 'chest') { pound = Math.sin(t * 13); ua = [-0.55, 0.35]; fa = -1.7; hop = Math.abs(Math.sin(t * 6.5)) * 0.06; head = -0.25; }
+      else if (k.g === 'fall') { const u = Math.max(0, Math.min(1, (t - 0.9) / 0.45)); if (t < 0.9) { pound = Math.sin(t * 13); ua = [-0.55, 0.35]; fa = -1.7; } else { lean = -1.5 * u * u; hop = Math.sin(Math.PI * u) * 0.35; ua = [-1.9 * u, 0.9]; fa = -0.2; leg = Math.sin(t * 9) * 0.5 * Math.max(0, 1 - (t - 1.35) / 1.4); } }
+      rot('UpperArmL', ua[0] + Math.max(0, pound) * 0.25, 0, -ua[1]); rot('UpperArmR', ua[0] + Math.max(0, -pound) * 0.25, 0, ua[1]);
+      rot('ForearmL', fa + Math.max(0, pound) * 0.6, 0, 0); rot('ForearmR', fa + Math.max(0, -pound) * 0.6, 0, 0);
+      rot('ThighL', leg, 0, 0); rot('ThighR', -leg, 0, 0); rot('Head', head * 0.3, head, 0);
+      B.inner.rotation.x = lean; B.inner.position.y = hop;
+    }
     function pt(s, out) {   // [f,r,h] local · {t:1,h} objetivo · {y:1,h} tú
       const A = S.A;
       if (s.hand) { const h = skier.getObjectByName('HandL'); if (h) return h.getWorldPosition(out); return out.set(A.x, dS(A.x, A.z) + 1, A.z); }
@@ -15929,6 +15964,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       actorStart('t', S.tom, sh.tom); actorStart('r', S.riv, sh.riv);
       if (sh.rafa && !S.raf) { const R = RAFAM.actor(); if (R) { S.raf = R; S.curF = Object.assign({}, P0); DOM.group.add(R.g); } }
       actorStart('f', S.raf, sh.rafa);
+      if (sh.bru) brunoMake();
       if (sh.bea && S.T) { S.bea.material.color.setHex(sh.bea === 'red' ? 0xff4b3a : 0xffd25a); S.bea.position.set(S.T.x, dS(S.T.x, S.T.z) + 78, S.T.z); }
       S.bea.visible = !!(sh.bea && S.T);
       if (sh.med) { S.med.w.visible = true; }
@@ -16003,7 +16039,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         skier.visible = true; skier.position.set(A.x, gy, A.z); skier.rotation.order = 'YXZ'; skier.rotation.set(-Math.atan(along), S.you.yaw, 0); skier.scale.set(1, 1, 1);
         domAnim(dt, { phase: ph, pt: S.t, v: 0, speedK: 0 }); }
       // Tomás y el rival
-      actorTick('t', S.tom, S.cur, sh.tom, dt, d2, ts); actorTick('r', S.riv, S.curR, sh.riv, dt, d2, ts); if (S.raf) actorTick('f', S.raf, S.curF, sh.rafa, dt, d2, ts);
+      actorTick('t', S.tom, S.cur, sh.tom, dt, d2, ts); actorTick('r', S.riv, S.curR, sh.riv, dt, d2, ts); if (S.raf) actorTick('f', S.raf, S.curF, sh.rafa, dt, d2, ts); brunoTick(sh, dt);
       try { if (sh.cat) { const a = sh.cat.from || sh.cat.at, b = sh.cat.at, k = sh.cat.from ? ease(S.st / sh.d) : 1, qa = loc(A, a[0], a[1]), qb = loc(A, b[0], b[1]); AVAL.cutCat(qa.x + (qb.x - qa.x) * k, qa.z + (qb.z - qa.z) * k, qb.x - qa.x || 0.001, qb.z - qa.z || 0.001, dt, sh.cat.from ? 12 : 4); } else AVAL.cutCat(null); } catch (e) {}
       const T = S.tom;
       // medalla
@@ -16064,7 +16100,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (!S.replay && S.id.startsWith('tj_') && !trajesLibres() && (!LINEA.includes(S.id.slice(3)) || LINEA.indexOf(storySkin()) > LINEA.indexOf(S.id.slice(3)))) try { applySkin(storySkin(), true, true); gearSum(); } catch (e) {}   // te lo probaste en la escena; queda guardado
       fade.style.transition = 'none'; fade.style.background = '#000'; fade.style.opacity = 1; void fade.offsetWidth; fade.style.transition = 'opacity .6s'; fade.style.opacity = 0;
       show(false); askHide(); skip.style.display = 'none'; sub.style.display = 'none'; title.style.display = 'none'; sep.style.display = 'none'; medH.style.display = 'none'; try { AVAL.cutCat(null); } catch (e) {} { const cd = document.getElementById('cutCard'); if (cd) cd.classList.remove('on'); }
-      if (S.tom) S.tom.g.visible = false; if (S.riv) S.riv.g.visible = false; if (S.raf) S.raf.g.visible = false; if (S.med) S.med.w.visible = false; if (S.bea) S.bea.visible = false; S.tpos = null;
+      if (S.tom) S.tom.g.visible = false; if (S.riv) S.riv.g.visible = false; if (S.raf) S.raf.g.visible = false; if (S.bru) S.bru.g.visible = false; if (S.med) S.med.w.visible = false; if (S.bea) S.bea.visible = false; S.tpos = null;
       volver(); snapCam = true; if (DOM.p) { DOM.p.cam = null; DOM.p.jumpTap = false; DOM.p.jumpReq = 0; }
       S.gap = 2.2; if (!S.replay) setTimeout(() => { if (typeof LGR !== 'undefined') LGR.check(); }, 900);
       if (!S.replay) { seen()[S.id] = 1; if (sc.after) sc.after(); PROG.save(); if (window.__chapterFx) { const id_ = S.id; setTimeout(() => window.__chapterFx(id_), 500); } }
@@ -18245,9 +18281,15 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       EVT('🛡️', 'Ahí los saltos pegan fuerte. Toma: tu traje, pero reforzado', 'present', { ev: [[0.3, 'ding']] }),
       EVY('😎', 'Ahora sí. Que vengan las rampas', { d: 3.8, ev: [[0.5, 'wear:reforzado']] }),
     ] },
+    bruno1: { tgt: null, shots: [   // después del Intermedio: un respiro. Bruno no habla
+      EVT('🤫', 'No mires ahora. Hay alguien que te quiere animar', 'think', { fade: 'k', d: 3.4 }),
+      { d: 3.6, fade: 'k', cam: [[0.2, 3.2, 1.8], [0.8, 2.9, 1.8]], look: [[5.4, -0.8, 2.5]], fov: [60, 54], you: { g: 'idle', face: 'riv' }, tom: { at: [3.6, -2.2], g: 'stand', face: 'you' }, bru: { at: [5.4, -0.6], g: 'chest' }, say: ['🦍', 'Se llama Bruno. Él también perdió con Zorro'], ev: [[0.3, 'big']] },
+      { d: 3.4, cam: [[0.6, 3.0, 1.6], [1.2, 2.8, 1.5]], look: [[5.4, -0.8, 1.0]], fov: [52, 46], you: { g: 'idle', face: 'riv' }, tom: { at: [3.6, -2.2], g: 'clap', face: 'you' }, bru: { at: [5.4, -0.6], g: 'fall' }, ev: [[1.3, 'big']] },
+      EVY('😂', 'Ya. Con eso se me pasó un poco', { d: 3.4 }),
+    ] },
     tj_yeti: { tgt: null, shots: [
       EVT('🤫', 'Shh… esta es la guarida de Bruno', 'think', { fade: 'k' }),
-      EVY('😳', '¿Quién es Bruno?'),
+      EVY('😳', '¿Quién es Bruno?', { say: () => (PROG.d.cs || {}).bruno1 ? ['😳', '¿Aquí vive Bruno?'] : ['😳', '¿Quién es Bruno?'] }),
       EVT('🦍', 'El Yeti. Es mi amigo. Bueno, a veces', 'stand'),
       EVT('🎁', 'Dejó su pelaje de invierno. ¡Pruébatelo!', 'present', { ev: [[0.3, 'ding']] }),
       EVY('🤢', 'Huele a perro mojado… me encanta', { ev: [[0.15, 'wear:yeti']] }),
