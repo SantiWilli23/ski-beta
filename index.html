@@ -8326,6 +8326,26 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     if (save) { try { localStorage.setItem('skiSkin', SKIN.id); } catch (e) {} }
     applySkis(); slimSkier(); if (RAFAM.on) RAFAM.paint(); puasSet();
   }
+  // Un traje se arma la primera vez que se usa y en un equipo lento se nota: los de la historia se arman antes (al cargar y al partir sus carreras)
+  // y, al elegir uno en Equipo, primero sale un aviso y recién ahí se arma, para que no parezca que el juego se colgó.
+  function prepTraje(id) {
+    const s = SKINS.find(k => k.id === id); if (!s || !s.pl || !skierReal || !skierReal.userData.v3) return;
+    const arma = () => { const kits = skierReal.userData.kit || (skierReal.userData.kit = {}), antes = new Set(Object.keys(kits));
+      try { buildKit(skierReal, s.pl); } catch (e) { console.warn('traje', id, e); }
+      for (const k in kits) if (!antes.has(k)) kits[k].visible = false; };   // queda armado pero sin ponerse
+    if (s.pl === 'pro' || s.pl === 'pronieve') { const n = V5LV === 'u' ? 'pro_v1' : 'pro_v1b'; if (!NEW[n]) { modLoad(n); if (NEWP[n]) NEWP[n].then(() => setTimeout(arma, 0)); return; } }
+    arma();
+  }
+  window.__prepTraje = prepTraje;
+  let avisoN = 0, avisoEl = null;
+  function conAviso(s, fn) {
+    const kits = (skierReal && skierReal.userData.kit) || {}, n = ++avisoN;
+    if (!s.pl || !skierReal || !skierReal.userData.v3 || kits[s.pl]) { if (avisoEl) avisoEl.style.display = 'none'; return fn(); }
+    if (!avisoEl) { avisoEl = document.createElement('div'); avisoEl.id = 'trajeAviso'; avisoEl.textContent = 'Preparando el traje…';
+      avisoEl.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:99999;padding:16px 26px;border-radius:12px;background:rgba(10,14,24,.94);color:#fff;font:700 18px system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.5);pointer-events:none'; document.body.appendChild(avisoEl); }
+    avisoEl.style.display = 'block';
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (n !== avisoN) return; try { fn(); } finally { avisoEl.style.display = 'none'; } }));   // dos cuadros: el aviso alcanza a pintarse
+  }
 
   await vnYield("animación procedural del esq");
   // ---------- animación procedural del esquiador (esqueleto exportado desde Blender) ----------
@@ -12498,13 +12518,14 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     for (const s of SKINS) {
       const bt = document.createElement('button'); bt.className = 'skinBtn'; bt.dataset.skin = s.id; bt.title = s.desc;
       bt.innerHTML = row.closest('#blk-gear') ? skinThumb(s) + '<span class="sn">' + s.name + '</span><span class="ss"></span>' : skinCard(s);
-      bt.onclick = () => { const a = skinLockInfo(s.id); if (a) { row.parentNode.querySelectorAll('.skinDesc').forEach(e => { e.innerHTML = a.later ? '🔒 <b>' + s.name + '</b> · en la historia llevas solo tu traje de ahora. Este queda guardado hasta que la termines.' : '🔒 <b>' + s.name + '</b> · se desbloquea con el logro «' + a.n + '»: ' + a.t.toLowerCase() + '.'; }); try { SND.ui('tp'); } catch (_) {} return; } ZPRB.set(null); applySkin(s.id, true); gearSum(); };   // la vista previa de Equipo se repinta al instante (antes había que salir y volver a entrar)
+      bt.onclick = () => { const a = skinLockInfo(s.id); if (a) { row.parentNode.querySelectorAll('.skinDesc').forEach(e => { e.innerHTML = a.later ? '🔒 <b>' + s.name + '</b> · en la historia llevas solo tu traje de ahora. Este queda guardado hasta que la termines.' : '🔒 <b>' + s.name + '</b> · se desbloquea con el logro «' + a.n + '»: ' + a.t.toLowerCase() + '.'; }); try { SND.ui('tp'); } catch (_) {} avisoN++; return; } ZPRB.set(null); conAviso(s, () => { applySkin(s.id, true); gearSum(); }); };   // la vista previa de Equipo se repinta al instante (antes había que salir y volver a entrar)
       row.appendChild(bt);
     }
   });
   let savedSkin = null;
   try { savedSkin = localStorage.getItem('skiSkin'); } catch (e) {}
   applySkin(savedSkin || 'clasico', false); skinLocks();
+  if (!storyDone()) for (const id of LINEA) { const s = SKINS.find(k => k.id === id); if (s && s.pl && !(skierReal && (skierReal.userData.kit || {})[s.pl])) { await vnYield('trajes de la historia'); prepTraje(id); } }
   await vnYield("MAPA DE VALLE NEVADO -------");
   // ===================== VALLE NEVADO REAL: relieve, pistas y andariveles con datos reales =====================
   // Relieve: SRTM (32 m) recortado alrededor del resort (window.VN_REAL.dem) con detalle fino añadido; pistas y andariveles:
@@ -21773,7 +21794,7 @@ body.photoOn #photoUI{display:block}
       window.__prolOn = true; document.body.classList.add('clx'); out.style.display = hud.style.display = 'block';
       if (mode === 'mem') { const M = MEM[E.m]; if (M.tom) { applySkin('tomas', false, true); skier.scale.setScalar(E.back.sc * 0.62); } document.body.classList.add('fotoOld'); E.s0 = R.tot * M.a; E.s1 = R.tot * M.b; E.gs = E.s0 + M.g; place(p, R, E.s0, 0); E.wait = 2.2; PROL.S.R = R; PROL.arrows(true); }
       else if (mode === 'fin') { phase(1); PROL.S.R = R; PROL.arrows(true); }
-      else if (mode === 'race1' || mode === 'race2') { const one = mode === 'race1'; E.s0 = R.tot * (one ? 0.02 : 0.36); E.s1 = R.tot * (one ? 0.22 : 0.56); place(p, R, E.s0, 0); E.wait = 2.2; E.z.s = E.s0 + (one ? 2 : -3); E.fell = 0; E.jumped = false; E.pushed = false; window.__luz = one ? 'calida' : 'fria'; if (one) applySkin('clasico', false, true); PROL.S.R = R; PROL.arrows(true); }
+      else if (mode === 'race1' || mode === 'race2') { const one = mode === 'race1'; if (window.__prepTraje) window.__prepTraje(one ? 'glaciar' : 'pronevado'); E.s0 = R.tot * (one ? 0.02 : 0.36); E.s1 = R.tot * (one ? 0.22 : 0.56); place(p, R, E.s0, 0); E.wait = 2.2; E.z.s = E.s0 + (one ? 2 : -3); E.fell = 0; E.jumped = false; E.pushed = false; window.__luz = one ? 'calida' : 'fria'; if (one) applySkin('clasico', false, true); PROL.S.R = R; PROL.arrows(true); }
       else { E.s0 = R.tot * (mode === 'hielo' ? 0.04 : 0.70); E.s1 = R.tot * (mode === 'hielo' ? 0.28 : 0.88); place(p, R, E.s0, 4); PROL.S.R = R; PROL.arrows(true); }
       return true;
     }
