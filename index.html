@@ -14718,6 +14718,55 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         F.et = (F.et == null ? 2 : F.et) - dt; if (F.et < 0) { F.et = 1.8 + Math.random() * 4; F.es = Math.random() < 0.5 ? 'ewR' : 'ewL'; F.ek = 0.5; } if (F.ek > 0) { F.ek -= dt; set(F.es, Math.max(0, Math.sin((0.5 - F.ek) * 25) * F.ek * 1.6)); }
       }
     }
+    // ----- Zorro el rival de cuerpo adulto (2026-12-22, blender/zorro6): una sola malla con huesos por traje. Los huesos son los mismos grupos que ya mueve applyPose, puestos en las articulaciones reales. Solo se baja el traje de la etapa en uso; mientras no llega, queda el cuerpo anterior -----
+    const ZAD = {
+      all: [], v: new THREE.Vector3(), q: new THREE.Quaternion(), q2: new THREE.Quaternion(), dn: new THREE.Vector3(0, -1, 0), nat: new THREE.Vector3(0, -Math.cos(1.35), Math.sin(1.35)), id: new THREE.Quaternion(),
+      // etapa de la historia: 1 campeón (hasta que se sabe que rompió la medalla), 2 campeón oscuro, 3 venganza (desde cx0). Acepta el número o el id de la escena
+      de(e) { if (e >= 1 && e <= 3) return e | 0; if (e === 'intro' || e === 'mem') return 1; if (/^(cx|fin$)/.test(String(e))) return 3; if (e) return 2; const c = (PROG.d && PROG.d.cs) || {}; return c.cx1r || c.cx1s || c.cx1v ? 2 : c.cx0 ? 3 : c.c1 ? 2 : 1; },
+      etapa(T, e) { if (!T || !T.zor) return; T.ze = this.de(e); this.pon(T); },
+      pon(T) {
+        const e = T.ze; let n = 'zorro_t' + e + (quality >= 3 ? '' : 'l'); if (T.zn === n || !NEWLOAD) return; const otro = 'zorro_t' + e + (quality >= 3 ? 'l' : '');
+        if (!NEW[n] && NEW[otro] && T.zn !== otro) this.viste(T, NEW[otro], otro);
+        if (NEW[n]) { this.viste(T, NEW[n], n); return; }
+        if (!NEWP[n]) NEWLOAD(n); if (T.zw === n) return; T.zw = n; NEWP[n].then(() => { if (T.zw === n) T.zw = null; if (T.ze === e && NEW[n]) this.viste(T, NEW[n], n); });
+      },
+      viste(T, src, n) {
+        try {
+          const S0 = src.getObjectByName('cuerpo'), sk0 = S0 && S0.skeleton; if (!sk0) return; T.zn = n;
+          const J = {}, m4 = new THREE.Matrix4(), names = sk0.bones.map(b => b.name.slice(2)); names.forEach((k, i) => { J[k] = new THREE.Vector3().setFromMatrixPosition(m4.copy(sk0.boneInverses[i]).invert()); });
+          const Z = T.za || (T.za = { G: {}, w: 0, l: 0 }), G = Z.G, at = (o, a, b) => o.position.copy(J[a]).sub(J[b]), grp = (k, par) => { const o = new THREE.Group(); par.add(o); return G[k] = o; };
+          if (!Z.on) {   // primera vez: saca el cuerpo anterior y pone los grupos en las articulaciones del adulto
+            Z.on = 1; const del = []; T.g.traverse(o => { if (o.isMesh && o !== T.bl) { let q = o; while (q && q !== T.hd) q = q.parent; if (!q) del.push(o); } }); for (const o of del) { o.parent.remove(o); if (o.isSkinnedMesh) o.skeleton.dispose(); }
+            T.pv.rotation.order = 'YXZ'; Object.assign(G, { pv: T.pv, cin: T.bW, pec: T.bS, cue: T.bN }); grp('cab', T.bN); for (const k of ['cola1', 'faR', 'faL']) grp(k, T.pv); for (let i = 2; i < 5; i++) grp('cola' + i, G['cola' + (i - 1)]);
+            for (const s of ['R', 'L']) { G['cl' + s] = T['cl' + s]; G['sh' + s] = T['sh' + s]; G['el' + s] = T['el' + s]; G['mu' + s] = T.bWr[s]; G['hp' + s] = T['hp' + s]; G['kn' + s] = T['kn' + s]; G['ft' + s] = T['ft' + s]; }
+            T.bd.position.set(0, 0, 0); T.hd.scale.setScalar(0.76);
+          } else { T.g.remove(Z.sk); Z.sk.skeleton.dispose(); for (const o of T.poles.concat(T.skis)) o.parent.remove(o); }
+          at(T.ch, 'cin', 'pv'); T.bW.position.set(0, 0, 0); at(T.bS, 'pec', 'cin'); at(T.bN, 'cue', 'pec'); at(G.cab, 'cab', 'cue'); for (const k of ['cola1', 'faR', 'faL']) at(G[k], k, 'pv'); for (let i = 2; i < 5; i++) at(G['cola' + i], 'cola' + i, 'cola' + (i - 1));
+          const L = (a, b) => J[a].distanceTo(J[b]); Z.L1 = L('hpR', 'knR'); Z.L2 = L('knR', 'ftR'); Z.an = J.ftR.y; Z.ho = J.pv.y - J.hpR.y; Z.L = Z.L1 + Z.L2; T.pv.position.z = -(J.hpR.z - J.pv.z) - J.ftR.z * 0;
+          const th = Math.asin((0.13 - J.hpR.x) / Z.L);
+          for (const s of ['R', 'L']) { const sd = s === 'R' ? 1 : -1; at(G['cl' + s], 'cl' + s, 'pec'); at(G['sh' + s], 'sh' + s, 'cl' + s); G['el' + s].position.set(0, -L('sh' + s, 'el' + s), 0); G['mu' + s].position.set(0, -L('el' + s, 'mu' + s), 0); at(G['hp' + s], 'hp' + s, 'pv'); G['kn' + s].position.set(0, -Z.L1, 0); G['ft' + s].position.set(0, -Z.L2, 0); G['hp' + s].rotation.z = sd * th; G['ft' + s].rotation.z = -sd * th; }
+          const sk = Z.sk = new THREE.SkinnedMesh(S0.geometry, S0.material); sk.castShadow = !T.lite; T.g.add(sk); sk.bind(new THREE.Skeleton(names.map(k => G[k]), sk0.boneInverses), new THREE.Matrix4()); if (!S0.geometry.userData.r) { S0.geometry.userData.r = 1; S0.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.1, 0), 2.6); }
+          const put = (k, par) => { const o = src.getObjectByName(k), m = new THREE.Mesh(o.geometry, o.material); m.castShadow = !T.lite; par.add(m); return m; };
+          T.poles = ['R', 'L'].map(s => { const m = put('pole' + s, T.bWr[s]); m.position.set(0, -0.085, 0); return m; }); T.skis = ['R', 'L'].map(s => put('ski' + s, T.g));
+          // casco del mismo color que el traje: es la textura del equipo de la cabeza, pintada otra vez
+          const hm = T.hd.children.find(o => o.isMesh && o !== T.f5.M && o !== T.f5.eR && o !== T.f5.eL && !o.userData.fc); if (hm) { if (!Z.hm) Z.hm = hm.material; const k = src.getObjectByName('casco'); if (k) { hm.material = Z.hm.clone(); hm.material.map = k.material.map; } else hm.material = Z.hm; }
+        } catch (err) { console.warn('zorro adulto', err); }
+      },
+      // se llama al final de applyPose: cola, faldón del abrigo, muñecas y bastones
+      vive(T, P, dt, sm, fl) {
+        const Z = T.za, G = Z.G, t = performance.now() * 0.001, run = Math.max(0, Math.min(1, (P.lean - 0.24) / 0.25)) * (1 - sm); Z.l += (run - Z.l) * (1 - Math.exp(-dt * 4)); const r = Z.l;
+        for (let i = 1; i < 5; i++) { const c = G['cola' + i]; c.rotation.set((i === 1 ? -0.42 : -0.14) * r + Math.sin(t * (1.3 + 5 * r) - i * 0.8) * (0.035 + 0.05 * r) - (i === 1 ? 0.75 * sm : i === 4 ? 0.12 : 0), Math.sin(t * (0.9 + 2.2 * r) - i * 0.7) * (0.10 - 0.03 * r) + (i < 3 ? 0.75 * sm : 0), 0); }
+        const al = Math.max(0, Math.min(1, P.hop)) * 0.45; G.faR.rotation.set(-0.38 * r - al + 0.3 * sm + Math.sin(t * 9) * 0.07 * r + Math.sin(t * 1.1) * 0.012, 0, 0.04 * r); G.faL.rotation.set(-0.38 * r - al + 0.3 * sm + Math.sin(t * 9.7 + 1) * 0.07 * r + Math.sin(t * 1.1 + 1) * 0.012, 0, -0.04 * r);
+        G.cab.quaternion.copy(T.hd.quaternion); if (P.poles < 0.5 || fl) return;
+        // bastón: la punta apoya al lado de los esquís; al ir rápido va hacia atrás. La muñeca acompaña una parte y el puño el resto
+        const v = this.v, q = this.q, tk = Math.max(0, Math.min(1, (P.lean - 0.22) / 0.25)); T.g.updateWorldMatrix(true, false); 
+        for (let i = 0; i < 2; i++) { const s = i ? 'L' : 'R', sd = i ? -1 : 1, el = T['el' + s], w = T.bWr[s]; el.updateWorldMatrix(true, false);
+          v.copy(w.position); el.localToWorld(v); T.g.worldToLocal(v); const h = v.y - 0.03, a = Math.max(h < 1.11 ? Math.acos(Math.max(0.05, h / 1.11)) : 0, 0.10 + 1.0 * tk), yw = P.spin; v.set(sd * 0.10 * (1 - tk * 0.4), -Math.cos(a), Math.sin(a)); if (yw) v.applyAxisAngle(THREE.Object3D.DefaultUp, yw);
+          v.normalize().transformDirection(T.g.matrixWorld); const e = el.matrixWorld.elements; const x = v.x, y = v.y, z = v.z; v.set(e[0] * x + e[1] * y + e[2] * z, e[4] * x + e[5] * y + e[6] * z, e[8] * x + e[9] * y + e[10] * z).normalize();   // al sistema del antebrazo
+          const be = Math.acos(Math.max(-1, Math.min(1, -v.y))), bt = Math.max(0.62, Math.min(1.9, be)); if (bt !== be) { const k = Math.hypot(v.x, v.z) || 1; v.set(v.x / k * Math.sin(bt), -Math.cos(bt), v.z / k * Math.sin(bt)); }
+          q.setFromUnitVectors(this.nat, v); const an = 2 * Math.acos(Math.min(1, Math.abs(q.w))); w.quaternion.copy(this.id).slerp(q, an > 1e-3 ? Math.min(0.6, 0.62 / an) : 0); T.poles[i].quaternion.copy(w.quaternion).invert().multiply(this.q2.setFromUnitVectors(this.dn, v)); }
+      }
+    };
     function mkPJ(src, zorro, lite) {
       const g = new THREE.Group(), grp = (x, y, z, par) => { const o = new THREE.Group(); o.position.set(x, y, z); par.add(o); return o; };
       const T = { g, pv: grp(0, 0.92, 0, g), skis: [], poles: [], v2: true };
@@ -14741,6 +14790,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (new URLSearchParams(location.search).get('rig') !== '0') { rigExtra(T, zorro); if (!buildFace5(T, zorro, put)) buildFace(T, zorro); if (zorro && T.f5) T.hd.scale.setScalar(0.86); }   // ?rig=0 vuelve a los huesos y cara de antes
       if (lite) { const bl = new THREE.Mesh(new THREE.CircleGeometry(1, 16), new THREE.MeshBasicMaterial({ color: 0x0a1020, transparent: true, opacity: 0.3, depthWrite: false })); bl.rotation.x = -Math.PI / 2; bl.position.y = 0.03; bl.scale.set(0.55, 1.1, 1); bl.renderOrder = 2; g.add(bl); T.bl = bl; }
       g.scale.setScalar(zorro ? 0.95 : 0.74);   // Tomás es un niño bajito (~1,35 m); Zorro, un adolescente
+      if (zorro && T.f5 && T.bS && T.bWr) { T.lite = lite; ZAD.all.push(T); if (lite) { T.zauto = 1; ZAD.etapa(T, 0); } }
       g.visible = false; return T;
     }
     const TOMS = [];   // todos los Tomás creados (no Zorro ni recoloreados): la mochila se vacía si hay otro a la vista
@@ -14862,7 +14912,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     };
     // Zorro el rival mete miedo (Willy, 2026-12-22): mismas llamadas de siempre, pero cada gesto tiene su versión de villano: lento, quieto, cabeza gacha y sin brincos
     const zq = (t, a, b) => ease((t - a) / (b - a)), zr = t => Math.sin(t * 0.9) * 0.012;   // respiración lenta
-    const ZBASE = t => ({ c: 0.16 + zr(t), lean: 0.17, hx: -0.13, hy: Math.sin(t * 0.31) * 0.05, rp: 0.10, lp: 0.10, ra: 0.27, la: 0.27, re: 0.42, le: 0.42, sw: Math.sin(t * 0.4) * 0.02 });
+    const ZBASE = t => ({ c: 0.30 + zr(t), kr: 0.10, lean: 0.25, hx: -0.16, hy: Math.sin(t * 0.31) * 0.05, rp: 0.02, lp: 0.12, ra: 0.42, la: 0.36, re: 0.85, le: 0.80, sw: Math.sin(t * 0.4) * 0.02 });
     const zm = (t, o) => Object.assign(ZBASE(t), o);
     const ZG = {
       stand: t => ZBASE(t),
@@ -15000,10 +15050,11 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const k = 1 - Math.exp(-dt * (T.zor ? 6.5 : 11)), ks = 1 - Math.exp(-dt * 6);   // sentarse y levantarse: más lento (≈0,5 s), no a saltos
       for (const key in P0) { const v = tt[key] != null ? tt[key] : P0[key]; if (key === 'sit') P.sit += (v - P.sit) * ks; else if (DIRECT[key]) P[key] = v; else P[key] += (v - P[key]) * k; }
       const aR = (P.c + P.kr) * 0.95, aL = (P.c + P.kl) * 0.95, fl = P.flip > 0.02, lie = P.flip > 5, ss = Math.max(0, Math.min(1, P.sit)), sm = ss * ss * (3 - 2 * ss);
-      const standY = 0.82 * Math.cos((aR + aL) / 2) + 0.17 + P.hop;
+      const Z = T.za, standY = (Z ? Z.L * Math.cos((aR + aL) / 2) + Z.an + Z.ho : 0.82 * Math.cos((aR + aL) / 2) + 0.17) + P.hop;
       T.pv.position.y = fl ? 0.55 + P.hop * 0.5 - (lie ? 0.28 : 0) : standY + (0.95 - standY) * sm; T.pv.rotation.x = -P.flip; T.pv.rotation.z = -P.sw * 1.6;   // la cadera se carga sobre una pierna
       T.pv.position.x = Math.sin(performance.now() * 0.06) * 0.012 * P.tr + P.sw;
-      if (T.bS) { T.bd.rotation.y = P.spin + P.tw * 0.45; T.ch.rotation.x = -P.lean * 0.55; T.bS.rotation.set(-P.lean * 0.45, P.tw * 0.55, 0); }   // la columna se dobla y gira en dos tramos (cintura y pecho)
+      if (Z) { T.pv.rotation.y = P.spin; }
+      if (T.bS) { T.bd.rotation.y = (Z ? 0 : P.spin) + P.tw * 0.45; T.ch.rotation.x = -P.lean * 0.55; T.bS.rotation.set(-P.lean * 0.45, P.tw * 0.55, 0); }   // la columna se dobla y gira en dos tramos (cintura y pecho)
       else { T.bd.rotation.y = P.spin + P.tw; T.ch.rotation.x = -P.lean; }
       for (const s of ['R', 'L']) { const aa = s === 'R' ? aR : aL; T['hp' + s].rotation.x = aa * (1 - sm) + 1.45 * sm; T['kn' + s].rotation.x = -2 * aa * (1 - sm) + (-1.5 + (s === 'R' ? P.kr : P.kl) * 1.6) * sm; T['ft' + s].rotation.x = aa * (1 - sm) + 0.05 * sm; }
       T.shR.rotation.set(P.rp, 0, P.ra); T.elR.rotation.set(P.re, 0, P.rw); T.shL.rotation.set(P.lp, 0, -P.la); T.elL.rotation.set(P.le, 0, -P.lw);
@@ -15011,7 +15062,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (T.bWr) for (const s of ['R', 'L']) { const w = T.bWr[s]; if (w) { const re = s === 'R' ? P.re : P.le, rw = s === 'R' ? P.rw : P.lw; w.rotation.set(-0.15 + (re > 1.2 ? 0.35 : 0) + Math.sin(performance.now() * 0.0021 + (s === 'R' ? 0 : 2)) * 0.05, 0, rw * 0.6); } }
       applyFace(T, dt, P);
       const pv = P.poles > 0.5 && !fl; for (const o of T.poles) o.visible = pv; for (const o of T.skis) o.visible = !fl;
-      { const cs = Math.cos(P.spin), sn = Math.sin(P.spin), off = -0.42 * sm; T.skis.forEach((o, i) => { const x = (i ? -1 : 1) * 0.13, z = -0.2; o.position.set(x * cs + (z + off) * sn, 0.015 + P.hop + 0.42 * sm, -x * sn + (z + off) * cs); o.rotation.y = P.spin; }); }   // los esquís giran y suben con él en el 360
+      { const cs = Math.cos(P.spin), sn = Math.sin(P.spin), off = Z ? (-Z.L1 * Math.sin(1.45) + Z.L2 * Math.sin(0.05)) * sm : -0.42 * sm, sy = Z ? 0.95 - Z.ho - Z.L1 * Math.cos(1.45) - Z.L2 * Math.cos(0.05) - Z.an : 0.42; T.skis.forEach((o, i) => { const x = (i ? -1 : 1) * 0.13, z = -0.2; o.position.set(x * cs + (z + off) * sn, (Z ? 0 : 0.015) + P.hop + sy * sm, -x * sn + (z + off) * cs); o.rotation.y = P.spin; }); }   // los esquís giran y suben con él en el 360
+      if (Z && T.g.visible) ZAD.vive(T, P, dt, sm, fl);
+      if (T.zauto && (T.zk = (T.zk || 0) + 1) % 200 === 0) ZAD.etapa(T, 0);   // si la historia avanzó, cambia de traje
       if (T.sync) T.sync(P);   // Rafa: copia el gesto a su esqueleto
     }
     // ----- ciclo de la escena -----
@@ -15180,7 +15233,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       show(true); skip.style.display = 'block'; try { SND.whoosh(); } catch (e) {}
       if (typeof BUD !== 'undefined') BUD.hide();
       if (typeof RAFAC !== 'undefined') RAFAC.hide();
-      shotStart(); return true;
+      ZAD.etapa(S.riv, id); shotStart(); return true;
     }
     function finish() {
       if (!S.on) return; S.on = false; const sc = S.sc; VOX.stop(); HUD3D.restore(); S.mhT = null;
@@ -15210,7 +15263,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     addEventListener('keydown', e => { if (!S.on) return; if (['Enter', 'NumpadEnter', 'Escape'].includes(e.code) && !e.repeat && S.t > 1.2 && !S.ask) { e.preventDefault(); e.stopImmediatePropagation(); finish(); } }, true);
     skip.onclick = () => { if (S.on) finish(); };
     return {
-      get on() { return S.on; }, VOX, S, tick, begin, finish, GEST, mkTomas, TOMS, applyPose, P0, say: say_, face: face_, FACES, faceFor,
+      get on() { return S.on; }, VOX, S, tick, begin, finish, GEST, mkTomas, TOMS, applyPose, P0, zorroEtapa: (T, e) => { if (T) T.zauto = 0; ZAD.etapa(T, e); }, ZAD, say: say_, face: face_, FACES, faceFor,
       queue(id) { if (id && !S.pend.includes(id)) S.pend.push(id); },
       poll(p, dt) {   // cada fotograma desde LGR.tick: espera a que sea seguro (en el aire, caído o con el cronómetro corriendo no)
         if (!S.pend.length) { S.wait = 0; return; }
@@ -16460,7 +16513,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         const g = o.geometry, M = o.material, map = M.map || null, key = map ? map.uuid + M.color.getHexString() : 'solido', pos = read(g.attributes.position), n = g.attributes.position.count;
         if (o.isSkinnedMesh) { o.skeleton.update(); const raw = new THREE.BufferGeometry(); raw.setAttribute('position', new THREE.BufferAttribute(pos.slice(), 3)); raw.setAttribute('skinIndex', g.attributes.skinIndex); raw.setAttribute('skinWeight', g.attributes.skinWeight); const keep = o.geometry; o.geometry = raw; for (let i = 0; i < n; i++) { o.boneTransform(i, tmp); pos.set([tmp.x, tmp.y, tmp.z], i * 3); } o.geometry = keep; }
         const h = new THREE.BufferGeometry(); h.setAttribute('position', new THREE.BufferAttribute(pos, 3)); if (g.index) h.setIndex(g.index.clone()); h.computeVertexNormals();
-        if (map) h.setAttribute('uv', new THREE.BufferAttribute(read(g.attributes.uv), 2));
+        if (map) { h.setAttribute('uv', new THREE.BufferAttribute(read(g.attributes.uv), 2)); if (M.vertexColors) h.setAttribute('color', new THREE.BufferAttribute(read(g.attributes.color), g.attributes.color.itemSize)); }
         const flat = h.index ? h.toNonIndexed() : h; flat.applyMatrix4(o.matrixWorld);
         if (!map) { const col = new Float32Array(flat.attributes.position.count * 3), own = g.attributes.color ? read(g.attributes.color) : null, ix = g.index; for (let i = 0; i < col.length / 3; i++) { const j = ix ? ix.array[i] : i; col.set(own && M.vertexColors ? [own[j * g.attributes.color.itemSize] * M.color.r, own[j * g.attributes.color.itemSize + 1] * M.color.g, own[j * g.attributes.color.itemSize + 2] * M.color.b] : [M.color.r, M.color.g, M.color.b], i * 3); } flat.setAttribute('color', new THREE.BufferAttribute(col, 3)); }
         let G = groups.get(key); if (!G) { const mat = map ? M.clone() : new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }); if (map) mat.skinning = false; groups.set(key, G = { mat, list: [] }); }
