@@ -4851,7 +4851,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
     { id: 'a15', n: 'Explorador', t: 'Encuentra 3 escondites', f: S => S.sec >= 3 },
     { id: 'a16', n: 'Leyenda del valle', t: 'Encuentra todos los escondites', f: S => S.secN > 0 && S.sec >= S.secN },
     { id: 'a17', n: 'Caída épica', t: 'Ten una caída grande: a más de 65 km/h o después de un salto largo', f: S => S.d.bf >= 1 },
-    { id: 'a37', n: 'Cubierto de nieve', t: 'Historia: termina el Capítulo 1', f: S => S.d.sx >= 3, skin: 'glaciar' },
+    { id: 'a37', n: 'Cubierto de nieve', t: 'Historia: cáete en la primera carrera contra Zorro', f: S => !!(S.d.ri && S.d.ri.r1) || S.d.sx >= 7, skin: 'glaciar' },   // sx >= 7: partidas sin esa carrera
     { id: 'a35', n: 'Ya eres un pro', t: 'Historia: ponte a la altura de Tomás (los saltos de la Línea y el mortal)', f: S => S.d.sx >= 12, skin: 'pro' },
     { id: 'a19', n: 'Rival vencido', t: 'Historia: vence a Zorro en el clímax, en la ruta de Rafa', f: S => !!(S.d.ri && S.d.ri.zfd), skin: 'zorro' },
     { id: 'a20', n: 'Alumno de Tomás', t: 'Historia: recibe la medalla (termina el Capítulo 4)', f: S => S.d.sx >= 14 },
@@ -5232,9 +5232,10 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   addEventListener('keydown', e => { const b = document.getElementById('advBox'); if (b && b.classList.contains('on') && (e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space')) { b.classList.remove('on'); e.stopImmediatePropagation(); e.preventDefault(); } }, true);
   // 2026-12-22 (pedido de Willy): en la historia hay un solo esquiador que va cambiando. LINEA es el orden de sus trajes; llevas el último al que llegaste y no se elige.
   // Los demás trajes (Bruno, Invisible, Cóndor y el resto) se guardan si los ganas antes y se usan al terminar la historia, cuando se abren todos.
-  // 'reforzado', 'oscuro' y 'muyoscuro' están reservados: actúan solos cuando existen en SKINS. Los oscuros y 'roto' no se ganan: la escena de la historia marca ri.os = 1 (oscuro), 2 (muy oscuro) o 3 (roto).
+  // Orden (Willy, 2026-12-22): Clásico, Glaciar (caída en la 1.ª carrera contra Zorro), Intermedio, Pro, Pro nevado (Zorro te empuja), Oscuro, Muy oscuro y Roto.
+  // Los que aún no existen en SKINS se saltan solos. Los oscuros y 'roto' no se ganan: la escena de la historia marca ri.os = 1 (oscuro), 2 (muy oscuro) o 3 (roto).
   // «Jugar libre» y ?todo=1 ya lo tienen todo abierto. ?trajes=1 abre solo los trajes, para revisarlos: no toca la partida guardada.
-  const LINEA = ['clasico', 'glaciar', 'reforzado', 'pro', 'oscuro', 'muyoscuro', 'roto'];
+  const LINEA = ['clasico', 'glaciar', 'reforzado', 'pro', 'pronevado', 'oscuro', 'muyoscuro', 'roto'];
   const VER_TRAJES = /[?&]trajes=1/.test(location.search);
   // historia terminada = tu final y las cuatro misiones de traje (cima, carrera con Tomás, foto antigua y bajada de Rafa); queda anotado en tjAll aunque rejuegues capítulos
   const storyDone = () => { const r = PROG.d.ri || {}; return !!(r.fd && r.cnd && r.td && r.fo && r.rbw); };
@@ -5242,11 +5243,17 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   function storySkin() {
     const d = PROG.d; let best = 0;
     for (const a of ACH) { const i = a.skin ? LINEA.indexOf(a.skin) : -1; if (i > best && d.ach[a.id] && !(d.wq || []).includes(a.skin)) best = i; }   // los que aún esperan su escena no cuentan
-    // ri.os: 1 oscuro, 2 muy oscuro, 3 liberado de la helada ('roto', el Clásico destrozado; sin ese modelo vuelve a lo de antes del hielo)
-    const os = (d.ri || {}).os | 0, o = os > 0 ? 3 + Math.min(os, 3) : 0;
-    if (o > best && SKINS.some(k => k.id === LINEA[o])) best = o;
+    // ri.tr: traje de la línea que la historia puso en un momento exacto (window.__linea). ri.os: 1 oscuro, 2 muy oscuro, 3 liberado ('roto', el Clásico destrozado).
+    const r = d.ri || {}, os = r.os | 0;
+    for (const o of [r.tr ? LINEA.indexOf(r.tr) : 0, os > 0 ? LINEA.indexOf('oscuro') + Math.min(os, 3) - 1 : 0]) if (o > best && SKINS.some(k => k.id === LINEA[o])) best = o;
     return LINEA[best];
   }
+  // la historia marca aquí el instante en que llegas a un traje de tu línea (una caída en mitad de la carrera, un empujón): queda puesto y guardado
+  window.__linea = id => {
+    const i = LINEA.indexOf(id); if (i < 0) return; const r = PROG.d.ri || (PROG.d.ri = {});
+    if (i > (r.tr ? LINEA.indexOf(r.tr) : 0)) { r.tr = id; PROG.save(); }
+    if (!trajesLibres()) { applySkin(storySkin(), true, true); gearSum(); }
+  };
   // Willy (2026-12-22): por ahora Equipo tiene TODOS los trajes abiertos, los tuyos y los del Zorro, para probarlos sin jugar la historia.
   // La historia te sigue vistiendo sola (usa trajesLibres, no esto). Para volver a cerrarlos: PROBAR_TODOS = false (se van también los del Zorro).
   const PROBAR_TODOS = true;
@@ -15535,7 +15542,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     }
     function finish() {
       if (!S.on) return; S.on = false; const sc = S.sc; VOX.stop(); HUD3D.restore(); S.mhT = null;
-      if (!S.replay && S.id.startsWith('tj_') && !LINEA.includes(S.id.slice(3)) && !trajesLibres()) try { applySkin(storySkin(), true, true); gearSum(); } catch (e) {}   // te lo probaste en la escena; queda guardado
+      if (!S.replay && S.id.startsWith('tj_') && !trajesLibres() && (!LINEA.includes(S.id.slice(3)) || LINEA.indexOf(storySkin()) > LINEA.indexOf(S.id.slice(3)))) try { applySkin(storySkin(), true, true); gearSum(); } catch (e) {}   // te lo probaste en la escena; queda guardado
       fade.style.transition = 'none'; fade.style.background = '#000'; fade.style.opacity = 1; void fade.offsetWidth; fade.style.transition = 'opacity .6s'; fade.style.opacity = 0;
       show(false); askHide(); skip.style.display = 'none'; sub.style.display = 'none'; title.style.display = 'none'; sep.style.display = 'none'; medH.style.display = 'none'; try { AVAL.cutCat(null); } catch (e) {} { const cd = document.getElementById('cutCard'); if (cd) cd.classList.remove('on'); }
       if (S.tom) S.tom.g.visible = false; if (S.riv) S.riv.g.visible = false; if (S.raf) S.raf.g.visible = false; if (S.med) S.med.w.visible = false; if (S.bea) S.bea.visible = false; S.tpos = null;
