@@ -4761,6 +4761,66 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
     if (model.getObjectByName('ThighL')) skierAnim = makeSkierAnim(model);
     skierStyl = model;
   }
+  // ---------- MÁS ARTICULACIONES (2026-12-23, pedido de Willy: «hay muy pocos esqueletos, los movimientos son muy robóticos») ----------
+  // Los modelos traen 17 huesos. Al cargar se agregan cuello, un segundo hueso de espalda y dos clavículas (makeSkierAnim ya sabe moverlos),
+  // y se reparte la piel entre el hueso de siempre y el nuevo. Ningún vértice pasa más de 49 % al nuevo: su hueso principal no cambia.
+  function masHuesos(model) {
+    try {
+      const sks = []; model.traverse(o => { if (o.isSkinnedMesh && !sks.includes(o.skeleton) && ['Spine', 'Chest', 'Head', 'UpperArmL', 'UpperArmR'].every(n => o.skeleton.bones.some(b => b.name === n))) sks.push(o.skeleton); });   // el cargador crea un esqueleto por malla, todos con los mismos huesos
+      if (!sks.length) return;
+      const nuevos = [];
+      if (!sks[0].bones.some(b => b.name === 'Neck')) {
+        const s0 = sks[0], hueso = n => s0.bones.find(b => b.name === n), W = n => new THREE.Matrix4().copy(s0.boneInverses[s0.bones.indexOf(hueso(n))]).invert(), pos = n => new THREE.Vector3().setFromMatrixPosition(W(n));
+        const meter = (name, padre, hijo, p) => {   // hueso nuevo en p (espacio de enlace), con la orientación del padre; el hijo pasa a colgar de él sin moverse
+          const Wp = W(padre), Wn = Wp.clone().setPosition(p), b = new THREE.Bone(); b.name = name;
+          new THREE.Matrix4().copy(Wp).invert().multiply(Wn).decompose(b.position, b.quaternion, b.scale);
+          const hb = hueso(hijo), m = new THREE.Matrix4().copy(Wn).invert().multiply(W(hijo)); hueso(padre).add(b); b.add(hb); m.decompose(hb.position, hb.quaternion, hb.scale);
+          nuevos.push([b, Wn.clone().invert()]); };
+        const C = pos('Chest'), S = pos('Spine'), H = pos('Head'), L = pos('UpperArmL'), R = pos('UpperArmR');
+        meter('Neck', 'Chest', 'Head', C.clone().lerp(H, 0.68));
+        meter('ClavicleL', 'Chest', 'UpperArmL', new THREE.Vector3(C.x + (L.x - C.x) * 0.16, L.y - 0.015, L.z));
+        meter('ClavicleR', 'Chest', 'UpperArmR', new THREE.Vector3(C.x + (R.x - C.x) * 0.16, R.y - 0.015, R.z));
+        meter('Torso2', 'Spine', 'Chest', S.clone().lerp(C, 0.5));
+        for (const sk of sks) { sk.bones = sk.bones.slice(); sk.boneInverses = sk.boneInverses.slice(); for (const [b, inv] of nuevos) if (!sk.bones.includes(b)) { sk.bones.push(b); sk.boneInverses.push(inv.clone()); } sk.init(); if (sk.boneTexture) { sk.boneTexture.dispose(); sk.boneTexture = null; sk.boneTextureSize = 0; } }
+      }
+      model.userData.mh = true;
+      pielNueva(model);
+    } catch (e) { console.warn('huesos', e); }
+  }
+  // reparte la piel de las mallas que usan ese esqueleto (también las de trajes que se cargan después); cada malla se hace una sola vez
+  function pielNueva(model) {
+    if (!model.userData.mh) return;
+    model.traverse(o => {
+      if (!o.isSkinnedMesh) return; const sk = o.skeleton, g = o.geometry; if (!g || g.userData.mh || !sk.bones.some(b => b.name === 'Neck')) return;
+      const A = g.attributes, P = A.position, SI = A.skinIndex, SW = A.skinWeight; if (!P || !SI || !SW) return;
+      const idx = n => sk.bones.findIndex(b => b.name === n), pos = n => new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(sk.boneInverses[idx(n)]).invert());
+      const iC = idx('Chest'), iS = idx('Spine'), iH = idx('Head'), iN = idx('Neck'), iT = idx('Torso2'), iL = idx('ClavicleL'), iR = idx('ClavicleR');
+      const C = pos('Chest'), H = pos('Head'), N = pos('Neck'), T = pos('Torso2'), UL = pos('UpperArmL'), v = new THREE.Vector3();
+      const val = (a, i, c) => { const x = c === 0 ? a.getX(i) : c === 1 ? a.getY(i) : c === 2 ? a.getZ(i) : a.getW(i); if (!a.normalized) return x; const t = (a.data || a).array; return x / (t instanceof Uint8Array ? 255 : t instanceof Uint16Array ? 65535 : 1); };
+      const n = P.count, si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), sm = THREE.MathUtils.smoothstep;
+      for (let i = 0; i < n; i++) {
+        const J = [val(SI, i, 0), val(SI, i, 1), val(SI, i, 2), val(SI, i, 3)], w = [val(SW, i, 0), val(SW, i, 1), val(SW, i, 2), val(SW, i, 3)];
+        v.fromBufferAttribute(P, i); if (A.position.normalized) v.set(val(P, i, 0), val(P, i, 1), val(P, i, 2)); v.applyMatrix4(o.bindMatrix);
+        const pasar = (de, a, k) => {   // del hueso «de» pasa la fracción k de su peso al hueso «a»
+          if (k < 0.01) return; let q = J.indexOf(de); if (q < 0 || w[q] <= 0) return; const m = w[q] * Math.min(0.49, k);
+          let d = -1; for (let j = 0; j < 4; j++) if (J[j] === a && w[j] > 0) d = j; if (d < 0) for (let j = 0; j < 4; j++) if (w[j] <= 0) { d = j; break; }
+          if (d < 0) return; if (w[d] <= 0) { w[d] = 0; J[d] = a; } w[d] += m; w[q] -= m; };
+        // cuello: la franja entre el pecho alto y la base de la cabeza
+        const kn = sm(v.y, N.y - 0.06, N.y) * (1 - sm(v.y, H.y + 0.015, H.y + 0.07)) * (1 - sm(Math.hypot(v.x - H.x, v.z - H.z), 0.08, 0.13)) * 0.49;
+        pasar(iH, iN, kn); pasar(iC, iN, kn);
+        // hombros: el pecho cerca de cada hombro sigue a su clavícula
+        const ax = Math.abs(v.x - C.x), kc = sm(ax, 0.045, Math.abs(UL.x - C.x) * 0.9) * sm(v.y, UL.y - 0.17, UL.y - 0.05) * 0.49;
+        pasar(iC, v.x > C.x ? iL : iR, kc);
+        // espalda: la zona entre la cintura y el pecho se dobla por el hueso del medio
+        const kt = (1 - sm(Math.abs(v.y - T.y), 0.02, 0.11)) * 0.49;
+        pasar(iC, iT, kt); pasar(iS, iT, kt);
+        for (let j = 0; j < 4; j++) { si[i * 4 + j] = J[j]; sw[i * 4 + j] = w[j]; }
+      }
+      const g2 = new THREE.BufferGeometry(); for (const k in A) g2.setAttribute(k, A[k]); g2.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g2.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+      g2.setIndex(g.index); g2.morphAttributes = g.morphAttributes; g2.morphTargetsRelative = g.morphTargetsRelative; for (const r of g.groups) g2.addGroup(r.start, r.count, r.materialIndex); g2.setDrawRange(g.drawRange.start, g.drawRange.count);
+      g2.boundingBox = g.boundingBox; g2.boundingSphere = g.boundingSphere; g2.name = g.name; g2.userData = Object.assign({}, g.userData, { mh: 1 }); o.geometry = g2;
+    });
+  }
   // esquiador del modo hiperrealista: mismo esqueleto y misma animación, proporciones humanas y materiales PBR
   let skierReal = null, skierAnimReal = null;
   const REAL_BODY = 1.2;
@@ -4788,6 +4848,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
     skierReal.visible = false;
     if (!skierStyl) lean.children.forEach(c => { c.visible = false; });   // oculta el muñeco de cajas de respaldo (antes lo hacía el esquiador antiguo, que ya no se baja al abrir)
     lean.add(skierReal);
+    masHuesos(skierReal);
     if (skierReal.getObjectByName('ThighL')) skierAnimReal = makeSkierAnim(skierReal, true);
   }
 
@@ -7175,11 +7236,13 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       }
       // ---- huesos: a cada uno se le guarda su giro de reposo y el ajuste que lo deja como el muñeco de gestos (brazos y piernas rectos hacia abajo)
       model.updateMatrixWorld(true);
+      masHuesos(model);
       const bone = {}; model.traverse(o => { if (o.isBone) bone[o.name] = o; });
       const R0 = {}, P0 = {}; for (const n in bone) { R0[n] = bone[n].getWorldQuaternion(Q()); P0[n] = bone[n].getWorldPosition(V()); }
       const DOWN = new THREE.Vector3(0, -1, 0), align = (a, b, out) => { const d = V().subVectors(P0[b], P0[a]).normalize(); return Q().setFromUnitVectors(d, DOWN.clone().add(V().set(out || 0, 0, 0)).normalize()); };
       // el muñeco 'R' está en x+, igual que los huesos «L» del esqueleto
-      const MAP = [['Pelvis', T.pv, null], ['Spine', T.pv, null, T.ch, 0.5], ['Chest', T.ch, null], ['Head', T.hd, null]];
+      const homL = Q(), homR = Q(), eul = new THREE.Euler();
+      const MAP = [['Pelvis', T.pv, null], ['Spine', T.pv, null, T.ch, 0.45], ['Torso2', T.pv, null, T.ch, 0.75], ['Chest', T.ch, null], ['Neck', T.ch, null, T.hd, 0.5], ['ClavicleL', T.ch, homL], ['ClavicleR', T.ch, homR], ['Head', T.hd, null]];
       for (const [t, k] of [['R', 'L'], ['L', 'R']]) {
         const sx = t === 'R' ? 1 : -1, ua = align('UpperArm' + k, 'Forearm' + k, sx * 0.1), fa = align('Forearm' + k, 'Hand' + k, sx * 0.04), th = align('Thigh' + k, 'Shin' + k, sx * 0.05), shn = align('Shin' + k, 'Foot' + k, sx * 0.05);
         MAP.push(['UpperArm' + k, T['sh' + t], ua], ['Forearm' + k, T['el' + t], fa], ['Hand' + k, T['el' + t], fa], ['Thigh' + k, T['hp' + t], th], ['Shin' + k, T['kn' + t], shn], ['Foot' + k, T['ft' + t], null]);
@@ -7189,6 +7252,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       const pelvisLocal0 = pelvis.position.clone(), hand = [V(), V()];
       const toG = (o, out) => { out.copy(o.getWorldPosition(out)); return g.worldToLocal(out); };
       T.sync = P => {
+        homL.setFromEuler(eul.set(0, P.cf || 0, P.sh || 0)); homR.setFromEuler(eul.set(0, -(P.cf || 0), -(P.sh || 0)));
         const order = [];
         for (const [n, G, A, G2, k] of MAP) {
           const b = bone[n]; if (!b) continue;
@@ -15721,7 +15785,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       g.visible = false; return reg(T);
     }
     // gestos: devuelven los valores que cambian (c agachado, lean inclinación, rp/ra/re/rw brazo derecho adelante/abierto/codo/saludo, lp… el izquierdo, hx/hy cabeza, hop/spin/flip/tr directos)
-    const P0 = { tw: 0, sw: 0, kr: 0, kl: 0, mo: 0, c: 0.08, lean: 0.04, rp: 0.05, ra: 0.12, re: 0.15, rw: 0, lp: 0.05, la: 0.12, le: 0.15, lw: 0, hx: 0, hy: 0, tr: 0, hop: 0, spin: 0, flip: 0, poles: 1, sit: 0 };
+    const P0 = { tw: 0, sw: 0, kr: 0, kl: 0, mo: 0, c: 0.08, lean: 0.04, rp: 0.05, ra: 0.12, re: 0.15, rw: 0, lp: 0.05, la: 0.12, le: 0.15, lw: 0, hx: 0, hy: 0, tr: 0, hop: 0, spin: 0, flip: 0, poles: 1, sit: 0, sh: 0, cf: 0, nk: 0 };
     const DIRECT = { mo: 1, hop: 1, spin: 1, flip: 1, tr: 1, poles: 1, sit: 1 };
     // ----- actuación (2026-12-23, pedido de Willy: cuerpo, cara y manos mucho más expresivos). El gesto escrito en la escena es la base; encima va lo que siente quien habla
     // (según lo que dice) y la reacción de quien escucha. Solo se usa dentro de las escenas (T.act).
@@ -15744,7 +15808,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     EMO.smug = EMO.proud; EMO.firm = EMO.angry; EMO.tense = EMO.worry; EMO.grit = EMO.angry; EMO.wink = EMO.cheeky; EMO.tongue = EMO.cheeky; EMO.focus = EMO.think;
     // Zorro nunca hace morisquetas: quieto, lento, mentón arriba; como mucho una mano
     const EMOZ = { angry: [{ lean: 0.2, hx: 0.16, re: 1.5, le: 1.5, ra: 0.3, la: 0.3, poles: 0 }, 'fist'], ask: [{ rp: 0.75, re: 0.9, ra: 0.35, rw: 0.55, hy: 0.16, hx: -0.1, poles: 0 }, 'open'], n: [{ rp: 0.45, re: 0.95, ra: 0.34, lp: 0.05, le: 0.5, lean: -0.04, hx: -0.14, poles: 0 }, 'relax'] };
-    const BRAZOS = ['rp', 're', 'ra', 'rw', 'lp', 'le', 'la', 'lw'], MUELLE = { rp: 1, re: 1, ra: 1, rw: 1, lp: 1, le: 1, la: 1, lw: 1, hx: 1, hy: 1, lean: 1, tw: 1, c: 1 };
+    const BRAZOS = ['rp', 're', 'ra', 'rw', 'lp', 'le', 'la', 'lw'], MUELLE = { rp: 1, re: 1, ra: 1, rw: 1, lp: 1, le: 1, la: 1, lw: 1, hx: 1, hy: 1, lean: 1, tw: 1, c: 1, sh: 1, cf: 1, nk: 1 };
     const FORMA = { point: 'point', thumbs: 'thumb', fist: 'fist', clap: 'open', wave: 'open', brush: 'open', shock: 'open', present: 'open', cheer: 'open', shrug: 'open', grab: 'fist', cross: 'fist', taunt: 'point', sit: 'relax', ride: 'grip', glide: 'grip', carve: 'grip', skate: 'grip', brake: 'grip', trick: 'grip' };
     function actuar(tt, T) {
       const a = T.act, o = Object.assign({}, tt), t = performance.now() / 1000 + (T.zor ? 3 : 0), quieto = !!QUIETOS[a.g], Z = !!T.zor;
@@ -15767,9 +15831,32 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         else if (Z && quieto) { const r = EMO_CRUZADO; for (const q in r) o[q] = (o[q] != null ? o[q] : P0[q]) * (1 - k) + r[q] * k; o.poles = 0; forma = forma || 'fist'; }
         else if (quieto) { o.hx = (o.hx || 0) + Math.max(0, Math.sin((a.st - 0.9) * 4.5)) * 0.13 * (a.st > 0.9 && a.st < 2.3 ? 1 : 0); o.tw = Math.sin(t * 0.7) * 0.05; }
       }
+      // el cuerpo entero siente: hombros, cuello, peso, respiración. Quien escucha a Zorro se encoge; Zorro, cuando escucha, ni se inmuta
+      const em = a.rol === 'habla' ? a.emo : !Z && a.quien === 'ZORRO' && a.st > 0.4 ? 'scared' : Z ? 'proud' : a.st > 0.6 && a.sent ? a.sent : 'n';
+      const C = CUERPO[em] || CUERPO.n, e = Math.min(1, Math.max(0, (a.st - 0.05) / 0.25)) * (Z ? 0.6 : 1), suave = a.rol === 'habla' ? 1 : 0.75;
+      if (quieto) {
+        o.sh = (o.sh || 0) + C[0] * e * suave; o.cf = (o.cf || 0) + C[1] * e * suave; o.nk = (o.nk || 0) + C[2] * e * suave;
+        o.lean = (o.lean != null ? o.lean : P0.lean) + C[4] * e * suave;
+        // el peso nunca queda igual en las dos piernas: cambia de lado cada varios segundos y la pierna libre se suelta
+        const lado = Math.max(-1, Math.min(1, Math.sin(t * (Z ? 0.23 : 0.41) + (Z ? 2 : 0)) * 3)), peso = C[3] * lado * (Z ? 0.8 : 1);
+        o.sw = (o.sw || 0) + peso; o.kl = (o.kl || 0) + Math.max(0, peso) * 2.4; o.kr = (o.kr || 0) + Math.max(0, -peso) * 2.4; o.tw = (o.tw || 0) - peso * 1.6;
+        if (C[7] && !Z) o.tr = Math.max(o.tr || 0, C[7]);
+      }
+      T.resp = [C[5], C[6] * (Z ? 0.6 : 1)];
+      // anticipación: antes de cada gesto o emoción nueva el cuerpo toma impulso hacia el lado contrario
+      const clave = a.g + '|' + a.rol + '|' + em;
+      if (clave !== T.clave) { if (T.clave && T.vel && a.g !== 'ride' && a.g !== 'sit') { const f = Z ? 0.35 : 1; T.vel.c = (T.vel.c || 0) + 1.5 * f; T.vel.lean = (T.vel.lean || 0) - 1.1 * f; T.vel.hx = (T.vel.hx || 0) - 1.3 * f; T.vel.sh = (T.vel.sh || 0) + 1.2 * f; } T.clave = clave; }
       T.forma = forma || (o.poles > 0.5 ? 'grip' : 'relax');
       return o;
     }
+    // [hombros suben, hombros adelante, cuello adelante, peso a un lado, tronco, respiración (ritmo), respiración (cuánto), temblor]
+    const CUERPO = {
+      angry: [0.08, 0.2, 0.2, 0.022, 0.08, 4.4, 0.03, 0.12], scared: [0.34, 0.22, -0.16, -0.03, -0.08, 6.2, 0.028, 0.45], sad: [-0.16, 0.18, 0.14, 0.035, 0.08, 1.2, 0.016, 0],
+      happy: [0.08, -0.08, -0.02, 0.03, -0.04, 2.6, 0.018, 0], proud: [-0.04, -0.22, -0.08, 0.042, -0.07, 1.4, 0.022, 0], wow: [0.24, -0.08, -0.1, 0.012, -0.09, 3, 0.022, 0],
+      worry: [0.2, 0.13, 0.08, -0.028, 0.05, 3.2, 0.022, 0.1], laugh: [0.14, 0.05, -0.06, 0.03, 0.04, 8, 0.03, 0], think: [0.02, 0.05, 0.1, 0.038, 0.02, 1.4, 0.012, 0],
+      ask: [0.16, 0, 0.08, 0.03, 0, 2, 0.014, 0], cheeky: [0.1, -0.05, 0.12, 0.04, 0.02, 2.4, 0.016, 0], pout: [0.18, 0.2, 0.04, 0.035, 0, 1.8, 0.022, 0], n: [0, 0, 0, 0.02, 0, 1.7, 0.012, 0],
+    };
+    CUERPO.smug = CUERPO.proud; CUERPO.firm = CUERPO.angry; CUERPO.tense = CUERPO.worry; CUERPO.grit = CUERPO.angry; CUERPO.wink = CUERPO.cheeky; CUERPO.tongue = CUERPO.cheeky; CUERPO.focus = CUERPO.think;
     const FUERZA = { angry: 1.5, wow: 1.6, happy: 1.3, scared: 1.4, laugh: 1.3, sad: 0.4, think: 0.4, worry: 0.8 };
     const EMO_CRUZADO = { rp: 0.62, re: 1.95, ra: 0.02, rw: -0.95, lp: 0.55, le: 1.8, la: 0.02, lw: -0.95, lean: -0.07, hx: -0.14 };
 
@@ -15817,7 +15904,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         G.pulgar[0].rotation.x = G.c[2]; G.pulgar[0].rotation.z = -sd * G.c[3] * 0.6; G.pulgar[1].rotation.z = -sd * G.c[3]; }
     }
     const sinGuantes = T => { if (T.guantes) { for (const G of T.guantes) { if (G.m.parent) G.m.parent.remove(G.m); G.m.geometry.dispose(); G.m.material.dispose(); G.m.skeleton.dispose(); } T.guantes = null; } };
-    function soltar(T) { if (!T) return; T.act = null; T.forma = null; T.vel = null; sinGuantes(T); const sk = T.za && T.za.sk; if (sk && sk.geometry.userData.orig) sk.geometry = sk.geometry.userData.orig; }
+    function soltar(T) { if (!T) return; T.act = null; T.forma = null; T.vel = null; T.resp = null; T.clave = null; sinGuantes(T); const sk = T.za && T.za.sk; if (sk && sk.geometry.userData.orig) sk.geometry = sk.geometry.userData.orig; }
     const GEST = {
       stand: t => { const w = Math.sin(t * 0.55); return { sw: w * 0.035, kr: Math.max(0, w) * 0.05, kl: Math.max(0, -w) * 0.05, c: 0.08 + Math.sin(t * 1.6) * 0.012, rp: 0.05 + Math.sin(t * 1.6) * 0.03, lp: 0.05 - Math.sin(t * 1.6) * 0.02, ra: 0.12 + w * 0.03, la: 0.12 - w * 0.03, hy: Math.sin(t * 0.37) * 0.16, hx: Math.sin(t * 0.29) * 0.05, tw: Math.sin(t * 0.43) * 0.04 }; },
       glide: t => ({ c: 0.62 + Math.sin(t * 2) * 0.01, lean: 0.6, rp: 0.8, re: 0.9, lp: 0.8, le: 0.9, ra: 0.2, la: 0.2, hx: -0.2 }),
@@ -16041,13 +16128,14 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       T.ch.scale.y = 1 + Math.sin(tm * 1.9) * 0.007; T.ch.rotation.z = Math.sin(tm * 0.65) * 0.014 * (P.sit > 0.5 ? 0.4 : 1); T.hd.rotation.z = Math.sin(tm * 0.5) * 0.02 + (c.bt < -0.1 || c.to > 0.5 ? 0.05 : 0) + (T.zor ? c.sk * 0.045 : 0) + (f.e === 'ask' || f.e === 'think' ? 0.1 : 0) * tk;
       if (tk > 0 && free > 0.1) { const b1 = Math.max(0, Math.sin(f.tt * 4.2)), b2 = Math.max(0, Math.sin(f.tt * 3.3 + 1.7)); T.elR.rotation.x += b1 * 0.55 * tk * free; T.shR.rotation.x += b1 * 0.3 * tk * free; T.elL.rotation.x += b2 * 0.4 * tk * free; T.shL.rotation.x += b2 * 0.2 * tk * free; T.shR.rotation.z += b1 * 0.08 * tk * free; }
     }
+    const RITMO = { lean: 0.6, tw: 0.55, c: 0.8, hx: 0.5, hy: 0.45, sh: 1.25, cf: 0.9, nk: 0.55, rw: 0.55, lw: 0.55, la: 0.85, le: 0.8 };
     function applyPose(tt, dt, T, P) {
       if (T.zor && tt._g && ZG[tt._g]) { const g = tt._g; if (g !== T.zg || tt._t < T.zt - 0.5) T.zv = ((T.zv == null ? -1 : T.zv) + 1) % 3; T.zg = g; T.zt = tt._t; tt = ZG[g](tt._t, T.zv); }
       if (T.act) tt = actuar(tt, T);
       const k = 1 - Math.exp(-dt * (T.zor ? 6.5 : 11)), ks = 1 - Math.exp(-dt * 6);   // sentarse y levantarse: más lento (≈0,5 s), no a saltos
       const vel = T.act ? T.vel || (T.vel = {}) : null, stf = T.zor ? 60 : 135, damp = 15.5;   // en escena brazos, cabeza y tronco llegan con un pequeño rebote (Zorro no rebota)
       for (const key in P0) { const v = tt[key] != null ? tt[key] : P0[key]; if (key === 'sit') P.sit += (v - P.sit) * ks; else if (DIRECT[key]) P[key] = v;
-        else if (vel && MUELLE[key]) { const h = Math.min(dt, 0.034); const u = vel[key] || 0; vel[key] = u + ((v - P[key]) * stf - u * damp) * h; P[key] += vel[key] * h; } else P[key] += (v - P[key]) * k; }
+        else if (vel && MUELLE[key]) { const h = Math.min(dt, 0.034), r = RITMO[key] || 1; const u = vel[key] || 0; vel[key] = u + ((v - P[key]) * stf * r - u * damp * Math.sqrt(r)) * h; P[key] += vel[key] * h; } else P[key] += (v - P[key]) * k; }
       const aR = (P.c + P.kr) * 0.95, aL = (P.c + P.kl) * 0.95, fl = P.flip > 0.02, lie = P.flip > 5, ss = Math.max(0, Math.min(1, P.sit)), sm = ss * ss * (3 - 2 * ss);
       const Z = T.za, standY = (Z ? Z.L * Math.cos((aR + aL) / 2) + Z.an + Z.ho : 0.82 * Math.cos((aR + aL) / 2) + 0.17) + P.hop;
       T.pv.position.y = fl ? 0.55 + P.hop * 0.5 - (lie ? 0.28 : 0) : standY + (0.95 - standY) * sm; T.pv.rotation.x = -P.flip; T.pv.rotation.z = -P.sw * 1.6;   // la cadera se carga sobre una pierna
@@ -16060,6 +16148,12 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       { const hy = P.hy - P.tw * 0.6; if (T.bN) { T.bN.rotation.set(P.hx * 0.35, hy * 0.35, 0); T.hd.rotation.set(P.hx * 0.65, hy * 0.65, 0); } else T.hd.rotation.set(P.hx, hy, 0); }   // el cuello toma un tercio del movimiento de la cabeza
       if (T.bWr) for (const s of ['R', 'L']) { const w = T.bWr[s]; if (w) { const re = s === 'R' ? P.re : P.le, rw = s === 'R' ? P.rw : P.lw; w.rotation.set(-0.15 + (re > 1.2 ? 0.35 : 0) + Math.sin(performance.now() * 0.0021 + (s === 'R' ? 0 : 2)) * 0.05, 0, rw * 0.6); } }
       applyFace(T, dt, P);
+      if (T.clR) {   // hombros (suben, se adelantan) y cuello
+        const b = T.act && T.resp ? Math.sin(performance.now() * 0.001 * T.resp[0] + (T.zor ? 2 : 0)) * T.resp[1] : 0;
+        T.clR.rotation.z += P.sh + b * 1.5; T.clL.rotation.z -= P.sh + b * 1.5; T.clR.rotation.y = P.cf; T.clL.rotation.y = -P.cf;
+        if (T.bN) { T.bN.rotation.x -= P.nk; T.hd.rotation.x += P.nk * 0.75; }
+        if (T.bS) T.bS.rotation.x += b;
+      }
       const pv = P.poles > 0.5 && !fl; for (const o of T.poles) o.visible = pv; for (const o of T.skis) o.visible = !fl;
       { const cs = Math.cos(P.spin), sn = Math.sin(P.spin), off = Z ? (-Z.L1 * Math.sin(1.45) + Z.L2 * Math.sin(0.05)) * sm : -0.42 * sm, sy = Z ? 0.95 - Z.ho - Z.L1 * Math.cos(1.45) - Z.L2 * Math.cos(0.05) - Z.an : 0.42; T.skis.forEach((o, i) => { const x = (i ? -1 : 1) * 0.13, z = -0.2; o.position.set(x * cs + (z + off) * sn, (Z ? 0 : 0.015) + P.hop + sy * sm, -x * sn + (z + off) * cs); o.rotation.y = P.spin; }); }   // los esquís giran y suben con él en el 360
       if (Z && T.g.visible) ZAD.vive(T, P, dt, sm, fl);
@@ -16130,20 +16224,36 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       bent: [[0.68, -0.3, 0.55, 0.12, 0.35, 0.55, 0.12, 0.35], [0, 0, 0.45, 0.3]], flinch: [[-0.14, -0.05, -0.15, 0.1, 0.3, -0.15, 0.1, 0.3], [0, 0, 0.2, 0.8]],
     };
     TUP.smug = TUP.proud; TUP.firm = TUP.fist; TUP.tense = TUP.worry; TUP.grit = TUP.angry; TUP.wink = TUP.happy; TUP.cheeky = TUP.happy; TUP.tongue = TUP.happy; TUP.focus = TUP.think;
-    const TUN = ['Chest', 'Head', 'UpperArmR', 'ForearmR', 'UpperArmL', 'ForearmL'], tuQ = TUN.map(() => new THREE.Quaternion()), tuA = new THREE.Quaternion(), tuB = new THREE.Quaternion(), tuR = new THREE.Vector3(), tuF = new THREE.Vector3(), tuU = new THREE.Vector3(0, 1, 0);
-    function tuSoltar() { if (S.tuB) { TUN.forEach((n, i) => { const b = S.tuB[n]; if (b) b.quaternion.copy(tuQ[i]); }); S.tuB = null; } }
+    const TUN = ['Chest', 'Head', 'UpperArmR', 'ForearmR', 'UpperArmL', 'ForearmL', 'Neck', 'ClavicleL', 'ClavicleR', 'Pelvis', 'Spine', 'ThighL', 'ShinL', 'ThighR', 'ShinR'], tuP = new THREE.Vector3(), tuHuesos = new WeakMap(), tuQ = TUN.map(() => new THREE.Quaternion()), tuA = new THREE.Quaternion(), tuB = new THREE.Quaternion(), tuR = new THREE.Vector3(), tuF = new THREE.Vector3(), tuU = new THREE.Vector3(0, 1, 0), tuU2 = new THREE.Vector3(), tuU3 = new THREE.Vector3();
+    function tuSoltar() { if (S.tuPal) { for (const o of S.tuPal) o.visible = true; S.tuPal = null; } if (S.tuB) { TUN.forEach((n, i) => { const b = S.tuB[n]; if (b) b.quaternion.copy(tuQ[i]); }); if (S.tuB.Pelvis) S.tuB.Pelvis.position.copy(tuP); S.tuB = null; } }
     const girar = (b, eje, ang) => { if (!b || !ang) return; b.parent.getWorldQuaternion(tuA); tuB.setFromAxisAngle(eje, ang).multiply(tuA); tuA.conjugate().multiply(tuB); b.quaternion.premultiply(tuA); };
     function tuActuar(dt, sh) {
-      const y = sh.you || {}, B = clBn(); if (!B || y.g === 'cheer') { window.__nicoMix = null; return; }
+      const y = sh.you || {}, B0 = clBn(); if (!B0 || y.g === 'cheer') { window.__nicoMix = null; return; }
+      let B = tuHuesos.get(B0); if (!B) { let raiz = B0.Chest; while (raiz.parent && raiz.parent.isBone) raiz = raiz.parent; B = Object.assign({}, B0); for (const n of TUN) if (!B[n]) B[n] = raiz.getObjectByName(n); tuHuesos.set(B0, B); }
       const habla = !!sh.say && sh.who === 'TÚ', t = performance.now() / 1000;
       const k0 = y.g && TUP[y.g] ? y.g : y.emo || (habla ? S.emo : sh.me ? (S.quien === 'ZORRO' ? 'angry' : S.emo) : S.quien === 'ZORRO' && sh.say && S.st > 0.5 ? 'angry' : !sh.say ? 'n' : S.st > 0.6 && (S.emo === 'happy' || S.emo === 'laugh') ? 'happy' : 'n');
       const e = TUP[k0] || TUP.n, suave = k0 === 'angry' && !habla && !sh.me ? 0.55 : 1, V = S.tuV || (S.tuV = new Array(8).fill(0)), k = 1 - Math.exp(-dt * 9), on = S.st > (y.g ? 0 : 0.15) ? 1 : 0;
       for (let i = 0; i < 8; i++) V[i] += (e[0][i] * suave * on - V[i]) * k;
-      TUN.forEach((n, i) => { if (B[n]) tuQ[i].copy(B[n].quaternion); }); S.tuB = B;
+      TUN.forEach((n, i) => { if (B[n]) tuQ[i].copy(B[n].quaternion); }); if (B.Pelvis) tuP.copy(B.Pelvis.position); S.tuB = B;
       const yw = S.you.yaw; tuR.set(Math.cos(yw), 0, -Math.sin(yw)); tuF.set(-Math.sin(yw), 0, -Math.cos(yw));
       const hablando = habla && (VOX.talking('TÚ') || S.st < 0.4 + String(S.lineTxt || '').length * 0.05), b1 = hablando ? Math.sin(t * 5.3) : 0, b2 = hablando ? Math.sin(t * 3.4 + 1) : 0;
       const resp = Math.sin(t * (k0 === 'bent' ? 5.6 : 1.7)) * (k0 === 'bent' ? 0.07 : 0.015), tiembla = k0 === 'angry' || k0 === 'fist' ? Math.sin(t * 27) * 0.012 : k0 === 'laugh' ? Math.sin(t * 14) * 0.06 : 0;
-      girar(B.Chest, tuR, -(V[0] + resp + tiembla));
+      // el cuerpo entero siente lo que pasa: hombros, cuello, el peso en una pierna y un impulso antes de cada cambio
+      const em = CUERPO[k0] ? k0 : k0 === 'bent' ? 'sad' : k0 === 'flinch' ? 'scared' : k0 === 'fist' || k0 === 'grab' ? 'angry' : 'n', C_ = CUERPO[em], W_ = S.tuW || (S.tuW = [0, 0, 0, 0, 0]);
+      if (em !== S.tuK) { if (S.tuK) S.tuImp = 1; S.tuK = em; }
+      S.tuImp = (S.tuImp || 0) * Math.exp(-dt * 6); const imp = S.tuImp * Math.sin(Math.min(1, (1 - S.tuImp) * 2.2) * Math.PI);
+      const lado = Math.max(-1, Math.min(1, Math.sin(t * 0.33 + 1) * 3));
+      [C_[0] * suave, C_[1] * suave, C_[2] * suave, C_[3] * lado, C_[4] * suave].forEach((x, i) => { W_[i] += (x * on - W_[i]) * (1 - Math.exp(-dt * (i === 3 ? 3 : 7))); });
+      const bresp = Math.sin(t * C_[5]) * C_[6];
+      if (V[2] > 0.35 || V[3] > 0.3 || V[4] > 0.7 || V[7] > 0.7) { const L_ = []; skier.traverse(o => { if (o.isMesh && o.visible && /^(Poles|Grip)$/.test([].concat(o.material)[0].name)) L_.push(o); }); for (const o of L_) o.visible = false; S.tuPal = L_; }   // gesticulando, sin bastones: parecían espadas
+      if (B.Pelvis && W_[3]) {   // la cadera se va sobre una pierna y gira para que los pies no patinen
+        B.Pelvis.parent.updateWorldMatrix(true, false); B.Pelvis.getWorldPosition(tuU2).addScaledVector(tuR, W_[3] * 1.3); tuU2.y -= Math.abs(imp) * 0.035; B.Pelvis.position.copy(B.Pelvis.parent.worldToLocal(tuU2));
+        girar(B.Pelvis, tuF, W_[3] * 1.3); girar(B.Spine, tuF, -W_[3] * 2.1);
+        const libre = W_[3] > 0 ? -1 : 1; for (const n of ['L', 'R']) { const th = B['Thigh' + n]; if (!th) continue; th.getWorldPosition(tuU2).sub(B.Pelvis.getWorldPosition(tuU3)); if (Math.sign(tuU2.dot(tuR)) !== libre) continue; girar(th, tuR, Math.abs(W_[3]) * 3); girar(B['Shin' + n], tuR, -Math.abs(W_[3]) * 6); }
+      }
+      girar(B.Neck, tuR, -(W_[2] + imp * 0.06)); girar(B.Head, tuR, W_[2] * 0.75 - imp * 0.08);
+      for (const n of ['L', 'R']) { const c = B['Clavicle' + n], u = B['UpperArm' + n]; if (!c || !u) continue; u.getWorldPosition(tuU2).sub(B.Chest.getWorldPosition(tuU3)); const sd = Math.sign(tuU2.dot(tuR)) || 1; girar(c, tuF, -sd * (W_[0] + bresp * 1.5 + imp * 0.12)); girar(c, tuU, sd * W_[1]); }
+      girar(B.Chest, tuR, -(V[0] + resp + tiembla + bresp + W_[4] * 0.5 - imp * 0.1));
       girar(B.Head, tuR, -(V[1] + b1 * 0.07)); if (b2 || y.g === 'no') girar(B.Head, tuU, y.g === 'no' ? Math.sin(t * 9) * 0.4 : b2 * 0.1);
       girar(B.UpperArmR, tuR, V[2] + b1 * 0.12); girar(B.UpperArmR, tuF, -V[3]); girar(B.ForearmR, tuR, V[4] + b2 * 0.2 + tiembla * 2);
       girar(B.UpperArmL, tuR, V[5]); girar(B.UpperArmL, tuF, V[6]); girar(B.ForearmL, tuR, V[7] + b1 * 0.06);
@@ -16206,7 +16316,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       T.g.position.set(px, dS(px, pz), pz); T.g.rotation.order = 'YXZ'; T.g.rotation.set(-Math.atan(along), oy, 0);
       if (ts_.arc && mv > 0) { const a = ts_.arc, su = (w - a[0]) / (a[1] - a[0]); if (su > 0 && su < 1) { T.g.position.y += a[2] * 4 * su * (1 - su); T.g.rotation.x += -(a[3] || 0) * 2 * Math.PI * su; } }   // 2026-12-21: salto en arco de la escena (a[0]..a[1] = tramo del recorrido, a[2] = altura en m, a[3] = vueltas)
       { const quien = sh.who || 'TOMÁS', mio = T === S.riv ? 'ZORRO' : T === S.raf ? 'RAFA' : 'TOMÁS', habla = !!sh.say && quien === mio;
-        const a = T.act || (T.act = {}); a.g = GEST[g] ? g : 'stand'; a.quien = quien; a.st = S.st; a.rol = habla ? 'habla' : 'oye'; a.emo = habla ? (ts_.emo || S.emo) : 'n';
+        const a = T.act || (T.act = {}); a.g = GEST[g] ? g : 'stand'; a.quien = quien; a.st = S.st; a.rol = habla ? 'habla' : 'oye'; a.emo = habla ? (ts_.emo || S.emo) : 'n'; a.sent = !habla && sh.say ? (S.emo === 'angry' ? 'worry' : S.emo === 'sad' ? 'sad' : S.emo === 'happy' || S.emo === 'laugh' ? 'happy' : S.emo === 'scared' ? 'worry' : null) : null;
         a.hablando = habla && (VOX.talking(mio === 'RAFA' ? 'RAFA' : mio) || S.st < 0.4 + String(S.lineTxt || '').length * 0.05);
         const f = faceInit(T); if (ts_.fx) { f.e = ts_.fx; f.eu = 0.3; } else if (habla && a.hablando) { if (S.emo !== 'n' && f.e !== S.emo) { f.e = S.emo; f.eu = 0.6; } } else if (!habla && sh.say && S.st > 0.45 && f.eu <= 0.05) { const r = quien === 'ZORRO' && !T.zor ? (a.st < 1.6 ? 'scared' : 'tense') : quien !== 'ZORRO' && (S.emo === 'laugh' || S.emo === 'happy') ? 'happy' : null; if (r) { f.e = r; f.eu = 0.4; } } }
       applyPose((GEST[g] || GEST.stand)(tl * ts), d2, T, cur);
@@ -16369,7 +16479,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       ZAD.cid = id; ZAD.etapa(S.riv, id); shotStart(); return true;
     }
     function finish() {
-      if (!S.on) return; S.on = false; const sc = S.sc; VOX.stop(); HUD3D.restore(); S.dc = null; soltar(S.tom); soltar(S.riv); soltar(S.raf); tuSoltar(); window.__nicoMix = null; S.tuV = S.tuC = null; if (S.copos) { S.copos.forEach(coposFuera); S.copos = null; }
+      if (!S.on) return; S.on = false; const sc = S.sc; VOX.stop(); HUD3D.restore(); S.dc = null; soltar(S.tom); soltar(S.riv); soltar(S.raf); tuSoltar(); window.__nicoMix = null; S.tuV = S.tuW = S.tuK = S.tuC = null; if (S.copos) { S.copos.forEach(coposFuera); S.copos = null; }
       if (!S.replay && S.id.startsWith('tj_') && !trajesLibres() && (!LINEA.includes(S.id.slice(3)) || LINEA.indexOf(storySkin()) > LINEA.indexOf(S.id.slice(3)))) try { applySkin(storySkin(), true, true); gearSum(); } catch (e) {}   // te lo probaste en la escena; queda guardado
       fade.style.transition = 'none'; fade.style.background = '#000'; fade.style.opacity = 1; void fade.offsetWidth; fade.style.transition = 'opacity .6s'; fade.style.opacity = 0;
       show(false); askHide(); skip.style.display = 'none'; sub.style.display = 'none'; title.style.display = 'none'; sep.style.display = 'none'; medH.style.display = 'none'; try { AVAL.cutCat(null); } catch (e) {} { const cd = document.getElementById('cutCard'); if (cd) cd.classList.remove('on'); }
@@ -19829,6 +19939,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const anim = MODE === 'real' && skierAnimReal ? skierAnimReal : skierAnim;
     if (anim) window.__skiAnim = anim;
     window.__animNow = o;
+    if (skierReal && skierReal.userData.mh && (skierReal.userData.mhN = (skierReal.userData.mhN || 0) + 1) % 40 === 1) pielNueva(skierReal);   // los trajes que llegan después también usan los huesos nuevos
     if (anim) anim.update(dt, Object.assign({ conf: window.__conf ? window.__conf() : 1, turn: 0, speedK: 0, v: 0, brake: false, fall: 0, hrel: 0, squat: 0, fallPhase: '', prof: SKIN.anim, phase: 'ski', pt: 0, fallStyle: '',
       skiL: 0, skiR: 0, wL: 0.5, wR: 0.5, lean: 0, tuck: 0, air: 0, grab: 0, bal: 0, fore: 0, slope: 0, skate: 0, deep: 0, bump: 0, comp: 0 }, o));
   }
