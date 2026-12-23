@@ -1462,6 +1462,17 @@
   var P = Storage.prototype, g = P.getItem, st = P.setItem, rm = P.removeItem, cl = P.clear, mem = new Map(), ss = window.sessionStorage;
   try { mem = new Map(JSON.parse(g.call(ss, 'skiProbar') || '[]')); } catch (e) {}   // sobrevive a las recargas del propio juego
   var keep = function () { try { st.call(ss, 'skiProbar', JSON.stringify(Array.from(mem))); } catch (e) {} };
+  // ?probar=capN (2026-12-23): jugar un capítulo entero. Parte de una partida vacía en la caja de arena (la arma CAPS, más abajo) y el juego corre normal, sin los atajos del modo prueba.
+  var cap = (/[?&]probar=(cap\d)\b/.exec(location.search) || [])[1], nuevo = false;
+  try { nuevo = !!g.call(ss, 'skiProbarNew'); rm.call(ss, 'skiProbarNew'); } catch (e) {}
+  if (nuevo || (cap && mem.get('skiProbarCap') !== cap)) { mem.clear(); window.__probarSeed = true; }   // cada botón parte limpio; recargar la página conserva lo avanzado
+  if (cap) {
+    window.__probar = false; window.__probarCap = cap;
+    if (window.__probarSeed) {
+      try { var real = window.localStorage; for (var i = 0; i < real.length; i++) { var k = real.key(i); if (k && /^(skiProg|skiSaveVN1|skiRopa|skiGear|skiSkin|skiRunT|skiDaily|skiCaza1|skiCopa1|skiReto|skiGh1_|skiScores1|skiTut|skiName|skiBest_vn_|skiAuto|skiXP|skiPatrulla)/.test(k)) mem.set(k, null); } } catch (e) {}
+      mem.set('skiProg', null); mem.set('skiSaveVN1', null); mem.set('skiSkin', null); mem.set('skiTut', cap === 'cap0' ? null : '1'); mem.set('skiDiff', 'normal'); mem.set('skiProbarCap', cap); keep();
+    }
+  }
   var mine = function (o) { try { return o === window.localStorage; } catch (e) { return false; } };
   P.getItem = function (k) { return mine(this) && mem.has(String(k)) ? mem.get(String(k)) : g.call(this, k); };
   P.setItem = function (k, v) { if (mine(this)) { mem.set(String(k), String(v)); keep(); } else st.call(this, k, v); };
@@ -1563,6 +1574,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   var hash = function (t) { var h = 5381; t = 'ski|' + t; for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return String(h); };
   var who = null; try { who = ss.getItem('skiWho'); } catch (e) {}
   if (/[?&](todo|guest)=1/.test(location.search)) who = 'guest';
+  if (window.__probarCap) { var pp = profiles(), yo = pp.filter(function (q) { return q.id === get('skiLast'); })[0] || pp[0]; W.id = 'probar'; W.name = yo && !yo.tmp ? yo.name : ''; W.guest = false; W.auto = true; W.started = true; return; }   // capítulo de prueba: historia con candados, sin pantalla de perfil
   var pf = profiles().filter(function (q) { return q.id === who; })[0];
   if (who === 'guest' || pf) {
     try { __fun.mark('perfil', pf ? 'perfil' : 'invitado'); } catch (e) {}
@@ -5299,6 +5311,27 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
     if (i > (r.tr ? LINEA.indexOf(r.tr) : 0)) { r.tr = id; PROG.save(); }
     if (!trajesLibres()) { applySkin(storySkin(), true, true); gearSum(); }
   };
+  // ---------- ?probar=capN (2026-12-23, pedido de Willy): botones para ir a cualquier capítulo. Arma la partida con la que llegarías jugando (paso, escenas vistas, carreras, logros y traje) dentro de la caja de arena. Si cambian los pasos de STORY, ajustar `sx` ----------
+  const CAPS = [   // [botón, paso de STORY, escenas que ya viste al llegar (se suman capítulo a capítulo), lo que ya te pasó (ri)]
+    ['Prólogo · Rafa', 0, '', {}],
+    ['Capítulo 1 · Primer día', 0, 'prol', {}],
+    ['Capítulo 2 · Conocer la montaña', 3, 'intro c0 c1 tm_lock tm_c2', { du: { c1: 1 } }],
+    ['Capítulo 3 · Snow Park', 7, 'ra1 tj_glaciar c2', { r1: 1 }],
+    ['Capítulo 4 · La más difícil', 11, 'cand rv rvW rvL c3 tj_reforzado tj_yeti', { yt: 1, rv: 1 }],
+    ['Capítulo 5 · El Plomo', STORY.length - 1, 'c4 tj_pro ev_pn ev_av ev_rb ev_sp', {}],
+    ['Capítulo 6 · El día de la Copa', STORY.length - 1, 'pl0 pl1', { pl: 1 }],
+    ['Clímax · La Copa vuelve', STORY.length, 'ra2 hel0 epi', { r2: 1, tr: 'pronevado', os: 1, dia: 4 }],
+    ['Después del final', STORY.length, 'cx0 cx1r cx1v cx1s hfin zf0 zfw fin_rival tm_adv tm_trj', { os: 3, hl: 1, lib: 1, clx: 1, zfd: 1, fc: 'rabia', fin: 'rival', fi: 0, fd: 'rival' }],
+  ];
+  if (window.__probarCap && window.__probarSeed) {
+    const n = Math.min(CAPS.length - 1, +window.__probarCap.slice(3)), d = PROG.d, r = d.ri = {}, sx = CAPS[n][1]; d.sx = sx; d.cs = {}; d.wq = []; d.ach = {};
+    for (let i = 0; i <= n; i++) { for (const k of CAPS[i][2].split(' ')) if (k) d.cs[k] = 1; Object.assign(r, JSON.parse(JSON.stringify(CAPS[i][3]))); }
+    d.osv = r.os | 0; if (n >= 5) d.ms = { Momia: 1 }; if (n >= 8) d.tjAll = 1;
+    d.sb = { k: sx + '/0/0', done: {}, cp: {}, j: 0, vm: 0, fl: 0, sp: 0, ln: 0, lh: 0, cl: {}, md: {}, ms: {} };   // el paso actual parte sin nada cumplido
+    const st = { d, runs: sx ? 1 : 0, lifts: sx ? 1 : 0, vmax: 0, jump: 0, fl: 0, sp: 0, cb: 0, lh: 0, kicks: 0, clean: 0, sec: 0, secN: 0 };
+    for (const a of ACH) { try { if (a.f(st)) d.ach[a.id] = Date.now(); } catch (_) {} }   // logros ya ganados: sin tarjetas al entrar
+    PROG.save(); try { localStorage.setItem('skiSkin', storySkin()); } catch (_) {}
+  }
   // Willy (2026-12-22): por ahora Equipo tiene TODOS los trajes abiertos, los tuyos y los del Zorro, para probarlos sin jugar la historia.
   // La historia te sigue vistiendo sola (usa trajesLibres, no esto). Para volver a cerrarlos: PROBAR_TODOS = false (se van también los del Zorro).
   const PROBAR_TODOS = true;
@@ -22416,12 +22449,17 @@ body.photoOn #photoUI{display:block}
     // ?probar: botones para entrar directo a cada parte (cada uno recarga la página, así parte limpio)
     function probar() {
       const q = (/[?&]probar=([a-z0-9-]+)/.exec(location.search) || [])[1];
-      const L = [['carrera1', 'Carrera 1 (te caes)'], ['carrera2', 'Carrera 2 (te empuja)'], ['helada', 'La helada (desde la púa)'], ['climax', 'Clímax entero'], ['recuerdo1', 'Recuerdo 1'], ['recuerdo2', 'Recuerdo 2'], ['recuerdo3', 'Recuerdo 3'], ['recuerdo4', 'Recuerdo 4'], ['basta', 'Final · Basta'], ['sacaste', 'Final · Lo sacaste'], ['verdad', 'Final · La verdad']].concat(MOM.LIST.map((m, i) => ['momento' + (i + 1), m[1]]), MOM.CHARLAS.map((c, i) => ['charla' + (i + 1), 'Charla en la silla ' + (i + 1)]));
-      const box = mk('div', 'cxTry'); box.style.cssText = 'position:fixed;right:10px;top:90px;z-index:200;background:#000c;color:#fff;border-radius:12px;padding:10px;font:600 13px system-ui;max-width:200px';
+      const L = [['Capítulos'], ...CAPS.map((c, i) => ['cap' + i, c[0]]), ['Partes sueltas'], ['carrera1', 'Carrera 1 (te caes)'], ['carrera2', 'Carrera 2 (te empuja)'], ['helada', 'La helada (desde la púa)'], ['climax', 'Clímax entero'], ['recuerdo1', 'Recuerdo 1'], ['recuerdo2', 'Recuerdo 2'], ['recuerdo3', 'Recuerdo 3'], ['recuerdo4', 'Recuerdo 4'], ['basta', 'Final · Basta'], ['sacaste', 'Final · Lo sacaste'], ['verdad', 'Final · La verdad']].concat(MOM.LIST.map((m, i) => ['momento' + (i + 1), m[1]]), MOM.CHARLAS.map((c, i) => ['charla' + (i + 1), 'Charla en la silla ' + (i + 1)]));
+      const box = mk('div', 'cxTry'); box.style.cssText = 'position:fixed;right:10px;top:90px;z-index:200;background:#000c;color:#fff;border-radius:12px;padding:10px;font:600 13px system-ui;max-width:220px';
       const head = document.createElement('button'), list = document.createElement('div'); head.style.cssText = 'all:unset;cursor:pointer;font-weight:800;display:block'; head.textContent = 'Modo prueba ▾'; box.appendChild(head); box.appendChild(list); head.onclick = () => { list.style.display = list.style.display === 'none' ? 'block' : 'none'; };
-      for (const [k, n] of L) { const b = document.createElement('button'); b.textContent = n; b.style.cssText = 'display:block;width:100%;margin-top:5px;padding:6px 8px;border-radius:8px;border:1px solid #fff8;background:' + (k === q ? '#2b7be0' : '#222') + ';color:#fff;cursor:pointer;font:inherit'; b.onclick = () => { const u = new URL(location.href); u.searchParams.set('probar', k); location.href = u.href; }; list.appendChild(b); }
+      list.style.cssText = 'max-height:calc(100vh - 150px);overflow-y:auto';
+      for (const [k, n] of L) {
+        if (!n) { const t = document.createElement('div'); t.textContent = k; t.style.cssText = 'margin-top:9px;opacity:.7;font-size:11px;text-transform:uppercase;letter-spacing:.08em'; list.appendChild(t); continue; }
+        const b = document.createElement('button'); b.textContent = n; b.dataset.probar = k; b.style.cssText = 'display:block;width:100%;margin-top:5px;padding:6px 8px;border-radius:8px;border:1px solid #fff8;background:' + (k === q ? '#2b7be0' : '#222') + ';color:#fff;cursor:pointer;font:inherit';
+        b.onclick = () => { try { sessionStorage.setItem('skiProbarNew', '1'); } catch (_) {} const u = new URL(location.href); u.searchParams.set('probar', k); location.href = u.href; }; list.appendChild(b); }
       const note = document.createElement('div'); note.textContent = 'No toca tu partida.'; note.style.cssText = 'margin-top:6px;opacity:.7;font-weight:400'; list.appendChild(note);
       if (!q) return; list.style.display = 'none';
+      if (window.__probarCap) return entrarCap(+window.__probarCap.slice(3));
       let started = false, waitScene = 0, asked = 0; const iv = setInterval(() => {
         const g = window.__ski; if (!g) return;
         if (!DOM.on || DOM.hold) { if (asked++ % 40 === 0) { try { const m = document.getElementById('msg'); if (m) m.classList.add('hide'); document.body.classList.remove('menuBg'); g.startDomain(); } catch (_) {} } return; }
@@ -22444,7 +22482,19 @@ body.photoOn #photoUI{display:block}
         clearInterval(iv);
       }, 700);
     }
-    if (window.__probar) { if (document.readyState === 'complete') setTimeout(probar, 0); else addEventListener('load', () => setTimeout(probar, 300)); }
+    // entra a la montaña y, donde el juego no te lleva solo (carrera, El Plomo, helada), te deja junto al andarivel del primer objetivo
+    function entrarCap(n) {
+      let asked = 0; const iv = setInterval(() => {
+        const g = window.__ski; if (!g) return;
+        if (!DOM.on || DOM.hold) { if (asked++ % 40 === 0) { try { const m = document.getElementById('msg'); if (m) m.classList.add('hide'); document.body.classList.remove('menuBg'); g.startDomain(); } catch (_) {} } return; }
+        if (!DOM.p || !PROL.vals()) return;
+        clearInterval(iv); if (!window.__probarSeed) return;
+        let i = -1; try { if (n === 3) i = TRJ.build().den.lift; else if (n === 4) i = DOM.lifts.findIndex(l => l.l.n === 'Andes Express'); else if (n === 8) i = TRJ.build().cima.lift; } catch (_) {}
+        const Lf = DOM.lifts[i]; if (!Lf) return;
+        const x = Lf.A0.x - Lf.p0.ux * 25, z = Lf.A0.z - Lf.p0.uz * 25, h = Math.atan2(Lf.p0.ux, -Lf.p0.uz); Object.assign(DOM.p, { x, z, h, v: 0, yy: dH(x, z), cam: null }); DOM.spawn = { x, z, h }; snapCam = true;
+      }, 700);
+    }
+    if (window.__probar || window.__probarCap) { if (document.readyState === 'complete') setTimeout(probar, 0); else addEventListener('load', () => setTimeout(probar, 300)); }
     return { E, MEM, start, stop, tick, watch, spot, count, fire, phase, camFx };
   })();
   window.__clx = CLX;
