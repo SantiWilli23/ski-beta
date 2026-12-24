@@ -15915,6 +15915,14 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       T.resp = quieto ? [Z ? 1.4 : 1.8, Z ? 0.008 : 0.012] : [3.2, 0.016];
       return o;
     }
+    // 2026-12-24 (Willy: «más ojo a las animaciones»): una capa de movimiento chico que nunca se repite igual (dos senos que no calzan) en cabeza, tronco y brazos, distinta para cada personaje. Así ninguna pose queda congelada como foto, ni en escenas ni esquiando; Zorro se mueve la mitad (es más frío)
+    function micro(tt, T) {
+      const o = Object.assign({}, tt), t = performance.now() / 1000 + (T.seed || (T.seed = 1 + Math.random() * 30)), m = T.zor ? 0.5 : 1, n = (a, b, f) => Math.sin(t * a + f) * 0.6 + Math.sin(t * b + f * 2.3 + 1.7) * 0.4;
+      o.hx = (o.hx || 0) + n(0.71, 1.93, 0) * 0.026 * m; o.hy = (o.hy || 0) + n(0.47, 1.31, 1) * 0.04 * m;
+      o.lean = (o.lean != null ? o.lean : P0.lean) + n(0.29, 0.83, 2) * 0.014 * m; o.tw = (o.tw || 0) + n(0.33, 0.97, 3) * 0.02 * m;
+      for (const [k, f] of [['rp', 4], ['lp', 5], ['re', 6], ['le', 7], ['ra', 8], ['la', 9]]) o[k] = (o[k] != null ? o[k] : P0[k]) + n(0.61 + f * 0.03, 1.7 - f * 0.05, f) * (k[1] === 'a' ? 0.018 : 0.032) * m;
+      return o;
+    }
     function actuar(tt, T) {
       const a = T.act, o = Object.assign({}, tt), t = performance.now() / 1000 + (T.zor ? 3 : 0), quieto = !!QUIETOS[a.g], Z = !!T.zor;
       let forma = FORMA[a.g] || null;
@@ -16236,9 +16244,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const RITMO = { lean: 0.6, tw: 0.55, c: 0.8, hx: 0.5, hy: 0.45, sh: 1.25, cf: 0.9, nk: 0.55, rw: 0.55, lw: 0.55, la: 0.85, le: 0.8 };
     function applyPose(tt, dt, T, P) {
       if (T.zor && tt._g && ZG[tt._g]) { const g = tt._g; if (g !== T.zg || tt._t < T.zt - 0.5) T.zv = ((T.zv == null ? -1 : T.zv) + 1) % 3; T.zg = g; T.zt = tt._t; tt = ZG[g](tt._t, T.zv); }
-      if (T.act) tt = actuar(tt, T); else if (T.pk) tt = vivo(tt, T);
-      const k = 1 - Math.exp(-dt * (T.zor ? 6.5 : 11)), ks = 1 - Math.exp(-dt * 6);   // sentarse y levantarse: más lento (≈0,5 s), no a saltos
-      const vel = T.act || T.pk ? T.vel || (T.vel = {}) : null, stf = T.zor ? 60 : 135, damp = 15.5;   // en escena brazos, cabeza y tronco llegan con un pequeño rebote (Zorro no rebota)
+      if (T.act) tt = actuar(tt, T); else if (T.pk || T.vivo) tt = vivo(tt, T);
+      if ((T.act || T.pk || T.vivo) && !(tt.flip > 0.02) && !(tt.sit > 0.3)) tt = micro(tt, T);
+      const k = 1 - Math.exp(-dt * (T.zor ? 6 : 9)), ks = 1 - Math.exp(-dt * 6);   // sentarse y levantarse: más lento (≈0,5 s), no a saltos
+      const vel = T.act || T.pk || T.vivo ? T.vel || (T.vel = {}) : null, stf = T.zor ? 60 : 135, damp = 15.5;   // en escena brazos, cabeza y tronco llegan con un pequeño rebote (Zorro no rebota)
       for (const key in P0) { const v = tt[key] != null ? tt[key] : P0[key]; if (key === 'sit') P.sit += (v - P.sit) * ks; else if (DIRECT[key]) P[key] = v;
         else if (vel && MUELLE[key]) { const h = Math.min(dt, 0.034), r = RITMO[key] || 1; const u = vel[key] || 0; vel[key] = u + ((v - P[key]) * stf * r - u * damp * Math.sqrt(r)) * h; P[key] += vel[key] * h; } else P[key] += (v - P[key]) * k; }
       const aR = (P.c + P.kr) * 0.95, aL = (P.c + P.kl) * 0.95, fl = P.flip > 0.02, lie = P.flip > 5, ss = Math.max(0, Math.min(1, P.sit)), sm = ss * ss * (3 - 2 * ss);
@@ -17404,7 +17413,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     };
     const can = () => !!(PROG.d.ri && PROG.d.ri.pl) && !PROG.d.nr && !(window.__split && window.__split.on) && RAFAM.ready();
     const busy = () => CUT.on || window.__duel || window.__demoOn || window.__prolOn || window.__copaOn || RBAJ.E.on || PAT.busy() || PACER.busy() || RAFA.busy() || !!ENC.E.who || DOM.big || DOM.shop;
-    function build() { if (E.T) return true; const T = RAFAM.actor(); if (!T) return false; E.T = T; E.cur = Object.assign({}, CUT.P0); T.g.rotation.order = 'YXZ'; DOM.group.add(T.g); return true; }
+    function build() { if (E.T) return true; const T = RAFAM.actor(); if (!T) return false; T.vivo = 1; E.T = T; E.cur = Object.assign({}, CUT.P0); T.g.rotation.order = 'YXZ'; DOM.group.add(T.g); return true; }
     function hide() { if (E.T && E.T.g.visible) E.T.g.visible = false; E.on = false; E.wait = 0; E.jt = -1; }
     const talking = () => ['spkSub', 'budSay'].some(id => { const e = document.getElementById(id); return !!e && e.style.display === 'block'; });
     function say(k) {

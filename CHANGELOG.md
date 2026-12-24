@@ -5,6 +5,7 @@
 - Finales Cumbre y Cordada: el plano de cierre ya no barre 80-90° de costado; la grúa se aleja y sube en línea recta.
 - Escenas: quien ya estaba y el plano no lo nombra se queda donde estaba, de pie y mirando a quien habla (`S.tk/S.rk/S.fk`). Antes desaparecía en ese plano y volvía en el siguiente. Medido en las 46 escenas: de 29 planos con alguien que desaparecía quedan 6, todos de personajes que se fueron a más de 14 m.
 - Tomás y Zorro del juego (fuera de escena, `vivo`): respiran, cambian el peso de pierna, mueven un poco la cabeza, y brazos, tronco y cabeza llegan con el rebote suave que antes solo tenían en escenas.
+- Movimiento menos de pose guardada (`micro`): capa chica que nunca se repite igual (dos senos que no calzan) en cabeza, tronco y brazos de Tomás, Zorro y Rafa, en escenas, esperando y esquiando; Zorro la mitad. Las piernas y el peso pasan de una pose a otra más suave (9/s en vez de 11/s; Zorro 6). Rafa compañera también respira, cambia el peso y tiene el rebote suave.
 - Medido: ningún plano de escena gira más de ~38° (antes 2 planos de 80-90°). Juego y escenas sin errores en Chromium sin pantalla. Sin probar a mano. Huesos nuevos de verdad (dedos, pies, más columna) quedan pendientes: piden rehacer los modelos.
 
 ## 2026-12-23 · Zorro y Tomás llegan y se van, escenas sin encimarse
