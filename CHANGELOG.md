@@ -1,5 +1,12 @@
 # Cambios
 
+## 2026-12-24 · Cámaras sin giros, personajes que no desaparecen entre planos, movimiento menos robótico
+- Cámara cercana del juego cuando habla Tomás o Zorro (`MOM.camFx`, «planos cercanos»): el ángulo se decide una vez por plano (`pl.ox/pl.oz`) y después solo acompaña a quien habla. Antes se recalculaba cada cuadro desde tu posición y daba vueltas alrededor de Tomás si tú o él se movían.
+- Finales Cumbre y Cordada: el plano de cierre ya no barre 80-90° de costado; la grúa se aleja y sube en línea recta.
+- Escenas: quien ya estaba y el plano no lo nombra se queda donde estaba, de pie y mirando a quien habla (`S.tk/S.rk/S.fk`). Antes desaparecía en ese plano y volvía en el siguiente. Medido en las 46 escenas: de 29 planos con alguien que desaparecía quedan 6, todos de personajes que se fueron a más de 14 m.
+- Tomás y Zorro del juego (fuera de escena, `vivo`): respiran, cambian el peso de pierna, mueven un poco la cabeza, y brazos, tronco y cabeza llegan con el rebote suave que antes solo tenían en escenas.
+- Medido: ningún plano de escena gira más de ~38° (antes 2 planos de 80-90°). Juego y escenas sin errores en Chromium sin pantalla. Sin probar a mano. Huesos nuevos de verdad (dedos, pies, más columna) quedan pendientes: piden rehacer los modelos.
+
 ## 2026-12-23 · Zorro y Tomás llegan y se van, escenas sin encimarse
 - Director de apariciones `PRES` (junto a `CUT`): unos 15 módulos (ENC, BUD, PACER, ZLEG, DUEL, EVX, LSAB, MOM…) armaban su propio Zorro o Tomás y los mostraban de golpe. Ahora `mkTomas(C, lite, pr)` anota los muñecos del juego en `PJW` con su importancia (`pr`: 0 no se toca, 1 espera o acompaña, 2 normal, 3 guía o carrera, 4 duelo o evento) y `PRES` decide qué se dibuja sin cambiar la lógica de cada módulo (`PRES.pre()` antes de la física deja todo como lo dejó el módulo, `PRES.post()` antes de dibujar corrige).
   - Uno solo de cada personaje a la vez: gana el de mayor `pr`; a igual, el más nuevo. Antes en el capítulo 3 el Zorro que espera en la Línea quedaba a la vista junto al de las bolas, el escondite o la persecución.
