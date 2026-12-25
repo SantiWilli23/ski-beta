@@ -1,5 +1,30 @@
 # Cambios
 
+## 2026-12-25 · El empujón de Zorro, el cristal en la mano y la caída de Rafa
+- Escena del gran salto (`hel0`): Zorro se ve venir por tu derecha (cámara de frente, desde abajo), te asustas (`you.g2`), carga el brazo izquierdo y te empuja con el brazo estirado (gesto nuevo `empuja`, en tres tiempos: carga, golpe, mira atrás). En el contacto: sacudón, nieve y un destello corto (`ev golpe`). Antes te quedabas de pie, solo temblaba la cámara.
+- Tu esquiador puede caer en una escena (`you.fall`: `hit` en `you.at`, `down`, `up`): la misma caída de lado del juego (pierde el equilibrio, cae, patalea, queda tendido apoyado en la nieve y se levanta apoyando las manos). En `hel0` quedas en el suelo mientras Zorro sigue de largo y dice «Tú no.» (plano desde el suelo), y te levantas mientras Tomás llega esquiando (antes aparecía parado de la nada; `face2`: al terminar de llegar se da vuelta a mirarte).
+- El cristal se clava en la mano que toca el hielo al caer, con astillas y un crujido, y va pegado a esa mano toda la escena (antes aparecía quieto en el aire en el plano de cerca). En el plano de cerca levantas la mano para mirarlo (gesto `mano`) y el cristal brilla y punza.
+- Prólogo, caída de Rafa: la ráfaga morada viene recién cuando ella aterriza, la alcanza y el golpe es en ese instante (antes podía caerse sin que nada la tocara, o la ráfaga ya había pasado 2 m de largo). Sale rodando de costado (la caída del juego, tipo rueda), con nieve, sacudón y destello; la ráfaga sigue de largo. Se sacó el giro entero del esquiador como una tabla que tapaba la caída real (también corría en el recuerdo de El Plomo y en la caída de Tomás).
+- Recuerdo de El Plomo: Rafa ya no queda acostada de golpe. Zorro llega hasta ella, el golpe se nota, ella sale despedida de costado, vuela un poco y queda tendida; Zorro sigue de largo en vez de saltar a otro lugar.
+- Probado en Chromium sin pantalla (fotos de cada momento, sin errores, sin poses rotas). Sin probar a mano.
+## 2026-12-25 · Historia completa (doc «Trama» y «Guion de diálogos»), un solo final y derrape para frenar rivales
+- Pedido de Willy: «Mete todo» y que botar al rival no sea solo del final. Módulos nuevos `RIV` (rival que se frena) y `TRAMA` (misiones nuevas como pasos virtuales de `ENDG`, sin mover los índices de `STORY`).
+- Derrape (S + A/D a velocidad): esquís cruzados a la vista (`p.dr`), frena según el ángulo, giras más rápido, cortina de nieve hacia afuera, canto menos agarrado, llena la habilidad del traje.
+- Rival: caerle encima después de un salto (2 corazones), derrapar contra él (1) o el golpe del traje (`HAB.onGolpe`) lo frenan, lo corren de lado y con 3 corazones queda en el suelo 2,4 s. Funciona en carreras contra Zorro, duelos (`DUEL`), la carrera del club (`CLUB`) y el clímax. Habilidades del traje también en las carreras 1 y 2.
+- Misiones: entrega urgente (copa de cristal, paso 1), cornisa de Can Can (paso 6), huellas al atardecer (luz `atardecer`), grieta del glaciar, mortal de Zorro, tu línea (3 banderas fuera de pista y nombre), dorsal de Zorro, inscripción en la Copa (nombre propio o heredero de Rafa), última bajada con Tomás.
+- Clímax en 4 fases: bosque, hielo negro (frase «Esta vez ya no es solo para ganar en velocidad. Esta vez es por venganza.»), tormenta con puertas y Zorro caído. Escenas nuevas `cx1u`, `cx_radio`, `fin_rafa`; prólogo con Rafa hablando por radio y ayuda que se suelta; «Rafa no volvió a esquiar».
+- Un solo final («La última bajada»): fuera Cumbre, Cordada, `ENDG.calc` por puntos, la carrera contra Rafa como paso de historia y las frases de Rafa volviendo a esquiar. Logros a25, a26, a27 y a33 cambiados.
+- Pelea final contra Zorro (de otra tarea) metida dentro del hielo negro (fase 2): escena de jefe `cxb`, barra de vida, derrape que carga el bolazo, traje roto. Caerle encima o derraparle también le baja vida; débil, caerle encima lo bota y sale `cxko` («No soy igual que él»); después Zorro se mete en la tormenta (fase 3) y lo encuentras caído (fase 4).
+- `?probar`: sección «Misiones nuevas» con un botón por misión y por fase del clímax.
+- Probado en navegador sin pantalla: todas las misiones cargan sin errores; la cornisa se completa; caerle encima y derrapar contra Zorro le quitan corazones. Sin jugar de punta a punta con teclado real.
+
+## 2026-12-25 · Carreras que se aceptan, un solo Zorro por bajada y Zorro más rápido
+- Carrera 1 y revancha contra Zorro (CLX): ya no parten solas ni te teletransportan sin aviso. Sale una invitación (1 «¡Vamos!», 2 «Ahora no»; vuelve a preguntar a los 2,5 min). En ambas, Zorro siempre puede igualar tu velocidad: antes, sobre 24 m/s, lo pasabas y aun así decía que perdiste.
+- Antes en Retorno Medio corrían dos Zorros (PACER y ZLEG) y en Polka un Zorro y un Tomás guía a la vez. PACER ya no tiene carrera en el paso 5 (el resultado de `z5` guarda `ri.r5`) y no guía en una pista con carrera pendiente. Tomás acompañante se va mientras dura un duelo.
+- Velocidades: Zorro en carrera 16,5 m/s (antes 9,3); Tomás en carrera mínimo 10 (antes 6,5); guías 14/15/20 (antes 10/11/17). Copa antes del Pro: marcas de Zorro claramente mejores.
+- Cartel de `PRES`: también dice «Esquías con Tomás · no es carrera», «Tomás te espera» y «Zorro te está mirando».
+- Escenas de historia: ya no saltan a toda velocidad a los 9 s; esperan a que frenes (o 25 s y yendo lento).
+
 ## 2026-12-24 · Cámaras sin giros, personajes que no desaparecen entre planos, movimiento menos robótico
 - Cámara cercana del juego cuando habla Tomás o Zorro (`MOM.camFx`, «planos cercanos»): el ángulo se decide una vez por plano (`pl.ox/pl.oz`) y después solo acompaña a quien habla. Antes se recalculaba cada cuadro desde tu posición y daba vueltas alrededor de Tomás si tú o él se movían.
 - Finales Cumbre y Cordada: el plano de cierre ya no barre 80-90° de costado; la grúa se aleja y sube en línea recta.
