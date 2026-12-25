@@ -1,5 +1,12 @@
 # Cambios
 
+## 2026-12-25 · El empujón de Zorro, el cristal en la mano y la caída de Rafa
+- Escena del gran salto (`hel0`): Zorro se ve venir por tu derecha (cámara de frente, desde abajo), te asustas (`you.g2`), carga el brazo izquierdo y te empuja con el brazo estirado (gesto nuevo `empuja`, en tres tiempos: carga, golpe, mira atrás). En el contacto: sacudón, nieve y un destello corto (`ev golpe`). Antes te quedabas de pie, solo temblaba la cámara.
+- Tu esquiador puede caer en una escena (`you.fall`: `hit` en `you.at`, `down`, `up`): la misma caída de lado del juego (pierde el equilibrio, cae, patalea, queda tendido apoyado en la nieve y se levanta apoyando las manos). En `hel0` quedas en el suelo mientras Zorro sigue de largo y dice «Tú no.» (plano desde el suelo), y te levantas mientras Tomás llega esquiando (antes aparecía parado de la nada; `face2`: al terminar de llegar se da vuelta a mirarte).
+- El cristal se clava en la mano que toca el hielo al caer, con astillas y un crujido, y va pegado a esa mano toda la escena (antes aparecía quieto en el aire en el plano de cerca). En el plano de cerca levantas la mano para mirarlo (gesto `mano`) y el cristal brilla y punza.
+- Prólogo, caída de Rafa: la ráfaga morada viene recién cuando ella aterriza, la alcanza y el golpe es en ese instante (antes podía caerse sin que nada la tocara, o la ráfaga ya había pasado 2 m de largo). Sale rodando de costado (la caída del juego, tipo rueda), con nieve, sacudón y destello; la ráfaga sigue de largo. Se sacó el giro entero del esquiador como una tabla que tapaba la caída real (también corría en el recuerdo de El Plomo y en la caída de Tomás).
+- Recuerdo de El Plomo: Rafa ya no queda acostada de golpe. Zorro llega hasta ella, el golpe se nota, ella sale despedida de costado, vuela un poco y queda tendida; Zorro sigue de largo en vez de saltar a otro lugar.
+- Probado en Chromium sin pantalla (fotos de cada momento, sin errores, sin poses rotas). Sin probar a mano.
 ## 2026-12-25 · Historia completa (doc «Trama» y «Guion de diálogos»), un solo final y derrape para frenar rivales
 - Pedido de Willy: «Mete todo» y que botar al rival no sea solo del final. Módulos nuevos `RIV` (rival que se frena) y `TRAMA` (misiones nuevas como pasos virtuales de `ENDG`, sin mover los índices de `STORY`).
 - Derrape (S + A/D a velocidad): esquís cruzados a la vista (`p.dr`), frena según el ángulo, giras más rápido, cortina de nieve hacia afuera, canto menos agarrado, llena la habilidad del traje.
