@@ -7066,16 +7066,100 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
     }));
   }
   if (skierReal) { if (V5) { attachV3(skierReal, 'skier_v5', 'b'); attachV3(skierReal, 'skier_v5u', 'u'); } else attachV3(skierReal, ESQ); }
+  // ---------- BOCA (2026-12-25, Willy: «las animaciones de la cara son muy malas, las bocas no se mueven ni nada»): una sola fuente para todas las bocas.
+  // Cada línea que se oye o se lee (VOX.play y VZ.say) queda anotada con quién la dice; cada cara pregunta BOCA.f(quién) en cada cuadro y recibe la forma:
+  // ab abre · an ancha (e, i) · re redonda (o, u) · di dientes. Con voz grabada sigue audio/voces/labios.json (tools/labios.py: la forma sale del sonido y del texto);
+  // sin mp3 o en silencio, la arma del texto. Fuera de una línea devuelve null.
+  const BOCA = (() => {
+    let LAB = null; fetch('audio/voces/labios.json').then(r => r.json()).then(m => { LAB = m; }).catch(() => {});
+    const F = { A: [1, 0.15, 0, 0.3], E: [0.68, 0.65, 0, 0.65], I: [0.42, 1, 0, 0.85], O: [0.85, 0, 0.7, 0.15], U: [0.45, 0, 1, 0.1], M: [0, 0.05, 0.2, 0], F: [0.2, 0.2, 0, 1], C: [0.36, 0.35, 0, 0.55], '-': [0, 0, 0, 0] };
+    // texto → pista con el mismo formato que labios.json (dos caracteres por cuadro a 30 por segundo)
+    function deTexto(t, sec) {
+      t = String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); const L = [];
+      for (let i = 0; i < t.length; i++) { const c = t[i];
+        if ('aeiou'.includes(c)) L.push([c.toUpperCase(), 3, 8]); else if ('mpbv'.includes(c)) L.push(['M', 2, 0]); else if (c === 'f') L.push(['F', 2, 4]);
+        else if (c === 'y') L.push(['I', 2, 6]); else if (c >= 'a' && c <= 'z' && c !== 'h') L.push(['C', 1.6, 5]); else if ('.,;:!?…'.includes(c) && L.length && L[L.length - 1][0] !== '-') L.push(['-', 6, 0]); }
+      while (L.length && L[L.length - 1][0] === '-') L.pop();
+      if (!L.length) return 'A5-0';
+      const tot = L.reduce((n, q) => n + q[1], 0), k = sec ? Math.max(0.5, Math.min(1.6, sec * 30 / tot)) : 1; let out = '', ac = 0, hecho = 0;
+      for (const q of L) { ac += q[1] * k; for (; hecho < Math.round(ac); hecho++) out += q[0] + q[2]; }
+      return out;
+    }
+    const cuadro = (p, i, o) => { const n = p.length >> 1; if (i < 0 || i >= n) return o.fill(0); const f = F[p[i * 2]] || F['-'], v = (p.charCodeAt(i * 2 + 1) - 48) / 9; o[0] = v * (p[i * 2] === 'M' ? 0 : 1); o[1] = f[1] * (0.45 + 0.55 * v); o[2] = f[2] * (0.5 + 0.5 * v); o[3] = f[3]; return o; };
+    const c0 = [0, 0, 0, 0], c1 = [0, 0, 0, 0];
+    function en(p, k) { const i = Math.floor(k), u = k - i; cuadro(p, i, c0); cuadro(p, i + 1, c1); for (let j = 0; j < 4; j++) c0[j] += (c1[j] - c0[j]) * u; return c0; }
+    const S = new Map(); let serie = 0;
+    const hoy = () => performance.now() / 1000;
+    function di(who, texto, audio, id) {
+      who = who || 'TOMÁS'; const sec = Math.max(0.7, String(texto || '').length * 0.064 + 0.2), a = S.get(who);
+      if (a && a.txt === texto && !audio && hoy() - a.t0 < a.sec) return;
+      S.set(who, { n: ++serie, txt: texto, a: audio || null, id, t0: hoy(), sec, tr: deTexto(texto, sec), v: a ? a.v : [0, 0, 0, 0], last: a ? a.last : hoy(), o: { ab: 0, an: 0, re: 0, di: 0 } });
+    }
+    function calla() { const t = hoy(); for (const e of S.values()) { if (!e.fin) e.fin = t; } }
+    function meta(e, t) {   // dónde va la boca ahora, o null si la línea ya terminó
+      if (e.fin) return null;
+      const a = e.a;
+      if (a && !a.error) {
+        if (a.ended) return null;
+        if (!a.paused && a.currentTime > 0) { const p = LAB && LAB[e.id], at = a.currentTime + 0.05, d = a.duration; e.son = 1; return p ? en(p, d > 0 && isFinite(d) ? at / d * (p.length >> 1) : at * 30) : en(e.tr, at * 30); }
+        if (e.son || t - e.t0 < 1.5) return c0.fill(0);   // todavía cargando, o pausada
+      }
+      const k = (t - e.t0) * 30; return k < (e.tr.length >> 1) ? en(e.tr, k) : null;
+    }
+    // forma suavizada de quien habla: {ab, an, re, di, n (número de línea), txt, sec}
+    function f(who) {
+      const e = S.get(who); if (!e) return null;
+      const t = hoy(), dt = Math.min(0.1, t - e.last), m = meta(e, t); e.last = t;
+      if (m === null) { e.fin = e.fin || t; if (t - e.fin > 0.25) { S.delete(who); return null; } }
+      for (let j = 0; j < 4; j++) { const x = m ? m[j] : 0; e.v[j] += (x - e.v[j]) * (1 - Math.exp(-dt * (j === 0 ? (x < e.v[j] ? 34 : 28) : 18))); }
+      const o = e.o; o.ab = e.v[0]; o.an = e.v[1]; o.re = e.v[2]; o.di = e.v[3]; o.n = e.n; o.txt = e.txt; o.sec = e.sec; return o;
+    }
+    // una pista suelta (globos sin voz): forma en el segundo tt
+    function pista(p, tt, o) { const m = en(p, tt * 30); o.ab = m[0]; o.an = m[1]; o.re = m[2]; o.di = m[3]; return o; }
+    // ---- cabezas sin mandíbula (Rafa, Pro, Copa, Cóndor): tres morphs (abre, redonda, ancha) sacados de la misma malla y, detrás de los labios, los dientes y el fondo de la boca.
+    // C = { y: altura de la línea de los labios, curva: cuánto suben las comisuras, barbilla: desde dónde baja el mentón }
+    const linea = (C, x) => C.y + C.curva * Math.pow(x / 0.022, 2);
+    function morfos(geo, C, labios) {
+      const P = geo.attributes.position, N = geo.attributes.normal, A = new Float32Array(P.count * 3), R = new Float32Array(P.count * 3), W = new Float32Array(P.count * 3), c = v => Math.max(0, Math.min(1, v));
+      for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), line = linea(C, x); if (z > -0.17 || y > C.y + 0.06 || y < C.barbilla) continue;
+        // abre: baja el labio de abajo con el mentón; en el borde, la normal dice de qué labio es cada punto
+        const abajo = y < line - 0.0035 || (y < line + 0.0015 && N.getY(i) > 0 && labios);
+        if (abajo) { const t = c((line - y) / 0.016), w = (c(1 - Math.pow(x / 0.0235, 2)) * (1 - t) + c((0.040 - Math.abs(x)) / 0.024) * t) * c((y - C.barbilla) / 0.045);   /* las comisuras casi no bajan */ A[i * 3 + 1] = -0.0125 * w; A[i * 3 + 2] = 0.003 * w; }
+        else if (y < line + 0.009) A[i * 3 + 1] = 0.0016 * c((0.022 - Math.abs(x)) / 0.014) * c(1 - (y - line) / 0.009);
+        const g = Math.exp(-Math.pow(x / 0.027, 2) - Math.pow((y - C.y + 0.002) / 0.017, 2));
+        R[i * 3] = -x * 0.45 * g; R[i * 3 + 1] = (y - line) * 0.35 * g; R[i * 3 + 2] = -0.0065 * g;
+        W[i * 3] = x * 0.26 * g; W[i * 3 + 1] = 0.003 * g * c(Math.abs(x) / 0.022); W[i * 3 + 2] = 0.0022 * g * c(Math.abs(x) / 0.02); }
+      geo.morphTargetsRelative = true; geo.morphAttributes.position = [A, R, W].map(d => new THREE.BufferAttribute(d, 3));
+    }
+    function piezas(piel, C) {   // dientes de arriba y fondo oscuro, pegados al hueso de la cabeza: quedan detrás de los labios y solo se ven al abrir
+      const hb = piel.skeleton.bones.findIndex(b => b.name === 'Head'); if (hb < 0) return [];
+      const pon = (nm, color, rough, pts) => {   // pts: filas de [x, y, z] del mismo largo
+        const pos = [], idx = [], n = pts[0].length; for (const f of pts) for (const q of f) pos.push(q[0], q[1], q[2]);
+        for (let j = 0; j < pts.length - 1; j++) for (let i = 0; i < n - 1; i++) { const a = j * n + i, d = a + n; idx.push(a, d, a + 1, a + 1, d, d + 1); }
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+        const m = pos.length / 3, si = new Uint16Array(m * 4), sw = new Float32Array(m * 4); for (let i = 0; i < m; i++) { si[i * 4] = hb; sw[i * 4] = 1; }
+        g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+        const mt = new THREE.MeshStandardMaterial({ color, roughness: rough, skinning: true, side: THREE.DoubleSide }); mt.name = 'R_' + nm;
+        const o = new THREE.SkinnedMesh(g, mt); o.name = nm; o.position.copy(piel.position); o.quaternion.copy(piel.quaternion); o.scale.copy(piel.scale); o.frustumCulled = false; piel.parent.add(o); o.bind(piel.skeleton, piel.bindMatrix); return o;
+      };
+      const fila = (ancho, y, z) => Array.from({ length: 17 }, (_, k) => { const u = (k - 8) / 8; return [u * ancho, y(u), z(u)]; });
+      return [
+        pon('Hueco', 0x2a0709, 1, [C.y + 0.0026, C.y - 0.011, C.y - 0.025, C.y - 0.037].map((y, j) => fila([0.027, 0.027, 0.022, 0.014][j], u => y + (j ? 0 : 0.0028 * u * u), u => -0.207 + 0.014 * u * u + j * 0.001))),
+        pon('Diente', 0xe9e4da, 0.45, [fila(0.0165, u => linea(C, u * 0.0165) + 0.0012, u => -0.2128 + 0.008 * u * u), fila(0.0155, u => linea(C, u * 0.0155) - 0.0046 + 0.0012 * u * u * u * u, u => -0.2128 + 0.008 * u * u)])];
+    }
+    return { di, calla, f, deTexto, pista, morfos, piezas };
+  })();
+  window.__boca = BOCA;
   // ---------- NICO (2026-12-22): la persona del Clásico, con barba y expresiones. Hecho con MakeHuman (CC0) en blender/clasico-personas/ -> models/nico_v1.wasm (Ultra) y nico_v1b.wasm (Baja).
   // Reemplaza Skin, Eye e Iris en los trajes que son ropa sobre el Clásico (Clásico, Glaciar, Zorro, Tomás, Rey de Cumbres). Copa, Cóndor y Pro son otros esquiadores y conservan su cara.
   // Una llamada de dibujo (piel, ojos, dientes y pelo en una malla) y otra para la barba, que solo se dibuja si la cámara ve la cara. Si el archivo no carga, queda la cara de antes.
   const NICO = (() => {
-    const S = { on: false, lv: {} }, EX = ['sonrisa', 'risa', 'susto', 'concentrado', 'parpadeo'], CVIEJA = /^V3_(Skin|Eye|Iris)$/, sm = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+    const S = { on: false, lv: {} }, EX = ['sonrisa', 'risa', 'susto', 'concentrado', 'parpadeo'], MAS = ['abre', 'redonda', 'ancha', 'ceja_sube', 'ceja_enojo', 'ceja_pena', 'mira_x', 'mira_y'], CVIEJA = /^V3_(Skin|Eye|Iris)$/, sm = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
     const flo = (at, sc, of) => { const n = at.count, k = at.itemSize, o = new Float32Array(n * k), A = at.isInterleavedBufferAttribute ? at.data.array : at.array, st = at.isInterleavedBufferAttribute ? at.data.stride : k, o0 = at.isInterleavedBufferAttribute ? at.offset : 0,
       d = !at.normalized ? 1 : 1 / ({ Int8Array: 127, Uint8Array: 255, Int16Array: 32767, Uint16Array: 65535 }[A.constructor.name] || 1);   // los archivos vienen cuantizados y r128 no desnormaliza en getX
       for (let i = 0; i < n; i++) for (let j = 0; j < k; j++) o[i * k + j] = A[i * st + o0 + j] * d * (sc ? sc.getComponent(j) : 1) + (of ? of.getComponent(j) : 0); return o; };
     // ¿la cámara que dibuja ve la cara? (dirección real de la cabeza, así sirve también en las caídas, el menú y la pantalla dividida)
-    const M = new THREE.Matrix4(), c = new THREE.Vector3(), p = new THREE.Vector3();
+    const M = new THREE.Matrix4(), c = new THREE.Vector3(), p = new THREE.Vector3(), Mm = new THREE.Matrix4();
     function ve(o, cam, far) { const i = o.userData.ih, sk = o.skeleton; M.multiplyMatrices(sk.bones[i].matrixWorld, sk.boneInverses[i]).multiply(o.bindMatrix); p.set(0, 1.36, -0.1).applyMatrix4(M); c.setFromMatrixPosition(cam.matrixWorld).sub(p);
       const e = M.elements, l = c.length(), q = -(c.x * e[8] + c.y * e[9] + c.z * e[10]) / (l * Math.hypot(e[8], e[9], e[10]) + 1e-9); return l < far && q > -0.4; }
     const usaU = (o, cam) => V5LV === 'u' && !!S.lv.u && ve(o, cam, 16);
@@ -7112,6 +7196,32 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
         .replace('#include <alphatest_fragment>', 'if (diffuseColor.a * pow(min(1.0, vBar.x * 1.15), 0.8) < vBar.y) discard; diffuseColor.a = 1.0;'); };
       m.customProgramCacheKey = () => 'nicobarba2'; return m;
     }
+    // ---- formas nuevas (2026-12-25, Willy: «las bocas no se mueven»): el modelo solo traía gestos; las de hablar, las cejas y la mirada se sacan aquí de la misma malla
+    const OJOS = [-1, 1].map(s => ({ s, c: new THREE.Vector3(s * 0.032, 1.368, -0.19) }));
+    function masCaras(A, names) {
+      const n = A.n, P = A.P, U = A.U, get = k => A.M[names.indexOf(k)], su = get('susto'), so = get('sonrisa'); if (!su || !so) return;
+      const D = MAS.map(() => new Float32Array(n * 3)), [abre, red, ancha, sube, enojo, pena, mx, my] = D;
+      const ojo = i => U[i * 2 + 1] > 0.8535 && U[i * 2] > 0.127 && U[i * 2] < 0.275;
+      // el centro de cada globo, medido en la malla (la esfera que mejor calza con su frente)
+      for (const o of OJOS) { let k = 0, x = 0, y = 0, z = 0; for (let i = 0; i < n; i++) if (ojo(i) && P[i * 3] * o.s > 0) { k++; x += P[i * 3]; y += P[i * 3 + 1]; z = Math.min(z, P[i * 3 + 2]); } if (k) o.c.set(x / k, y / k, z + 0.015); }
+      for (let i = 0; i < n; i++) { const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], j = i * 3;
+        if (ojo(i)) {   // la mirada: el globo gira sobre su centro (+x y +y en las coordenadas de la cabeza)
+          const c = OJOS[x > 0 ? 1 : 0].c, dx = x - c.x, dy = y - c.y, dz = z - c.z, a = 0.34, co = Math.cos(a), se = Math.sin(a);
+          mx[j] = dx * co - dz * se - dx; mx[j + 2] = dx * se + dz * co - dz;
+          my[j + 1] = dy * co - dz * se - dy; my[j + 2] = dy * se + dz * co - dz; continue;
+        }
+        const bajo = 1 - sm(1.297, 1.316, y);
+        // abre: la mandíbula del gesto de susto sin las cejas ni los ojos; ancha: las comisuras de la sonrisa
+        for (let d = 0; d < 3; d++) { abre[j + d] = su[j + d] * bajo * 0.62; ancha[j + d] = so[j + d] * (1 - sm(1.318, 1.34, y)) * 1.15; }
+        if (z < -0.165) {
+          const g = Math.exp(-Math.pow(x / 0.036, 2) - Math.pow((y - 1.283) / 0.024, 2));   // redonda: la boca se junta y los labios salen
+          red[j] = -x * 0.42 * g; red[j + 1] = (y - 1.287) * 0.22 * g; red[j + 2] = -0.009 * g;
+          const b = sm(1.381, 1.392, y) * (1 - sm(1.415, 1.445, y)), ax = Math.abs(x), dentro = 1 - sm(0.012, 0.045, ax);
+          if (b > 0) { sube[j + 1] = 0.0085 * b; enojo[j + 1] = (-0.0095 * dentro + 0.0028 * (1 - dentro)) * b; enojo[j] = -Math.sign(x) * 0.0028 * dentro * b; enojo[j + 2] = -0.002 * dentro * b; pena[j + 1] = (0.0095 * dentro - 0.0035 * (1 - dentro)) * b; }
+        }
+      }
+      for (let k = 0; k < MAS.length; k++) { A.M.push(D[k]); names.push(MAS[k]); }
+    }
     function arma(model, lv, src) {
       const body = model.getObjectByName('SkierBody'); let ref = null; if (body) body.children.forEach(m => { if (m.isSkinnedMesh && !ref) ref = m; }); if (!ref) return false;
       const L = []; src.updateMatrixWorld(true); src.traverse(o => { if (o.isMesh) L.push(o); }); const cu = L.find(o => o.geometry.morphAttributes.position), pe = L.find(o => o !== cu); if (!cu || !pe) return false;
@@ -7119,6 +7229,7 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
       const dat = o => { const g = o.geometry, sc = new THREE.Vector3().setFromMatrixScale(o.matrixWorld), of = new THREE.Vector3().setFromMatrixPosition(o.matrixWorld), a = g.attributes; return { n: a.position.count, P: flo(a.position, sc, of), N: flo(a.normal), U: flo(a.uv), C: flo(a.color), I: g.index.array, B: a._masc && flo(a._masc), M: (g.morphAttributes.position || []).map(t => flo(t, sc)), nc: a.color.itemSize }; };
       const A = dat(cu), B = dat(pe), n = A.n + B.n, une = (x, y, k) => { const o = new Float32Array(n * k); o.set(x); if (y) o.set(y, A.n * k); return o; };
       const names = Object.keys(cu.morphTargetDictionary || {}).length === A.M.length ? Object.keys(cu.morphTargetDictionary).sort((x, y) => cu.morphTargetDictionary[x] - cu.morphTargetDictionary[y]) : EX;
+      masCaras(A, names);
       const piel = (g, P, m) => { const si = new Uint16Array(m * 4), sw = new Float32Array(m * 4); for (let i = 0; i < m; i++) { const k = Math.min(1, Math.max(0, (P[i * 3 + 1] - 1.185) / 0.055)); si[i * 4] = ih; si[i * 4 + 1] = ic; sw[i * 4] = k; sw[i * 4 + 1] = 1 - k; } g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); };
       const col3 = q => { if (q.nc === 3) return q.C; const o = new Float32Array(q.n * 3); for (let i = 0; i < q.n; i++) for (let j = 0; j < 3; j++) o[i * 3 + j] = q.C[i * q.nc + j]; return o; };
       const g = new THREE.BufferGeometry(), P = une(A.P, B.P, 3), I = new (n > 65535 ? Uint32Array : Uint16Array)(A.I.length + B.I.length); I.set(A.I); for (let i = 0; i < B.I.length; i++) I[A.I.length + i] = B.I[i] + A.n;
@@ -7140,11 +7251,24 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
     }
     function carga(lv) { if (S.lv[lv] || !skierReal || !skierReal.userData.v3) return false; const s = NEW[lv === 'u' ? 'nico_v1' : 'nico_v1b']; if (!s) return false; try { return arma(skierReal, lv, s); } catch (e) { console.warn('Nico', lv, e); return false; } }
     function ultra() { if (!V5 || !NEWLOAD || !S.on || S.lv.u) return; if (!NEWP.nico_v1) NEWLOAD('nico_v1'); NEWP.nico_v1.then(() => { if (carga('u') && !RAFAM.on) applySkin(SKIN.id, false, true); }); }
+    // ---- trajes con cabeza propia: Pro (la cara viene en la malla del traje), Copa y Cóndor (V3_Skin)
+    const CABEZAS = [[/^Kit_pro/, { y: 1.2866, curva: 0.0012, barbilla: 1.25 }], [/^V3_Skin$/, { y: 1.288, curva: 0.0006, barbilla: 1.228 }]], PROPIAS = new WeakMap();
+    function otrasBocas(model, v) {
+      let L = PROPIAS.get(model);
+      if (!L || L.t-- <= 0) { L = L || { l: [] }; L.t = 30; PROPIAS.set(model, L); model.traverse(o => { if (!o.isSkinnedMesh || !o.visible || L.l.some(q => q.o === o)) return; const C = CABEZAS.find(q => q[0].test(o.name)); if (C) L.l.push({ o, C: C[1] }); }); }
+      for (const q of L.l) { const o = q.o, ab = o.visible && v ? v.ab : 0;
+        if (ab > 0.02 || (v && o.visible)) {
+          if (!q.geo || q.geo !== o.geometry) { q.geo = o.geometry; try { if (!q.geo.morphAttributes.position) BOCA.morfos(q.geo, q.C, true); const m = o.material; if (!m.morphTargets) { m.morphTargets = true; m.needsUpdate = true; } o.updateMorphTargets(); if (!q.p) q.p = BOCA.piezas(o, q.C); } catch (e) { console.warn('boca', o.name, e); } }
+        }
+        const I = o.morphTargetInfluences; if (q.geo === o.geometry && I) { I[0] = ab * 0.9; I[1] = o.visible && v ? v.re : 0; I[2] = o.visible && v ? v.an * 0.8 : 0; }
+        if (q.p) for (const x of q.p) x.visible = ab > 0.02;
+      }
+    }
     // ---- expresiones: qué cara poner según lo que está pasando (st = lo mismo que recibe la animación del cuerpo)
     const EST = new WeakMap(), W = window;
     function gesto(model, dt, st) {
-      if (!S.on || !dt) return; let E = EST.get(model);
-      if (!E || E.n !== Object.keys(S.lv).length) { const L = []; model.traverse(o => { if (o.userData && o.userData.nk) { L.push(o); if (o.onBeforeRender !== antes) o.onBeforeRender = antes; } }); E = Object.assign({ v: [0, 0, 0, 0, 0], t: 0, bl: 2, air: 0, gozo: 0 }, E, { L, n: Object.keys(S.lv).length }); EST.set(model, E); }
+      if (!dt) return; try { otrasBocas(model, BOCA.f('TÚ')); } catch (e) {} if (!S.on) return; let E = EST.get(model);
+      if (!E || E.n !== Object.keys(S.lv).length) { const L = []; model.traverse(o => { if (o.userData && o.userData.nk) { L.push(o); if (o.onBeforeRender !== antes) o.onBeforeRender = antes; } }); E = Object.assign({ v: [0, 0, 0, 0, 0], m: MAS.map(() => 0), t: 0, bl: 2, air: 0, gozo: 0, mt: 1, mx: 0, my: 0 }, E, { L, n: Object.keys(S.lv).length }); EST.set(model, E); }
       E.t += dt; const T = [0.10, 0, 0, 0, 0], ph = st.phase || 'ski', pt = st.pt || 0, v = Math.abs(st.v || 0);
       if (ph === 'fall') { E.gozo = 0; E.air = 0; if (pt < 1.3) T[2] = 1; else { T[0] = 0; T[3] = 0.75; } }
       else if (ph === 'getup') { const ef = sm(0.15, 0.45, pt) * (1 - sm(1.0, 1.35, pt)); T[3] = 0.5 + 0.5 * ef; T[0] = 0; T[2] = 0.45 * (1 - sm(0.05, 0.35, pt)); }   // aturdido → cara de fuerza
@@ -7156,9 +7280,23 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
       if (SKIN.gesto && ph !== 'fall' && !st.air) { T[0] = SKIN.gesto[0]; T[1] = 0; T[2] = 0; T[3] = SKIN.gesto[1]; }   // la helada endurece el gesto; al librarse, alivio
       if (W.__nicoMix) for (let i = 0; i < 4; i++) T[i] = W.__nicoMix[i];   // en las escenas manda lo que siente
       if (W.__nicoCara) { T.fill(0); const i = EX.indexOf(W.__nicoCara); if (i >= 0) T[i] = 1; }   // para pruebas y capturas
+      // cejas: según lo que sientes (en escena lo dice tuActuar); hablar fuerte las levanta
+      const hab = BOCA.f('TÚ'), C = W.__nicoCeja || (T[2] > 0.5 ? 'sube' : ph === 'fall' || ph === 'getup' ? 'pena' : T[3] > 0.5 ? 'enojo' : T[1] > 0.4 ? 'sube' : null), M = [0, 0, 0, 0, 0, 0, 0, 0];
+      if (C === 'sube') M[3] = 1; else if (C === 'enojo') M[4] = 1; else if (C === 'pena') M[5] = 1; else if (C === 'duda') { M[4] = 0.4; M[3] = 0.25; }
+      // boca: mientras hablas manda la línea y el gesto se aparta lo justo para que se lea
+      if (hab) { M[0] = Math.min(0.92, hab.ab * 0.92); M[1] = hab.re; M[2] = hab.an * (C === 'pena' ? 0.3 : 0.75); M[3] += Math.max(0, hab.ab - 0.6) * 0.9;
+        T[0] *= Math.max(0, 1 - 0.55 * hab.ab - 0.8 * hab.re); T[1] *= 0.18; T[2] *= 0.25; T[3] *= 1 - 0.35 * hab.ab; }
+      // mirada: a quien habla; si no, saltitos como los de cualquiera
+      E.mt -= dt; if (E.mt <= 0) { E.mt = 0.6 + Math.random() * 2.2; const lejos = Math.random() < 0.3; E.sx = (Math.random() - 0.5) * (lejos ? 1.3 : 0.16); E.sy = (Math.random() - 0.5) * (lejos ? 0.6 : 0.1); }
+      let gx = E.sx || 0, gy = E.sy || 0;
+      const o0 = E.L[0]; if (W.__nicoMira && o0) { const i = o0.userData.ih, sk = o0.skeleton; Mm.multiplyMatrices(sk.bones[i].matrixWorld, sk.boneInverses[i]).multiply(o0.bindMatrix); p.copy(W.__nicoMira).applyMatrix4(Mm.invert()); p.y -= 1.368; p.z += 0.19;
+        const yaw = Math.atan2(p.x, -p.z); if (Math.abs(yaw) < 1.6) { gx = gx * 0.25 + Math.max(-1.1, Math.min(1.1, yaw / 0.34)); gy = gy * 0.25 + Math.max(-0.8, Math.min(0.8, Math.atan2(p.y, Math.hypot(p.x, p.z)) / 0.34)); } }
+      M[6] = gx; M[7] = gy;
       const V = E.v; for (let i = 0; i < 4; i++) V[i] += (T[i] - V[i]) * (1 - Math.exp(-dt * (i === 2 ? 18 : 8)));
       E.bl -= dt; if (E.bl < -0.16) E.bl = 1.6 + Math.random() * 3.6; const b = E.bl < 0 ? 1 - Math.abs(E.bl + 0.08) / 0.08 : 0; V[4] = W.__nicoCara ? T[4] : Math.max(0, Math.min(1, b * 1.3)) * (1 - 0.5 * V[1] - 0.6 * V[2]);
-      for (const o of E.L) for (let i = 0; i < 5; i++) o.morphTargetInfluences[o.morphTargetDictionary[EX[i]]] = V[i];
+      for (let i = 0; i < 8; i++) E.m[i] += (M[i] - E.m[i]) * (1 - Math.exp(-dt * (i < 3 ? 40 : i > 5 ? 22 : 9)));
+      if (W.__nicoCara) E.m.fill(0);
+      for (const o of E.L) { const I = o.morphTargetInfluences, D = o.morphTargetDictionary; for (let i = 0; i < 5; i++) I[D[EX[i]]] = V[i]; for (let i = 0; i < 8; i++) { const k = D[MAS[i]]; if (k != null) I[k] = Math.abs(E.m[i]) < 0.02 ? 0 : E.m[i]; } }
     }
     return { S, carga, ultra, gesto, CVIEJA, get on() { return S.on; } };
   })();
@@ -7406,7 +7544,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       m.name = 'RF_' + nm; m.envMapIntensity = shiny ? 0.8 : eye ? 0.6 : lens ? 0.9 : 0.35;
       if (shiny) { m.clearcoat = 0.4; m.clearcoatRoughness = 0.25; }
       if (lens) { m.clearcoat = 1; m.clearcoatRoughness = 0.04; }
-      if (!lens && !eye) rimLight(m, [0.55, 0.65, 0.8], 3.0, nm === 'Skin' ? 0.1 : 0.22);
+      if (!lens && !eye && nm !== 'Hueco' && nm !== 'Diente') rimLight(m, [0.55, 0.65, 0.8], 3.0, nm === 'Skin' ? 0.1 : 0.22);
       if (GOLD_RE.test(nm)) shine(m);
       if (nm === 'Jacket') crest(m);
       if (nm === 'Helmet') pinkPaint(m, 'fcasco', 'abs(g.x) < 0.048', P.cas);
@@ -7415,24 +7553,21 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       if (MOUTH_RE.test(nm)) m.morphTargets = true;
       return m;
     }
-    // ---- boca (2026-12-22): el modelo no traía mandíbula; se arma un morph «boca abierta» con la piel, los labios y la línea oscura que quedan bajo la boca
-    const MOUTH_RE = /^(Skin|Lip|Lash)$/, MO = { t0: 0, until: 0 };
+    // ---- boca (2026-12-25, rehecha): el modelo no traía mandíbula. Tres morphs (abre, redonda, ancha) sobre piel, labios y la línea oscura, más los dientes de arriba y el fondo de la boca
+    const MOUTH_RE = /^(Skin|Lip|Lash)$/;
+    const CARA = { y: 1.2989, curva: 0.0026, barbilla: 1.218 };
     function mouthMorph(o) {
-      const geo = o.geometry; if (geo.morphAttributes.position || !MOUTH_RE.test(o.material.name.replace(/^R_/, ''))) return;
-      const P = geo.attributes.position, d = new Float32Array(P.count * 3), c = v => Math.max(0, Math.min(1, v));
-      for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), q = x / 0.022, line = 1.2989 + 0.0026 * q * q;
-        if (P.getZ(i) > -0.17 || y > line - 0.0002) continue;
-        const w = c((0.030 - Math.abs(x)) / 0.016) * c((y - 1.248) / 0.03); d[i * 3 + 1] = -0.0085 * w; d[i * 3 + 2] = 0.0018 * w; }
-      geo.morphTargetsRelative = true; geo.morphAttributes.position = [new THREE.BufferAttribute(d, 3)]; o.updateMorphTargets();
+      const nm = o.material.name.replace(/^R_/, ''); const geo = o.geometry; if (geo.morphAttributes.position || !MOUTH_RE.test(nm)) return;
+      BOCA.morfos(geo, CARA, nm !== 'Lash'); o.updateMorphTargets();
     }
-    function speak(sec) { const n = performance.now() / 1000; if (n > MO.until) MO.t0 = n; MO.until = Math.max(MO.until, n + Math.max(0.8, sec || 2)); }
-    function mouth() {   // 0 cerrada, 1 abierta: sílabas mientras habla (window.__mouth la fija en las pruebas)
-      if (window.__mouth != null) return window.__mouth;
-      const n = performance.now() / 1000, mp3 = typeof CUT !== 'undefined' && CUT.VOX.talking('RAFA'); if (!mp3 && n >= MO.until) return 0;
-      const t = n - MO.t0, sy = Math.abs(Math.sin(t * 11.5)) * (0.55 + 0.45 * Math.abs(Math.sin(t * 4.1))); return mp3 ? sy : sy * Math.min(1, (MO.until - n) * 4);
+    function bocaPiezas(root) {
+      let piel = null; root.traverse(o => { if (o.isSkinnedMesh && o.material.name.replace(/^R_/, '') === 'Skin') piel = o; }); if (!piel || piel.userData.boca) return; piel.userData.boca = 1;
+      BOCA.piezas(piel, CARA);
     }
-    function mouthTick() { if (this.morphTargetInfluences) this.morphTargetInfluences[0] = mouth(); }
-    const prep = s => { s.traverse(o => { if (o.isSkinnedMesh && !o.geometry.attributes.gpos) o.geometry.setAttribute('gpos', o.geometry.attributes.position.clone()); if (o.isSkinnedMesh) { mouthMorph(o); braidPrep(o); } }); };
+    // forma de la boca de Rafa (window.__mouth la fija en las pruebas)
+    function mouth() { if (window.__mouth != null) return { ab: window.__mouth, an: 0, re: 0 }; return BOCA.f('RAFA'); }
+    function mouthTick() { const I = this.morphTargetInfluences; if (!I) return; const v = mouth(); I[0] = v ? v.ab * 0.95 : 0; I[1] = v ? v.re : 0; I[2] = v ? v.an * 0.9 : 0; }
+    const prep = s => { bocaPiezas(s); s.traverse(o => { if (o.isSkinnedMesh && !o.geometry.attributes.gpos) o.geometry.setAttribute('gpos', o.geometry.attributes.position.clone()); if (o.isSkinnedMesh) { mouthMorph(o); braidPrep(o); } }); };
     function attach() {   // cuelga las mallas del esqueleto del esquiador del jugador (ocultas)
       if (S.pieces) return S.pieces; const s = src(), body = skierReal && skierReal.getObjectByName('SkierBody'); if (!s || !body) return null;
       let ref = null; body.children.forEach(m => { if (m.isSkinnedMesh && !ref) ref = m; }); if (!ref) return null;
@@ -7467,7 +7602,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     function actor() {
       const s = src(); if (!s || !THREE.SkeletonUtils) return null; prep(s);
       const g = new THREE.Group(), grp = (x, y, z, par) => { const o = new THREE.Group(); o.position.set(x, y, z); par.add(o); return o; };
-      const T = { g, pv: grp(0, 0.92, 0, g), skis: [], poles: [], rafa: true };
+      const T = { g, pv: grp(0, 0.92, 0, g), skis: [], poles: [], rafa: true, voz: 'RAFA' };
       T.bd = grp(0, 0, 0, T.pv); T.ch = grp(0, 0.02, 0, T.bd); T.hd = grp(0, 0.6, 0, T.ch);
       for (const sd of [1, -1]) { const k = sd > 0 ? 'R' : 'L', sh = grp(sd * 0.245, 0.5, 0, T.ch), hip = grp(sd * 0.1, -0.08, 0, T.pv);
         T['sh' + k] = sh; T['el' + k] = grp(0, -0.26, 0, sh); T['hp' + k] = hip; T['kn' + k] = grp(0, -0.42, 0, hip); T['ft' + k] = grp(0, -0.4, 0, T['kn' + k]); }
@@ -7540,7 +7675,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       T.g.traverse(o => { const m = o.material; if (m && o !== T.bl) { m.transparent = true; m.opacity = op; } });
       T.glide = (t, dt) => CUT.applyPose(CUT.GEST.glide(t), dt || 0.016, T, cur); T.glide(0, 1); return T;
     }
-    return { S, wear, paint, actor, ghost, speak, mouth, get on() { return S.on; }, ready: () => !!src() };
+    return { S, wear, paint, actor, ghost, mouth, get on() { return S.on; }, ready: () => !!src() };
   })();
   // cara propia del Corredor de Copa: mandíbula ancha y mentón cuadrado (la barba corta y las cejas van en sus piezas; la malla Ultra no tiene color por vértice)
   function caraGeo(m) {
@@ -15873,7 +16008,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       { const vx = (typeof CUT !== 'undefined' && CUT.VOX) ? CUT.VOX : null, id = vx && vx.map && vx.map[who + '|' + t];
         readUntil = now + Math.min(3500, 800 + t.length * 45);
         if (id) { try { vx.play(who, t); if (vx.a) { busyUntil = now + 500; readUntil = 0; const a = vx.a; clearTimeout(hideT); hideT = setTimeout(() => { sub.style.display = 'none'; }, 20000); a.addEventListener('ended', () => { if (vx.a !== a) return; clearTimeout(hideT); hideT = setTimeout(() => { sub.style.display = 'none'; }, 700); }); } } catch (e) {} return; }   // la voz de verdad (WASD Engine): mp3 de audio/voces
-        if (who === 'RAFA') RAFAM.speak(t.length * 0.062 + 0.4);   // sin mp3 igual mueve la boca mientras se lee su línea
+        BOCA.di(who, t, null);   // sin mp3 igual mueve la boca mientras se lee su línea
         (window.__vzMiss || (window.__vzMiss = {}))[who + '|' + t] = 1; }   // sin mp3: queda anotada para grabarla (window.__vzMiss)
       if (opts.mp3 || !TTS || !TTSON || (typeof SND !== 'undefined' && SND.muted)) return;   // la voz de Tomás es la de WASD Engine (mp3): sin mp3 solo subtítulo; ?tts=1 prueba la voz del navegador
       try {
@@ -15998,7 +16133,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     function buildFace5(T, zorro, put) {
       const M = put('face', T.hd), eR = put('eyeR', T.hd), eL = put('eyeL', T.hd); if (!M || !M.morphTargetInfluences) return false;
       M.material.morphTargets = true; for (const e of [eR, eL]) if (e) { e.material = eyeMat(e.material); e.castShadow = false; }
-      const d = M.morphTargetDictionary, I = M.morphTargetInfluences, set = (k, v) => { const i = d[k]; if (i != null) I[i] = v < 0 ? 0 : v > 1.3 ? 1.3 : v; };
+      const d = M.morphTargetDictionary, I = M.morphTargetInfluences, set = (k, v) => { const i = d[k]; if (i != null) I[i] = v < 0 ? 0 : v > 1.6 ? 1.6 : v; };
       T.zor = !!zorro; T.f5 = { M, eR, eL, set, gx: 0, gy: 0, sx: 0, sy: 0, gt: 0, on: 1, mid: eR.position.clone().add(eL.position).multiplyScalar(0.5), v: new THREE.Vector3(), jw: 0, pk: 0 }; return true;
     }
     const EYEM = new Map(); function eyeMat(m) { let q = EYEM.get(m); if (!q) { q = m.clone(); q.morphTargets = false; q.roughnessMap = null; q.metalnessMap = null; q.roughness = 0.12; q.metalness = 0; q.side = THREE.FrontSide; EYEM.set(m, q); } return q; }
@@ -16012,7 +16147,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       }
       const p = DOM.p; if (!p) return null; return out.set(p.x, (p.air && p.yy != null ? p.yy : dS(p.x, p.z)) + 1.6, p.z);
     }
-    function updateFace5(T, c, op, bl, dt, P) {
+    function updateFace5(T, c, op, bl, dt, P, v) {   // v = forma de la boca según lo que se está diciendo (BOCA)
       const F = T.f5, fx = T.fx, set = F.set, talk = fx.talk > 0, z = T.zor;
       // mirada: a la persona, con saltitos chicos; al pensar mira arriba
       F.gt -= dt; if (F.gt <= 0) { F.gt = 0.7 + Math.random() * (z ? 2.6 : 1.9); const lejos = Math.random() < (z ? 0.06 : talk ? 0.12 : 0.3); F.sx = (Math.random() - 0.5) * (lejos ? 0.7 : 0.05); F.sy = (Math.random() - 0.5) * (lejos ? 0.35 : 0.04); F.off = lejos ? 1 : 0; }
@@ -16030,11 +16165,20 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       set('wi', bl ? 0 : (c.lu - 0.6) * 1.7 + Math.max(0, F.gy) * 0.4); set('sq', bl ? 0 : (1.15 - c.ll) * 0.85 + c.sq);
       // cejas
       set('bu', c.bu * 0.8 + (fx.ipv || 0) * 0.5); set('bw', c.bt * 1.9); set('bd', -c.bt * 2.4 + c.bd);
-      // boca: al hablar alterna abrir, estirar y juntar los labios
-      const sil = talk ? Math.sin(fx.tt * 7.3 + fx.seed * 2) : 0, kj = 1 - Math.exp(-dt * 24); F.jw += (op - F.jw) * kj; F.pk += ((talk ? Math.max(0, sil) * 0.6 : 0) + c.pk - F.pk) * kj; const j = Math.min(1.1, F.jw);
-      const sk = Math.max(0, c.sk), sm = Math.max(0, c.sm) * (1 - sk * 0.75) * (1 - F.pk * 0.5);
-      set('op', j * 0.85 + c.to * 0.45); set('sm', sm); set('sk', sk * (1 - F.pk * 0.4)); set('sad', -c.sm); set('pk', F.pk); set('gr', c.gr + (talk ? Math.max(0, -sil) * 0.3 : 0)); set('to', c.to);
-      { const lim = Math.min(0, -0.34 + j * 0.42), nx = T.bN ? T.bN.rotation.x : 0; if (nx + T.hd.rotation.x < lim) T.hd.rotation.x = lim - nx; }   // con la boca abierta el mentón no se hunde en la bufanda
+      // boca: hablando sigue los sonidos de la línea (abre, junta los labios, los redondea, muestra los dientes); callado, la del gesto
+      const sk = Math.max(0, c.sk); F.hb_ = (F.hb_ || 0) + ((v ? 1 : 0) - (F.hb_ || 0)) * (1 - Math.exp(-dt * 7)); const h = F.hb_;   // h: cuánto manda el habla sobre el gesto
+      let j, pk, sm = Math.max(0, c.sm) * (1 - sk * 0.75), sad = Math.max(0, -c.sm), gr = c.gr, to = c.to, skk = sk;
+      if (v) {
+        j = v.ab * (z ? 1.3 : 1.08); pk = Math.max(c.pk * (1 - v.ab), v.re * (z ? 0.8 : 1));
+        sm = sm * (1 - v.re) * (1 - v.ab * 0.45) + v.an * (c.sm < -0.2 ? 0.1 : 0.4); sad *= (1 - v.re * 0.7) * (1 - v.ab * 0.4);
+        gr = Math.max(c.gr * (1 - v.ab), v.di * (z ? 0.55 : 0.32) * (1 - v.re)); to *= 1 - v.ab; skk *= 1 - v.re * 0.8;
+      } else { j = Math.min(1.1, c.op + op * (z ? 0.95 : 0.9) + c.to * 0.45); pk = c.pk; }
+      const k5 = 1 - Math.exp(-dt * (v ? 48 : 24)); F.jw += (j - F.jw) * k5; F.pk += (pk - F.pk) * k5; j = F.jw;
+      set('op', j); set('sm', sm * (1 - F.pk * 0.5)); set('sk', skk * (1 - F.pk * 0.4)); set('sad', sad); set('pk', F.pk); set('gr', gr); set('to', to);
+      // con la boca abierta el mentón no se hunde en la bufanda (ni en el cuello de pelo de Zorro): la cabeza se levanta un poco mientras habla, sin cabecear en cada sílaba
+      { const lim = Math.min(0, -0.34 + Math.max(Math.min(1.1, j) * (1 - h), h * (z ? 0.8 : 0.6)) * 0.42), nx = T.bN ? T.bN.rotation.x : 0; if (nx + T.hd.rotation.x < lim) T.hd.rotation.x = lim - nx; }
+      // las cejas marcan las sílabas fuertes
+      F.ac = (F.ac || 0) + ((v ? Math.max(0, v.ab - 0.62) * 2 : 0) - (F.ac || 0)) * (1 - Math.exp(-dt * 9)); if (F.ac > 0.02) set('bu', c.bu * 0.8 + (fx.ipv || 0) * 0.5 + F.ac * 0.55);
       if (z) {   // orejas de Zorro: atrás cuando se enoja o va rápido, y un tic de vez en cuando
         const eb = fx.e === 'angry' || fx.e === 'grit' ? 0.9 : P.lean > 0.4 ? 0.55 : fx.e === 'sad' ? 0.7 : 0; F.eb = (F.eb || 0) + (eb - (F.eb || 0)) * (1 - Math.exp(-dt * 9)); set('eb', F.eb);
         F.et = (F.et == null ? 2 : F.et) - dt; if (F.et < 0) { F.et = 1.8 + Math.random() * 4; F.es = Math.random() < 0.5 ? 'ewR' : 'ewL'; F.ek = 0.5; } if (F.ek > 0) { F.ek -= dt; set(F.es, Math.max(0, Math.sin((0.5 - F.ek) * 25) * F.ek * 1.6)); }
@@ -16092,7 +16236,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     };
     function mkPJ(src, zorro, lite, mochi) {
       const g = new THREE.Group(), grp = (x, y, z, par) => { const o = new THREE.Group(); o.position.set(x, y, z); par.add(o); return o; };
-      const T = { g, pv: grp(0, 0.92, 0, g), skis: [], poles: [], v2: true };
+      const T = { g, pv: grp(0, 0.92, 0, g), skis: [], poles: [], v2: true, voz: zorro ? 'ZORRO' : 'TOMÁS' };
       T.bd = grp(0, 0, 0, T.pv); T.ch = grp(0, 0.02, 0, T.bd); T.hd = grp(0, 0.6, 0, T.ch);
       for (const sd of [1, -1]) { const s = sd > 0 ? 'R' : 'L', sh = grp(sd * 0.245, 0.5, 0, T.ch), hip = grp(sd * 0.1, -0.08, 0, T.pv);
         T['sh' + s] = sh; T['el' + s] = grp(0, -0.26, 0, sh); T['hp' + s] = hip; T['kn' + s] = grp(0, -0.42, 0, hip); T['ft' + s] = grp(0, -0.4, 0, T['kn' + s]); }
@@ -16557,27 +16701,31 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       return 'n';
     };
     function faceInit(T) { return T.fx || (T.fx = { e: 'n', eu: 0, talk: 0, tt: 0, bl: 0, bn: 2 + Math.random() * 2, dbl: 0, idle: 5 + Math.random() * 5, ip: 0, c: Object.assign({ mo: 0 }, T.f5 && T.zor ? FACZ.n : FACES.n), seed: Math.random() * 50 }); }
-    function say_(T, txt, sec) { const f = faceInit(T); f.e = faceFor(txt); const n = Math.max(1.6, sec || (String(txt).length * 0.062 + 1)); f.eu = n + 0.6; f.talk = n; f.tt = 0; }
+    function say_(T, txt, sec) { const f = faceInit(T); f.e = faceFor(txt); const n = Math.max(1.6, sec || (String(txt).length * 0.062 + 1)); f.eu = n + 0.6; f.talk = n; f.tt = 0; f.pista = BOCA.deTexto(txt, Math.min(n, String(txt).length * 0.07 + 0.2)); }
     function face_(T, e, sec) { const f = faceInit(T); f.e = FACES[e] ? e : 'n'; f.eu = sec || 1.5; }
     function applyFace(T, dt, P) {
       if (!T.ey || !T.mo || !T.ey.scale) return; const f = faceInit(T), now = performance.now() / 1000;
       if (T.zp && (f.tk = (f.tk || 0) - dt) <= 0) { f.tk = 0.5; T.ten = tension(); }
-      if (f.eu > 0) { f.eu -= dt; if (f.eu <= 0) f.e = 'n'; } if (f.talk > 0) { f.talk -= dt; f.tt += dt; }
+      if (f.eu > 0) { f.eu -= dt; if (f.eu <= 0) f.e = 'n'; } if (f.talk > 0) { f.talk -= dt; f.tt += dt; } else f.pista = null;
       if (P.mo > 0.3 && f.e === 'n' && f.eu <= 0) f.e = 'happy';   // gestos con risa/susto: P.mo
       // gestos chicos cuando no habla: al esquiar se concentra (a veces con la lengua afuera), quieto sonríe, mira o hace una mueca
       if (T.f5 && f.eu <= 0 && f.talk <= 0) { f.mt = (f.mt == null ? 2 + Math.random() * 3 : f.mt) - dt; if (f.mt <= 0) { const sk = P.lean > 0.24 && P.poles > 0.5, L = T.zor ? ['n', 'smug', 'angry', 'n'] : T.ten > 1 ? ['tense', 'firm', 'firm', 'worry'] : T.ten ? (sk ? ['focus', 'firm', 'grit', 'happy'] : ['worry', 'ask', 'think', 'firm', 'happy']) : sk ? ['focus', 'grit', 'focus', 'happy', 'wow'] : ['happy', 'ask', 'wink', 'tongue', 'happy', 'think']; f.e = L[Math.random() * L.length | 0]; f.eu = f.e === 'wink' ? 0.55 : 0.9 + Math.random() * 1.1; f.mt = f.eu + 2.5 + Math.random() * 5; } }
       const FT_ = T.f5 && T.zor ? FACZ : T.f5 ? FACT[T.ten || 0] : FACES, tg = FT_[f.e] || FT_.n, k = 1 - Math.exp(-dt * 13), c = f.c;
       for (const q in tg) c[q] += (tg[q] - c[q]) * k;
-      // boca: sílabas al hablar (voz VOX o globo de texto)
-      let op = 0; if (f.talk > 0) { const s = Math.abs(Math.sin(f.tt * 11.5 + f.seed)) * (0.55 + 0.45 * Math.abs(Math.sin(f.tt * 4.1 + f.seed))); op = f.talk < 0.25 ? s * f.talk * 4 : s; } op = Math.max(op, P.mo * 0.6);
+      // boca: la línea que se está oyendo o leyendo (BOCA); un globo sin voz arma la suya del texto
+      let v = T.voz ? BOCA.f(T.voz) : null;
+      if (v) { f.vz = 0.5; f.talk = Math.max(f.talk, 0.2); if (f.ln !== v.n) { f.ln = v.n; f.tt = 0; if (f.eu <= 0.3 || f.e === 'n') { f.e = faceFor(v.txt); f.eu = v.sec + 0.4; } } }
+      else { f.vz = (f.vz || 0) - dt; if (f.talk > 0 && f.pista && f.vz <= 0) v = BOCA.pista(f.pista, f.tt, f.po || (f.po = {})); }
+      let op = 0; if (!v && f.talk > 0 && !f.pista && !(f.vz > 0)) { const s = Math.abs(Math.sin(f.tt * 11.5 + f.seed)) * (0.55 + 0.45 * Math.abs(Math.sin(f.tt * 4.1 + f.seed))); op = f.talk < 0.25 ? s * f.talk * 4 : s; } op = Math.max(op, P.mo * 0.6);
       // parpadeo: cada 2-5 s, 12 % doble; en tristeza/sorpresa se nota igual
       f.bn -= dt; if (f.bn <= 0 && f.bl <= 0) { f.bl = 0.13; f.bn = (2 + Math.random() * 3.2) * (T.zor ? 2.4 : 1); if (Math.random() < 0.12) f.dbl = 1; } if (f.bl > 0) { f.bl -= dt; if (f.bl <= 0 && f.dbl) { f.dbl = 0; f.bl = 0.12; } }
       const blink = f.bl > 0 ? 0.08 : 1;
       // pequeños gestos en reposo: cejas arriba, ojos grandes un instante
       f.idle -= dt; if (f.idle <= 0) { f.idle = 5 + Math.random() * 8; f.ip = 0.9; } if (f.ip > 0) f.ip -= dt;
       const ip = f.ip > 0 ? Math.sin(Math.min(1, f.ip / 0.9) * Math.PI) : 0;
-      if (T.f5) { f.ipv = ip; if (T.g.visible) updateFace5(T, c, c.op + op * (T.zor ? 0.75 : 0.9), f.bl > 0, dt, P); }
-      else if (T.fc) { c.lu += ip * 0.25 * 0; updateFace(T, c, c.op + op * 0.95, f.bl > 0, dt); }
+      if (v) op = v.ab;
+      if (T.f5) { f.ipv = ip; if (T.g.visible) updateFace5(T, c, op, f.bl > 0, dt, P, v); }
+      else if (T.fc) { updateFace(T, c, c.op + op * 0.95, f.bl > 0, dt); }
       else { T.ey.scale.set(c.ex, Math.max(0.05, c.ey * blink * (1 + ip * 0.12)), 1);
       const mh = c.mh < 0 ? c.mh - op * 1.8 : c.mh + op * 2.6; T.mo.scale.set(c.mw * (1 - op * 0.12), Math.abs(mh) < 0.05 ? 0.05 * Math.sign(mh || 1) : mh, 1);
       if (T.mo.userData.sz) T.mo.position.y = (T.mo.userData.y0 == null ? (T.mo.userData.y0 = T.mo.position.y) : T.mo.userData.y0) - op * T.mo.userData.sz.y * 0.35; }
@@ -16629,8 +16777,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     // voces (2026-12-13, ElevenLabs vía WASD Engine): audio/voces/<id>.mp3, el mapa «QUIÉN|texto» → id está en voces.json; ?voz=0 las apaga
     const VOX = { map: null, a: null, who: '', off: new URLSearchParams(location.search).get('voz') === '0',
       load() { if (this.map || this.ld || this.off) return; this.ld = 1; fetch('audio/voces/voces.json').then(r => r.json()).then(m => { this.map = m; }).catch(() => {}); },
-      stop() { if (this.a) { try { this.a.pause(); } catch (e) {} this.a = null; } },
-      play(who, t) { this.stop(); try { VZ.stop(); } catch (e) {} if (who === 'ZORRO') { try { SND.scare(); } catch (e) {} } const id = this.map && this.map[who + '|' + t]; if (!id && !SND.muted && !this.off) { try { VZ.say(who, t); } catch (e) {} } if (!id || SND.muted) return; const tn = this.tono(who); const a = new Audio('audio/voces/' + (tn[2] || '') + id + '.mp3'); if (tn[2]) a.onerror = () => { a.onerror = null; a.src = 'audio/voces/' + id + '.mp3'; a.playbackRate = 0.9; const pr = a.play(); if (pr) pr.catch(() => {}); };   /* sin versión grave todavía: la original, algo más lenta */ a.t0 = performance.now(); a.preservesPitch = a.mozPreservesPitch = a.webkitPreservesPitch = false; a.defaultPlaybackRate = a.playbackRate = tn[0]; a.volume = Math.max(0, Math.min(1, SND.volS * tn[1])); this.a = a; this.who = who; a.play().catch(() => {}); },
+      stop() { BOCA.calla(); if (this.a) { try { this.a.pause(); } catch (e) {} this.a = null; } },
+      play(who, t) { this.stop(); try { VZ.stop(); } catch (e) {} if (who === 'ZORRO') { try { SND.scare(); } catch (e) {} } const id = this.map && this.map[who + '|' + t]; if (!id && !SND.muted && !this.off) { try { VZ.say(who, t); } catch (e) {} } if (!id || SND.muted) { if (who) BOCA.di(who, t, null); return; } const tn = this.tono(who); const a = new Audio('audio/voces/' + (tn[2] || '') + id + '.mp3'); if (tn[2]) a.onerror = () => { a.onerror = null; a.src = 'audio/voces/' + id + '.mp3'; a.playbackRate = 0.9; const pr = a.play(); if (pr) pr.catch(() => {}); };   /* sin versión grave todavía: la original, algo más lenta */ a.t0 = performance.now(); a.preservesPitch = a.mozPreservesPitch = a.webkitPreservesPitch = false; a.defaultPlaybackRate = a.playbackRate = tn[0]; a.volume = Math.max(0, Math.min(1, SND.volS * tn[1])); this.a = a; this.who = who; BOCA.di(who, t, a, id); a.play().catch(() => {}); },
       // Willy (2026-12-23): las voces cambian con la historia y la tuya es más grave. Devuelve [velocidad sin corregir el tono, volumen]: menos de 1 = más grave y más lenta
       tono(who) { const d = PROG.d, r = d.ri || {}, cs = d.cs || {}, os = r.os | 0, ice = os === 1 || os === 2, hunted = !!cs.cx0 && !r.clx;
         if (who === 'TÚ') return [ice ? 0.95 : 1, 1, (os > 0 || cs.cx0 || r.clx || (d.sx | 0) >= 14) ? 'tu-final/' : (d.sx | 0) >= 7 ? 'tu-medio/' : 'tu/'];   // grave siempre y baja de a poco (tools/voces_graves.py); al final se nota claro
@@ -16644,7 +16792,6 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const sy = typeof sh.say === 'function' ? sh.say() : sh.say;   // say puede ser una función: la línea cambia según lo que respondiste (DEC)
       if (!sy) { sub.style.display = 'none'; VOX.stop(); return; }
       VOX.play(sh.who || 'TOMÁS', sy[1]); S.lineTxt = sy[0] + ' ' + sy[1];
-      if (sh.who === 'RAFA' && (SND.muted || !(VOX.map && VOX.map['RAFA|' + sy[1]]))) RAFAM.speak(S.lineTxt.length * 0.062 + 0.4);
       sub.innerHTML = '<small' + (sh.who === 'ZORRO' ? ' style="color:#c98bff"' : sh.who === 'TÚ' ? ' style="color:#7fd6ff"' : sh.who === 'RAFA' ? ' style="color:#ff6ab8"' : '') + '>' + (sh.who || 'TOMÁS') + '</small>' + sy[1]; sub.style.display = 'block'; sub.classList.remove('pop'); void sub.offsetWidth; sub.classList.add('pop');
     }
     function actorStart(pre, T, ts) {
@@ -16691,7 +16838,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       bent: [[0.68, -0.3, 0.55, 0.12, 0.35, 0.55, 0.12, 0.35], [0, 0, 0.45, 0.3]], mano: [[0.16, 0.42, 0.12, 0.06, 0.4, 0.4, -0.05, 0.8], [0, 0, 0.55, 0.6]], manoT: [[0.14, 0.34, 0.45, 0, 1.1, 0.62, -0.22, 1.3], [0, 0, 0.2, 1]], flinch: [[-0.14, -0.05, -0.15, 0.1, 0.3, -0.15, 0.1, 0.3], [0, 0, 0.2, 0.8]],
     };
     TUP.smug = TUP.proud; TUP.firm = TUP.fist; TUP.tense = TUP.worry; TUP.grit = TUP.angry; TUP.wink = TUP.happy; TUP.cheeky = TUP.happy; TUP.tongue = TUP.happy; TUP.focus = TUP.think;
-    const TUN = ['Chest', 'Head', 'UpperArmR', 'ForearmR', 'UpperArmL', 'ForearmL', 'Neck', 'ClavicleL', 'ClavicleR', 'Pelvis', 'Spine', 'ThighL', 'ShinL', 'ThighR', 'ShinR', 'HandR', 'HandL'], tuP = new THREE.Vector3(), tuHuesos = new WeakMap(), tuQ = TUN.map(() => new THREE.Quaternion()), tuA = new THREE.Quaternion(), tuB = new THREE.Quaternion(), tuR = new THREE.Vector3(), tuF = new THREE.Vector3(), tuU = new THREE.Vector3(0, 1, 0), tuU2 = new THREE.Vector3(), tuU3 = new THREE.Vector3();
+    const TUN = ['Chest', 'Head', 'UpperArmR', 'ForearmR', 'UpperArmL', 'ForearmL', 'Neck', 'ClavicleL', 'ClavicleR', 'Pelvis', 'Spine', 'ThighL', 'ShinL', 'ThighR', 'ShinR', 'HandR', 'HandL'], tuP = new THREE.Vector3(), tuHuesos = new WeakMap(), tuQ = TUN.map(() => new THREE.Quaternion()), tuA = new THREE.Quaternion(), tuB = new THREE.Quaternion(), tuR = new THREE.Vector3(), tuF = new THREE.Vector3(), tuU = new THREE.Vector3(0, 1, 0), tuU2 = new THREE.Vector3(), tuU3 = new THREE.Vector3(), tuMira = new THREE.Vector3();
     function tuSoltar() { if (tiDed) tiDed.visible = false; if (S.tuPal) { for (const o of S.tuPal) { if (o.userData.idxP) o.geometry.setIndex(o.userData.idxP[0]); else o.visible = true; } S.tuPal = null; } if (S.tuB) { TUN.forEach((n, i) => { const b = S.tuB[n]; if (b) b.quaternion.copy(tuQ[i]); }); if (S.tuB.Pelvis) S.tuB.Pelvis.position.copy(tuP); S.tuB = null; } }
     const girar = (b, eje, ang) => { if (!b || !ang) return; b.parent.getWorldQuaternion(tuA); tuB.setFromAxisAngle(eje, ang).multiply(tuA); tuA.conjugate().multiply(tuB); b.quaternion.premultiply(tuA); };
     // 2026-12-25 (Willy: que se vea la mano sacando el hielo): la otra mano va de verdad hasta el trozo, lo agarra, tira y se queda con él. El brazo se calcula hacia un punto (dos huesos), encima de la postura.
@@ -16760,7 +16907,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       o.userData.idxP = [I, new THREE.BufferAttribute(new I.array.constructor(out), 1)];
     }
     function tuActuar(dt, sh) {
-      const y = sh.you || {}, B0 = clBn(); if (!B0 || y.g === 'cheer') { window.__nicoMix = null; return; }
+      const y = sh.you || {}, B0 = clBn(); if (!B0 || y.g === 'cheer') { window.__nicoMix = window.__nicoCeja = window.__nicoMira = null; return; }
       let B = tuHuesos.get(B0); if (!B) { let raiz = B0.Chest; while (raiz.parent && raiz.parent.isBone) raiz = raiz.parent; B = Object.assign({}, B0); for (const n of TUN) if (!B[n]) B[n] = raiz.getObjectByName(n); tuHuesos.set(B0, B); }
       const habla = !!sh.say && sh.who === 'TÚ', t = performance.now() / 1000;
       const yg = y.g2 && S.st >= (y.g2t || 0) ? y.g2 : y.g;   // 2026-12-24: un segundo gesto a mitad del plano (se asusta al ver venir a Zorro)
@@ -16794,7 +16941,13 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (sh.tira) try { tirar(sh, B); S.tuM = 1; } catch (e) { if (!S.tiE) { S.tiE = 1; console.warn('tirar', e); } }
       else { S.tuM = (S.tuM || 0) + ((k0 === 'mano' && on ? 1 : 0) - (S.tuM || 0)) * (1 - Math.exp(-dt * 6)); if (S.tuM > 0.01) try { manoHelada(B, S.tuM, 0.34, 0.09, 0.06, y.ver); } catch (e) { if (!S.tiE) { S.tiE = 1; console.warn('mano', e); } } }
       const C = S.tuC || (S.tuC = [0, 0, 0, 0]); for (let i = 0; i < 4; i++) C[i] += (e[1][i] - C[i]) * k;
-      const op = hablando ? Math.abs(Math.sin(t * 11)) * 0.38 : 0; window.__nicoMix = [C[0], Math.max(C[1], op * (k0 === 'angry' || k0 === 'sad' ? 0 : 0.7)), Math.max(C[2], op * (k0 === 'angry' || k0 === 'sad' ? 0.8 : 0.25)), C[3]];
+      // 2026-12-25 (revisión de realismo: «Es mi hermana» salía sonriendo): al hablar de Rafa o de la culpa no hay sonrisa y las cejas van en pena
+      const duele = /rafa|hermana|culpa|cuid[eé]|perd[oó]n|ca[ií]da/i.test(S.lineTxt || '') && /^(n|ask|think|happy)$/.test(k0) && !y.emo;
+      window.__nicoMix = duele ? [0, 0, C[2] * 0.4, 0.3] : C;
+      window.__nicoCeja = duele ? 'pena' : /angry|fist|grab|firm|grit|manoT/.test(k0) ? 'enojo' : /sad|worry|tense|pout|mano|bent/.test(k0) ? 'pena' : /wow|scared|ask|flinch/.test(k0) ? 'sube' : /think|smug|proud/.test(k0) ? 'duda' : /happy|laugh|wink|cheeky/.test(k0) ? 'sube' : null;
+      // mira a quien habla (o a quien le habla, si habla usted)
+      { const q = S.quien === 'ZORRO' ? S.riv : S.quien === 'RAFA' ? S.raf : S.quien === 'TOMÁS' ? S.tom : [S.tom, S.riv, S.raf].find(a => a && a.g.visible), hd = q && q.g.visible ? (q.za && q.za.G.cab) || q.hd : null;
+        if (hd) { hd.getWorldPosition(tuMira); tuMira.y += 0.1; window.__nicoMira = tuMira; } else window.__nicoMira = null; }
     }
     function shotStart() {
       const sc = S.sc, sh = sc.shots[S.si]; S.st = 0; S.fired = 0; say(sh); askStart(sh);
@@ -16864,7 +17017,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         if (frena) { const q = Math.min(1, tl / 0.22); T.g.rotation.y += 1.2 * q; if (uu < 0.99) emitSpray(px, pz, vx / Math.max(d2, 1e-3) * 0.5, vz / Math.max(d2, 1e-3) * 0.5, 5, 1.2); }
         T.act = act;
       } else applyPose((GEST[g] || GEST.stand)(tl * ts), d2, T, cur);
-      if (VOX.talking(T === S.riv ? (VOX.who === 'RAFA' ? 'RAFA' : 'ZORRO') : 'TOMÁS')) { const f = faceInit(T); f.talk = Math.max(f.talk, 0.3); if (f.eu <= 0.3 && f.e === 'n') { f.e = faceFor(S.lineTxt || ''); f.eu = 0.6; } }   // la boca se mueve mientras suena su voz
+      if (VOX.talking(T.voz || 'TOMÁS')) { const f = faceInit(T); f.talk = Math.max(f.talk, 0.3); if (f.eu <= 0.3 && f.e === 'n') { f.e = faceFor(S.lineTxt || ''); f.eu = 0.6; } }   // la boca se mueve mientras suena su voz
     }
     // ---------- director de cámara (2026-12-23, pedido de Willy: «la cámara gira porque sí»). Cada plano se decide UNA vez al cortar y queda fijo (solo un leve acercamiento, o sigue
     // al personaje sin rotar): antes se ponía respecto del giro EN VIVO de quien habla y, si él miraba a la cámara, los dos se perseguían dando vueltas. Regla de cine: siempre del mismo lado de la conversación.
@@ -16967,7 +17120,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const gx = (dS(A.x + 0.5, A.z) - dS(A.x - 0.5, A.z)), gz = (dS(A.x, A.z + 0.5) - dS(A.x, A.z - 0.5));
       skier.visible = true; skier.position.set(A.x, gy, A.z); skier.rotation.order = 'YXZ'; skier.rotation.set(-Math.atan(along), S.you.yaw, 0); skier.scale.set(1, 1, 1);
       flipG.rotation.order = 'XYZ'; flipG.rotation.set(-0.3 * dk, 0, sd * (1.45 * dk + wob)); flipG.position.y = 0.85 - 0.5 * dk;
-      tuSoltar(); window.__nicoMix = [0, 0, fp === 'getup' ? 0.2 : 0.7, 0.8];
+      tuSoltar(); window.__nicoMix = [0, 0, fp === 'getup' ? 0.2 : 0.7, 0.8]; window.__nicoCeja = 'pena'; window.__nicoMira = null;
       domAnim(dt, { phase: ph, fallPhase: fp, fall: dk, squat: sq, pt: pt_, fallStyle: 'side', hdg: -S.you.yaw, up: [-gx, 1, -gz], gy: dS, gu: ph === 'getup' ? { sd, lost: [false, false] } : null, v: 0, speedK: 0 });
       // apoyado sobre la nieve que se ve: el tronco descansa encima y ningún hueso queda dentro (se mide aquí mismo; el ajuste del juego no servía en escenas con nieve honda)
       { const bn = clBn(); skier.updateMatrixWorld(true); let lo = 9, loA = 9; const v = yfV;
@@ -17078,7 +17231,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       ZAD.cid = id; ZAD.etapa(S.riv, id); if (window.__herir && S.riv) window.__herir(S.riv, id === 'cxko' ? 2 : 0); shotStart(); return true;
     }
     function finish() {
-      if (!S.on) return; S.on = false; const sc = S.sc; VOX.stop(); try { VZ.hide(); } catch (e) {}   /* 2026-12-25 (recorrido): la última frase de la escena volvía a aparecer como subtítulo al empezar a jugar */ HUD3D.restore(); S.dc = null; yfSoltar(); crisFuera(); soltar(S.tom); soltar(S.riv); soltar(S.raf); tuSoltar(); window.__nicoMix = null; S.tuV = S.tuW = S.tuK = S.tuC = null; if (S.copos) { S.copos.forEach(coposFuera); S.copos = null; }
+      if (!S.on) return; S.on = false; const sc = S.sc; VOX.stop(); window.__nicoMix = window.__nicoCeja = window.__nicoMira = null; try { VZ.hide(); } catch (e) {}   /* 2026-12-25 (recorrido): la última frase de la escena volvía a aparecer como subtítulo al empezar a jugar */ HUD3D.restore(); S.dc = null; yfSoltar(); crisFuera(); soltar(S.tom); soltar(S.riv); soltar(S.raf); tuSoltar(); window.__nicoMix = null; S.tuV = S.tuW = S.tuK = S.tuC = null; if (S.copos) { S.copos.forEach(coposFuera); S.copos = null; }
       if (!S.replay && S.id.startsWith('tj_') && !trajesLibres() && (!LINEA.includes(S.id.slice(3)) || LINEA.indexOf(storySkin()) > LINEA.indexOf(S.id.slice(3)))) try { applySkin(storySkin(), true, true); gearSum(); } catch (e) {}   // te lo probaste en la escena; queda guardado
       // 2026-12-23 (Willy: «en las animaciones cambia la cámara al final para que sea más fluido»): si la escena pasó donde estabas, la cámara vuelve sola y suave a tu espalda (1,4 s) y tu esquiador gira despacio a su rumbo; solo si la escena te llevó a otro lugar (o es repetición) hay un fundido a negro
       if (S.home || S.replay) { fade.style.transition = 'none'; fade.style.background = '#000'; fade.style.opacity = 1; void fade.offsetWidth; fade.style.transition = 'opacity .6s'; fade.style.opacity = 0; }
