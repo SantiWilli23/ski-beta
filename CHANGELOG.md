@@ -1,5 +1,10 @@
 # Cambios
 
+## 2026-12-25 · Jugabilidad de la historia
+- Persecución de la cinta más larga: si vas en la huella de Zorro tomas vuelo; tira nieve 3 veces y hay que salirse de su huella.
+- Pelea nueva (capítulo 5, camino a El Plomo): no te deja pasar; 3 derrapadas cerca de él para devolverle la nieve.
+- Manchas de nieve irregulares. Probado en Chromium sin pantalla, sin probar a mano.
+
 ## 2026-12-25 · Peleas 1 y 2 con Zorro, segunda vuelta
 - Pelea 1: Zorro avisa antes de cruzarse («¡Frena (S)!»); si frenas (S o cuña) pasa de largo, si no te tapa y la nieve queda en la pantalla.
 - Pelea 2: la cinta va colgada de la mano de quien la tiene; discusión frente a frente, con plano de los dos y plano sobre tu hombro.

@@ -8950,7 +8950,8 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         const landC = Math.max(0, -LD.x) * amp, lc = landC / 0.25;
         // ---- física -> postura. Inclinación: ángulo = atan(a_lat / g) con a_lat = v * omega (factor 0,65, tope 40 grados); en Experta suma el cuerpo (Q/E)
         const vv = st.v || 0, real = !!st.real || !!isReal;
-        const leanT = clampN(0.9 * Math.atan(vv * (st.om || 0) / 9.81), -1.0, 1.0) + turn * 0.1 * (1 - Math.min(1, vv / 5)) + (real ? (st.body || 0) * 0.16 : 0);
+        const lk_ = 0.55 + 0.35 * clampN((vv - 7) / 11, 0, 1);   // 2026-12-25 (Willy: «más realista»): a poca velocidad la curva se toma más parado; antes quedaba casi acostado sobre la nieve
+        const leanT = clampN(lk_ * Math.atan(vv * (st.om || 0) / 9.81), -0.8, 0.8) + turn * 0.1 * (1 - Math.min(1, vv / 5)) + (real ? (st.body || 0) * 0.16 : 0);
         const L = damp('lean', clampN(leanT, -1.0, 1.0) * amp * (1 - 0.7 * airS), isReal ? 5.5 : 7, dt), aL_ = Math.abs(L);   // L > 0: curva a la derecha del jugador (lado +x del modelo)
         // cambio de canto: al pasar de una curva a la otra el cuerpo se estira (descarga) y el tronco se adelanta un poco al giro (anticipación)
         const Lr = dt > 1e-4 ? clampN((L - prevL) / dt, -4, 4) : 0; prevL = L;
@@ -9051,10 +9052,11 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
                              - foreS * 0.24 - steepS * 0.1 + Math.max(0, bumpS) * 0.35 - spd * 0.12 * amp - aL_ * 0.05 - eff * 0.3 - corr * 0.04 - climb * 0.75);
         rotModel(b.Head, X, climb * 0.45);   // mira hacia arriba de la pista, no a la nieve
         rotModel(b.Spine, X, 0.1 * perchS + 0.07 * wk * (1 - sitS)); rotModel(b.Spine, X, (0.2 - 0.42 * sitQ) * sitS); rotModel(b.Chest, X, 0.03 * sitS + Math.sin(sitP * 0.8) * 0.015 * sitS);   // sentado: la espalda se apoya hacia atrás
+        rotModel(b.Chest, Y, (st.vsk || 0) * 0.5); rotModel(b.Head, Y, (st.vsk || 0) * 0.35);   // en el derrape el pecho y la mirada siguen cerro abajo
         rotModel(b.Chest, Y, (turn * 0.2 + st.hrel * 0.25) * amp - antS);   // 2026-12-25: anticipación hacia la curva NUEVA (la cadera gira con -turn: antes +antS adelantaba el pecho hacia la curva que terminaba)   // menos giro de hombros al virar (antes 0,32)
         rotModel(b.Spine, X, -rampS * 0.28 - lc * 0.5 + popS * 0.32 - 0.16 * midA - 0.1 * preL - 0.5 * flipS * (flipD > 0 ? 1 : 0.55));
         rotModel(b.Pelvis, Y, -0.16 * spinS); rotModel(b.Chest, Y, -0.5 * spinS);   // en el giro el tronco y la mirada van delante de la cadera
-        rotModel(b.Chest, Z, L * 0.38 + dLf * 0.28 + dRf * 0.28);   // el torso se contrarrota hacia fuera: queda casi vertical mientras la cadera cae hacia dentro
+        rotModel(b.Spine, Z, L * 0.18); rotModel(b.Chest, Z, L * 0.44 + dLf * 0.28 + dRf * 0.28);   // angulación: piernas y cadera caen hacia dentro, el torso se queda arriba del esquí de afuera (no como moto)
         // la ropa y el cuerpo vibran un poco con el viento y la velocidad (sin tapar el gesto)
         const fl = (Math.sin(flutterT * 31) * 0.6 + Math.sin(flutterT * 47 + 1.3) * 0.4) * st.speedK * amp;
         rotModel(b.Chest, Z, fl * (isReal ? 0.026 : 0.014)); rotModel(b.Spine, X, Math.sin(flutterT * 2.3) * 0.02 * amp); rotModel(b.Spine, X, -0.3 * grabS);
@@ -16508,6 +16510,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (s.tuyo) { const [f, r, h] = s.tuyo, fx = -Math.sin(S.you.yaw), fz = -Math.cos(S.you.yaw), b = skier.getObjectByName(s.de || 'Chest'); let x = A.x, z = A.z, y = dS(A.x, A.z) + h;   // [adelante, al lado, alto] de donde miras, centrado en tu pecho (o cabeza): el Pro se para agachado y se salía del cuadro
         if (b) { b.getWorldPosition(out); x = out.x; z = out.z; y += out.y - dS(A.x, A.z) - (s.de === 'Head' ? 1.68 : 1.46); } return out.set(x + fx * f - fz * r, y, z + fz * f + fx * r); }
       if (s.t) { const T = S.T || A; return out.set(T.x, dS(T.x, T.z) + (s.h || 0), T.z); }
+      if (s.riv != null && S.riv) { const q = S.riv.g.position; return out.set(q.x, q.y + s.riv, q.z); }   // {riv: altura}: la cámara lo sigue cuando se va
       return out.set(A.x, dS(A.x, A.z) + (s.h || 0), A.z);
     }
     const yawOf = (dx, dz) => Math.atan2(-dx, -dz);   // rotation.y con la que un modelo que mira a -z mira hacia (dx,dz)
@@ -16908,6 +16911,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         if (frena) { const q = Math.min(1, tl / 0.22); T.g.rotation.y += 1.2 * q; if (uu < 0.99) emitSpray(px, pz, vx / Math.max(d2, 1e-3) * 0.5, vz / Math.max(d2, 1e-3) * 0.5, 5, 1.2); }
         T.act = act;
       } else applyPose((GEST[g] || GEST.stand)(tl * ts), d2, T, cur);
+      if (g === 'empuja' && mv > 0 && uu < 1) emitSpray(px, pz, vx / Math.max(d2, 1e-3) * 0.5, vz / Math.max(d2, 1e-3) * 0.5, 4, 1.1);   // entra derrapando: nieve bajo sus esquís
       if (VOX.talking(T === S.riv ? (VOX.who === 'RAFA' ? 'RAFA' : 'ZORRO') : 'TOMÁS')) { const f = faceInit(T); f.talk = Math.max(f.talk, 0.3); if (f.eu <= 0.3 && f.e === 'n') { f.e = faceFor(S.lineTxt || ''); f.eu = 0.6; } }   // la boca se mueve mientras suena su voz
     }
     // ---------- director de cámara (2026-12-23, pedido de Willy: «la cámara gira porque sí»). Cada plano se decide UNA vez al cortar y queda fijo (solo un leve acercamiento, o sigue
@@ -16970,10 +16974,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const plano = (f, V, ang, dy, k) => { fov = f; const D = V * esc / (2 * T2(f)); c = orbita(ang, D); y = gy + h + dy; ly = gy + h - k * V * esc / 2; };
       if (v === 'hombro') { c = { x: Q.x + ux * 1.15 + nx * 0.66, z: Q.z + uz * 1.15 + nz * 0.66 }; y = dS(Q.x, Q.z) + Math.max(altura(otro), h) + 0.1; const D = Math.hypot(c.x - P.x, c.z - P.z); fov = Math.max(16, Math.min(44, 2 * Math.atan(1.45 * esc / 2 / D) * 57.3)); ly = gy + h - 0.34 * 1.45 * esc / 2; }
       else if (v === 'dos') { lx = (P.x + Q.x) / 2; lz = (P.z + Q.z) / 2; const D = dist * 1.05 + 2.8; c = { x: lx + nx * D - ux * dist * 0.25, z: lz + nz * D - uz * dist * 0.25 }; ly = (gy + dS(Q.x, Q.z)) / 2 + 0.85; y = ly + 0.55; fov = 36; }
-      else if (v === 'cerca') plano(30, 1.05, 0.36, -0.02, 0.3);
+      else if (v === 'cerca') plano(30, 1.05, 0.36, -0.02, 0.18);
       else if (v === 'cara') plano(26, 0.74, 0.16, 0, 0.12);
-      else if (v === 'bajo') { plano(42, 2.2, 0.34, 0, 0.4); y = gy + 0.55; }
-      else plano(36, 1.75, 0.55, 0.05, 0.36);
+      else if (v === 'bajo') { plano(42, 2.2, 0.34, 0, 0.3); y = gy + 0.55; }
+      else plano(36, 1.75, 0.55, 0.05, 0.26);
       // todos ya miran donde corresponde en el corte (antes se veía el giro dentro del plano)
       const quieto = k => { const ts = ({ t: sh.tom, r: sh.riv, f: sh.rafa })[k]; return ts && !(ts.mv > 0) && ts.face !== 'move'; };
       if (quieto('t')) S.tyaw = null; if (quieto('r')) S.ryaw = null; if (quieto('f')) S.fyaw = null;
@@ -20165,6 +20169,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         { d: 3.4, cam: [[8.0, -1.0, 1.7], [6.6, -1.4, 1.7]], look: [[3.6, -2.2, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'tom' }, tom: { at: [3.6, -2.2], g: 'sigh', face: 'cam' }, say: ['💔', '¡No! ¡Era de Rafa! ¡Me la dio a mí!'] },
         { d: 3.8, cam: [[-1.0, 2.6, 1.7], [0.2, 2.2, 1.7]], look: [[4.0, 0.4, 1.6]], fov: [38, 30], you: { g: 'idle', face: 'riv' }, tom: { at: [3.6, -2.2], g: 'stand', face: 'riv' }, riv: { at: [4.0, 0.4], g: 'taunt', face: 'you' }, who: 'ZORRO', say: ['🦊', 'La medalla me la quedo yo, rota y todo. ¿La quieres, novato? Primero alcánzame'] },
         { d: 3.2, cam: [[2.4, -3.4, 2.0], [3.0, -3.2, 2.1]], look: [[3.6, -2.2, 1.7]], fov: [50, 44], you: { g: 'idle', face: 'riv' }, tom: { at: [3.6, -2.2], g: 'stand', face: 'you' }, riv: { from: [4.0, 0.4], at: [60, 30], mv: 2.6, g: 'glide', face: 'move' }, who: 'TÚ', say: ['😠', 'Le rompió la medalla a un niño'], ev: [[1.2, 'whoosh']] },
+        EVY('😠', 'Esta vez sí estoy mirando', { riv: { vis: false } }),
         { d: 4.2, cam: [[8.0, -1.0, 1.7], [6.6, -1.4, 1.7]], look: [[3.6, -2.2, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'tom' }, tom: { at: [3.6, -2.2], g: 'think', face: 'you' }, say: ['🤫', 'Detrás de la medalla hay algo grabado de la Copa. Rafa dejó de esquiar ese día… y yo vi algo en El Plomo'] },
         { d: 3.6, cam: [[8.0, -1.0, 1.7], [6.6, -1.4, 1.7]], look: [[3.6, -2.2, 1.6]], fov: [40, 32], you: { g: 'idle', face: 'tom' }, tom: { at: [3.6, -2.2], g: 'shrug', face: 'you' }, say: ['😔', 'Lo conté. Se rieron. Me dieron leche'] },
         { d: 3.0, cam: [[2.4, -3.4, 2.0], [3.0, -3.2, 2.1]], look: [[3.6, -2.2, 1.7]], fov: [50, 44], you: { g: 'idle', face: 'tom' }, tom: { at: [3.6, -2.2], g: 'stand', face: 'you' }, who: 'TÚ', say: ['😶', 'A mí nunca me contó nada'] },
@@ -20245,6 +20250,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         { d: 3.0, cam: [[2.0, 3.6, 1.8], [3.0, 3.2, 1.8]], look: [[4.0, 0.4, 1.7]], fov: [44, 36], you: { g: 'idle', face: 'riv' }, riv: { at: [4.0, 0.4], g: 'taunt', face: 'you' }, who: 'ZORRO', when: () => !!(DEC.get('apuesta') || DEC.get('tregua')),
           say: () => DEC.pick('apuesta', { bet: ['🎲', 'Trato hecho. Tu medalla contra mi récord'], no: ['😏', 'Sin apuestas… qué aburrido'] }, DEC.pick('tregua', { share: ['🤝', 'Una vuelta juntos. Solo una'], space: ['🚪', 'Como quieras. Yo sigo ganando'] }, ['😏', 'Ya veremos'])) },
         { d: 3.4, cam: [[2.0, 3.6, 1.8], [3.0, 3.2, 1.8]], look: [[4.0, 0.4, 1.7]], fov: [44, 36], you: { g: 'idle', face: 'riv' }, riv: { at: [4.0, 0.4], g: 'taunt', face: 'you' }, who: 'ZORRO', say: () => DEC.is('apuesta', 'bet') ? ['🎲', 'Mira cómo se hace. Si pierdes, la medalla es mía'] : DEC.is('tregua', 'share') ? ['🤝', 'Mira cómo se hace, compañero. Luego te toca'] : ['🏆', 'No te lo cuento: mira cómo se hace'], ev: [[0.2, 'ding']] },
+        { d: 3.6, cam: [[2.0, 3.6, 1.8], [3.0, 3.2, 1.8]], look: [[4.0, 0.4, 1.7]], fov: [44, 36], you: { g: 'idle', face: 'riv' }, riv: { at: [4.0, 0.4], g: 'think', face: 'you' }, who: 'ZORRO', say: ['😔', 'Mi entrenador decía que llegar segundo es lo mismo que llegar último'] },
         { d: 2.8, fade: 'k', cam: [[-30, -12, 2.4], [-26, -14, 2.6]], look: [[-8, -24, 1.4], [-2, -24, 1.6]], fov: [52, 46], you: { g: 'idle', face: 'riv' }, riv: { from: [-14, -24], at: [-14, -24], g: 'taunt', face: 'move' }, who: 'ZORRO', say: ['🦊', 'Una bajada. Toda la Línea. Mírame'] },
         { d: 4.4, cam: [[8, -40, 2.0], [26, -38, 2.6]], look: [[14, -24, 2], [28, -24, 5]], fov: [44, 34], you: { g: 'idle', face: 'riv' }, riv: { from: [-14, -24], at: [50, -24], mv: 4.0, g: 'glide', g2: 'trick', g2t: 0.5, arc: [0.34, 0.66, 5.5, 1], face: 'move' }, who: 'ZORRO', say: ['🔥', '¡Giro y mortal sobre la rampa!'], ev: [[0.2, 'whoosh'], [2.6, 'big']] },
         { d: 3.4, cam: [[40, -40, 2.2], [46, -38, 2.4]], look: [[52, -24, 1.6]], fov: [48, 40], you: { g: 'idle', face: 'riv' }, riv: { at: [50, -24], g: 'taunt', face: 'cam' }, who: 'ZORRO', say: ['🏆', '1.500 puntos. Ahora te toca a ti'], ev: [[0.3, 'ding']] },
@@ -20331,6 +20337,11 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         EVT('😠', 'Ahí. Yo vi algo morado cruzarse. Morado como él', 'shock', { fade: 'k' }),
         EVR('riv'),
         EVY('😶', 'Rafa no se cayó sola'),
+        EVY('😔', 'Yo la miraba desde la base, con la radio. Era lo único que tenía que hacer.', { d: 4.6 }),
+        EVY('😢', 'Me preguntó quién venía atrás. Yo estaba mirando el puesto de chocolate.', { d: 4.8, cam: [[2.0, 0.1, 1.9], [1.6, 0.0, 1.85]], look: [[0, 0, 1.55]], fov: [38, 30] }),
+        EVY('💔', 'Cuando levanté la vista, ya estaba en la nieve. Por eso dejé de esquiar.', { d: 4.8 }),
+        EVT('🥺', 'Tú solo tenías que mirar. El que tenía que frenar era él.', 'sigh', { d: 4.4 }),
+        EVY('😡', 'Tres años creyendo que fue culpa mía. Me las va a pagar.', { d: 4.6, ev: [[0.4, 'shake']] }),
         EVZ('😔', 'Ese día yo no subí. Pregúntale a quien quieras', { riv: { at: [5.6, 2.0], g: 'sigh', face: 'cam' } }),
         EVY('😠', 'Nadie te preguntó si habías subido'),
         EVZ('😔', 'Cuida lo que dices. Y cuida al chiquito: de noche el cerro es traicionero', { riv: { at: [5.6, 2.0], g: 'sigh', face: 'cam' } }),
@@ -20519,7 +20530,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   SCENES.hel0 = { tgt: null,
     shots: [
       // el gran salto (2026-12-24, Willy: «cuando el zorro te tira se ve pésimo»): se ve venir por tu derecha, te asustas, carga el brazo, te empuja y caes de lado; el hielo te clava la mano al caer
-      { d: 3.0, fade: 'k', cam: [[5.4, 0.7, 1.5], [4.5, 0.5, 1.3]], look: [[-1.2, 1.0, 0.95], [0, 0.1, 0.8]], fov: [42, 36], you: { g: 'n', g2: 'flinch', g2t: 1.65, face: 'fwd', fall: 'hit', at: 2.08, sd: 1, cris: 1 }, riv: { from: [-9, 3.0], at: [1.4, 0.7], mv: 3.0, g: 'glide', g2: 'empuja', g2t: 0.573, face: 'move' }, tom: { vis: false }, ev: [[0.2, 'whoosh'], [2.08, 'golpe']] },
+      { d: 3.0, fade: 'k', cam: [[5.4, 0.7, 1.5], [4.5, 0.5, 1.3]], look: [[-1.2, 1.0, 0.95], [0, 0.1, 0.8]], fov: [42, 36], you: { g: 'n', g2: 'flinch', g2t: 1.65, face: 'fwd', fall: 'hit', at: 2.08, sd: 1, cris: 1 }, riv: { from: [-9, 3.0], at: [1.4, 0.7], mv: 3.0, g: 'glide', g2: 'empuja', g2t: 0.573, face: 'move' }, tom: { vis: false }, ev: [[0.2, 'whoosh'], [2.08, 'golpe'], [2.08, 'shake'], [2.3, 'shake']] },
       // en el suelo: él sigue de largo y frena más abajo
       { d: 2.4, v: 'libre', cam: [[1.6, 2.6, 0.8], [1.9, 2.3, 0.65]], look: [[0.2, -0.5, 0.35], [0.4, -0.3, 0.4]], fov: [38, 32], you: { fall: 'down' }, riv: { from: [1.4, 0.7], at: [4.0, 0.4], mv: 1.6, g: 'glide', g2: 'stand', g2t: 0.85, face: 'move', face2: 'you' }, tom: { vis: false }, ev: [[0.3, 'linea:pronevado'], [0.6, 'whoosh']] },
       EVZ('', 'Tú no.', { v: 'libre', cam: [[1.2, -0.6, 0.9], [1.6, -0.6, 1.0]], look: [[4.0, 0.4, 1.7]], fov: [34, 30], you: { fall: 'down' }, tom: { vis: false } }),
@@ -20557,7 +20568,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   SCENES.cxko = { tgt: null,
     shots: [
       EVZ('😖', 'Ya no puedo más', { fade: 'k', d: 3.0, cam: [[0.4, -2.0, 1.9], [0.8, -1.7, 1.6]], look: [[3.0, 0.2, 0.7]], fov: [46, 38], riv: { at: [3.0, 0.2], g: 'caido', face: 'you' }, tom: { vis: false }, ev: [[0.2, 'shake'], [0.2, 'big']] }),
-      EVY('😡', 'Esto es por Rafa', { d: 2.8, cam: [[3.6, 1.6, 1.0], [3.3, 1.4, 1.2]], look: [[0, 0, 1.5]], fov: [42, 34], you: { g: 'fist', face: 'riv' }, riv: { at: [3.0, 0.2], g: 'caido', face: 'you' } }),
+      EVY('😡', 'Me hiciste creer que fue culpa mía', { d: 3.4, cam: [[3.6, 1.6, 1.0], [3.3, 1.4, 1.2]], look: [[0, 0, 1.5]], fov: [42, 34], you: { g: 'fist', face: 'riv' }, riv: { at: [3.0, 0.2], g: 'caido', face: 'you' } }),
       EVT('😨', '¡No hagas esto!', 'shock', { riv: { at: [3.0, 0.2], g: 'caido', face: 'you' }, you: { g: 'fist', face: 'tom' }, ev: [[0.1, 'shake']] }),
       EVT('😢', 'Me das miedo. Tú, no él', 'shock', { riv: { at: [3.0, 0.2], g: 'caido', face: 'you' } }),
       EVY('😶', 'Me está mirando como lo miraba a él', { riv: { at: [3.0, 0.2], g: 'caido', face: 'you' } }),
@@ -20625,6 +20636,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       sh(T0, 4.6, { g: 'wave' }, ['👋', 'Soy Tomás, instructor de esta montaña. El mejor instructor de menos de un metro y medio.']),
       sh(T1, 3.0, { g: 'stand' }, ['😳', '¿Instructor? Tienes como cinco años.'], { who: 'TÚ' }),
       sh(T0, 5.6, { g: 'shrug' }, ['😎', 'Cinco y medio. Y llevo esquiando desde los dos, o sea, más de la mitad de mi vida. Haz la cuenta. ¿Tú cuánto llevas? ¿Diez minutos?']),
+      sh(Y0, 3.4, { g: 'stand' }, ['😶', 'Menos. Hace tres años que no me pongo un esquí.'], { who: 'TÚ' }),
       sh(Y0, 4.4, { g: 'stand' }, ['🧭', 'No vine a aprender. Busco a alguien que estuvo en la Copa Cóndor de hace tres años.'], { who: 'TÚ', you: { g: 'idle', face: 'fwd' } }),
       sh(T1, 4.2, { g: 'think' }, ['😶', 'Esa Copa no se nombra mucho por aquí. ¿Para qué quieres saber?']),
       sh(Y0, 3.0, { g: 'sigh' }, ['😠', 'Porque nadie me ha dicho la verdad.'], { who: 'TÚ' }),
@@ -20642,7 +20654,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       EVZ('😤', '¡Ya sé que lo viste! ¡Tomás me lo contó todo, con su vocecita!', { riv: { from: [30, 14], at: [4.0, -1.0], mv: 1.8, g: 'glide', g2: 'stand', g2t: 0.8, face: 'you' }, ev: [[1.4, 'big']] }),
       EVY('😠', '¡Zorro! No te vas. Esta vez no te vas.', { d: 4.8, cam: [[2.3, -0.5, 1.6], [1.75, -0.35, 1.5]], look: [[0, 0, 1.25]], fov: [44, 38], you: { g: 'idle', face: 'riv' }, ev: [[0.5, 'shake'], [0.9, 'os:2'], [2.0, 'shake'], [3.2, 'shake']] }),   // 2026-12-25: la ira; el hielo crece en esta toma (HIELO)
       EVZ('😨', 'Mírate el brazo. Así empecé yo. Primero la mano, después ya no sientes nada.', { riv: { at: [4.0, -1.0], g: 'stand', face: 'you' }, tom: NO }),   // 2026-12-25: Zorro se reconoce en tu hielo
-      EVZ('🦊', '¡No me sigas! Ni tú ni nadie.', { riv: { from: [4.0, -1.0], at: [40, 16], mv: 2.2, g: 'glide', face: 'move' }, tom: NO, ev: [[0.3, 'whoosh']] }),
+      EVZ('🦊', '¡No me sigas! Ni tú ni nadie.', { v: 'libre', cam: [[-1.0, 2.6, 1.7], [-2.0, 3.2, 2.3]], look: [{ riv: 1.3 }], fov: [30, 11], riv: { from: [4.0, -1.0], at: [40, 16], mv: 2.2, g: 'glide', face: 'move' }, tom: NO, ev: [[0.3, 'whoosh']] }),
       EVT('😨', 'Tu cara… estás igual de frío que él.', 'shock'),
       EVT('😢', 'Me das miedo. ¡Sácate ese hielo, te lo ruego!', 'shock'),   // 3.ª
       EVY('🧊', 'Entonces no me mires.'),
@@ -20655,6 +20667,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       zW('😔', 'Ese día escuché que me gritaba «cuidado» y no frené. Mi entrenador me había dicho que le cerrara la línea, y se la cerré.', 5.6),
       zW('😔', 'Y cuando la vi en la nieve, me dio tanto miedo que bajé. Bajé y la dejé ahí. Llevo tres años bajando a buscar ese momento para devolverme.', 6.2),
       zW('💔', 'Rompí la medalla porque no aguantaba verla colgada del cuello de un niño que todavía la esperaba. Yo sé por qué no volvió. Fue por mí.', 6.2),
+      yW('😔', 'Yo la miraba desde abajo. Y justo cuando llegaste, miré para otro lado.', { d: 4.8 }),
+      yW('🥶', 'Necesitaba que la culpa fuera toda tuya, para no cargar con la mía.', { d: 4.6 }),
       yW('❄️', 'Tiene un esquí roto. La patrulla tardaría diez minutos.', { d: 4.2, ask: { k: 'zh', o: [['ayudar', '🤝', 'Ayudarlo a bajar'], ['dejar', '🚑', 'Dejarlo para que lo rescate la patrulla']] } }),
       yW('🤝', 'Pásame el brazo. Esta vez nadie se queda atrás.', { when: () => DEC.is('zh', 'ayudar'), riv: { at: [1.5, 0.2], g: 'getup', face: 'you' } }),
       EVZ('🥺', '¿Por qué?', { when: () => DEC.is('zh', 'ayudar'), tom: NO, wide: 1, riv: { at: [1.5, 0.2], g: 'sigh', face: 'you' } }),
@@ -20663,7 +20677,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       zW('😔', '… Es justo.', 2.6, { when: () => !DEC.is('zh', 'ayudar') }),
       yW('✋', 'Ya no siento la mano.', { riv: undefined, you: { g: 'mano', face: 'riv' } }),   // 2026-12-25 (Willy): el hielo no se parte aquí; se lo saca él, una sola vez, en la última curva
     ], after: () => { const r = PROG.d.ri || (PROG.d.ri = {}); r.zh = DEC.is('zh', 'ayudar') ? 1 : 0; r.fc = r.zh ? 'salvar' : 'rabia'; PROG.save(); setTimeout(() => { try { CUT.queue('cx_radio'); } catch (_) {} }, 800); } };
-    SCENES.cx1u.shots[9].when = () => !DEC.is('zh', 'ayudar');
+    SCENES.cx1u.shots[11].when = () => !DEC.is('zh', 'ayudar');
     // 18 · Cierre: la radio. Rafa sigue retirada: lo que le hizo Zorro le costó la carrera para siempre
     const R_ = (e, t, d, o) => EVY(e, t, Object.assign({ who: 'RAFA', d, tom: NO, you: { g: 'idle', face: 'fwd' } }, o || {}));
     SCENES.cx_radio = { tgt: null, shots: [
@@ -20671,6 +20685,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       R_('📻', '¿Me escuchas? Estoy en la casa, con la rodilla de siempre. Tomás me contó todo.', 5.4),
       R_('💔', 'No voy a volver a esquiar. Lo que pasó en El Plomo me lo quitó, y eso no se devuelve con una carrera ni con un perdón.', 6.2),
       R_('💙', 'Pero tú subiste. Bajaste por mis pistas con tu propia línea. Eso no me lo quitó nadie.', 5.2),
+      EVY('🥺', 'Rafa… ese día no estaba mirando.', { d: 3.8, tom: NO, you: { g: 'sad', face: 'fwd' } }),
+      R_('🙂', 'Ya lo sé. Fuiste por el chocolate que te prometí. Nunca te eché la culpa.', 4.8),
+      R_('💙', 'Lo que me dolió fue que guardaras los esquís.', 3.8),
       EVT('📻', '', 'stand', { d: 0.01, tom: NO, say: () => ['📻', 'Rafa, ¿le das permiso a ' + yo() + ' para bajar tus pistas?'], d: 4.2 }),
       R_('🙂', 'No necesita mi permiso. Pero sí, bájalas. Y bájalas a tu manera.', 4.6),
       R_('🌅', 'Baja tranquilo. Yo te escucho desde aquí, como cuando eras chico y me escuchabas tú.', 5.0),
@@ -24674,7 +24691,9 @@ body.photoOn #photoUI{display:block}
     function marcaZorro(g) { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); x.beginPath(); x.moveTo(8, 14); x.lineTo(56, 14); x.lineTo(32, 52); x.closePath(); x.lineJoin = 'round'; x.lineWidth = 7; x.strokeStyle = '#1a0b2e'; x.stroke(); x.fillStyle = '#c98bff'; x.fill();
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), sizeAttenuation: false, depthTest: false, depthWrite: false, transparent: true, fog: false, toneMapped: false })); s.scale.setScalar(0.05); s.center.set(0.5, 0); s.position.y = 2.15; s.renderOrder = 20; g.add(s); return s; }
     function actor(k, C, sc) { E.A = E.A || {}; let T = E.A[k]; if (!T) { T = CUT.mkTomas(C, true, 0); T.g.rotation.order = 'YXZ'; if (sc) T.g.scale.multiplyScalar(sc); DOM.group.add(T.g); E.A[k] = T; T.cur = Object.assign({}, CUT.P0); if (k === 'zor' && CUT.zorroEtapa) CUT.zorroEtapa(T, 3); } if (nightU.value > 0) { if (!(Math.abs(E.t - T.nlAt) < 1)) { T.nlAt = E.t; T.g.traverse(o => { if (o.isMesh) [].concat(o.material).forEach(nightLift); }); } } if (k === 'zor') { if (!T.marca) T.marca = marcaZorro(T.g); T.marca.visible = nightU.value > 0.15; } return T; }
-    function put(T, x, z, h, g, dt, up, roll) { const G = typeof g === 'function' ? g : CUT.GEST[g] || CUT.GEST.stand; if (!T) return; T.g.visible = true; T.g.position.set(x, dH(x, z) + (up || 0), z); T.g.rotation.set(0, -h, roll || 0); if (T.cur) CUT.applyPose(G(E.t), dt, T, T.cur); else if (T.glide) T.glide(E.t, dt); }
+    function put(T, x, z, h, g, dt, up, roll) { const G = typeof g === 'function' ? g : CUT.GEST[g] || CUT.GEST.stand; if (!T) return; T.g.visible = true; T.g.position.set(x, dH(x, z) + (up || 0), z); T.g.rotation.set(0, -h, roll || 0);
+      if (T.cur && T.skis && T.skis.length > 1 && (g === 'glide' || g === 'carve') && !up && !roll) { skiActor(dt, T, T.cur, x, z, { yaw: -h, amp: 1.0, max: 0.7, directo: 1, deep: !!T.zor }); return; }   // max chico: los empujones se calculan sobre su línea
+      T.sk = null; if (T.cur) CUT.applyPose(G(E.t), dt, T, T.cur); else if (T.glide) T.glide(E.t, dt); }
     function hideAll() { boss.style.display = 'none'; if (E.hid) { for (const m of E.hid) m.visible = true; E.hid = null; } if (E.A) for (const k in E.A) E.A[k].g.visible = false; if (E.G) E.G.g.visible = false; if (E.W) E.W.visible = false; if (E.lamp) E.lamp.intensity = 0; if (E.ball) E.ball.visible = false; if (E.sh) E.sh.g.visible = false; if (E.bd) E.bd.visible = false; warn.style.display = 'none'; white.style.opacity = 0; btn.style.display = 'none'; }
     function place(p, R, s, v) { const q = at(R, s, 0); Object.assign(p, { x: q.x, z: q.z, h: q.h, v: v || 0, fallT: 0, air: false, vy: 0, yy: dH(q.x, q.z), spin: 0, flip: 0, lean: 0, cam: null }); snapCam = true; DOM.trk = null; E.i = q.i; E.far = 0; E.prog = R.cum[q.i]; }
     function start(mode, m) {
@@ -24775,24 +24794,32 @@ body.photoOn #photoUI{display:block}
     }
     const cp = new THREE.Vector3(), cl = new THREE.Vector3();
     function fill(T) { if (!T || T.fill) return; T.fill = 1; T.g.traverse(o => { const m = o.material; if (m && m.emissive) { o.material = m.clone(); o.material.emissive.setHex(0x15151f); } }); }
+    const cmP = new THREE.Vector3(), cmL = new THREE.Vector3(), cmQ = new THREE.Quaternion(), cmM = new THREE.Matrix4();
+    function camMix(dt, fov) {   // k sube en 0,35 s al pedir una cámara y baja en 0,4 s al soltarla: nada de saltos secos
+      E.ck = fov ? Math.min(1, (E.ck || 0) + dt / 0.35) : Math.max(0, (E.ck || 0) - dt / 0.4);
+      if (fov) { cmP.copy(cp); cmL.copy(cl); E.cfov = fov; }
+      if (!(E.ck > 0.001)) return; const k = sm01(E.ck);
+      camera.position.lerp(cmP, k); cmQ.setFromRotationMatrix(cmM.lookAt(camera.position, cmL, camera.up)); camera.quaternion.slerp(cmQ, k); camera.fov += (E.cfov - camera.fov) * k; camera.updateProjectionMatrix();
+    }
     function camFx(dt, p) {
-      E.cam = ''; if (!E.on || E.wait > 0) return;
+      E.cam = ''; if (!E.on || E.wait > 0) { E.ck = 0; return; }
       if (E.mode === 'mem') { const s0 = skier.position;
         if (!E.hid) { E.hid = []; DOM.group.traverse(o => { const m = o.isMesh && o.material; if (m && m.name === 'env-snow' && m.visible) { m.visible = false; E.hid.push(m); } }); }   // las cornisas de adorno tapaban la cámara del recuerdo
         if (E.bdw && E.bd) { const b = E.bd.position, dx = s0.x - b.x, dz = s0.z - b.z, d = Math.hypot(dx, dz) || 1; E.cam = 'tabla'; cp.set(b.x + dx / d * 3.4, 0, b.z + dz / d * 3.4); cp.y = Math.max(dH(cp.x, cp.z), b.y) + 2.1; cl.set(b.x, b.y + 0.8, b.z); for (let i = 1; i < 6; i++) { const u = i / 6, line = cp.y + (cl.y - cp.y) * u, t = dH(cp.x + (cl.x - cp.x) * u, cp.z + (cl.z - cp.z) * u) + 0.4; if (t > line) cp.y += (t - line) / (1 - u); } camera.position.copy(cp); camera.lookAt(cl); return; }
         let up = 0; for (let i = 0; i <= 4; i++) { const u = i / 5, x = camera.position.x + (s0.x - camera.position.x) * u, z = camera.position.z + (s0.z - camera.position.z) * u, line = camera.position.y + (s0.y + 1 - camera.position.y) * u; up = Math.max(up, (dH(x, z) + 1.3 - line) / (1 - u)); }
         if (up > 0) { camera.position.y += Math.min(up, 3.5); camera.lookAt(s0.x, s0.y + 1, s0.z); } return; }
       if (!E.A) return;
-      if (E.mode === 'hielo' && E.A.tom) { const f = (E.R.cum[E.i] - E.s0) / (E.s1 - E.s0); if (E.R.ult ? f > 0.9 && f < 0.97 : (f > 0.47 && f < 0.56) || (f > 0.78 && f < 0.85)) { const t = E.A.tom.g.position, s0 = skier.position, dx = -Math.sin(p.h), dz = Math.cos(p.h); E.cam = 'tom'; cp.set(s0.x - dx * 5 + dz * 1.5, 0, s0.z - dz * 5 - dx * 1.5); cp.y = dH(cp.x, cp.z) + 2.4; cl.set(t.x, t.y + 0.8, t.z); camera.position.copy(cp); camera.lookAt(cl); camera.fov = 17; camera.updateProjectionMatrix(); } return; }
-      if (E.mode !== 'fin' || !E.A.zor) return;
+      if (E.mode === 'hielo' && E.A.tom) { const f = (E.R.cum[E.i] - E.s0) / (E.s1 - E.s0); if (E.R.ult ? f > 0.9 && f < 0.97 : (f > 0.47 && f < 0.56) || (f > 0.78 && f < 0.85)) { const t = E.A.tom.g.position, s0 = skier.position, dx = -Math.sin(p.h), dz = Math.cos(p.h); E.cam = 'tom'; cp.set(s0.x - dx * 5 + dz * 1.5, 0, s0.z - dz * 5 - dx * 1.5); cp.y = dH(cp.x, cp.z) + 2.4; cl.set(t.x, t.y + 0.8, t.z); camMix(dt, 17); return; } }
+      if (E.mode !== 'fin' || !E.A.zor) { camMix(dt, 0); return; }
       const z = E.A.zor.g.position, s = skier.position, fx = Math.sin(p.h), fz = -Math.cos(p.h), n = E.ph, gap = Math.hypot(z.x - p.x, z.z - p.z);
-      if (n === 1 && E.pt > 2 && E.pt % 8 < 2.2 && gap < 60) { E.cam = 'zorro'; const h = E.A.zor.g.rotation.y, ux = -Math.sin(h), uz = -Math.cos(h); cl.set(z.x, z.y + 1.3, z.z); cp.set(z.x + ux * 4.5 - uz * 2, 0, z.z + uz * 4.5 + ux * 2); cp.y = dH(cp.x, cp.z) + 1.9; }
+      let fov = 0;
+      if (n === 1 && E.pt > 2 && E.pt % 8 < 2.2 && gap < 45 && gap > 6) { E.cam = 'zorro'; cl.set(z.x, z.y + 1.2, z.z); cp.set(camera.position.x + Math.cos(p.h) * 1.3, camera.position.y + 1.3, camera.position.z + Math.sin(p.h) * 1.3); fov = clamp(2 * Math.atan(3.4 / Math.max(1, Math.hypot(cl.x - cp.x, cl.z - cp.z))) * 180 / Math.PI, 16, 40); }   // acercamiento desde tu espalda: sigues viendo por dónde vas
       else if (n === 2 && E.roto > 0) { E.cam = 'roto'; const h = E.A.zor.g.rotation.y, ux = -Math.sin(h), uz = -Math.cos(h); cl.set(z.x, z.y + 1.25, z.z); cp.set(z.x + ux * 3.4 + uz * 1.4, 0, z.z + uz * 3.4 - ux * 1.4); cp.y = dH(cp.x, cp.z) + 1.7; }
       else if (n === 2 && gap < 16) { E.cam = 'duelo'; const mx = (s.x + z.x) / 2, mz = (s.z + z.z) / 2; cp.set(mx - fx * 9, 0, mz - fz * 9); cp.y = Math.max(s.y, dH(cp.x, cp.z)) + 3.8; cl.set(mx + fx * 3, s.y + 0.8, mz + fz * 3); }
       else if (n === 4 && gap < 26) { E.cam = 'caido'; const dx = (p.x - z.x) / (gap || 1), dz = (p.z - z.z) / (gap || 1); cp.set(z.x + dx * 2.6 - dz, 0, z.z + dz * 2.6 + dx); cp.y = dH(z.x, z.z) + 1.9; cl.set(z.x, dH(z.x, z.z) + 0.85, z.z); }
       fill(E.A.zor); fill(E.A.tom);
       if (E.lamp) { const c = E.cam === 'caido'; E.lamp.intensity = c ? 2.2 : n < 4 ? 1.1 : 0; E.lamp.distance = c ? 9 : 22; if (c) E.lamp.position.set(z.x + (cp.x - z.x) * 0.45, z.y + 1.6, z.z + (cp.z - z.z) * 0.45); else if (n === 2) E.lamp.position.set(s.x, s.y + 3.5, s.z); else E.lamp.position.set((s.x + z.x) / 2, Math.max(s.y, z.y) + 4, (s.z + z.z) / 2); }
-      if (E.cam) { camera.position.copy(cp); camera.lookAt(cl); }
+      camMix(dt, E.cam ? fov || camera.fov : 0);
     }
     function tickFin(dt, p, me, lat) {
       const R = E.R, Z = E.z, n = E.ph; E.pt += dt; Z.cd -= dt; Z.stun -= dt;
@@ -25055,7 +25082,7 @@ body.photoOn #photoUI{display:block}
           Object.assign(DOM.p, { x, z, h, v: 7, yy: dH(x, z), cam: null, fallT: 0, air: false }); DOM.spawn = { x, z, h }; snapCam = true; if (window.__evx.begin('escondite')) clearInterval(iv); return; }
         const nc = /^charla(\d)$/.exec(q);
         if (nc) { const cs_ = PROG.d.cs || (PROG.d.cs = {}); for (const k of Object.keys(SCENES).concat('prol')) cs_[k] = 1; ri().pl = 0; ri().yt = 1; ri().os = 0; try { TUT.stop(true); WHO.tutDone = true; } catch (_) {} PROG.d.wq = []; PROG.d.sx = Math.max(1, (MOM.CHARLAS[+nc[1] - 1] || { from: 3 }).from); E.cool = 1e9; if (MOM.probarCharla(+nc[1])) clearInterval(iv); return; }
-        const nm = /^momento(\d)$/.exec(q);
+        const nm = /^momento(\d+)$/.exec(q);
         if (nm) { const cs_ = PROG.d.cs || (PROG.d.cs = {}); for (const k of Object.keys(SCENES).concat('prol')) cs_[k] = 1;   /* en la prueba de un momento no se cuela ninguna escena */ ri().yt = 1; try { TUT.stop(true); WHO.tutDone = true; } catch (_) {} PROG.d.wq = []; PROG.d.sx = [2, 5, 4, 6, 7, STORY.length - 1][+nm[1] - 1]; ri().pl = PROG.d.sx >= STORY.length - 1 ? 1 : 0; E.cool = 1e9; if (MOM.probar(+nm[1])) clearInterval(iv); return; }
         if (!started && window.__prolOn) { try { PROL.end(); } catch (_) {} return; }   /* en una partida nueva el prólogo se colaba y la prueba no arrancaba */
         const d = PROG.d, cs = d.cs || (d.cs = {}), r = ri();
@@ -25095,7 +25122,7 @@ body.photoOn #photoUI{display:block}
     const ZC = { j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 };
     const mk = (tag, id) => { const e = document.createElement(tag); e.id = id; document.body.appendChild(e); return e; };
     const css = document.createElement('style');
-    css.textContent = 'body.charla #rideBox,body.charla #destPick{display:none!important}body.momQ #spkSub{display:none!important}body.mom #trickRes,body.mom #trickScore,body.mom #mdCard,body.mom #runT,body.mom #xpUp{display:none!important}body.mom #lgGoal,body.mom #lgMark,body.mom #budTag,body.mom #rwBtn{display:none!important}'
+    css.textContent = 'body.charla #rideBox,body.charla #destPick{display:none!important}body.momQ #spkSub{display:none!important}body.mom #flatArr,body.mom #flatName,body.mom #trickRes,body.mom #trickScore,body.mom #mdCard,body.mom #runT,body.mom #xpUp{display:none!important}body.mom #lgGoal,body.mom #lgMark,body.mom #budTag,body.mom #rwBtn{display:none!important}'
       + '#momCard{position:fixed;left:50%;bottom:17%;transform:translateX(-50%);z-index:61;display:none;width:min(440px,92vw);background:rgba(10,16,34,.94);color:#fff;border:2px solid #ffd23a;border-radius:16px;padding:12px 14px;font:600 15px system-ui,sans-serif;box-shadow:0 8px 30px #0008}'
       + '#momCard small{display:block;font-weight:800;letter-spacing:.06em;color:#ffd23a;margin-bottom:3px}#momCard.zr{border-color:#c98bff}#momCard.zr small{color:#c98bff}#momCard .mb{display:flex;gap:8px;margin-top:10px}'
       + '#momCard button{flex:1;padding:9px 8px;border-radius:10px;border:1px solid #fff5;background:#22305a;color:#fff;font:700 14px system-ui,sans-serif;cursor:pointer}#momCard button:first-child{background:#2b7be0}#momCard kbd{font:800 11px system-ui;background:#0006;border-radius:4px;padding:1px 5px;margin-right:5px}'
@@ -25259,7 +25286,7 @@ body.photoOn #photoUI{display:block}
       window.__prolOn = false; window.__luz = null; music(null); document.body.classList.remove('mom'); E.cool = 100;
     }
     out.addEventListener('click', () => finish('salto'));
-    const MUS = { pelea1: 'pelea', pelea2: 'pelea', pelea3: 'pelea', silla: 'carrera', esperame: 'charla', consejo: 'consejo', cinta: 'incomodo', copia: 'baile', rabia: 'helada' };
+    const MUS = { pelea1: 'pelea', pelea2: 'pelea', pelea3: 'pelea', pelea4: 'pelea', silla: 'carrera', esperame: 'charla', consejo: 'consejo', cinta: 'incomodo', copia: 'baile', rabia: 'helada' };
     const music = k => { try { if (window.__musica) window.__musica('momento', k || null); } catch (_) {} };
     function begin(id, luz) {
       E.on = true; E.id = id; E.t = 0; E.q.length = 0; E.st = {}; E.pl = null; PV.k = 0; window.__prolOn = true; window.__luz = luz || null; music(MUS[id]); document.body.classList.add('mom');
@@ -25297,6 +25324,14 @@ body.photoOn #photoUI{display:block}
     const face0 = p => { p.v = 0; p.vy = 0; };
     const downhill = (p, P) => { const q = P.at(0); p.h = P.at(6).h; p.v = 0; p.lean = 0; p.cam = null; snapCam = true; };
 
+    function frente(dt, p, st, pose) {
+      p.v = Math.max(0, p.v - 16 * dt); const q = E.P.at(st.stop, 2);
+      if (p.v < 0.6 && !st.meta) { const dx = q.x - p.x, dz = q.z - p.z, D = Math.hypot(dx, dz) || 1; st.meta = { x: p.x + dx / D * 2.5, z: p.z + dz / D * 2.5, t: E.t }; }
+      const u = st.meta ? clamp((E.t - st.meta.t) / 0.9, 0, 1) : 0, k = u * u * (3 - 2 * u), x = st.meta ? q.x + (st.meta.x - q.x) * k : q.x, z = st.meta ? q.z + (st.meta.z - q.z) * k : q.z;
+      put('zor', x, z, faceTo(x, z, p), u > 0 && u < 1 ? 'skate' : pose, dt);
+      const th = Math.atan2(x - p.x, -(z - p.z)), d = Math.atan2(Math.sin(th - p.h), Math.cos(th - p.h)); p.h += d * Math.min(1, dt * 5);
+      return { x, z };
+    }
     // ================= los momentos =================
     const M = {
       // 1 · Carrera de la silla
@@ -25505,12 +25540,16 @@ body.photoOn #photoUI{display:block}
     // ---- la nieve que te tiran queda pegada en la pantalla un momento
     let NV = null;
     function nieve() {
-      if (!NV) { NV = mk('div', 'momNieve'); const bg = [];
-        const gota = (x, y, rx, ry) => bg.push('radial-gradient(ellipse ' + rx.toFixed(1) + 'vmin ' + ry.toFixed(1) + 'vmin at ' + x.toFixed(1) + '% ' + y.toFixed(1) + '%,rgba(255,255,255,.97) 0 58%,rgba(228,240,255,.75) 72%,rgba(228,240,255,0) 80%)');
-        for (let i = 0; i < 17; i++) {   // manchas de nieve aplastada, irregulares, más abajo y a los lados que al medio
-          const x = i % 3 === 0 ? Math.random() * 100 : Math.random() < 0.5 ? Math.random() * 30 : 70 + Math.random() * 30, y = i % 3 === 0 ? 62 + Math.random() * 38 : Math.random() * 100, r = 3 + Math.random() * 6;
-          gota(x, y, r * 1.3, r); for (let k = 0; k < 4; k++) gota(x + (Math.random() - 0.5) * r * 1.6, y + (Math.random() - 0.5) * r * 2.6, r * (0.15 + Math.random() * 0.5), r * (0.12 + Math.random() * 0.4)); }
-        NV.style.cssText = 'position:fixed;inset:0;z-index:55;pointer-events:none;opacity:0;background:' + bg.join(',') + ',linear-gradient(rgba(240,247,255,.28),rgba(240,247,255,.28))'; }
+      if (!NV) { NV = mk('div', 'momNieve'); const c = document.createElement('canvas'); c.width = 960; c.height = 540; const x = c.getContext('2d');
+        const mancha = (cx, cy, r, al) => { x.fillStyle = 'rgba(246,250,255,' + al + ')'; x.beginPath(); const n = 18, f = 0.7 + Math.random() * 0.6;
+          for (let k = 0; k <= n; k++) { const an = k % n / n * 6.283, d = r * (k % n % 2 ? 0.5 + Math.random() * 0.45 : 0.9 + Math.random() * 0.7); x[k ? 'lineTo' : 'moveTo'](cx + Math.cos(an) * d * f, cy + Math.sin(an) * d / f); } x.fill(); };
+        x.fillStyle = 'rgba(240,247,255,.26)'; x.fillRect(0, 0, 960, 540);
+        for (let i = 0; i < 18; i++) {   // nieve aplastada: borde roto, salpicaduras y algún chorreo; más abajo y a los lados que al medio
+          const cx = i % 3 === 0 ? Math.random() * 960 : Math.random() < 0.5 ? Math.random() * 290 : 670 + Math.random() * 290, cy = i % 3 === 0 ? 340 + Math.random() * 200 : Math.random() * 540, r = 16 + Math.random() * 38;
+          mancha(cx, cy, r, 0.93); mancha(cx + (Math.random() - 0.5) * r, cy + (Math.random() - 0.5) * r, r * 0.6, 0.9);
+          for (let k = 0; k < 14; k++) { const an = Math.random() * 6.283, d = r * (1.1 + Math.random() * 1.6); mancha(cx + Math.cos(an) * d, cy + Math.sin(an) * d, 1.5 + Math.random() * 5, 0.85); }
+          if (i % 2) { x.strokeStyle = 'rgba(232,242,255,.7)'; x.lineCap = 'round'; x.lineWidth = 3 + Math.random() * 6; x.beginPath(); x.moveTo(cx, cy + r * 0.5); x.lineTo(cx + (Math.random() - 0.5) * 10, cy + r * (1.4 + Math.random() * 1.6)); x.stroke(); } }
+        NV.style.cssText = 'position:fixed;inset:0;z-index:55;pointer-events:none;opacity:0;background:url(' + c.toDataURL() + ') center/cover'; }
       if (NV.animate) NV.animate([{ opacity: 1 }, { opacity: 0.92, offset: 0.45 }, { opacity: 0 }], { duration: 1600 });
     }
     const sinLazo = () => { if (LZ) LZ.visible = false; };
@@ -25561,9 +25600,9 @@ body.photoOn #photoUI{display:block}
       },
       // 2 · le quita la cinta a Tomás: lo persigues y por primera vez le hablas
       pelea2: {
-        when: sx => sx >= 7 && sx <= 9 && !ri().os && (!!mo().pelea1 || sx >= 8), path: 260, directo: true,
+        when: sx => sx >= 7 && sx <= 9 && !ri().os && (!!mo().pelea1 || sx >= 8), path: 380, directo: true,
         start(p) {
-          downhill(p, E.P); const st = E.st; st.s = 7; st.go = false; st.len = 220; st.tiene = false;
+          downhill(p, E.P); const st = E.st; st.s = 7; st.go = false; st.len = 340; st.tiene = false; st.reb = 0; st.tiros = 0; st.tn = 0; st.av = 0; st.off = 0;
           plano('zor', 6.4, 1.35, 4.4, 42);
           seq([line(0.3, 'ZORRO', '¿Todavía guardas basura, enano?'), [1.8, () => { st.tiene = E.t; try { SND.whoosh(); } catch (_) {} }], line(3, 'TOMÁS', '¡Es MÍA! ¡Devuélvemela!'), line(5.6, 'ZORRO', 'Que la venga a buscar tu alumno.'), [8, () => { st.go = true; music('carrera'); }]]);
         },
@@ -25572,10 +25611,21 @@ body.photoOn #photoUI{display:block}
           const t = E.P.at(st.go ? Math.max(0, me - 6) : 4, -2.6); put('tom', t.x, t.z, faceTo(t.x, t.z, p), st.go ? 'skate' : E.t < 3 ? 'stand' : 'fist', dt);
           if (!st.go) { face0(p); const llega = E.t < 1.8, q = E.P.at(st.s, 2 + 13 * Math.pow(Math.max(0, 1 - E.t / 1.8), 2)); put('zor', q.x, q.z, faceTo(q.x, q.z, p), llega ? 'carve' : E.t < 2.8 ? 'grab' : 'present', dt); { const h = mano('tom'); if (h) { if (st.tiene) h.lerp(mano('zor'), clamp((E.t - st.tiene) / 0.35, 0, 1)); lazo(h); } } hud.innerHTML = 'La cinta roja'; return; }
           if (!st.end) {
-            st.s += clamp(12.5 - (gap - 14) * 0.45, 8.5, st.s > 130 ? 11.5 : 15.5) * dt;   /* al final se confía: si vas derecho lo alcanzas */
-            const off = 3.4 * Math.sin(st.s * 0.05), q = E.P.at(st.s, off); put('zor', q.x, q.z, q.h, 'carve', dt); lazo(mano('zor')); if (Math.random() < 0.3) emitSpray(q.x, q.z, 0, 0, 2, 0.9);
-            hud.innerHTML = 'Recupera la cinta<small>Zorro a ' + Math.max(0, Math.round(gap)) + ' m · pégate a él</small>';
-            const cerca = Math.hypot(p.x - q.x, p.z - q.z) < 5.5;
+            const c0 = E.P.at(me), c1 = E.P.at(me, 1), lat = (p.x - c0.x) * (c1.x - c0.x) + (p.z - c0.z) * (c1.z - c0.z), huella = Math.abs(lat - 3.4 * Math.sin(me * 0.045)) < 2.2;   // la huella que dejó donde vas tú
+            // él va a su ritmo; mientras le queden pelotazos no se deja pillar. Si vas en su huella, tomas vuelo
+            let zv = clamp(12.5 - (gap - 14) * 0.45, 8.5, st.tiros >= 3 ? 11 : 15.5); if (st.tiros < 3 && gap < 9) zv = Math.max(zv, p.v + (9 - gap) * 1.2);
+            st.s += zv * dt;
+            st.reb = clamp(st.reb + (huella && gap > 3 && gap < 18 && p.v > 3 ? dt * 0.7 : -dt * 1.2), 0, 1); if (st.reb > 0 && p.v < zv + 3.5) p.v += 3.5 * st.reb * dt;
+            st.off = 3.4 * Math.sin(st.s * 0.045); const q = E.P.at(st.s, st.off); put('zor', q.x, q.z, q.h, 'carve', dt); lazo(mano('zor')); if (Math.random() < 0.3) emitSpray(q.x, q.z, 0, 0, 2, 0.9);
+            if (st.tiros < 3) {
+              if (!st.av) { if (gap > 3 && gap < 20) st.tn += dt; if (st.tn > (st.tiros ? 4.2 : 3)) { st.av = E.t; try { SND.ui('cp'); } catch (_) {} } }
+              else { emitSpray(q.x, q.z, 0, 0, 2, 1.2);   // se le ve juntar nieve con el canto
+                if (E.t - st.av > 1.1) { st.av = 0; st.tn = 0; st.tiros++; const zq = E.P.at(me + 2, 3.4 * Math.sin((me + 2) * 0.045)); emitSpray(zq.x, zq.z, 0, 0, 70, 2.2);
+                  if (huella) { nieve(); p.v *= 0.72; st.reb = 0; DOM.trauma = Math.max(DOM.trauma || 0, 0.4); try { SND.thud(); } catch (_) {} } else { st.fallo = E.t; try { SND.whoosh(); } catch (_) {} } } }
+            }
+            const barra = '<span style="display:block;height:6px;margin:8px 6px 2px;border-radius:3px;background:#ffffff55"><i style="display:block;height:6px;border-radius:3px;background:#4fd1ff;width:' + Math.round(st.reb * 100) + '%"></i></span>';
+            hud.innerHTML = st.av ? '<span style="color:#ffd23a;font-size:26px">¡Sal de su huella!</span><small>te va a tirar nieve</small>' : (st.fallo && E.t - st.fallo < 1.5 ? 'La esquivaste' : 'Recupera la cinta') + '<small>Zorro a ' + Math.max(0, Math.round(gap)) + ' m · ' + (st.reb > 0.3 ? 'vas en su huella: tomas vuelo' : 'métete en su huella') + '</small>' + barra;
+            const cerca = st.tiros >= 3 && Math.hypot(p.x - q.x, p.z - q.z) < 5.5;
             if (cerca || st.s >= st.len) {
               st.end = E.t; st.ya = cerca; st.stop = Math.max(st.s, me + 6 + p.v * p.v / 30); hud.innerHTML = ''; music('pelea'); try { if (cerca) SND.ui('cp'); } catch (_) {}
               // de los dos, frente a frente: el plano de costado, y de cerca cuando él aprieta
@@ -25589,16 +25639,44 @@ body.photoOn #photoUI{display:block}
                 }, 12, 0); }]]);
             }
           } else {
-            p.v = Math.max(0, p.v - 16 * dt);
-            // Zorro se te planta delante, a dos metros y medio, y tú giras a mirarlo
-            const q = E.P.at(st.stop, 2);
-            if (p.v < 0.6 && !st.meta) { const dx = q.x - p.x, dz = q.z - p.z, D = Math.hypot(dx, dz) || 1; st.meta = { x: p.x + dx / D * 2.5, z: p.z + dz / D * 2.5, t: E.t }; }
-            const u = st.meta ? clamp((E.t - st.meta.t) / 0.9, 0, 1) : 0, k0 = u * u * (3 - 2 * u), zx = st.meta ? q.x + (st.meta.x - q.x) * k0 : q.x, zz = st.meta ? q.z + (st.meta.z - q.z) * k0 : q.z;
-            put('zor', zx, zz, faceTo(zx, zz, p), u > 0 && u < 1 ? 'skate' : st.suelta ? 'cross' : 'fist', dt);
-            { const th = Math.atan2(zx - p.x, -(zz - p.z)), d = Math.atan2(Math.sin(th - p.h), Math.cos(th - p.h)); p.h += d * Math.min(1, dt * 5); }
+            const z = frente(dt, p, st, st.suelta ? 'cross' : 'fist'), zx = z.x, zz = z.z;
             const k = st.suelta ? clamp((E.t - st.suelta) / 1.1, 0, 1) : 0, dx = zx - p.x, dz = zz - p.z, D = Math.hypot(dx, dz) || 1, tx = p.x + dx * 0.55 + dz / D * 1.7, tz = p.z + dz * 0.55 - dx / D * 1.7;
             put('tom', tx, tz, k >= 1 ? faceTo(tx, tz, p) : Math.atan2(zx - tx, -(zz - tz)), st.suelta ? 'present' : 'sigh', dt);
             const h = mano('zor'); if (h) { if (k > 0) { h.lerp(mano('tom'), k); h.y += Math.sin(Math.PI * k) * 0.8; } lazo(h); LZ.scale.setScalar(1 - 0.3 * k); }
+          }
+        }
+      },
+      // 4 · capítulo 5, camino a El Plomo: se te atraviesa y le devuelves la nieve derrapando. El que termina cediendo es él
+      pelea4: {
+        when: sx => sx === STORY.length - 1 && !ri().pl && !ri().os && !!(PROG.d.cs || {}).c4, path: 330, directo: true,
+        start(p) {
+          downhill(p, E.P); const st = E.st; st.s = 8; st.off = 0; st.go = false; st.hit = 0; st.last = -9; st.ay = -9;
+          plano('zor', 6.4, 1.35, 4.4, 42);
+          seq([line(0.4, 'ZORRO', 'No vayas. Ahí abajo no hay nada para ti.'), line(3.8, 'TÚ', 'Una vez me fui antes de tiempo. Hoy no.'), line(7, 'ZORRO', 'Entonces vas a tener que pasarme.'), [9.6, () => { st.go = true; st.t0 = E.t; }]]);
+        },
+        tick(dt, p) {
+          const st = E.st, me = E.P.d(p), gap = st.s - me, c0 = E.P.at(me), c1 = E.P.at(me, 1), lat = (p.x - c0.x) * (c1.x - c0.x) + (p.z - c0.z) * (c1.z - c0.z);
+          if (!st.go) { face0(p); const q = E.P.at(st.s, 13 * Math.pow(Math.max(0, 1 - E.t / 1.8), 2)); put('zor', q.x, q.z, faceTo(q.x, q.z, p), E.t < 1.8 ? 'carve' : E.t < 7 ? 'point' : 'cross', dt); hud.innerHTML = 'No te deja pasar<small>derrapa a su lado: S + A o D</small>'; return; }
+          if (!st.end) {
+            // cada vez que le llega, se tambalea y se escapa un momento; y amaga de un lado al otro
+            const herido = E.t - st.ay < 1.2, escapa = !herido && E.t - st.ay < 4, lado = Math.floor(E.t / 2.6) % 2 ? 1 : -1, ant = st.off;
+            st.s += (herido ? Math.max(4, p.v * 0.75) : clamp(p.v + ((escapa ? 14 : 7) - gap) * 1.2, 4, 22)) * dt;   // se te mantiene delante, atravesado en tu línea
+            st.off += (clamp(lat + lado * 2.8, -6, 6) - st.off) * Math.min(1, dt * (herido ? 0.4 : 1.4));
+            const q = E.P.at(st.s, st.off); if (herido) put('zor', q.x, q.z, q.h + Math.sin((E.t - st.ay) * 16) * 0.5, 'shock', dt); else put('zor', q.x, q.z, q.h + clamp((st.off - ant) / Math.max(0.01, dt) / 14, -0.7, 0.7), 'carve', dt);
+            if (Math.random() < 0.35) emitSpray(q.x, q.z, 0, 0, 3, 1);
+            const derr = (p.drK || 0) > 0.35 || (DIFF === 'real' && p.skid > 0.5 && p.v > 4.5);
+            if (derr && gap > -1 && gap < 10.5 && Math.abs(lat - st.off) < 5 && E.t - st.last > 3.8) { st.hit++; st.last = st.ay = E.t; emitSpray(q.x, q.z, 0, 0, 120, 2.6); DOM.trauma = Math.max(DOM.trauma || 0, 0.25); try { SND.thud(); } catch (_) {} say('ZORRO', ['¡Oye!', 'Esa es mía.', '…Ya. Ya está.'][Math.min(2, st.hit - 1)]); }
+            hud.innerHTML = 'Devuélvele la nieve<small>' + (gap > 10.5 ? 'se te escapa: alcánzalo' : 'derrapa a su lado: S + A o D') + '</small><span style="display:block;margin-top:4px;font-size:22px;letter-spacing:6px">' + [0, 1, 2].map(i => i < st.hit ? '❄' : '·').join('') + '</span>';
+            if (st.hit >= 3 || me > 300 || gap < -5) {
+              st.end = E.t; st.res = st.hit >= 3 ? 'gano' : 'paso'; st.stop = Math.max(st.s, me + 6 + p.v * p.v / 30); hud.innerHTML = ''; music('incomodo');
+              const duo = () => plano('duo', 60, 1.12, 4.6, 40), zor = () => plano('hombro', 60, 1.55, 1.7, 36, 0.85), res = st.res, xp = res === 'gano' ? 110 : 50;
+              if (res === 'gano') seq([[1.4, () => { duo(); say('ZORRO', 'Aprendiste rápido.'); }], [4.4, () => say('TÚ', 'Aprendí contigo.')], [7.2, () => { zor(); say('ZORRO', 'Baja, entonces. Yo nunca me atrevo a llegar.'); }],
+                [11, () => { plano('tom', 6, 0.8, 3); face('tom', 'wow'); say('TOMÁS', '¡Le devolviste TODA la nieve!'); }], [14.2, () => salida(res, xp)]]);
+              else seq([[1.4, () => { duo(); say('ZORRO', 'Terco. Igual que ella.'); }], [4.6, () => { zor(); say('ZORRO', 'Baja, entonces. Yo nunca me atrevo a llegar.'); }], [8.6, () => salida(res, xp)]]);
+            }
+          } else {
+            const z = frente(dt, p, st, st.res === 'gano' && E.t - st.end < 4 ? 'brush' : 'cross'), dx = z.x - p.x, dz = z.z - p.z, D = Math.hypot(dx, dz) || 1, tx = p.x + dx * 0.55 + dz / D * 1.7, tz = p.z + dz * 0.55 - dx / D * 1.7;
+            if (st.res === 'gano' && E.t - st.end > 3) put('tom', tx, tz, Math.atan2(z.x - tx, -(z.z - tz)), E.t - st.end > 10.5 ? 'cheer' : 'stand', dt);
           }
         }
       },
@@ -25636,7 +25714,7 @@ body.photoOn #photoUI{display:block}
         }
       }
     });
-    const ORDER = ['rabia', 'pelea1', 'pelea2', 'pelea3', 'silla', 'consejo', 'copia', 'esperame', 'cinta'];
+    const ORDER = ['rabia', 'pelea4', 'pelea1', 'pelea2', 'pelea3', 'silla', 'consejo', 'copia', 'esperame', 'cinta'];
     function dibujo() {
       const fig = (x, s, col, lab, helm) => '<g transform="translate(' + x + ',150) scale(' + s + ')" stroke="' + col + '" stroke-width="' + (3.4 / s) + '" fill="none" stroke-linecap="round"><circle cx="0" cy="-62" r="12"/>' + (helm ? '<path d="M-14 -64 Q0 -90 14 -64"/>' : '') + '<path d="M0 -50 V-18 M0 -18 L-12 4 M0 -18 L12 4 M0 -42 L-20 -26 M0 -42 L20 -26 M-28 6 H6 M-4 9 H30"/></g><text x="' + x + '" y="178" text-anchor="middle" font-family="Comic Sans MS,cursive" font-size="15" fill="' + col + '">' + lab + '</text>';
       draw.innerHTML = '<svg viewBox="0 0 300 190" aria-label="Dibujo de Tomás: tú, Rafa y él"><path d="M0 120 L80 30 L130 90 L190 20 L300 118" stroke="#7b8fb8" stroke-width="3" fill="none"/><circle cx="262" cy="30" r="15" fill="none" stroke="#e9a923" stroke-width="3"/>'
@@ -25748,7 +25826,7 @@ body.photoOn #photoUI{display:block}
       }
     }
     // ?probar=momentoN: te deja en una pista y empieza ese momento (no toca tu partida)
-    const LIST = [['silla', 'Momento 1 · Carrera de la silla'], ['esperame', 'Momento 2 · Espérame'], ['consejo', 'Momento 3 · El consejo de Zorro'], ['cinta', 'Momento 4 · La cinta dorada'], ['copia', 'Momento 5 · Tomás te copia'], ['rabia', 'Momento 6 · Tomás copia tu rabia'], ['pelea1', 'Pelea 1 · Nieve en la cara'], ['pelea2', 'Pelea 2 · La cinta roja'], ['pelea3', 'Pelea 3 · No te corras']];
+    const LIST = [['silla', 'Momento 1 · Carrera de la silla'], ['esperame', 'Momento 2 · Espérame'], ['consejo', 'Momento 3 · El consejo de Zorro'], ['cinta', 'Momento 4 · La cinta dorada'], ['copia', 'Momento 5 · Tomás te copia'], ['rabia', 'Momento 6 · Tomás copia tu rabia'], ['pelea1', 'Pelea 1 · Nieve en la cara'], ['pelea2', 'Pelea 2 · La cinta roja'], ['pelea3', 'Pelea 3 · No te corras'], ['pelea4', 'Pelea 4 · Devuélvele la nieve']];
     // ?probar=charlaN: la conversación N, donde estés y con Tomás al lado
     function probarCharla(n) {
       const c = CHARLAS[n - 1], p = DOM.p; if (!c || !p || CUT.on) return false;
@@ -26268,10 +26346,12 @@ body.photoOn #photoUI{display:block}
     { const lT = !SNOWP.ok ? (onP ? 0.13 : 0.035) : onKick ? 0.135 : topH - (0.004 + (p.dig - 0.004) * Math.min(1, Vh / SNOWP.VH)); p.lift = p.lift == null || snapCam ? lT : app(p.lift, lT, 1); }
     const y = (p.air ? p.yy : Math.max(p.yy, (dH(p.x + dx * 0.95, p.z + dz * 0.95) + dH(p.x - dx * 0.95, p.z - dz * 0.95)) / 2) - (p.sink || 0)) + p.lift;
     skier.position.set(p.x, y, p.z); skier.rotation.order = 'YXZ';
+    // 2026-12-25 (realismo): al frenar con S los esquís se cruzan a la pendiente (derrape visible); solo cambia lo que se ve, no la física
+    { if (Math.abs(p.lean || 0) > 0.25) p.skS = Math.sign(p.lean); const q_ = p.air || p.fallT > 0 ? 0 : (p.skid || 0) * (1 - (p.wedge || 0)) * smr(1.5, 6, p.v); p.vsk = (p.vsk || 0) + (q_ * 1.0 * (p.skS || 1) - (p.vsk || 0)) * (1 - Math.exp(-dt * 8)); }
     const BANKS = -1;
     if (p.air) skier.rotation.set(p.apit != null ? p.apit : -Math.atan2(p.vy, Math.max(4, p.v)) * 0.8, -p.h - p.spin, 0);
-    else skier.rotation.set(-Math.atan(along) - 0.12 * pw * smr(3, 12, p.v), -p.h - (p.sw || 0) - (p.dr || 0), (r_ => window.__prolOn ? clamp(r_ * 0.6, -0.16, 0.16) : r_)(Math.atan(lat) * 0.8 + p.lean * 0.1 + p.bl * 0.35 + p.bal * 0.12 + BANKS * (p.bnk || 0)));   // en el primer cuadro bnk no existe: daba NaN y el esquiador podía quedar sin brazos o invisible
-    { const bt_ = p.fallT > 0 || p.v < 2 ? 0 : clamp(om * p.v / GRAV, -0.7, 0.7) * 0.6 * (1 - 0.6 * Math.max(p.skid || 0, p.wedge || 0)); p.bnk = (p.bnk || 0) + (bt_ - (p.bnk || 0)) * (1 - Math.exp(-dt * 7)); }   /* el cuerpo entero se inclina hacia dentro de la curva (en diagonal), no solo las caderas */
+    else skier.rotation.set(-Math.atan(along) - 0.12 * pw * smr(3, 12, p.v), -p.h - (p.sw || 0) - (p.dr || 0) - (p.vsk || 0), (r_ => window.__prolOn ? clamp(r_ * 0.6, -0.16, 0.16) : r_)(Math.atan(lat) * 0.8 + p.lean * 0.1 + p.bl * 0.35 + p.bal * 0.12 + BANKS * (p.bnk || 0)));   // en el primer cuadro bnk no existe: daba NaN y el esquiador podía quedar sin brazos o invisible
+    { const bt_ = p.fallT > 0 || p.v < 2 ? 0 : clamp(om * p.v / GRAV, -0.7, 0.7) * (0.28 + 0.2 * clamp((p.v - 7) / 11, 0, 1)) * (1 - 0.6 * Math.max(p.skid || 0, p.wedge || 0)); p.bnk = (p.bnk || 0) + (bt_ - (p.bnk || 0)) * (1 - Math.exp(-dt * 7)); }   /* el cuerpo entero se inclina hacia dentro de la curva (en diagonal), no solo las caderas */
     { const sq_ = MODE === 'real' ? 0 : p.squash || 0; skier.scale.set(1 + 0.07 * sq_, 1 - 0.16 * sq_, 1 + 0.07 * sq_); }   /* estilizado: se comprime al aterrizar; hiperrealista: lo absorben las rodillas (domAnim, land) */
     if (!fallRotOn) { flipG.rotation.set(-0.3 * downK - (p.air ? (p.flip || 0) : (p.flipR || 0)), 0, 1.45 * downK - (p.air ? (p.roll || 0) : (p.rollR || 0))); flipG.position.y = 0.85 - 0.5 * downK; }
     const speedK = Math.min(1, p.v / VREF), chat = sf.kind === 'crust' ? Math.min(1, p.v / 14) : 0;
@@ -26283,7 +26363,7 @@ body.photoOn #photoUI{display:block}
     // empujando con W en plano o subida el cuerpo va de pie y patinando (la postura de huevo es solo para bajar); a velocidad o cuesta abajo vuelve
     p.poleK = app(p.poleK || 0, p.poling && !p.air ? 1 - smr(-0.04, 0.06, along) : 0, 4);
     if (PS.cel && PS.fest === 'oro' && !fallRotOn) { if (SKIN.anim.celebrate === 'giro') flipG.rotation.y = Math.PI * 2 * sm01(clamp((PS.pt - 0.5) / 0.9, 0, 1)); if (!p.air) flipG.position.y += Math.abs(Math.sin(clamp(PS.pt - 0.3, 0, 1.4) * Math.PI / 0.7)) * 0.28; }
-    domAnim(dt, { rest: PS.rest, restT: PS.restT, fest: PS.fest, hdg: p.h, up: [-gx, 1, -gz], gy: dS, ikL: IKS.L, ikR: IKS.R, turn, speedK, v: p.v, brake: p.skid > 0.3 || p.wedge > 0.3, fall: downK, hrel: p.skid * 0.9, squat, fallPhase, phase: p.fallT > 0 ? (fallPhase === 'getup' ? 'getup' : 'fall') : PS.cel ? 'finish' : 'ski', gu: p.fs && fallPhase === 'getup' ? { sd: p.fs.sd, lost: p.fs.lost } : null, react: p.react && p.fallT <= 0 && p.react.k > 0 ? p.react.k : p.react && p.fallT <= 0 ? 0 : null, reactT: p.react ? p.react.t : 0,
+    domAnim(dt, { rest: PS.rest, restT: PS.restT, fest: PS.fest, hdg: p.h, up: [-gx, 1, -gz], gy: dS, ikL: IKS.L, ikR: IKS.R, turn, speedK, v: p.v, brake: p.skid > 0.3 || p.wedge > 0.3, fall: downK, hrel: p.skid * 0.9, vsk: p.air || p.fallT > 0 ? 0 : p.vsk || 0, squat, fallPhase, phase: p.fallT > 0 ? (fallPhase === 'getup' ? 'getup' : 'fall') : PS.cel ? 'finish' : 'ski', gu: p.fs && fallPhase === 'getup' ? { sd: p.fs.sd, lost: p.fs.lost } : null, react: p.react && p.fallT <= 0 && p.react.k > 0 ? p.react.k : p.react && p.fallT <= 0 ? 0 : null, reactT: p.react ? p.react.t : 0,
       pt: p.fallT > 0 ? fallPt : PS.cel ? PS.pt : 2.8 - p.fallT, fallStyle: fallSty === 'split' ? 'split' : p.fallT > 0 ? 'side' : '', bal: p.bal, skiL: DIFF === 'real' ? p.aL : PH.WEDGE_ANG * p.wedge, skiR: DIFF === 'real' ? p.aR : -PH.WEDGE_ANG * p.wedge, lean: window.__prolOn ? p.lean * 0.22 : p.lean, om: window.__prolOn ? om * 0.25 : om, body: DIFF === 'real' ? p.body : 0, dL: DIFF === 'real' ? p.dL : 0, dR: DIFF === 'real' ? p.dR : 0, wedgeK: p.wedge, vy: p.vy, real: DIFF === 'real', tuck: p.air ? 0.4 * p.tuck : p.tuck * (1 - (p.poleK || 0)), slope: along, ramp: p.ramp || 0, pop: p.popT > 0 ? p.popT / 0.3 : 0, landHit: p.landHit || 0, tLand: p.air && !p.grind ? p.tLand : 9, airT: p.air && !p.grind ? p.airT : 0,
       spinV: p.air ? (p.spinV || 0) / 8.4 : 0, flipV: p.air ? (p.flipV || 0) / 7.4 : 0, airErr: p.air ? Math.min(Math.abs(p.spin - Math.round(p.spin / Math.PI) * Math.PI), 2) : 0, skate: p.poling ? 1 + 0.5 * p.effort : 0, effort: p.effort, deep: pw, bump: chat * Math.sin(time * 38) * 0.35, air: p.air && !p.grind ? 1 : 0, grab: p.air ? (p.grab || 0) : 0, grabK: p.grabK || '', pose: p.air ? (p.pose || 0) : 0, poseK: p.poseK || '', ...HAB.anim(p) });
     p.landHit = 0; domLine(p); SLM.tick(p); CIC.tick(p); FRE.tick(p); FRL.tick(p); ZONAS.tick(p); PARTE.tick(p); XPL.sync(DOM.trk && DOM.trk.run); ESC.tick(p, Math.min(0.1, (performance.now() - (ESC.l || performance.now())) / 1000)); ESC.l = performance.now(); SIG.tick(p); PAT.tick(p, dt); trickLive(p);
