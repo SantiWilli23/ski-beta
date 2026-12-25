@@ -6790,8 +6790,10 @@ vec3 dkPaint(vec3 c){
   // ---- LA HELADA QUE TE TOMA (oscuro y muy oscuro): frío de verdad, nada mágico (Willy 2026-12-23: sin vetas ni brillos).
   // La tela se escarcha y queda tiesa desde la mano derecha del esquiador (+x), la piel se pone pálida y quemada por el frío.
   // uHiel = (alcance desde esa mano, desde la otra, radio en el muslo), en metros por el cuerpo.
+  const HIELM = { value: 0 };   // bocetos de la infección (2026-12-25): 0 cristales (main) · 1 nieve pegada que avanza · 2 escarcha en venas. Se elige con ?nieve=a|b
   const HIEL_GLSL = `
 uniform vec3 uHiel;
+uniform float uHielM;
 float hiH(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
 float hiN(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
   return mix(mix(mix(hiH(i), hiH(i+vec3(1,0,0)), f.x), mix(hiH(i+vec3(0,1,0)), hiH(i+vec3(1,1,0)), f.x), f.y), mix(mix(hiH(i+vec3(0,0,1)), hiH(i+vec3(1,0,1)), f.x), mix(hiH(i+vec3(0,1,1)), hiH(i+vec3(1,1,1)), f.x), f.y), f.z); }
@@ -6814,6 +6816,18 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
   if (uHiel.y > 0.0) e = max(e, uHiel.y - hiCamino(p, -1.0));
   if (uHiel.z > 0.0) e = max(e, uHiel.z - length((p - vec3(0.135, 0.66, -0.1)) * vec3(1.0, 0.75, 1.0)));
   if (uHiel.y == 0.0 && uHiel.z >= 0.0 && p.z > -0.03) e = max(e, 0.155 - length((p - vec3(0.115, 1.125, 0.055)) * vec3(1.0, 1.05, 0.7)));   // Oscuro: un pedazo de la espalda
+  if (uHielM > 1.5) {   // escarcha en venas (elegida por Willy el 25-12, «más gris y no tan blanca»): la tela se toma de escarcha gris de hielo sucio a parches, y por delante avanzan venas
+    float vr = 1.0 - abs(2.0*hiN(p*26.0) - 1.0), vr2 = 1.0 - abs(2.0*hiN(p*61.0 + 3.1) - 1.0);
+    float frente = e + (hiN(p*14.0) - 0.5)*0.05, tomado = smoothstep(-0.01, 0.08, frente);
+    float venaL = max(smoothstep(0.9, 0.985, vr), 0.7*smoothstep(0.93, 0.99, vr2));
+    float adelante = smoothstep(p.y < 0.8 ? -0.07 : -0.17, -0.005, frente) * (1.0 - tomado);   // en el muslo las venas no se adelantan tanto (si no, toman toda la pierna)                 // venas que van delante del frente: marcan hacia dónde avanza
+    float parche = smoothstep(0.5, 0.85, hiN(p*9.0) + 0.25*hiN(p*31.0)) * tomado;        // la escarcha se junta a parches: entre medio se ve la tela
+    vec3 gris = vec3(0.19, 0.215, 0.25) * (0.85 + 0.25*hiN(p*300.0)) + step(0.975, hiH(floor(p*520.0)))*0.08;   // gris de hielo sucio (con la luz del día un gris claro se ve blanco)
+    c = mix(c, lum*vec3(0.6, 0.66, 0.74), smoothstep(-0.12, 0.02, frente)*0.3);         // la tela se enfría (más apagada) antes de que llegue
+    c = mix(c, gris, parche*0.65 + tomado*0.06);
+    c = mix(c, vec3(0.42, 0.47, 0.54), venaL*(adelante*0.9 + tomado*0.7));
+    return c; }
+  if (uHielM > 0.5 && uHielM < 1.5) e -= 0.05;   // boceto A: la escarcha va solo un poco delante de la nieve
   // la escarcha no salpica: se junta arriba, en el puño, los pliegues, las costuras y los bordes
   float lado = (uHiel.y > 0.0 && p.x < -0.03) ? -1.0 : 1.0, d = hiCamino(p, lado), r = hiN(p*34.0)*5.0;
   vec3 H = vec3(0.204*lado, 0.86, -0.223), E = vec3(0.252*lado, 0.971, -0.019), S = vec3(0.166*lado, 1.141, -0.063);
@@ -6846,7 +6860,7 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
       Object.assign(sh.uniforms, U);
       sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vBp; varying vec3 vBn; uniform float uDeco; uniform float uPart;\n' + DECO_GLSL.slice(DECO_GLSL.indexOf('float dkH'), DECO_GLSL.indexOf('float dkB(')) + 'void main() {')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n vBp = position; vBn = normal; if ((uDeco == 3.0 || uDeco == 5.0 || uDeco == 6.0) && uPart == 6.0) transformed += vec3(0.0, -0.098, 0.004) * (1.0 - smoothstep(-0.15, -0.02, position.z)); if (uDeco == 4.0 && uPart == 6.0) transformed += vec3(0.0, -0.098, 0.004);');
-      sh.uniforms.uHiel = hielUni(m);
+      sh.uniforms.uHiel = hielUni(m); sh.uniforms.uHielM = HIELM;
       sh.fragmentShader = sh.fragmentShader.replace('void main() {', DECO_GLSL + HIEL_GLSL + 'void main() {')
         .replace('#include <color_fragment>', '#include <color_fragment>\n if (uDeco > 0.0 || uEsp > 0.0) diffuseColor.rgb = dkPaint(diffuseColor.rgb);\n if (uHiel.x > 0.0 && (uPart < 2.5 || uPart == 4.0)) diffuseColor.rgb = hiPinta(diffuseColor.rgb, vBp, vBn, 0.0);');
     };
@@ -6930,7 +6944,7 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
       const m = new THREE.MeshStandardMaterial({ map: m0.map, normalMap: m0.normalMap || null, vertexColors: true, roughness: 0.56, metalness: 0, skinning: true, morphTargets: true, side: THREE.DoubleSide });
       m.name = 'Nico'; m.envMapIntensity = 0.3; m.normalScale.set(0.6, 0.6); m.map.anisotropy = 8; m.map.nkAvg = [0.55, 0.30, 0.17];
       const hu = hielUni(m); if (SKIN.hielo) hu.value.fromArray(SKIN.hielo);
-      m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.vertexShader = 'varying vec3 vHp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHp = position;');
+      m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.vertexShader = 'varying vec3 vHp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHp = position;');
         sh.fragmentShader = 'varying vec3 vHp;\n' + HIEL_GLSL + sh.fragmentShader
         .replace('#include <color_fragment>', '#include <color_fragment>\n if (uHiel.x > 0.0 && nOjo + nDie + nBoc < 0.5) diffuseColor.rgb = hiPinta(diffuseColor.rgb, vHp, vec3(0.0), 1.0);')
         .replace('#include <map_fragment>', '#include <map_fragment>\n float nF = step(0.8535, vUv.y), nOjo = nF * step(0.127, vUv.x) * step(vUv.x, 0.275), nDie = nF * step(0.277, vUv.x) * step(vUv.x, 0.497), nBoc = nF * step(0.754, vUv.x) * step(vUv.x, 0.86), nPel = nF * step(0.861, vUv.x);')
@@ -6950,7 +6964,7 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
     function matBarba() {
       const m = new THREE.MeshStandardMaterial({ map: texRuido(), roughness: 0.75, metalness: 0, skinning: true, morphTargets: true, side: THREE.FrontSide }); m.name = 'NicoBarba'; m.envMapIntensity = 0.35;
       const hu = hielUni(m); if (SKIN.hielo) hu.value.fromArray(SKIN.hielo);
-      m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.vertexShader = 'attribute vec2 abar; varying vec2 vBar; varying vec3 vHp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vBar = abar; vHp = position;');
+      m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.vertexShader = 'attribute vec2 abar; varying vec2 vBar; varying vec3 vHp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vBar = abar; vHp = position;');
         sh.fragmentShader = 'varying vec2 vBar; varying vec3 vHp;\n' + HIEL_GLSL + sh.fragmentShader
         .replace('#include <color_fragment>', '#include <color_fragment>\n if (uHiel.y > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.33, 0.38), 0.16);')   // muy tomado: la barba se apaga con la escarcha, sin puntitos
         .replace('#include <alphatest_fragment>', 'if (diffuseColor.a * pow(min(1.0, vBar.x * 1.15), 0.8) < vBar.y) discard; diffuseColor.a = 1.0;'); };
@@ -19022,7 +19036,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (why && !E.said[why] && r.hv >= 0.24 && a < 0.24) { E.said[why] = 1; }
     }
     function mats() {   // materiales del esquiador con escarcha y su color de partida (se vuelve a leer cada vez que cambia el traje)
-      E.mats = []; for (const model of [skierStyl, skierReal]) { if (!model) continue; model.traverse(o => { if (!o.isMesh) return; for (const m of [].concat(o.material)) { if (!m || !m.userData) continue; const it = { m, hu: m.userData.hiel || null, c0: m.color ? m.color.clone() : null, c1: null };
+      E.mats = []; for (const model of [skierStyl, skierReal]) { if (!model) continue; model.traverse(o => { if (!o.isMesh) return; for (const m of [].concat(o.material)) { if (!m || !m.userData) continue; const it = { m, hu: m.userData.hiel || (m.onBeforeCompile ? (m.userData.hiel = { value: new THREE.Vector3() }) : null), c0: m.color ? (m.userData.hc0 || (m.userData.hc0 = m.color.clone())) : null, c1: null };   // el uniforme de la escarcha se crea al compilar: lo creo antes para que reciba el valor
         if (m.color && MUY && MUY.colors[m.name] != null) { it.c1 = new THREE.Color().setHex(MUY.colors[m.name]).convertSRGBToLinear().multiplyScalar(m.userData.k || 1); }
         if (it.hu || it.c1) E.mats.push(it); } }); }
     }
@@ -19080,10 +19094,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const kit = model.userData.kit && model.userData.kit.osc; if (kit) kit.traverse(o => { if (o.isMesh && o !== kit && /nieve/i.test(o.name || '')) SH.kitNv.push(o); });
     }
     const M4 = new THREE.Matrix4(), S3 = new THREE.Vector3();
-    function shards(L, on) {
-      if (on) { shardsBuild(skierStyl); shardsBuild(skierReal); }
+    function shards(L, on, kitOff = on) {
+      if (on || kitOff) { shardsBuild(skierStyl); shardsBuild(skierReal); }
       const c0 = new THREE.Color(0xffffff), c1 = new THREE.Color(0x7f95ad); if (SH.mat) SH.mat.color.copy(c0).lerp(c1, Math.max(0, Math.min(1, (L - 0.5) / 0.5)));   // con la rabia el hielo también se pone más oscuro
-      for (const o of SH.kitNv) o.visible = !on;
+      for (const o of SH.kitNv) o.visible = !kitOff;
       for (const g of SH.list) {
         const vis = on && L > 0.02; g.im.visible = vis; if (!vis) continue;
         for (let i = 0; i < g.it.length; i++) { const q = g.it[i], k = Math.max(0, Math.min(1, (L - q.th) / 0.035)), e = k * k * (3 - 2 * k);
@@ -19102,12 +19116,52 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
           const a = a0 * s0 + (a1 - a0) * r * (window.__hieloPostK == null ? 1 : window.__hieloPostK); if (Math.abs(a) < 1e-4) { st[bn] = null; continue; }
           PQ.setFromAxisAngle(AX[ai], a); b.quaternion.multiply(PQ); st[bn] = { q: b.quaternion.clone(), d: PQ.clone() }; } }
     }
+    // ---- bocetos de la infección (2026-12-25, Willy: «me gustaba cómo se veía la infección de nieve») ----
+    // A (?nieve=a): la nieve pegada de antes (la misma de la caída), en una sola malla que va de la mano al hombro y con la rabia al pecho, la espalda, el otro brazo y el muslo.
+    //   Cada vértice sabe cuánto camino hay desde la mano (aRev); la nieve aparece donde ya llegó el frente, primero delgada y después gruesa.
+    // B (?nieve=b): sin nieve encima: la tela se va tomando con escarcha que avanza en venas (HIEL_GLSL, uHielM = 2).
+    const MODO = (() => { const q = (/[?&]nieve=([a-z]+)/.exec(location.search) || [])[1]; return q === 'a' ? 1 : q === 'cristales' ? 0 : 2; })();   // por defecto la escarcha en venas; ?nieve=a o ?nieve=cristales muestran los otros
+    HIELM.value = MODO;
+    const REV = { value: 0 };
+    const NV = { list: [] };
+    const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
+    function camino(p, s) {   // el mismo camino que HIEL_GLSL (hiCamino): mano → codo → hombro → cuerpo
+      const H = v3(0.204 * s, 0.86, -0.223), E2 = v3(0.252 * s, 0.971, -0.019), S = v3(0.166 * s, 1.141, -0.063);
+      const seg = (a, b) => { const ab = b.clone().sub(a), t = Math.max(0, Math.min(1, p.clone().sub(a).dot(ab) / ab.lengthSq())); return { t, d: p.distanceTo(a.clone().addScaledVector(ab, t)) }; };
+      const q1 = seg(H, E2), q2 = seg(E2, S);
+      return Math.min(q1.t * 0.237 + Math.max(0, q1.d - 0.075) * 7, 0.237 + q2.t * 0.196 + Math.max(0, q2.d - 0.085) * 7, 0.433 + p.distanceTo(S)); }
+    const revDe = L => L <= 0.55 ? L : 0.55 + (L - 0.55) * 1.6;
+    function nieveBuild(model) {
+      if (!model || model.userData.hieloNv || !model.userData.v3) return; model.userData.hieloNv = 1;
+      const ms = model.userData.v3.filter(m => !m.userData.lv || m.userData.lv === 'b'), get = n => ms.find(m => m.name === 'V3_' + n), shirt = get('Shirt'), body = model.getObjectByName('SkierBody'); if (!shirt || !body) return;
+      const brazo = (s, t) => [[[0.212 * s, 0.885, -0.2], [0.07, 0.065, 0.075], t], [[0.232 * s, 0.925, -0.115], [0.078, 0.075, 0.095], t], [[0.25 * s, 0.97, -0.028], [0.085, 0.085, 0.09], t], [[0.228 * s, 1.035, -0.038], [0.085, 0.085, 0.09], t], [[0.2 * s, 1.1, -0.05], [0.082, 0.085, 0.092], t]];
+      const M = [...brazo(1, 0.014), ...brazo(-1, 0.012), [[0.17, 1.2, -0.035], [0.1, 0.062, 0.11], 0.022], [[-0.17, 1.2, -0.035], [0.098, 0.06, 0.108], 0.02],
+        [[0.09, 1.08, -0.1], [0.085, 0.12, 0.07], 0.012], [[-0.09, 1.08, -0.1], [0.085, 0.12, 0.07], 0.011], [[0.1, 1.1, 0.06], [0.1, 0.13, 0.08], 0.013], [[-0.1, 1.1, 0.06], [0.1, 0.13, 0.08], 0.012], [[0, 1.2, -0.02], [0.12, 0.05, 0.11], 0.012]];
+      const MT = [[[0.12, 0.62, -0.06], [0.085, 0.15, 0.1], 0.012]];
+      const capas = [[shirt.geometry, M, 1]]; if (get('Gloves')) capas.push([get('Gloves').geometry, M, 0]); if (get('Pants')) capas.push([get('Pants').geometry, MT, 1]);
+      const sm = kitNieve(model, model.userData.kit || {}, { ref: shirt, capas, copos: 0, arriba: 0.05, hacia: [0.55, 0.45, 0.9], liso: true, borde: 0 }); if (!sm) return;
+      const ps = sm.geometry.attributes.position, rv = new Float32Array(ps.count), p = v3(0, 0, 0);
+      for (let i = 0; i < ps.count; i++) { p.set(ps.getX(i), ps.getY(i), ps.getZ(i));
+        if (p.y < 0.8) { rv[i] = 1.0 + p.distanceTo(v3(0.12, 0.62, -0.06)) * 1.5; continue; }   // el muslo, al final de la rabia
+        const cl = camino(p, -1), armL = cl < 0.433 ? 0.433 - cl : 0; rv[i] = Math.min(camino(p, 1), cl < 0.433 ? 0.72 + armL * 0.9 : 9); }   // el otro brazo baja desde su hombro
+      sm.geometry.setAttribute('aRev', new THREE.BufferAttribute(rv, 1));
+      chainCompile(sm.material, 'nieverev', sh => { sh.uniforms.uRev = REV;
+        sh.vertexShader = sh.vertexShader.replace('void main() {', 'uniform float uRev; attribute float aRev; varying float vRev;\nvoid main() {')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\n vRev = aRev; { float gr = clamp((uRev - aRev) / 0.08, 0.0, 1.0); transformed -= normalize(objectNormal) * aNieve.x * (1.0 - gr); }');   // recién llegada es delgada; después engorda
+        sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'uniform float uRev; varying float vRev;\nvoid main() {').replace('#include <color_fragment>', '#include <color_fragment>\n if (vRev > uRev + (nvN(vNp * 37.0) - 0.5) * 0.06) discard;'); });
+      sm.visible = false; sm.name = 'hieloNieve'; body.add(sm); NV.list.push(sm);
+    }
+    function nieveA(L, on) {
+      if (on) { nieveBuild(skierStyl); nieveBuild(skierReal); }
+      REV.value = revDe(L); for (const m of NV.list) m.visible = !!on && L > 0.02;
+    }
     function paint(L) {
       if (!E.mats) mats(); const on = SKIN && SKIN.id === 'oscuro', dark = on ? Math.pow(Math.max(0, Math.min(1, (L - 0.2) / 0.8)), 0.85) : 0;   // la ropa se apaga desde que el hielo pasa el antebrazo, sin saltos
-      const hx = on ? Math.min(0.62, Math.max(0.02, L - 0.06)) : 0, hy = on ? Math.max(0, (L - 0.62) / 0.38) * 0.46 : 0, hz = on ? (L > 0.82 ? (L - 0.82) / 0.18 * 0.08 : -0.001) : 0;   // z negativo = sin el pedazo fijo de la espalda (el hielo parte en la mano)   // la escarcha avanza junto con la costra: mano, antebrazo, brazo, hombro
+      const hx = on ? (MODO === 1 ? Math.min(0.75, revDe(L) + 0.1) : MODO === 2 ? Math.min(0.75, Math.max(0.03, revDe(L) * 1.05)) : Math.min(0.62, Math.max(0.02, L - 0.06))) : 0, hy = on ? Math.max(0, (L - 0.62) / 0.38) * 0.46 : 0, hz = on ? (L > 0.82 ? (L - 0.82) / 0.18 * 0.08 : -0.001) : 0;   // z negativo = sin el pedazo fijo de la espalda (el hielo parte en la mano)   // la escarcha avanza junto con la costra: mano, antebrazo, brazo, hombro
       for (const it of E.mats) { if (it.hu && on) it.hu.value.set(hx, hy, hz); if (it.c1 && it.c0 && on) it.m.color.copy(it.c0).lerp(it.c1, dark * 0.85); }
       try { puasSet(on ? 0 : null); } catch (_) {}   // las púas fijas del kit no: el hielo lo pintan la costra y los cristales (shards)
-      try { shards(L, on); } catch (e) { if (!window.__hieloShErr) { window.__hieloShErr = 1; console.warn('HIELO puas', e); } }
+      try { nieveA(L, on && MODO === 1); } catch (e) { if (!window.__hieloNvErr) { window.__hieloNvErr = 1; console.warn('HIELO nieve', e); } }
+      try { shards(L, on && MODO === 0, on); } catch (e) { if (!window.__hieloShErr) { window.__hieloShErr = 1; console.warn('HIELO puas', e); } }
       if (on && A0 && A1) for (const k of ['flex', 'arms', 'bounce']) if (A0[k] != null && A1[k] != null) SKIN.anim[k] = A0[k] + (A1[k] - A0[k]) * dark;
     }
     function tick(dt, p) {
