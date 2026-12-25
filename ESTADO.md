@@ -73,3 +73,6 @@ Hasta terminar la historia (STORY pasos 0-13, `ADV_SX = 14`, el epílogo no cuen
 - Ojo: en el modelo los huesos «L» son el lado derecho del esquiador.
 - Etapas con frases (STG): tú y Tomás lo notan en 0,18 / 0,26 / 0,36 / 0,46 / 0,54, una vez cada una (ri.hs). Al cargar partida o saltar capítulo no se repiten las que ya pasaron.
 - HIELO.tick corre en el bucle principal (también en escenas). Probado con ?probar=cap5, cap7, bosque, cap8 en navegador sin pantalla.
+- (2.ª vuelta, 2026-12-25) Frases según el hielo: window.__hieloN() da el nivel (0 sin traje oscuro) y window.__tuI(normal, fría, mín) elige la línea. Usadas en la inscripción, el epílogo (Tomás ve tu mano), bosque, hielo negro, tormenta y cx0 (Zorro: «Así empecé yo»). Rafa manda un mensaje de voz en la etapa 0,41 (no es la radio del final).
+- Cristales: prisma de 6 caras con punta y colores por vértice (azul abajo, blanco en la punta). La ropa se apaga desde el nivel 0,2.
+- Pruebas: window.__cutStep(n) adelanta la escena en curso n pasos de 0,05 s (navegador sin pantalla).
