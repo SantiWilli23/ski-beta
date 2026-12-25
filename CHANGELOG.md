@@ -7,6 +7,7 @@
 - Misiones: entrega urgente (copa de cristal, paso 1), cornisa de Can Can (paso 6), huellas al atardecer (luz `atardecer`), grieta del glaciar, mortal de Zorro, tu línea (3 banderas fuera de pista y nombre), dorsal de Zorro, inscripción en la Copa (nombre propio o heredero de Rafa), última bajada con Tomás.
 - Clímax en 4 fases: bosque, hielo negro (frase «Esta vez ya no es solo para ganar en velocidad. Esta vez es por venganza.»), tormenta con puertas y Zorro caído. Escenas nuevas `cx1u`, `cx_radio`, `fin_rafa`; prólogo con Rafa hablando por radio y ayuda que se suelta; «Rafa no volvió a esquiar».
 - Un solo final («La última bajada»): fuera Cumbre, Cordada, `ENDG.calc` por puntos, la carrera contra Rafa como paso de historia y las frases de Rafa volviendo a esquiar. Logros a25, a26, a27 y a33 cambiados.
+- Pelea final contra Zorro (de otra tarea) metida dentro del hielo negro (fase 2): escena de jefe `cxb`, barra de vida, derrape que carga el bolazo, traje roto. Caerle encima o derraparle también le baja vida; débil, caerle encima lo bota y sale `cxko` («No soy igual que él»); después Zorro se mete en la tormenta (fase 3) y lo encuentras caído (fase 4).
 - `?probar`: sección «Misiones nuevas» con un botón por misión y por fase del clímax.
 - Probado en navegador sin pantalla: todas las misiones cargan sin errores; la cornisa se completa; caerle encima y derrapar contra Zorro le quitan corazones. Sin jugar de punta a punta con teclado real.
 
