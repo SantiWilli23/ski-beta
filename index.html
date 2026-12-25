@@ -11606,7 +11606,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
   // aplica un nivel de calidad: 3 ultra (supermuestreo, sombras 4096, AO y rayos), 2 alta (bloom, resolución y sombras completas), 1 media (composer sin bloom), 0 baja (sin sombras ni composer)
   function applyQuality(q) {
     quality = q; { const lv = q >= 3 ? 'u' : 'b'; if (lv !== V5LV) { V5LV = lv; if (skierReal) (skierReal.userData.v3 || []).forEach(m => { m.visible = !!m.userData.on && v5vis(m); }); try { if (SKIN.mod) applySkin(SKIN.id, false, true); } catch (e) {} } } if (q >= 3) { pjFull(); NICO.ultra(); } fxQuality(q); SNOWC.setQuality(q); SNK.q.value = q >= 3 ? 1 : 0; SNK.r.value = q >= 2 ? 1 : 0;   // destellos y sombras de nubes en la nieve: solo Ultra (en Baja costaban ~8 % de la GPU); el relieve de la nieve sigue igual en Baja
-    const pr = q === 3 ? Math.min(1.5, Math.max(devicePixelRatio, 1.25)) : (q === 2 || q === 1) ? (typeof DYN !== 'undefined' ? DYN.s : 1) : 0.75;   // Ultra: supermuestreo moderado (2x pesaba mucho en gráficas integradas); Baja: resolución normal   // Ultra: supermuestreo; Baja: dibuja al 75 % de la resolución y el navegador la escala (más fps, imagen algo más blanda)
+    const pr = q === 3 ? Math.min(1.5, Math.max(devicePixelRatio, 1.25)) : (q === 2 || q === 1) ? (typeof DYN !== 'undefined' ? DYN.s : 1) : (typeof AQ !== 'undefined' ? AQ.r0 : 0.75);   // Ultra: supermuestreo moderado (2x pesaba mucho en gráficas integradas); Baja: resolución normal   // Ultra: supermuestreo; Baja: dibuja al 75 % de la resolución y el navegador la escala (más fps, imagen algo más blanda)
     if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); compSize(); }
     if (q >= 2 && !composerU && composer) makeUltra();   // Baja también: los rayos de sol solo gastan GPU (no suman llamadas de dibujo)
     else if (q < 2 && composerU) { composerU.renderTarget1.dispose(); composerU.renderTarget2.dispose(); }   // libera la memoria de Ultra
@@ -11625,7 +11625,8 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
   function syncOutlines() { const on = quality >= 1; scene.traverse(o => { if (o.material && !Array.isArray(o.material) && o.material.name === 'Outline') o.material.visible = on; }); }
   // ---- calidad automática (paso 1 del plan): nivel de partida según la gráfica y ventanas de 1 s ----
   // niveles internos: 0 Mínima (75 % de resolución, sin sombras), 1 Media, 2 Alta ("Baja" del menú, con DYN), 3 Ultra
-  const AQ = { gpu: '', start: 1, hist: [], good: 0, need: 10, dropAt: -1e9, upAt: -1e9, swings: 0, lock: false, t: 0, acc: 0, n: 0, log: [] };
+  var AQ = { gpu: '', start: 1, hist: [], good: 0, need: 10, dropAt: -1e9, upAt: -1e9, swings: 0, lock: false, t: 0, acc: 0, n: 0, log: [], r0: 0.75 };   // r0: resolución de Mínima (baja hasta 50 % si ni así alcanza)
+  window.__aq = AQ;
   function gpuStartLevel() {
     let r = '';
     try { const g = renderer.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'); r = String(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER)); } catch (e) {}
@@ -11657,6 +11658,11 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     AQ.hist.push(avg); if (AQ.hist.length > 3) AQ.hist.shift();
     const sp = DOM.on ? DOM.p : P, busy = !!sp && (sp.air || (sp.v || 0) > 11.1);   // no cambia en el aire ni sobre 40 km/h
     const slow3 = AQ.hist.length >= 3 && AQ.hist.filter(v => v > 20).length >= 2;
+    // 2026-12-25 (Willy: en su notebook con Intel UHD llegó a 7-9 fps): si va MUY lento (menos de ~14 fps) baja de una vez a Mínima, sin esperar un paso por segundo;
+    // y si en Mínima tampoco alcanza (menos de ~22 fps), baja la resolución hasta 50 %; cuando sobra, la sube de vuelta hasta 75 %
+    if (avg > 70 && quality > 1) { AQ.dropAt = now; aqMove(0, 'fps<14: directo a Mínima'); return; }
+    if (quality === 0) { const r = avg > 45 ? Math.max(0.5, AQ.r0 - 0.1) : avg < 22 && AQ.r0 < 0.75 && !busy ? Math.min(0.75, AQ.r0 + 0.05) : AQ.r0;
+      if (Math.abs(r - AQ.r0) > 0.001) { AQ.r0 = Math.round(r * 100) / 100; AQ.log.push({ t: Math.round(now), from: 0, to: 0, why: 'resolución ' + Math.round(AQ.r0 * 100) + ' %' }); renderer.setPixelRatio(AQ.r0); renderer.setSize(innerWidth, innerHeight); compSize(); return; } }
     if ((avg > 40 || slow3) && quality > 0) {
       if (busy && avg <= 70) return;
       if (now - AQ.upAt < 30000 && AQ.upAt > 0) { AQ.need = Math.min(80, AQ.need * 2); if (++AQ.swings >= 3) { AQ.lock = true; } }
