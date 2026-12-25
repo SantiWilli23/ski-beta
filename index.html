@@ -15260,7 +15260,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         fl: d.fl, sp: d.sp, cb: d.cb, lh: d.lh, ln: d.ln || 0, x: d.xp || {}, xi: d.xi || 0, clean: Object.keys(d.cl).length, sec: Object.keys(d.sec).length, secN: secs ? secs.length : 0, kicks: DOM.line ? DOM.line.kicks.length : 0, d };
     };
     // 2026-12-20: ningún aviso de historia sale como texto suelto; todo lo dice un personaje (Tomás, Zorro o Rafa) en un globo con su nombre
-    function toast(a, b) { const sp = /Zorro/.test(a) ? 'ZORRO' : 'TOMÁS'; Q.push([sp, String(b).replace(/<[^>]*>/g, '') ]); }
+    function toast(a, b, ya) { const sp = /Zorro/.test(a) ? 'ZORRO' : 'TOMÁS', t = String(b).replace(/<[^>]*>/g, ''); if (Q.some(q => q[1] === t)) return; if (ya) { for (let i = Q.length - 1; i >= 0; i--) if (Q[i][2]) Q.splice(i, 1); Q.unshift([sp, t, performance.now()]); } else Q.push([sp, t]); }   // 2026-12-25 (recorrido): ya = aviso de una misión en curso: reemplaza al anterior y se bota si se atrasa (el «otra vez, sin frenar» salía 40 s después, dos veces)
     // al recoger un pedazo (2026-12-14): destello dorado, el haz se dispara hacia arriba y la medalla aparece grande con el pedazo nuevo que encaja (y luego vuela a la esquina)
     function pieceFx(n, tot, s) {
       try { const o = document.getElementById('pcFx'); if (o) o.remove(); } catch (_) {}
@@ -15757,7 +15757,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         mark(p); xpTrack(dt, p); if (window.__side) window.__side.frame(p);
         if (secs && LGR.bm) { lT += dt; LGR.bm[0].uniforms.uT.value = LGR.bm[1].uniforms.uT.value = lT; const pu = 1 + 0.18 * Math.sin(lT * 3); for (const s of secs) if (s.c.visible) { s.c.rotation.y += dt * 1.8; s.c.position.y = s.y + 2.4 + Math.sin(lT * 2 + s.ph) * 0.35; s.r.scale.setScalar(pu); } }
         if (toastT > 0 && !toastEl.classList.contains('nWait')) { toastT -= dt; if (toastT <= 0) toastEl.style.display = 'none'; }
-        if (toastT <= 0 && Q.length && !noteBusy('lgToast')) { const q = Q.shift(); let dicho = false; if (q[0] === 'TOMÁS' && DOM.on && !DOM.ride && !CUT.on) { try { dicho = VZ.tomOn() || BUD.summon(); } catch (e) {} } if (dicho) { BUD.say(q[1], 0, 0, 'happy', 'point'); VZ.say('TOMÁS', q[1], { wait: 14000, prio: 1 }); toastT = Math.max(5.5, q[1].length * 0.07 + 2.5); toastEl.style.display = 'none'; } else { toastEl.className = 'sp' + q[0].charAt(0); toastEl.innerHTML = '<small>' + q[0] + '</small>' + q[1].replace(/&/g, '&amp;').replace(/</g, '&lt;'); toastEl.style.display = 'block'; toastT = Math.max(5.5, q[1].length * 0.07 + 2.5); } }
+        while (Q.length && Q[0][2] && performance.now() - Q[0][2] > 9000) Q.shift();
+        if (toastT <= (Q.length && Q[0][2] ? 3 : 0) && Q.length && (!noteBusy('lgToast') || (Q[0][2] && performance.now() - Q[0][2] > 1800))) { const q = Q.shift(); let dicho = false; if (q[0] === 'TOMÁS' && DOM.on && !DOM.ride && !CUT.on) { try { dicho = VZ.tomOn() || BUD.summon(); } catch (e) {} } if (dicho) { BUD.say(q[1], 0, 0, 'happy', 'point'); VZ.say('TOMÁS', q[1], { wait: 14000, prio: 1 }); toastT = Math.max(5.5, q[1].length * 0.07 + 2.5); toastEl.style.display = 'none'; } else { toastEl.className = 'sp' + q[0].charAt(0); toastEl.innerHTML = '<small>' + q[0] + '</small>' + q[1].replace(/&/g, '&amp;').replace(/</g, '&lt;'); toastEl.style.display = 'block'; toastT = Math.max(5.5, q[1].length * 0.07 + 2.5); } }
         const f = p.fallT > 0; if (f && !lastFall && DOM.trk) { DOM.trk.fell = true; DOM.trk.nf = (DOM.trk.nf || 0) + 1; }
         if (!f) { lv = p.v || 0; if (p.air) { la = Math.max(la, p.airT || 0); laT = 0; } else if (la > 0 && (laT += dt) > 1.2) { la = 0; laT = 0; } }
         else if (!lastFall && !PROG.d.bf && (lv * 3.6 >= 65 || la >= 1.5)) { PROG.d.bf = 1; PROG.save(); check(); }   // caída grande: rápida o tras un salto largo
@@ -15868,7 +15869,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     function wire() { for (const [id, w] of SRC) { const e = document.getElementById(id); if (!e || e._spw) continue; e._spw = 1; new MutationObserver(() => scan(e, w)).observe(e, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'style'] }); } }
     wire(); setTimeout(wire, 1500); setTimeout(wire, 6000); setInterval(wire, 8000);
     const hide = () => { clearTimeout(hideT); sub.style.display = 'none'; };
-    return { say, stop, sub: showSub, tomOn, conv, convN, hide };
+    const drop = () => { for (let i = pend.length - 1; i >= 0; i--) if (pend[i].conv) pend.splice(i, 1); convT = 0; };
+    return { say, stop, drop, sub: showSub, tomOn, conv, convN, hide };
   })();
   // 2026-12-22 (notas 16 y 24): en escenas y prólogo no se ven carteles, haces de luz ni marcas del juego (todo lo que lleva userData.hud)
   const PJW = [];   // los Zorro y Tomás que esquían en la montaña (los anota mkTomas, los ordena PRES)
@@ -18005,7 +18007,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (R) return tv * 0.6;   // viene a ayudarte o vuelve a su línea
       if (seg === 1) {
         tv *= 1.12; if (q.on && Math.abs(gap) < 10 && !G.c1) { G.c1 = 1; saySt('¡Me alcanzaste!', 2.6); }
-        if (E.wf && !E.wfd && E.s > (SEG[0] + 0.14) * L && E.v > 3) { E.wfd = true; E.rs = { st: 'down', t: 0, n: 0 }; saySt('¡Ay! Se me torció el esquí. ¡Ayúdame!', 5); }
+        if (E.wf && !E.wfd && E.s > (SEG[0] + 0.14) * L && E.v > 3 && !(window.__trama && window.__trama.enMision())) { E.wfd = true; E.rs = { st: 'down', t: 0, n: 0 }; saySt('¡Ay! Se me torció el esquí. ¡Ayúdame!', 5); }
       } else if (seg === 2 && q.on) { const o = posAt(r, Math.min(sp, L), {}); G.dev += Math.min(15, Math.hypot(p.x - o.x, p.z - o.z)) * dt; G.dn += dt; }
       return tv;
     }
@@ -18760,7 +18762,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   const TRAMA = (() => {
     const ri = () => PROG.d.ri || (PROG.d.ri = {}), cs = () => PROG.d.cs || (PROG.d.cs = {});
     const say = (who, t, conv) => { try { VZ.say(who, t, { now: 1, conv }); } catch (_) {} };
-    const toast = (a, b) => { try { LGR.toast(a, b); } catch (_) {} };
+    const toast = (a, b) => { try { LGR.toast(a, b, 1); } catch (_) {} };
+    // lo que no puede esperar (se rompió la copa, la cornisa, la grieta): corta la conversación
+    const urge = (who, t) => { try { if (!Q.q.slice(Q.i).some(l => typeof l[1] === 'function')) Q.i = Q.q.length; VZ.drop(); VZ.say(who, t, { now: 1, cut: 1 }); } catch (_) {} };
     const refresh = () => { try { LGR.check(); LGR.goalRefresh(); } catch (_) {} };
     const ZC = { j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 };
     const myName = () => { try { return (WHO && !WHO.guest && WHO.name) ? WHO.name : 'Tú'; } catch (_) { return 'Tú'; } };
@@ -18827,7 +18831,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       EU.hits++; try { SND.thud(); } catch (_) {} DOM.trauma = Math.max(DOM.trauma || 0, 0.4);
       if (EU.hits < 3) { toast('¡Cuidado con la copa!', why + ' · ' + EU.hits + ' de 3 golpes'); return; }
       EU.hits = 0; if (fail('eu')) { ri().eu = 1; PROG.save(); refresh(); return; }
-      EU.need = true; say('TOMÁS', 'Copa en pedacitos. Lo sabía. Tranquilo, tengo otra arriba en el refugio.');
+      EU.need = true; urge('TOMÁS', 'Copa en pedacitos. Lo sabía. Tranquilo, tengo otra arriba en el refugio.');
       toast('Se rompió la copa', 'Sube de nuevo en un andarivel y bájala sin caerte tanto.');
     }
     function euTick(dt, p) {
@@ -18876,7 +18880,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         return;
       }
       CN.t += dt; const seg = Math.min(260, len * 0.22), k = (n.s - CN.s0) / seg;
-      if (CN.t > 8.5 && !CN.cracked) { CN.cracked = true; try { SND.thud(); SND.buzz(); } catch (_) {} DOM.trauma = Math.max(DOM.trauma || 0, 0.55); say('TOMÁS', 'No me estaba asustando. ¡No te quedes quieto!'); toast('¡La cornisa se rompe!', 'No te quedes quieto: sigue bajando y aléjate del borde.'); }
+      if (CN.t > 8.5 && !CN.cracked) { CN.cracked = true; try { SND.thud(); SND.buzz(); } catch (_) {} DOM.trauma = Math.max(DOM.trauma || 0, 0.55); urge('TOMÁS', 'No me estaba asustando. ¡No te quedes quieto!'); toast('¡La cornisa se rompe!', 'No te quedes quieto: sigue bajando y aléjate del borde.'); }
       if (!CN.cracked) { setHud('Can Can con Tomás<small>Algo cruje bajo la nieve…</small>'); if (n.s > CN.s0 + seg * 0.6) CN.t = Math.max(CN.t, 8.5); return; }   // 2026-12-25: 8,5 s y no 6,5: la cornisa se rompía antes de que Tomás terminara la frase
       // terrones que se caen por el borde y grietas que se abren a tu lado
       for (const b of CN.bits) { if (b.t <= 0 && Math.random() < dt * 9) { const q = at(r, n.s - 8 + Math.random() * 45, CN.side * (n.hw * (0.8 + Math.random() * 0.5))); b.t = 1.8; b.x = q.x; b.z = q.z; b.y = dH(q.x, q.z) + 0.3; b.vx = -q.tz * CN.side * (2 + Math.random() * 3); b.vz = q.tx * CN.side * (2 + Math.random() * 3); b.vy = 1 + Math.random() * 2; b.m.scale.setScalar(0.25 + Math.random() * 0.6); b.m.visible = true; }
@@ -18914,7 +18918,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         const v = clamp(p.v + (38 - gap) * 0.25, 7, 17); HU.zs = Math.min(sF, HU.zs + v * dt); const q = rAt(R, HU.zs, 1.5 * Math.sin(HU.zs * 0.03)); put(T, q.x, q.z, q.h, 'glide', dt);
         if (me.d > 70) { setHud('Volviste a perderlo<small>Vuelve a la ruta de Rafa</small>'); HU.lost += dt; } else if (gap > 95) HU.lost += dt; else HU.lost = Math.max(0, HU.lost - dt);
         setHud('Sigue a Zorro sin que te vea<small>' + Math.round(gap) + ' m delante · ' + (gap < 22 ? '👁 muy cerca: te puede ver' : gap > 75 ? 'se te está escapando' : 'buena distancia') + '</small>');
-        if (gap < 13 && HU.t > 2) { say('ZORRO', '¿Me estás siguiendo? Lárgate.'); if (fail('zh1', ['Te vio', 'Mantén más distancia. Desde el comienzo.'])) { ri().zh1 = 1; PROG.save(); refresh(); return; } HU.st = 'out'; HU.back = 2.5; return; }
+        if (gap < 13 && HU.t > 2) { urge('ZORRO', '¿Me estás siguiendo? Lárgate.'); if (fail('zh1', ['Te vio', 'Mantén más distancia. Desde el comienzo.'])) { ri().zh1 = 1; PROG.save(); refresh(); return; } HU.st = 'out'; HU.back = 2.5; return; }
         if (HU.lost > 4) { if (fail('zh1', ['Lo perdiste', 'Desde el comienzo: síguelo más de cerca.'])) { ri().zh1 = 1; PROG.save(); refresh(); return; } HU.st = 'out'; HU.back = 1.5; return; }
         if (HU.zs >= sF - 0.5) { HU.st = 'scene'; HU.zx = HU.zs; HU.g = 'stand'; setHud('');
           lines([[0.3, 'ZORRO', 'Tres años bajando por aquí y todavía no puedo pasar este pedazo sin frenar. Qué ridículo.'],
@@ -18966,13 +18970,13 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         const gap = GR.ts - me; GR.ts += clamp(p.v + (10 - gap) * 0.5, 6, 15) * dt; GR.zs = GR.ts - 2;
         const a = at(r, GR.ts, -2), b = at(r, GR.zs, 3.5); put(T, a.x, a.z, a.h, 'glide', dt); put(Z, b.x, b.z, b.h, 'glide', dt);
         setHud('Cruzando el glaciar<small>No frenes: la grieta va ' + Math.max(0, Math.round(me - GR.cf)) + ' m detrás</small>');
-        if (GR.ts >= GR.sT) { GR.st = 'trap'; GR.zleave = 0; DOM.trauma = Math.max(DOM.trauma || 0, 0.5); try { SND.thud(); SND.buzz(); } catch (_) {} say('TOMÁS', '¡Zorro! ¡Ayúdame!'); toast('¡Una grieta se tragó a Tomás!', 'Frena a su lado (S) para sacarlo.'); }
+        if (GR.ts >= GR.sT) { GR.st = 'trap'; GR.zleave = 0; DOM.trauma = Math.max(DOM.trauma || 0, 0.5); try { SND.thud(); SND.buzz(); } catch (_) {} urge('TOMÁS', '¡Zorro! ¡Ayúdame!'); toast('¡Una grieta se tragó a Tomás!', 'Frena a su lado (S) para sacarlo.'); }
         return; }
       if (GR.st === 'trap') {
         const a = at(r, GR.sT, -2); put(T, a.x, a.z, a.h, 'shock', dt, -0.75); const c0 = GR.cr[0]; c0.scale.set(5, 1, 2.6); layCrack(c0, a.x, a.z, a.h);
         GR.zleave += dt; GR.zs = GR.zleave < 1.6 ? GR.sT + 3 : GR.zs + 20 * dt; const b = at(r, GR.zs, 3.5); if (GR.zleave < 6) put(Z, b.x, b.z, GR.zleave < 1.6 ? Math.atan2(a.x - b.x, -(a.z - b.z)) : b.h, GR.zleave < 1.6 ? 'shock' : 'glide', dt); else hideA('zgr');
         const d = Math.hypot(p.x - a.x, p.z - a.z); setHud('¡Saca a Tomás!<small>Frena a su lado (S) · ' + Math.round(d) + ' m</small>');
-        if (d < 8 && !p.air && p.v < 8) { GR.carry = true; GR.st = 'carry'; GR.sJ = Math.min(g.s1 - 15, me + 48); GR.cf = me - 28; say('TÚ', 'Te tengo. Agárrate fuerte.'); toast('¡Se abre otra grieta adelante!', 'Salta con Espacio justo antes del borde.'); try { SND.ui('cp'); } catch (_) {} }
+        if (d < 8 && !p.air && p.v < 8) { GR.carry = true; GR.st = 'carry'; GR.sJ = Math.min(g.s1 - 15, me + 48); GR.cf = me - 28; urge('TÚ', 'Te tengo. Agárrate fuerte.'); toast('¡Se abre otra grieta adelante!', 'Salta con Espacio justo antes del borde.'); try { SND.ui('cp'); } catch (_) {} }
         else if (me > GR.sT + 25) { GR.rs = GR.sT - 30; GR.st = 'fell'; GR.back = 0.1; toast('Pasaste de largo', 'Vuelve donde Tomás y frena a su lado.'); }
         return; }
       if (GR.st === 'carry') {
@@ -19210,7 +19214,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       }, 700);
       return true;
     }
-    return { talk, hideAll: () => hideA(), cur, activo: () => [HU, GR, TL, DR, FU].some(o => o.st !== 'idle'), is: st => ALL.includes(st), gk: st => (ALL.includes(st) ? st.gk : 0), block: () => prsP() || husP() || grsP() || tlsP() || drsP(), tick, probar, PROBAR, choose, setHud, glac, FR, ultima, ultFlag, PRS, HUS, GRS, TLS, DRS, INS, FUS, Q, dbg: () => ({ DOM, PROG, place, run, at, near, RIV, CUT, HU, GR, TL, DR, FU }) };   // dbg: solo para pruebas automáticas
+    return { talk, enMision: () => CN.st !== 'idle' || (EU.on && !EU.need) || [HU, GR, TL, DR, FU].some(o => o.st !== 'idle'), hideAll: () => hideA(), cur, activo: () => [HU, GR, TL, DR, FU].some(o => o.st !== 'idle'), is: st => ALL.includes(st), gk: st => (ALL.includes(st) ? st.gk : 0), block: () => prsP() || husP() || grsP() || tlsP() || drsP(), tick, probar, PROBAR, choose, setHud, glac, FR, ultima, ultFlag, PRS, HUS, GRS, TLS, DRS, INS, FUS, Q, dbg: () => ({ DOM, PROG, place, run, at, near, RIV, CUT, HU, GR, TL, DR, FU }) };   // dbg: solo para pruebas automáticas
   })();
   window.__trama = TRAMA;
   // ---------- FRIO (2026-12-24, pedido de Willy): con el traje oscuro (ri.os = 1 o 2) se nota que te cambia la personalidad. Mientras esquías, cada tanto tu personaje piensa algo más frío.
@@ -23786,9 +23790,9 @@ body.photoOn #photoUI{display:block}
   //      Cada evento sale una vez en su paso de STORY; si pierdes, vuelve a salir más tarde (máximo 3 veces). ?evt=escondite|bolas|persecucion|tomas los fuerza.
   const EVX = (() => {
     const FOX = { j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 };
-    const AT = { 7: 'escondite', 9: 'bolas', 11: 'persecucion' };
+    const AT = { 7: 'escondite', 9: 'bolas' };   // 2026-12-25 (recorrido): en el paso 11 Zorro te perseguía («¡Ven acá, novato!») al mismo tiempo que te enseñaba el mortal; la persecución queda una sola vez, después
     const THINK = { 1: 'Ok… primero no caerme. Después veremos.', 3: 'Ese zorro rompió la medalla de un niño de cinco años. Ya es personal.', 5: 'Antes me reía de mí mismo. Ahora quiero ganarle.',
-      8: 'Ya no esquío como un mueble por la escalera.', 11: 'Momia. Si Tomás pudo intentarlo, yo también.', 13: 'No me falta valor. Me falta terminarlo.', 14: 'Ya soy bueno. Y todavía quiero ser mejor.' };
+      8: 'Ya no esquío como un mueble por la escalera.', 12: 'Momia. Si Tomás pudo intentarlo, yo también.', 13: 'No me falta valor. Me falta terminarlo.', 14: 'Ya soy bueno. Y todavía quiero ser mejor.' };
     const S = { ev: null, t: 0, sx: -1, sxT: 0, cool: 6, Z: null, balls: [], mark: null, trail: [] };
     const ri = () => PROG.d.ri || (PROG.d.ri = {});
     const say = (who, t) => { try { VZ.say(who, t, { now: 1 }); } catch (e) {} };
@@ -24048,7 +24052,7 @@ body.photoOn #photoUI{display:block}
     function finish(win) {
       const e = S.ev; if (!e || e.end) return; e.end = 2.2; e.win = win; const k = e.k, r = ri(), o = r.ev || (r.ev = {}); o[k] = o[k] || { n: 0 }; o[k].n++; if (win) o[k].ok = 1; try { PROG.save(); } catch (_) {}
       const W = { escondite: ['Zorro pasó de largo. ¡No te vio!', '¡Te vi! Esta vez te escapaste, pero la próxima no.'], bolas: ['¡Ay! ¡Basta! Ya me voy, ya me voy.', '¡Ja! Cubierto de nieve, igual que un muñeco.'], persecucion: ['No puede ser… ¿cuándo aprendiste a bajar así?', '¡Te alcancé! Todavía te falta velocidad.'] }[k];
-      const antes = window.__antesPro(); if (k !== 'escondite') say('ZORRO', win && antes ? { escondite: W.escondite[0], bolas: 'Ya, me aburrí. Otro día sigo.', persecucion: 'Corre, corre. Otro día te alcanzo.' }[k] : W[win ? 0 : 1]); btn.classList.remove('on'); if (k !== 'escondite') show(win ? (antes ? '<b>¡Te salvaste!</b>' : '<b>¡Ganaste!</b>') : '<b>Zorro ganó esta vez.</b> Volverá a intentarlo.');
+      const antes = window.__antesPro(); if (k !== 'escondite') say('ZORRO', win && antes ? { escondite: W[0], bolas: 'Ya, me aburrí. Otro día sigo.', persecucion: 'Corre, corre. Otro día te alcanzo.' }[k] : W[win ? 0 : 1]); btn.classList.remove('on'); if (k !== 'escondite') show(win ? (antes ? '<b>¡Te salvaste!</b>' : '<b>¡Ganaste!</b>') : '<b>Zorro ganó esta vez.</b> Volverá a intentarlo.');
       if (win) { try { XPL.add(120, 'side', antes ? 'Te salvaste de Zorro' : 'Le ganaste a Zorro'); SND.ui('cp'); } catch (_) {} toast(antes ? 'Te salvaste de Zorro' : 'Le ganaste a Zorro', k === 'escondite' ? 'No te encontró.' : k === 'bolas' ? (antes ? 'Aguantaste hasta que se aburrió.' : 'Ganaste la batalla de nieve.') : 'No pudo alcanzarte.'); }
     }
     function step(dt, p) {
@@ -24107,7 +24111,7 @@ body.photoOn #photoUI{display:block}
       const sx = PROG.d.sx, cs = PROG.d.cs || (PROG.d.cs = {}), f = forced();
       if (sx !== S.sx) { const first = S.sx < 0; S.sx = sx; S.sxT = 0; if (!first && THINK[sx] && !(ri().th || (ri().th = {}))[sx]) { ri().th[sx] = 1; S.think = sx; } }
       S.sxT += dt; if (S.cool > 0) S.cool -= dt;
-      if (S.think && S.sxT > 5) { say('TÚ', THINK[S.think]); S.think = 0; }
+      if (S.think && S.sxT > 5 && !VZ.conv()) { say('TÚ', THINK[S.think]); S.think = 0; }
       if (cs.intro) bark(dt, p);
       const moving = !p.air && p.fallT <= 0 && p.v > 5 && S.cool <= 0 && !CUT.S.pend.length;
       if (f && !did && moving) { did = true; if (f === 'tomas') PROL.begin('tom'); else if (f === 'final') attack(); else if (f === 'clase') beginLesson(0); else begin(f); return; }
@@ -24553,7 +24557,7 @@ body.photoOn #photoUI{display:block}
     function phase(n, again) {
       const R = E.R, p = DOM.p; E.ph = n; E.pt = 0; E.s0 = R.tot * CUTS[n]; place(p, R, E.s0, again ? 8 : 10); hideAll(); hud.style.display = 'block';
       Object.assign(E.z, { s: E.s0 + (n === 1 ? 26 : n === 4 ? 30 : n === 2 ? 2 : 6), l: n === 2 ? 3.2 : 0, stun: 0, cd: 0, atk: 4, kind: '', hit: false });
-      E.lost = 0; E.miss = 0; E.gi = 0; E.wait = 1.6; E.carry = false; E.big = false; E.shot = 0; window.__hieloNegro = n === 2 ? 0.7 : 0;
+      E.lost = 0; E.miss = 0; E.perd = 0; E.gi = 0; E.wait = 1.6; E.carry = false; E.big = false; E.shot = 0; window.__hieloNegro = n === 2 ? 0.7 : 0;
       forestOn(n === 1); if (n === 1) forest(R); gatesOn(n === 3); if (n === 3) { const G = gates(R); for (const g of G.list) g.ok = false; }
       document.body.classList.toggle('trTorm', n === 3); document.body.style.setProperty('--tf', n === 3 ? '0.55' : '0');
       if (DEC.is('ins', 'heredero') && SKIN.id !== 'finrival' && n >= 3) { try { applySkin('finrival', false, true); } catch (_) {} }   // como heredero corres con el traje Rey de Cumbres
@@ -24662,8 +24666,11 @@ body.photoOn #photoUI{display:block}
       } else if (n === 3) {   // la tormenta: no se ve casi nada; sigue las puertas de banderas. Tres puertas perdidas y vuelves a la última que pasaste
         zor.g.visible = false; const G = gates(R); document.body.style.setProperty('--tf', (0.5 + 0.12 * Math.sin(E.pt * 0.7)).toFixed(2));
         while (E.gi < G.list.length && G.list[E.gi].s < me - 2) { const g = G.list[E.gi], a = at(R, g.s, 0), off = (p.x - a.x) * -a.tz + (p.z - a.z) * a.tx;
-          if (Math.abs(off) <= G.half + 1.2) { g.ok = true; try { SND.ui('cp'); } catch (_) {} } else { E.miss++; alert('Te saltaste una puerta (' + E.miss + ' de 3)', 1.4); } E.gi++; }
-        if (E.miss >= 3) { const last = G.list.slice(0, E.gi).filter(g => g.ok).pop(); E.miss = 0; toast('Te perdiste en la tormenta', 'Vuelves a la última bandera que pasaste.'); place(p, R, last ? last.s : R.tot * CUTS[3], 6); E.gi = Math.max(0, G.list.indexOf(last) + 1); return; }
+          if (Math.abs(off) <= G.half + 1.2 + (E.perd || 0) * 2.5) { g.ok = true; try { SND.ui('cp'); } catch (_) {} } else { E.miss++; alert('Te saltaste una bandera (' + E.miss + ' de 3)', 1.4); } E.gi++; }
+        if (E.miss >= 3) { const last = G.list.slice(0, E.gi).filter(g => g.ok).pop(); E.miss = 0; E.perd = (E.perd || 0) + 1;
+          // 2026-12-25 (recorrido, fallando a propósito): si te perdías volvías una y otra vez al mismo punto, para siempre. Ahora cada vez las banderas perdonan más y a la 4.ª Tomás te saca
+          if (E.perd >= 4) { E.perd = 0; gatesOn(false); say('TOMÁS', '¡Te veo! ¡Ven hacia mi voz! ¡Zorro está aquí abajo!'); return phase(4); }
+          say('TOMÁS', ['¡Para allá no! ¡Vuelve a la bandera!', '¡Más lento! ¡Mira la bandera que viene!', '¡Escúchame a mí! ¡La bandera está al medio!'][E.perd - 1]); place(p, R, last ? last.s : R.tot * CUTS[3], 6); E.gi = Math.max(0, G.list.indexOf(last) + 1); return; }
         if (E.pt > 6) once('a', 'TOMÁS', DEC.is('ins', 'nombre') ? '¡Confía en tu línea! ¡Las azules son las tuyas!' : '¡Sigue las banderas de Rafa! ¡Ella las ponía siempre igual!');
         if (me >= R.tot * CUTS[4] - 30) { gatesOn(false); return phase(4); }
         hud.innerHTML = PH[3] + '<small>Banderas ' + G.list.filter(g => g.ok).length + ' de ' + G.list.length + ' · perdidas ' + E.miss + ' de 3</small>';
