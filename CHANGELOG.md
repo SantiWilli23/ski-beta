@@ -1,5 +1,30 @@
 # Cambios
 
+## 2026-12-25 · Gestos que calzan con lo que se dice (revisión de realismo, punto 16)
+- Cada línea de las escenas tiene su emoción anotada (tabla `EMOL` junto a `faceFor`): cara, cejas y cuerpo de quien habla y de quien escucha salen de ahí. Antes casi todo salía neutro sonriendo, y «¡No! ¡Era de Rafa!» salía contento.
+- Línea nueva: anotarla en `EMOL` o empezarla con un emoji que diga cómo se siente (😠 😔 😨 😶 😏 😂 🤔).
+- Tu personaje ahora muestra los dientes de arriba al hablar.
+- Los gestos van por nombre de emoción, así que sirven igual cuando cambien las caras.
+
+## 2026-12-25 · Que las cosas no se traspasen (pedido de Willy)
+
+- Brazos, manos y bastones de tu esquiador, de Tomás y de Zorro ya no se meten en el pecho, la cabeza ni las piernas (módulo `ATR`; `window.__atr = false` lo apaga).
+- Tomás y Zorro ya no quedan enterrados en la nieve al agacharse o caer en pendiente, y sus esquís siguen la ladera. Tras un cambio de traje los dos esquís quedaban uno encima del otro.
+- En la percha las manos ya no entran en el pecho. La cámara no se mete bajo la nieve.
+- Pendiente: los pinos del dominio se siguen atravesando (es física y falta decidir qué hacer con ellos).
+
+## 2026-12-25 · Caras y bocas al hablar (pedido de Willy)
+- Cada personaje mueve la boca con los sonidos de su voz (A, E, I, O, U, labios juntos, silencios), en escenas y mientras juegas: tú, Tomás, Zorro y Rafa. Sin mp3 se anima desde el texto.
+- Protagonista: mandíbula que se ve, labios, cejas y mirada a quien le habla; en las líneas de Rafa o de culpa ya no sonríe.
+- Rafa, Pro, Pro Nevado, Copa y Cóndor: ahora tienen mandíbula, dientes y fondo de boca.
+- Voces nuevas o regrabadas: correr `python3 tools/labios.py` (con `--todo` si se cambió un mp3 existente).
+- Probado en Chromium sin pantalla. Sin probar a mano ni medir fps en PC real.
+
+## 2026-12-25 · Jugabilidad de la historia
+- Persecución de la cinta más larga: si vas en la huella de Zorro tomas vuelo; tira nieve 3 veces y hay que salirse de su huella.
+- Pelea nueva (capítulo 5, camino a El Plomo): no te deja pasar; 3 derrapadas cerca de él para devolverle la nieve.
+- Manchas de nieve irregulares. Probado en Chromium sin pantalla, sin probar a mano.
+
 ## 2026-12-25 · Peleas 1 y 2 con Zorro, segunda vuelta
 - Pelea 1: Zorro avisa antes de cruzarse («¡Frena (S)!»); si frenas (S o cuña) pasa de largo, si no te tapa y la nieve queda en la pantalla.
 - Pelea 2: la cinta va colgada de la mano de quien la tiene; discusión frente a frente, con plano de los dos y plano sobre tu hombro.
