@@ -8923,6 +8923,133 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
   // Piernas y brazos con cinemática inversa de 2 huesos: los pies siguen pegados a los esquís.
   // isReal: el cuerpo hiperrealista se mueve como un esquiador de verdad (más flexión, menos rebote, cabeza estable, ropa que flamea más); el estilizado conserva su gesto
   const RAG_ON = !/[?&]rag=0/.test(location.search), qRag = new THREE.Quaternion(), vRag = new THREE.Vector3();   // ?rag=0 apaga las extremidades colgantes de la caída
+  // ---------- ANTI-TRASPASO (2026-12-25, Willy: «que no haya cosas que traspasen cosas») ----------
+  // Corre DESPUÉS de la pose (no toca las curvas de animación): el cuerpo se aproxima con cápsulas medidas una vez de la propia malla (tronco elíptico,
+  // cabeza, muslos y canillas) y, si un antebrazo, una mano o un bastón quedó dentro, el brazo se vuelve a doblar por fuera. window.__atr = false lo apaga.
+  const ATR = (() => {
+    const V = () => new THREE.Vector3(), c1 = V(), ab = V(), d = V(), side = V(), front = V(), axis = V(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion();
+    // cuerpo en reposo → cápsulas. o.seg: [hueso de, hueso a, huesos cuyos vértices lo forman, huesos con que gira]; vértices en espacio del modelo
+    function medir(root, model, mats, defs, skip, nameOf) {
+      const acc = defs.map(() => []), inv = new THREE.Matrix4().copy(model.matrixWorld).invert(), p = V(), m4 = new THREE.Matrix4();
+      root.traverse(o => { if (!o.isSkinnedMesh) return; const mn = [].concat(o.material)[0].name || ''; if (skip.test(mn)) return;
+        const g = o.geometry, P = g.attributes.position, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight, bones = o.skeleton.bones, step = Math.max(1, Math.floor(P.count / 2500));
+        const nms = bones.map(bn => nameOf ? nameOf(bn) : bn.name), Ms = bones.map((bn, i) => mats[nms[i]] ? new THREE.Matrix4().multiplyMatrices(mats[nms[i]], o.skeleton.boneInverses[i]).multiply(o.bindMatrix) : null);
+        for (let i = 0; i < P.count; i += step) { let w = SW.getX(i), bi = SI.getX(i); if (SW.getY(i) > w) { w = SW.getY(i); bi = SI.getY(i); } if (w < 0.55 || !Ms[bi]) continue;
+          const nm = nms[bi]; for (let k = 0; k < defs.length; k++) if (defs[k].v.includes(nm)) acc[k].push(p.fromBufferAttribute(P, i).applyMatrix4(Ms[bi]).clone()); } });
+      return acc;
+    }
+    const pct = (A, f) => { if (!A.length) return 0; A.sort((x, y) => x - y); return A[Math.min(A.length - 1, Math.floor(f * A.length))]; };
+    function capsulas(model, b, restM, restMQ, root, nameOf) {
+      const mats = {}, inv = new THREE.Matrix4().copy(model.matrixWorld).invert(), top = b.Neck ? 'Neck' : 'Head';
+      // matrices de reposo de cada hueso: la posición y el giro guardados al crear el modelo (así da lo mismo en qué pose esté ahora)
+      const ws = model.getWorldScale(V()).x, bs = V();
+      for (const n in b) if (b[n] && restM[n]) { b[n].getWorldScale(bs); mats[n] = new THREE.Matrix4().compose(restM[n], restMQ[n], bs.clone().divideScalar(ws)); }
+      const defs = [{ a: 'Pelvis', z: 'Spine', v: ['Pelvis'], e: 1 }, { a: 'Spine', z: 'Chest', v: ['Spine', 'Torso2'], e: 1 }, { a: 'Chest', z: top, v: ['Chest'], e: 1 }, { a: 'Head', z: 'Head', v: ['Head'], h: 1 }];
+      for (const S of 'LR') defs.push({ a: 'Thigh' + S, z: 'Shin' + S, v: ['Thigh' + S], leg: S }, { a: 'Shin' + S, z: 'Foot' + S, v: ['Shin' + S], leg: S });
+      const acc = medir(root || model, model, mats, defs, /pole|ski|binding|grip|logo/i, nameOf), caps = [];
+      defs.forEach((D_, k) => { const A = acc[k]; if (A.length < 12) return; const p0 = restM[D_.a], p1 = restM[D_.z];
+        if (D_.h) { const c = A.reduce((s, p) => s.add(p), V()).multiplyScalar(1 / A.length); caps.push({ a: D_.a, z: D_.z, off: c.clone().sub(p0), ra: pct(A.map(p => p.distanceTo(c)), 0.62), h: 1 }); return; }
+        const u = V().subVectors(p1, p0), L = u.length(); u.normalize();
+        const rel = A.map(p => { const t = Math.max(0, Math.min(L, p.clone().sub(p0).dot(u))); return p.clone().sub(p0).addScaledVector(u, -t); });
+        if (D_.e) { const z = rel.map(r => -r.z), zf = pct(z.slice(), 0.9), zb = pct(z.slice(), 0.1); caps.push({ a: D_.a, z: D_.z, ra: pct(rel.map(r => Math.abs(r.x)), 0.8), rb: (zf - zb) / 2, zc: (zf + zb) / 2, e: 1 }); }
+        else caps.push({ a: D_.a, z: D_.z, ra: pct(rel.map(r => r.length()), 0.6), leg: D_.leg }); });
+      const pv = caps.find(c => c.a === 'Pelvis'); if (pv && b.Chest && !caps.some(c => c.a === 'Spine')) pv.z = 'Chest';   // sin vértices de cintura (muñecos): la cadera llega hasta el pecho
+      return caps;
+    }
+    // cápsulas en el mundo para la pose de ahora
+    function mundo(caps, model, b, restMQ) {
+      const ws = model.getWorldScale(c1).x;
+      for (const C of caps) { const A = C.A || (C.A = V()), Z = C.Z || (C.Z = V()); A.setFromMatrixPosition(b[C.a].matrixWorld); Z.setFromMatrixPosition(b[C.z].matrixWorld); b[C.a].getWorldQuaternion(q); q.multiply(q2.copy(restMQ[C.a]).invert());
+        C.sd = (C.sd || V()).set(1, 0, 0).applyQuaternion(q); C.fr = (C.fr || V()).set(0, 0, -1).applyQuaternion(q);
+        if (C.h) { A.add(d.copy(C.off).applyQuaternion(q).multiplyScalar(ws)); Z.copy(A); }
+        C.wa = C.ra * ws; C.wb = (C.rb || C.ra) * ws; C.wc = (C.zc || 0) * ws; }
+    }
+    // cuánto hay que mover el punto p (radio r) para sacarlo del cuerpo. s = lado del brazo (+1 / -1). Devuelve en `out` y suma sobre lo ya pedido.
+    function empuja(caps, p, r, s, out) {
+      const px = c1.copy(p).add(out);
+      for (const C of caps) {
+        ab.subVectors(C.Z, C.A); const l2 = ab.lengthSq(), t = l2 > 1e-8 ? Math.max(0, Math.min(1, d.subVectors(px, C.A).dot(ab) / l2)) : 0;
+        d.copy(px).sub(C.A).addScaledVector(ab, -t);
+        if (C.e) {
+          const a = C.wa + r, bb = C.wb + r; axis.copy(ab).normalize(); side.copy(C.sd).addScaledVector(axis, -C.sd.dot(axis)).normalize(); front.copy(C.fr).addScaledVector(axis, -C.fr.dot(axis)).addScaledVector(side, -C.fr.dot(side)).normalize();
+          const x = d.dot(side), z = d.dot(front) - C.wc, y = d.dot(axis), n = Math.hypot(x / a, z / bb, y / Math.min(a, bb));
+          if (n >= 1) continue;
+          const k = 1 - n; let ux = x / a / Math.max(n, 1e-3) + s * 1.1 * k, uz = z / bb / Math.max(n, 1e-3) + 1.4 * k; const h = Math.hypot(ux, uz) || 1, e = Math.sqrt(Math.max(0, 1 - (y / Math.min(a, bb)) ** 2)); ux *= e / h; uz *= e / h;
+          px.addScaledVector(side, ux * a - x).addScaledVector(front, uz * bb - z);
+        } else {
+          const rr = C.wa + r; let n = d.length(); if (n >= rr) continue;
+          if (n < 1e-4) { d.copy(C.fr); n = 1e-4; } d.normalize(); d.addScaledVector(C.fr, 0.6 * (1 - n / rr)).addScaledVector(C.sd, 0.4 * s * (1 - n / rr)).normalize();
+          axis.copy(ab).normalize(); if (l2 > 1e-8) d.addScaledVector(axis, -d.dot(axis)).normalize();
+          px.addScaledVector(d, rr - n);
+        }
+      }
+      return out.copy(px).sub(p);
+    }
+    // ---- corrección de un brazo y de un bastón (sirve para tu esquiador y para los muñecos)
+    const aU = V(), aE = V(), aH = V(), aT = V(), aP = V(), aN = V(), aM = V(), oH = V(), oE = V(), w1 = V(), w2 = V(), w3 = V(), aQ = new THREE.Quaternion(), aQ2 = new THREE.Quaternion(), aQ3 = new THREE.Quaternion(), aI = new THREE.Quaternion();
+    const k1 = V(), k2 = V(), k3 = V(), k4 = V(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), qc = new THREE.Quaternion();
+    function aim(bone, child, targetW) {
+      bone.updateWorldMatrix(false, true);
+      const bp = k1.setFromMatrixPosition(bone.matrixWorld), cp = k2.setFromMatrixPosition(child.matrixWorld);
+      qa.setFromUnitVectors(k3.subVectors(cp, bp).normalize(), k4.subVectors(targetW, bp).normalize()).multiply(bone.getWorldQuaternion(qb));
+      bone.parent.getWorldQuaternion(qc).invert(); bone.quaternion.copy(qc.multiply(qa)); bone.updateWorldMatrix(false, true);
+    }
+    const i1 = V(), i2 = V(), i3 = V();
+    function ik(up, mid, end, target, pole, l1, l2) {
+      const root = V().setFromMatrixPosition(up.matrixWorld), dir = i1.subVectors(target, root); let d = dir.length(); dir.normalize();
+      d = Math.min(Math.max(d, Math.abs(l1 - l2) + 1e-3), l1 + l2 - 1e-3);
+      const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - a * a)), pl = i2.copy(pole).addScaledVector(dir, -pole.dot(dir)).normalize();
+      const joint = i3.copy(root).addScaledVector(dir, a).addScaledVector(pl, h), fin = V().copy(root).addScaledVector(dir, d);
+      aim(up, mid, joint); aim(mid, end, fin);
+    }
+    const suave = (cur, tgt, dt) => cur.lerp(tgt, 1 - Math.exp(-dt * (tgt.lengthSq() > cur.lengthSq() ? 30 : 9)));
+    // A = { up, fo, hn: hombro, codo, muñeca; s: lado; h, e: memoria suavizada }. qm = giro del personaje en el mundo; ws = su escala
+    function brazo(C, A, qm, ws, dt) {
+      const up = A.up, fo = A.fo, hn = A.hn, s = A.s;
+      up.updateWorldMatrix(true, true); hn.getWorldQuaternion(aQ); aQ2.copy(up.quaternion); aQ3.copy(fo.quaternion);
+      aU.setFromMatrixPosition(up.matrixWorld); oE.setFromMatrixPosition(fo.matrixWorld); oH.setFromMatrixPosition(hn.matrixWorld);
+      const l1 = aU.distanceTo(oE), l2 = oE.distanceTo(oH); aE.copy(oE); aH.copy(oH); aT.copy(oH); let toca = false;
+      for (let it = 0; it < 4; it++) {
+        aN.set(0, 0, 0);
+        const fa = aM.subVectors(aH, aE).normalize();
+        for (const k of [0.4, 0.7, 1, 1.25]) { if (k <= 1) aP.lerpVectors(aE, aH, k); else aP.copy(aH).addScaledVector(fa, 0.08 * ws); const o = w1.copy(aN).multiplyScalar(Math.min(1, k)); empuja(C, aP, (k >= 1 ? 0.035 : 0.038) * ws, s, o); o.multiplyScalar(1 / Math.min(1, k));
+          const need = o.length(); if (need > 1e-4) { const have = aN.dot(o) / need; if (need > have) aN.addScaledVector(o, (need - have) / need); } }
+        const eo = w2.set(0, 0, 0); empuja(C, aE, 0.02 * ws, s, eo);
+        if (aN.lengthSq() < 2e-5 && eo.lengthSq() < 4e-5) break;
+        toca = true; aT.add(aN);
+        aP.copy(aE).addScaledVector(eo, 2).addScaledVector(aN, 0.3).sub(aU); aP.addScaledVector(w3.set(s, -0.35, 0.2).applyQuaternion(qm), 0.06 * ws);
+        ik(up, fo, hn, aT, aP, l1, l2);
+        aE.setFromMatrixPosition(fo.matrixWorld); aH.setFromMatrixPosition(hn.matrixWorld);
+      }
+      // corrección suavizada en el espacio del personaje (entra rápido, sale lento: sin saltos cuando empieza o deja de tocar)
+      const inv = aI.copy(qm).invert(), dh = aM.copy(aH).sub(oH).applyQuaternion(inv), de = aP.copy(aE).sub(oE).applyQuaternion(inv);
+      if (!toca) { dh.set(0, 0, 0); de.set(0, 0, 0); } suave(A.h, dh, dt); suave(A.e, de, dt);
+      up.quaternion.copy(aQ2); fo.quaternion.copy(aQ3); up.updateWorldMatrix(false, true);
+      if (A.h.lengthSq() > 1e-6 || A.e.lengthSq() > 1e-6) {
+        aT.copy(A.h).applyQuaternion(qm).add(oH); aP.copy(A.e).applyQuaternion(qm).add(oE).sub(aU);
+        ik(up, fo, hn, aT, aP, l1, l2);
+        hn.parent.getWorldQuaternion(aI).invert(); hn.quaternion.copy(aI.multiply(aQ)); hn.updateWorldMatrix(false, true);
+      }
+    }
+    // girar `pieza` (la muñeca) lo necesario para que el bastón (de `de` a la punta `tip`, en espacio de `ref`) pase por fuera del cuerpo
+    function baston(C, pieza, ref, tl, s, mem, qm, ws, dt) {
+      pieza.updateWorldMatrix(true, true); pieza.getWorldQuaternion(aQ); aH.setFromMatrixPosition(pieza.matrixWorld);
+      const dir0 = aE.copy(tl).applyMatrix4(ref.matrixWorld).sub(aH), len = dir0.length(); if (len < 0.3) return; dir0.normalize();
+      const dir = aN.copy(dir0);
+      for (let it = 0; it < 4; it++) {
+        let ang = 0;
+        for (let k = 0.18; k <= 1; k += 0.082) { aP.copy(aH).addScaledVector(dir, len * k); const o = empuja(C, aP, 0.022 * ws, s, w2.set(0, 0, 0)); if (o.lengthSq() < 1e-5) continue;
+          const w = aM.copy(aP).add(o).sub(aH).normalize(), a = dir.angleTo(w); if (a > ang) { ang = a; aT.copy(w); } }
+        if (ang < 0.01) break; dir.copy(aT);
+      }
+      const inv = aI.copy(qm).invert(), delta = aM.copy(dir).applyQuaternion(inv).sub(aP.copy(dir0).applyQuaternion(inv));
+      suave(mem, delta, dt); if (mem.lengthSq() < 1e-6) return;
+      const to = aP.copy(mem).applyQuaternion(qm).add(dir0).normalize();
+      aQ2.setFromUnitVectors(dir0, to).multiply(aQ); pieza.parent.getWorldQuaternion(aQ3).invert(); pieza.quaternion.copy(aQ3.multiply(aQ2)); pieza.updateWorldMatrix(false, true);
+    }
+    return { capsulas, mundo, empuja, brazo, baston };
+  })();
+
   function makeSkierAnim(model, isReal) {
     const names = ['Pelvis', 'Spine', 'Chest', 'Head', 'ThighL', 'ShinL', 'FootL', 'ThighR', 'ShinR', 'FootR',
       'UpperArmL', 'ForearmL', 'HandL', 'UpperArmR', 'ForearmR', 'HandR'];
@@ -8976,6 +9103,15 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       const pr = armPrev[key]; mx *= curDt * 60;
       if (pr && curDt < 0.1) { const ang = 2 * Math.acos(Math.min(1, Math.abs(pr.dot(bn.quaternion)))); if (ang > mx) { bn.quaternion.copy(qa.copy(pr).slerp(bn.quaternion, mx / ang)); bn.updateMatrixWorld(true); } }
       (armPrev[key] || (armPrev[key] = new THREE.Quaternion())).copy(bn.quaternion);
+    }
+    // anti-traspaso de brazos y bastones (módulo ATR): el antebrazo, la mano y el bastón no pueden quedar dentro del tronco, la cabeza ni las piernas
+    let atrC; const atr = {}, aQm = qq();
+    for (const S of 'LR') atr[S] = { up: b['UpperArm' + S], fo: b['Forearm' + S], hn: b['Hand' + S], s: S === 'L' ? 1 : -1, h: v(), e: v(), tip: v() };
+    const atrCaps = () => { if (window.__atr === false) return null; if (atrC === undefined) atrC = ATR.capsulas(model, b, restM, restMQ); if (!atrC.length) return null; ATR.mundo(atrC, model, b, restMQ); model.getWorldQuaternion(aQm); return atrC; };
+    function atrBrazos(dt) { const C = atrCaps(); if (C) for (const S of 'LR') ATR.brazo(C, atr[S], aQm, worldScale, dt); }
+    function atrBastones(dt) {
+      const C = atrCaps(); if (!C) return; if (poleTips === undefined) findTips();
+      for (const S of 'LR') { const tl = poleTips[S], hn = b['Hand' + S]; if (tl) ATR.baston(C, hn, hn, tl, atr[S].s, atr[S].tip, aQm, worldScale, dt); }
     }
     const twAx = {}; for (const S of 'LR') if (b['ForearmTw' + S]) twAx[S] = rest['Hand' + S].p.clone().normalize();   // eje del antebrazo en su propio espacio
     const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
@@ -9316,7 +9452,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
             if (en) hand.lerp(v().copy(footT[en[1]]).add(v().set(en[2], en[3], en[4])), grabS); else { hand.x += s * 0.22 * grabS; hand.y += 0.14 * grabS; } }
           hand.x += s * 0.07 * wk; hand.y += 0.03 * wk; hand.z += 0.04 * wk * (1 - sitS);   // frenando en cuña: brazos algo abiertos para equilibrarse
           if (perchS > 0.001) {   // arrastre J-bar: las dos manos agarran la barra, delante y a la altura del pecho; la de arriba tira, la de abajo apoya
-            const pp = t1.copy(restM.Pelvis); pp.x = s * 0.05; pp.y += s > 0 ? 0.36 : 0.26 + Math.sin(idleT * 1.7) * 0.004; pp.z -= 0.12 - (s > 0 ? 0.02 : 0);
+            const pp = t1.copy(restM.Pelvis); pp.x = s * 0.07; pp.y += s > 0 ? 0.3 : 0.2 + Math.sin(idleT * 1.7) * 0.004; pp.z -= 0.36 - (s > 0 ? 0.02 : 0);   // 2026-12-25: a 12 cm del centro las manos quedaban metidas en el pecho
             hand.lerp(pp, perchS); }
           if (sitS > 0.001) {   // sentado: manos sobre la barra de seguridad, delante de los muslos; el brazo de fuera baja a cada lado
             const l1 = LEG[S][0] / worldScale, sp = t1.copy(restM.Pelvis); sp.x = s * 0.185; sp.y += 0.13 + Math.sin(sitP * 0.8 + s) * 0.004 - 0.05 * sitQ; sp.z -= l1 * (0.78 + 0.12 * sitQ);
@@ -9350,11 +9486,13 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
           if (straight > 0.01) { model.getWorldQuaternion(qm); b['Forearm' + S].getWorldQuaternion(qb); qa.copy(qm).invert().multiply(qb).multiply(qc.copy(restMQ['Forearm' + S]).invert()).multiply(restMQ['Hand' + S]);
             qb.setFromAxisAngle(X, -0.2); qa.premultiply(qb); const hq0 = b['Hand' + S].getWorldQuaternion(t4q).premultiply(qc.copy(qm).invert()); setModelQ(b['Hand' + S], hq0.slerp(qa, straight)); }
         }
+        atrBrazos(dt);
         // muñeca humana: la mano se desvía como mucho ~40° de la línea del antebrazo (~62° en huevo); antes llegaba a 96° y el guante quedaba separado de la manga. El resto lo toma el bastón, que se inclina
         if (st.gy && (W.down > 0.02 || W.getup > 0.02 || W.lose > 0.3)) { if (poleTips === undefined) findTips(); for (const S of 'LR') aimPole(S, hb_tip[S], hb_tipK[S], st.gy); }
         else if (st.gy && ppHit > 0.01 && PP.S) { if (poleTips === undefined) findTips(); const s = PP.S === 'L' ? 1 : -1, f = FT[PP.S].foot; ppTip.copy(toWorld(t1.set(f.x + s * 0.24, f.y, f.z - 0.32))); ppTip.y = st.gy(ppTip.x, ppTip.z); aimPole(PP.S, ppTip, ppHit, st.gy); }   // 2026-12-25: en la clavada la punta toca la nieve al lado de la bota   // bastones apoyados en la nieve, nunca bajo ella
         for (const S of 'LR') { const mx = 0.7 + 0.38 * tuckS + 1.2 * Math.max(W.down, W.getup), hb = b['Hand' + S], ang = 2 * Math.acos(Math.min(1, Math.abs(hb.quaternion.dot(rest['Hand' + S].q))));
           if (ang > mx) { qa.copy(rest['Hand' + S].q).slerp(hb.quaternion, mx / ang); hb.quaternion.copy(qa); hb.updateMatrixWorld(true); } }
+        atrBastones(dt);
         for (const S of 'LR') {   // torsión de la muñeca repartida a medias en el antebrazo (sin «caramelo» en el puño)
           const tw = b['ForearmTw' + S]; if (!tw) continue;
           const hq = rest['Hand' + S], ax = twAx[S];
@@ -12957,6 +13095,8 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       if (!paused && !window.__skiFreeze) { if (ms <= 250 && !document.hidden) adapt(ms); if (RP.on) RP.tick(dt); else { const nSub = Math.max(1, Math.ceil(dt / 0.05)), dts = dt / nSub; if (DOM.on) { PRES.pre(); if (CUT.on) CUT.tick(dt); else for (let i = 0; i < nSub; i++) { if (DOM.hold) { const q = DOM.p, sv = { x: q.x, z: q.z, h: q.h, yy: q.yy }; domainStep(dts); Object.assign(q, sv, { v: 0, vy: 0, air: false, fallT: 0 }); if (DOM.menuCam) DOM.menuCam(dts); } else domainStep(dts); } PRES.post(dt); } else if (state === 'ride') rideStep(dt); else for (let i = 0; i < nSub; i++) step(dts); RP.rec(dt); } }   // pasos de física de <=50 ms: bajo 20 fps ya no hay cámara lenta   // __skiFreeze: congela la imagen para pruebas desde la consola
       { const sp = DOM.on ? DOM.p : P; if (SNOWC.on && sp && Number.isFinite(sp.x) && Number.isFinite(sp.z)) { const rd = DOM.on && DOM.ride, nm = DOM.on ? 'dom' : 'race', x = rd ? skier.position.x : sp.x, z = rd ? skier.position.z : sp.z; SNOWC.update(nm, x, z); SNOWP.update(nm, x, z, rd ? -skier.rotation.y : sp.h || 0); } }   // mapa de compresión: solo se redibuja con trazos nuevos o desplazamiento
       if (!paused) speedProps(dt);
+      if (!paused) try { CUT.atrFrame(); } catch (e) { if (!window.__atrErr) { window.__atrErr = 1; console.warn('ATR', e); } }   // anti-traspaso de los muñecos
+      if (DOM.on && !paused && window.__atr !== false) { const c = camera.position, g = dS(c.x, c.z) + 0.3; if (c.y < g && g - c.y < 3) { c.y = g; camera.updateMatrixWorld(); } }   // la cámara no se mete en la nieve (más de 3 m abajo es a propósito: interiores)
       pasoApply(); twTick(); freezeTick(now);
       if (!paused && window.__hielo2) try { window.__hielo2.tick(dt, DOM.on && !DOM.ride ? DOM.p : null); } catch (e) { if (!window.__hieloErr) { window.__hieloErr = 1; console.warn('HIELO', e); } }   // hielo que crece: también corre en las escenas (la ira de cx0 se ve crecer)
       if (window.__zprb) window.__zprb.frame(dt);
@@ -16219,7 +16359,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
           for (const s of ['R', 'L']) { const sd = s === 'R' ? 1 : -1; at(G['cl' + s], 'cl' + s, 'pec'); at(G['sh' + s], 'sh' + s, 'cl' + s); G['el' + s].position.set(0, -L('sh' + s, 'el' + s), 0); G['mu' + s].position.set(0, -L('el' + s, 'mu' + s), 0); at(G['hp' + s], 'hp' + s, 'pv'); G['kn' + s].position.set(0, -Z.L1, 0); G['ft' + s].position.set(0, -Z.L2, 0); G['hp' + s].rotation.z = sd * th; G['ft' + s].rotation.z = -sd * th; }
           const sk = Z.sk = new THREE.SkinnedMesh(S0.geometry, S0.material); sk.castShadow = !T.lite; T.g.add(sk); sk.bind(new THREE.Skeleton(names.map(k => G[k]), sk0.boneInverses), new THREE.Matrix4()); if (!S0.geometry.userData.r) { S0.geometry.userData.r = 1; S0.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.1, 0), 2.6); }
           const put = (k, par) => { const o = src.getObjectByName(k), m = new THREE.Mesh(o.geometry, o.material); m.castShadow = !T.lite; par.add(m); return m; };
-          T.poles = ['R', 'L'].map(s => { const m = put('pole' + s, T.bWr[s]); m.position.set(0, -0.085, 0); return m; }); T.skis = ['R', 'L'].map(s => put('ski' + s, T.g)); Z.pl = 1.11; if (!T.zor) { Z.pl = 0.86; for (const o of T.poles) o.scale.y = 0.775; for (const o of T.skis) o.scale.set(0.95, 1, 0.8); }   // bastones y esquís a la medida de un niño
+          T.poles = ['R', 'L'].map(s => { const m = put('pole' + s, T.bWr[s]); m.position.set(0, -0.085, 0); return m; }); T.skis = ['R', 'L'].map(s => put('ski' + s, T.g)); T.skis.forEach((o, i) => o.position.set((i ? -1 : 1) * 0.13, 0, -0.2)); Z.pl = 1.11; if (!T.zor) { Z.pl = 0.86; for (const o of T.poles) o.scale.y = 0.775; for (const o of T.skis) o.scale.set(0.95, 1, 0.8); }   // bastones y esquís a la medida de un niño
           // casco del mismo color que el traje: es la textura del equipo de la cabeza, pintada otra vez
           const hm = T.hd.children.find(o => o.isMesh && o !== T.f5.M && o !== T.f5.eR && o !== T.f5.eL && !o.userData.fc); if (hm) { if (!Z.hm) Z.hm = hm.material; const k = src.getObjectByName('casco'); if (k) { hm.material = Z.hm.clone(); hm.material.map = k.material.map; } else hm.material = Z.hm; }
         } catch (err) { console.warn('zorro adulto', err); }
@@ -16265,8 +16405,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       g.scale.setScalar(zorro ? 0.95 : 0.74);   // Tomás es un niño bajito (~1,35 m); Zorro, un adolescente
       if (zorro && T.f5 && T.bS && T.bWr) { T.lite = lite; ZAD.all.push(T); if (lite) { T.zauto = 1; ZAD.etapa(T, 0); } }
       if (!zorro && !mochi && T.f5 && T.bS && T.bWr) { T.lite = lite; T.zp = 'tomas_t'; T.zauto = 1; ZAD.etapa(T, 0); }   // Tomás con cuerpo de niño; el de la mochila sigue con el suyo
-      g.visible = false; return T;
+      g.visible = false; if (!mochi) ATRL.push(T); return T;   // el de la mochila abraza tus hombros a propósito
     }
+    const ATRL = [];   // todos los muñecos articulados (para el anti-traspaso)
     const TOMS = [];   // todos los Tomás creados (no Zorro ni recoloreados): la mochila se vacía si hay otro a la vista
     // 2026-12-23 (PRES): los muñecos del juego (lite) quedan anotados para el director de apariciones; pr = qué tan importante es la interacción del módulo que lo arma
     // (0 = no lo toca: prólogo, clímax, fantasmas, el de la silla vista, el de la mochila; 1 espera o acompaña; 2 por defecto; 3 guía o carrera del capítulo; 4 duelo, evento o carrera especial)
@@ -16775,11 +16916,64 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       }
       const pv = P.poles > 0.5 && !fl; for (const o of T.poles) o.visible = pv; for (const o of T.skis) o.visible = !fl;
       if (T.carv) { T.carv = 0; for (const h of [T.hpR, T.hpL, T.ftR, T.ftL]) if (h) h.rotation.z = 0; }   // lo que dejó el viraje de skiActor
-      { const cs = Math.cos(P.spin), sn = Math.sin(P.spin), off = Z ? (-Z.L1 * Math.sin(1.45) + Z.L2 * Math.sin(0.05)) * sm : -0.42 * sm, sy = Z ? 0.95 - Z.ho - Z.L1 * Math.cos(1.45) - Z.L2 * Math.cos(0.05) - Z.an : 0.42; T.skis.forEach((o, i) => { const x = (i ? -1 : 1) * 0.13, z = -0.2; o.position.set(x * cs + (z + off) * sn, (Z ? 0 : 0.015) + P.hop + sy * sm, -x * sn + (z + off) * cs); o.rotation.y = P.spin; }); }   // los esquís giran y suben con él en el 360
+      { const cs = Math.cos(P.spin), sn = Math.sin(P.spin), off = Z ? (-Z.L1 * Math.sin(1.45) + Z.L2 * Math.sin(0.05)) * sm : -0.42 * sm, sy = Z ? 0.95 - Z.ho - Z.L1 * Math.cos(1.45) - Z.L2 * Math.cos(0.05) - Z.an : 0.42; T.skis.forEach((o, i) => { const x = (i ? -1 : 1) * 0.13, z = -0.2; o.position.set(x * cs + (z + off) * sn, (Z ? 0 : 0.015) + P.hop + sy * sm, -x * sn + (z + off) * cs); o.rotation.set(0, P.spin, 0); }); }   // los esquís giran y suben con él en el 360
       if (Z && T.g.visible) ZAD.vive(T, P, dt, sm, fl);
       if (T.act) manos(T, dt);
       if (T.zauto && (T.zk = (T.zk || 0) + 1) % 200 === 0) ZAD.etapa(T, 0);   // si la historia avanzó, cambia de traje
       if (T.sync) T.sync(P);   // Rafa: copia el gesto a su esqueleto
+    }
+    // ----- anti-traspaso de los muñecos (2026-12-25): se corre una vez por fotograma, después de todo lo que los mueve y antes de dibujar -----
+    const ATR_DEF = { Pelvis: 'pv', Spine: 'cin', Chest: 'pec', Neck: 'cue', Head: 'cab', ThighL: 'hpL', ShinL: 'knL', FootL: 'ftL', ThighR: 'hpR', ShinR: 'knR', FootR: 'ftR', ClavicleL: 'clL', ClavicleR: 'clR' };
+    function atrArma(T) {   // cápsulas del cuerpo medidas en la malla del traje que lleva puesto
+      const Z = T.za, sk = Z.sk, G = Z.G, b = {}, restM = {}, restMQ = {}, alias = new Map(), m4 = new THREE.Matrix4();
+      for (const n in ATR_DEF) { const o = G[ATR_DEF[n]]; if (!o) continue; b[n] = o; alias.set(o, n); restMQ[n] = new THREE.Quaternion(); const i = sk.skeleton.bones.indexOf(o); restM[n] = i < 0 ? new THREE.Vector3() : new THREE.Vector3().setFromMatrixPosition(m4.copy(sk.skeleton.boneInverses[i]).invert()); }
+      const caps = ATR.capsulas(T.g, b, restM, restMQ, sk, o => alias.get(o) || '').filter(c => !c.h);
+      for (const c of caps) if (c.e) { c.ra *= 1.12; c.rb *= 1.08; }   // las chaquetas de los muñecos son infladas
+      caps.push({ a: 'Head', z: 'Head', h: 1, off: new THREE.Vector3(0, 0.09, 0), ra: T.zor ? 0.12 : 0.14 });
+      const arm = ['R', 'L'].map(S => ({ up: G['sh' + S], fo: G['el' + S], hn: G['mu' + S], s: S === 'R' ? 1 : -1, h: new THREE.Vector3(), e: new THREE.Vector3(), tip: new THREE.Vector3() }));
+      return { sk, b, restMQ, caps, arm, q: new THREE.Quaternion() };
+    }
+    function puntaBaston(po) {   // punta del bastón en su propio espacio: el vértice más lejano de la empuñadura
+      const g = po.geometry; if (g.userData.punta !== undefined) return g.userData.punta; const P_ = g.attributes.position, p = new THREE.Vector3(); let best = 0, tip = null;
+      for (let i = 0; i < P_.count; i++) { p.fromBufferAttribute(P_, i); const d = p.lengthSq(); if (d > best) { best = d; tip = p.clone(); } } return (g.userData.punta = tip);
+    }
+    const nv = new THREE.Vector3(), nv2 = new THREE.Vector3(), nf = new THREE.Vector3(), nq = new THREE.Quaternion(), nq2 = new THREE.Quaternion();
+    // el piso para un muñeco: la nieve pisada más la nieve honda, dejando que las botas se hundan un poco como las tuyas
+    const nieve = (x, z) => dS(x, z) - Math.min(0.1, dV(x, z));
+    // radio de cada parte del cuerpo (unidades del modelo); los pies se miden aparte
+    const APOYO = [['pv', 0.13], ['cin', 0.14], ['pec', 0.15], ['cab', 0.13, 0.1], ['knR', 0.07], ['knL', 0.07], ['muR', 0.04], ['muL', 0.04]];
+    function atrSuelo(T) {   // nada del cuerpo bajo la nieve (agachado, sentado o tendido en pendiente): se sube la cadera lo que falte
+      const Z = T.za, G = Z.G, pv = T.pv; if (T.atrY === pv.position.y) pv.position.y -= T.atrL;   // si nadie volvió a posar, se descuenta lo de antes
+      T.atrL = 0; T.atrY = null; if (P_sit(T)) return;
+      T.g.updateWorldMatrix(true, true); const ws = T.g.getWorldScale(nv2).x; let falta = 0;
+      for (const [k, r, up] of APOYO) { const o = G[k]; if (!o) continue; if (up) nv.set(0, up, 0).applyMatrix4(o.matrixWorld); else nv.setFromMatrixPosition(o.matrixWorld); falta = Math.max(falta, nieve(nv.x, nv.z) + r * ws - nv.y); }
+      for (const k of ['ftR', 'ftL']) if (G[k]) { nv.setFromMatrixPosition(G[k].matrixWorld); falta = Math.max(falta, nieve(nv.x, nv.z) + (Z.an || 0.07) * ws * 0.6 - nv.y); }
+      if (falta < 0.012 || falta > 1.2) return;
+      T.atrL = falta / ws; pv.position.y += T.atrL; T.atrY = pv.position.y; pv.updateWorldMatrix(false, true);
+    }
+    // en una silla o una góndola el piso es el asiento, no la nieve
+    const P_sit = T => { nv.setFromMatrixPosition(T.pv.matrixWorld); return !!(DOM.ride && BUD.RD && BUD.RD.T === T) || nv.y - dH(nv.x, nv.z) > 2; };
+    function atrEsquis(T) {   // cada esquí se acuesta sobre la pendiente: antes quedaban horizontales y media tabla desaparecía en la nieve
+      if (T.carv) return;
+      for (const ski of T.skis) { if (!ski.visible) continue; const u = ski.userData; if (u.atrY === ski.position.y) ski.position.y -= u.atrL; u.atrY = null; ski.updateWorldMatrix(true, false);   /* si nadie volvió a posar el esquí, se quita lo subido antes */ nv.setFromMatrixPosition(ski.matrixWorld); const h = dS(nv.x, nv.z); if (Math.abs(nv.y - h) > 0.7) continue;
+        ski.getWorldQuaternion(nq); nf.set(0, 0, 1).applyQuaternion(nq); const hz = Math.hypot(nf.x, nf.z); if (hz < 0.5) continue; const fx = nf.x / hz, fz = nf.z / hz;
+        const a = dS(nv.x + fx * 0.6, nv.z + fz * 0.6), c = dS(nv.x - fx * 0.6, nv.z - fz * 0.6); nv2.set(fx * 1.2, a - c, fz * 1.2).normalize();
+        nq2.setFromUnitVectors(nf, nv2); const ang = 2 * Math.acos(Math.min(1, Math.abs(nq2.w))); if (ang > 0.02 && ang < 0.9) { ski.parent.getWorldQuaternion(nq); const inv = nq.clone().invert(); ski.quaternion.premultiply(nq).premultiply(nq2).premultiply(inv); }
+        const sube = Math.max((a + c) / 2, h) + 0.055 - nv.y;   /* la nieve que se ve queda ~3 cm sobre dS: más abajo la tabla no se veía */ if (sube > 0.005) { u.atrL = sube / (ski.parent.getWorldScale(nv2).x || 1); u.atrY = ski.position.y += u.atrL; }
+      }
+    }
+    let atrT = 0;
+    function atrFrame() {
+      const now = performance.now(), dt = Math.min(0.1, (now - atrT) / 1000 || 0.016); atrT = now; if (window.__atr === false) return;
+      for (const T of ATRL) {
+        if (!T.za || !T.g.visible || !T.g.parent || T.g.parent.visible === false) continue;
+        T.g.updateWorldMatrix(true, true); nv.setFromMatrixPosition(T.g.matrixWorld); if (nv.distanceToSquared(camera.getWorldPosition(nv2)) > 45 * 45) continue;
+        let A = T.atr; if (!A || A.sk !== T.za.sk) A = T.atr = atrArma(T);
+        atrSuelo(T); atrEsquis(T);
+        T.g.getWorldQuaternion(A.q); ATR.mundo(A.caps, T.g, A.b, A.restMQ); const ws = T.g.getWorldScale(nv).x;
+        for (const M of A.arm) ATR.brazo(A.caps, M, A.q, ws, dt);
+        T.poles.forEach((po, i) => { if (!po.visible) return; const M = A.arm[i], tl = M && puntaBaston(po); if (tl) ATR.baston(A.caps, po, po, tl, M.s, M.tip, A.q, ws, dt); });
+      }
     }
     // ----- ciclo de la escena -----
     function show(on) { document.body.classList.toggle('cut', on); }
@@ -17313,7 +17507,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     // 2026-12-25 (recorrido): saltar una escena se comía lo que la escena deja hecho (el cristal, la rabia, el traje de la línea): la historia quedaba a medias. Lo que falta se aplica igual, sin animación
     skip.onclick = () => { if (!S.on) return; const L = S.sc.shots; for (let i = S.si; i < L.length; i++) { const h = L[i]; if (i > S.si && h.when) { try { if (!h.when()) continue; } catch (e) { continue; } } (h.ev || []).forEach((q, j) => { if ((i > S.si || j >= S.fired) && /^(os:|linea:|wear:|viste:|mano$|sacar$|casco$)/.test(q[1])) ev(h, q[1]); }); } finish(); };
     return {
-      get on() { return S.on; }, VOX, S, tick, begin, finish, GEST, mkTomas, TOMS, applyPose, P0, zorroEtapa: (T, e) => { if (T && T.zor) T.zauto = 0; ZAD.etapa(T, e); }, ZAD, tension, say: say_, face: face_, FACES, faceFor,
+      get on() { return S.on; }, atrFrame, VOX, S, tick, begin, finish, GEST, mkTomas, TOMS, applyPose, P0, zorroEtapa: (T, e) => { if (T && T.zor) T.zauto = 0; ZAD.etapa(T, e); }, ZAD, tension, say: say_, face: face_, FACES, faceFor,
       queue(id) { if (id && !S.pend.includes(id)) S.pend.push(id); },
       poll(p, dt) {   // cada fotograma desde LGR.tick: espera a que sea seguro (en el aire, caído o con el cronómetro corriendo no)
         if (S.dip) { S.dip.t += dt; if (S.dip.t >= 0.38) { const id = S.dip.id; S.dip = null; if (!begin(id)) { fade.style.transition = 'opacity .4s'; fade.style.opacity = 0; } } return; }   // 2026-12-23 (Willy: «que sea más fluido»): la escena entra con un fundido corto a negro mientras sigues esquiando, no de golpe
@@ -26718,7 +26912,7 @@ body.photoOn #photoUI{display:block}
   else vnOpen();                                           // carrera sin pista elegida: el mapa
 
   window.__dbg = () => ({ DOM, LGR, NAV, PROG, STORY, ENDG, CUT, keys, CLX, TRAMA, RIV, PROL, rampPick, rampGoal, domTeleport, domBoard, get paused() { return paused; } });   // solo para pruebas automáticas (recorrido de la historia)
-  window.__ski = { get skier() { return skier; }, IKS, XPL, domRunFinish, domRepeat, domRetry, domainStep, setLvl: i => setLvl(i), speedProps, SPD, emitSpray, demH, SKI, CULL, SLIM, FRZ, DYN, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderFull: () => { const ac = activeComp(); if (ac) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; ac.render(); } else renderer.render(scene, camera); }, renderer, scene, world, sun, camera,
+  window.__ski = { get skier() { return skier; }, get anim() { return skierAnimReal; }, IKS, XPL, domRunFinish, domRepeat, domRetry, domainStep, setLvl: i => setLvl(i), speedProps, SPD, emitSpray, demH, SKI, CULL, SLIM, FRZ, DYN, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderFull: () => { const ac = activeComp(); if (ac) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; ac.render(); } else renderer.render(scene, camera); }, renderer, scene, world, sun, camera,
                    applyMode, get mode() { return MODE; }, setPause };
   // dificultad (jugabilidad): se recuerda la última elegida
   let savedDiff = null;

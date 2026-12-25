@@ -1,5 +1,12 @@
 # Cambios
 
+## 2026-12-25 · Que las cosas no se traspasen (pedido de Willy)
+
+- Brazos, manos y bastones de tu esquiador, de Tomás y de Zorro ya no se meten en el pecho, la cabeza ni las piernas (módulo `ATR`; `window.__atr = false` lo apaga).
+- Tomás y Zorro ya no quedan enterrados en la nieve al agacharse o caer en pendiente, y sus esquís siguen la ladera. Tras un cambio de traje los dos esquís quedaban uno encima del otro.
+- En la percha las manos ya no entran en el pecho. La cámara no se mete bajo la nieve.
+- Pendiente: los pinos del dominio se siguen atravesando (es física y falta decidir qué hacer con ellos).
+
 ## 2026-12-25 · Caras y bocas al hablar (pedido de Willy)
 - Cada personaje mueve la boca con los sonidos de su voz (A, E, I, O, U, labios juntos, silencios), en escenas y mientras juegas: tú, Tomás, Zorro y Rafa. Sin mp3 se anima desde el texto.
 - Protagonista: mandíbula que se ve, labios, cejas y mirada a quien le habla; en las líneas de Rafa o de culpa ya no sonríe.
