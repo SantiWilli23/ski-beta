@@ -1,5 +1,10 @@
 # Cambios
 
+## 2026-12-25 · Peleas 1 y 2 con Zorro, segunda vuelta
+- Pelea 1: Zorro avisa antes de cruzarse («¡Frena (S)!»); si frenas (S o cuña) pasa de largo, si no te tapa y la nieve queda en la pantalla.
+- Pelea 2: la cinta va colgada de la mano de quien la tiene; discusión frente a frente, con plano de los dos y plano sobre tu hombro.
+- Probado en Chromium sin pantalla (frenando: 0 de 3 te tapan; sin frenar: 3 de 3). Sin probar a mano.
+
 ## 2026-12-25 · El empujón de Zorro, el cristal en la mano y la caída de Rafa
 - Escena del gran salto (`hel0`): Zorro se ve venir por tu derecha (cámara de frente, desde abajo), te asustas (`you.g2`), carga el brazo izquierdo y te empuja con el brazo estirado (gesto nuevo `empuja`, en tres tiempos: carga, golpe, mira atrás). En el contacto: sacudón, nieve y un destello corto (`ev golpe`). Antes te quedabas de pie, solo temblaba la cámara.
 - Tu esquiador puede caer en una escena (`you.fall`: `hit` en `you.at`, `down`, `up`): la misma caída de lado del juego (pierde el equilibrio, cae, patalea, queda tendido apoyado en la nieve y se levanta apoyando las manos). En `hel0` quedas en el suelo mientras Zorro sigue de largo y dice «Tú no.» (plano desde el suelo), y te levantas mientras Tomás llega esquiando (antes aparecía parado de la nada; `face2`: al terminar de llegar se da vuelta a mirarte).
