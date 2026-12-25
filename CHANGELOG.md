@@ -1,5 +1,12 @@
 # Cambios
 
+## 2026-12-25 · Carreras que se aceptan, un solo Zorro por bajada y Zorro más rápido
+- Carrera 1 y revancha contra Zorro (CLX): ya no parten solas ni te teletransportan sin aviso. Sale una invitación (1 «¡Vamos!», 2 «Ahora no»; vuelve a preguntar a los 2,5 min). En ambas, Zorro siempre puede igualar tu velocidad: antes, sobre 24 m/s, lo pasabas y aun así decía que perdiste.
+- Antes en Retorno Medio corrían dos Zorros (PACER y ZLEG) y en Polka un Zorro y un Tomás guía a la vez. PACER ya no tiene carrera en el paso 5 (el resultado de `z5` guarda `ri.r5`) y no guía en una pista con carrera pendiente. Tomás acompañante se va mientras dura un duelo.
+- Velocidades: Zorro en carrera 16,5 m/s (antes 9,3); Tomás en carrera mínimo 10 (antes 6,5); guías 14/15/20 (antes 10/11/17). Copa antes del Pro: marcas de Zorro claramente mejores.
+- Cartel de `PRES`: también dice «Esquías con Tomás · no es carrera», «Tomás te espera» y «Zorro te está mirando».
+- Escenas de historia: ya no saltan a toda velocidad a los 9 s; esperan a que frenes (o 25 s y yendo lento).
+
 ## 2026-12-24 · Cámaras sin giros, personajes que no desaparecen entre planos, movimiento menos robótico
 - Cámara cercana del juego cuando habla Tomás o Zorro (`MOM.camFx`, «planos cercanos»): el ángulo se decide una vez por plano (`pl.ox/pl.oz`) y después solo acompaña a quien habla. Antes se recalculaba cada cuadro desde tu posición y daba vueltas alrededor de Tomás si tú o él se movían.
 - Finales Cumbre y Cordada: el plano de cierre ya no barre 80-90° de costado; la grúa se aleja y sube en línea recta.
