@@ -15823,21 +15823,24 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       clearTimeout(hideT); hideT = setTimeout(() => { sub.style.display = 'none'; }, ms);
     }
     // 2026-12-21 (pedido de Willy): Tomás solo habla cuando se le ve en pantalla (esquiando, en la silla o en la carrera). Si no está a la vista, la línea espera (hasta ~6 s) y se dice cuando aparece; si no aparece, se descarta.
-    const FRm = new THREE.Frustum(), M4 = new THREE.Matrix4(), V3 = new THREE.Vector3(); const pend = []; let busyUntil = 0;
+    const FRm = new THREE.Frustum(), M4 = new THREE.Matrix4(), V3 = new THREE.Vector3(); const pend = []; let busyUntil = 0, convT = 0;
+    // 2026-12-25 (Willy: «que todo sea muy bien fluido»): una conversación de la historia (opts.conv) sale en orden y sin que se le cuele nada. Antes, si la voz anterior todavía sonaba, la línea esperaba y la siguiente pasaba primero («¿La conociste?» «Algo.» «Sí. Así era.»)
+    const convN = () => pend.reduce((n, q) => n + (q.conv ? 1 : 0), 0), conv = () => { if (convN() > 0 || performance.now() < convT) return true; try { return !!window.__trama.talk(); } catch (_) { return false; } };
     function tomOn() {
       try { camera.updateMatrixWorld(); M4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); FRm.setFromProjectionMatrix(M4);
         for (const g of [BUD.E.T && BUD.E.T.g, BUD.RD && BUD.RD.T && BUD.RD.T.g, PACER.E.A.tom && PACER.E.A.tom.g, window.__mochiT && window.__mochiT.E.on && window.__mochiT.E.T && window.__mochiT.E.T.g]) if (g && g.visible) { g.getWorldPosition(V3); V3.y += 1; if (FRm.containsPoint(V3) && V3.distanceTo(camera.position) < 70) return true; } } catch (e) {}
       return false;
     }
-    setInterval(() => { const n = performance.now(); for (let i = pend.length - 1; i >= 0; i--) if (n > pend[i].exp) pend.splice(i, 1); const vx = (typeof CUT !== 'undefined' && CUT.VOX) ? CUT.VOX : null; if (!pend.length || (vx && vx.speaking()) || document.body.classList.contains('cut')) return; const q = pend[0], free = q.who !== 'TOMÁS' || q.now; if (n > busyUntil && n > readUntil) { if (free || tomOn()) { pend.shift(); say(q.who, q.t, { now: 1 }); } } }, 250);
+    setInterval(() => { const n = performance.now(); for (let i = pend.length - 1; i >= 0; i--) if (n > pend[i].exp) pend.splice(i, 1); const vx = (typeof CUT !== 'undefined' && CUT.VOX) ? CUT.VOX : null; if (!pend.length || (vx && vx.speaking()) || document.body.classList.contains('cut')) return; if (n > busyUntil && n > readUntil) { let i = pend.findIndex(q => q.conv); if (i < 0 && !conv()) i = pend.findIndex(q => q.who !== 'TOMÁS' || q.now || tomOn()); if (i >= 0) { const q = pend.splice(i, 1)[0]; if (q.conv) convT = n + Math.max(2800, q.t.length * 70 + 1200) + 2500; say(q.who, q.t, { now: 1, q: 1 }); } } }, 250);
     function stop() { try { if (TTS) speechSynthesis.cancel(); } catch (e) {} }
     // say: who = 'TOMÁS'|'ZORRO'|'RAFA'|'TÚ'; opts.mp3 = true si ya suena un mp3 (solo subtítulo)
     function say(who, text, opts) {
       const t = clean(text); if (!t) return; opts = opts || {}; const now = performance.now();
       if ((who || 'TOMÁS') === 'TOMÁS' && !opts.now && !document.body.classList.contains('cut') && !tomOn()) { const ex = pend.find(q => q.t === t); if (ex) ex.exp = Math.max(ex.exp, now + (opts.wait || 6000)); else { const it = { who: 'TOMÁS', t, exp: now + (opts.wait || 6000) }; if (opts.prio) pend.unshift(it); else if (pend.length < 4) pend.push(it); } return; }
       if (t === last && now - lastT < 9000) return;
+      if (who === 'TOMÁS' && !opts.now && !opts.prio && !opts.cut && !opts.q && conv() && !document.body.classList.contains('cut')) return;   // consejos sueltos: en medio de una conversación se callan
       if (who === 'ZORRO' && !opts.weighed && !opts.mp3) { try { SND.scare(); } catch (e) {} if (!document.body.classList.contains('cut')) { readUntil = now + 1300; setTimeout(() => say(who, text, Object.assign({}, opts, { weighed: 1, cut: 1 })), 1200); return; } }
-      { const vx = (typeof CUT !== 'undefined' && CUT.VOX) ? CUT.VOX : null; if (!opts.cut && ((vx && vx.speaking()) || now < readUntil) && !document.body.classList.contains('cut')) { if (!pend.some(q => q.t === t)) { pend.push({ who: who || 'TOMÁS', t, now: opts.now, exp: now + 11000 }); if (pend.length > 3) pend.shift(); } return; } }
+      { const vx = (typeof CUT !== 'undefined' && CUT.VOX) ? CUT.VOX : null; if (!opts.cut && !opts.q && ((vx && vx.speaking()) || now < readUntil || convN() || (opts.conv && now < busyUntil)) && !document.body.classList.contains('cut')) { if (!pend.some(q => q.t === t)) { pend.push({ who: who || 'TOMÁS', t, now: opts.now, conv: opts.conv, exp: now + (opts.conv ? 45000 : 11000) }); if (pend.length - convN() > 3) pend.splice(pend.findIndex(q => !q.conv), 1); } return; } if (opts.conv) convT = now + Math.max(2800, t.length * 70 + 1200) + 2500; }
       last = t; lastT = now; who = who || 'TOMÁS';
       busyUntil = now + Math.max(2800, t.length * 70 + 1200); showSub(who, t, Math.max(2800, t.length * 70 + 1200));
       { const vx = (typeof CUT !== 'undefined' && CUT.VOX) ? CUT.VOX : null, id = vx && vx.map && vx.map[who + '|' + t];
@@ -15864,7 +15867,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     }
     function wire() { for (const [id, w] of SRC) { const e = document.getElementById(id); if (!e || e._spw) continue; e._spw = 1; new MutationObserver(() => scan(e, w)).observe(e, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'style'] }); } }
     wire(); setTimeout(wire, 1500); setTimeout(wire, 6000); setInterval(wire, 8000);
-    return { say, stop, sub: showSub, tomOn };
+    const hide = () => { clearTimeout(hideT); sub.style.display = 'none'; };
+    return { say, stop, sub: showSub, tomOn, conv, convN, hide };
   })();
   // 2026-12-22 (notas 16 y 24): en escenas y prólogo no se ven carteles, haces de luz ni marcas del juego (todo lo que lleva userData.hud)
   const PJW = [];   // los Zorro y Tomás que esquían en la montaña (los anota mkTomas, los ordena PRES)
@@ -16980,7 +16984,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       ZAD.cid = id; ZAD.etapa(S.riv, id); if (window.__herir && S.riv) window.__herir(S.riv, id === 'cxko' ? 2 : 0); shotStart(); return true;
     }
     function finish() {
-      if (!S.on) return; S.on = false; const sc = S.sc; VOX.stop(); HUD3D.restore(); S.dc = null; yfSoltar(); crisFuera(); soltar(S.tom); soltar(S.riv); soltar(S.raf); tuSoltar(); window.__nicoMix = null; S.tuV = S.tuW = S.tuK = S.tuC = null; if (S.copos) { S.copos.forEach(coposFuera); S.copos = null; }
+      if (!S.on) return; S.on = false; const sc = S.sc; VOX.stop(); try { VZ.hide(); } catch (e) {}   /* 2026-12-25 (recorrido): la última frase de la escena volvía a aparecer como subtítulo al empezar a jugar */ HUD3D.restore(); S.dc = null; yfSoltar(); crisFuera(); soltar(S.tom); soltar(S.riv); soltar(S.raf); tuSoltar(); window.__nicoMix = null; S.tuV = S.tuW = S.tuK = S.tuC = null; if (S.copos) { S.copos.forEach(coposFuera); S.copos = null; }
       if (!S.replay && S.id.startsWith('tj_') && !trajesLibres() && (!LINEA.includes(S.id.slice(3)) || LINEA.indexOf(storySkin()) > LINEA.indexOf(S.id.slice(3)))) try { applySkin(storySkin(), true, true); gearSum(); } catch (e) {}   // te lo probaste en la escena; queda guardado
       // 2026-12-23 (Willy: «en las animaciones cambia la cámara al final para que sea más fluido»): si la escena pasó donde estabas, la cámara vuelve sola y suave a tu espalda (1,4 s) y tu esquiador gira despacio a su rumbo; solo si la escena te llevó a otro lugar (o es repetición) hay un fundido a negro
       if (S.home || S.replay) { fade.style.transition = 'none'; fade.style.background = '#000'; fade.style.opacity = 1; void fade.offsetWidth; fade.style.transition = 'opacity .6s'; fade.style.opacity = 0; }
@@ -18577,7 +18581,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         const antes = d.race && window.__antesPro();   // antes del Pro llegan primero, siempre
         E.s = Math.min(len - 4, antes ? Math.max(E.s + Math.max(v, E.t > 3 && gap < 8 ? p.v + 5 : 0) * dt, me > len * 0.75 ? me + 1.5 : 0) : E.s + v * dt);
         { const sl_ = RIV.k('duel'); if (sl_ < 1) E.s -= (1 - sl_) * Math.max(v, 4) * dt; }   // 2026-12-25: le caíste encima o derrapaste contra él
-        if (me >= len - 30 && !antes) { E.st = 'end'; E.t = 0; if (d.leg) ZLEG.result(d.fin, true); else (ri().du || (ri().du = {}))[d.fin] = 1; try { PROG.save(); SND.ui('cp'); } catch (_) {} say(d.who, d.win || (d.race && !d.leg ? '¡Me ganaste! Ya esquías mejor que yo.' : LINE[d.who][1])); if (d.onWin) try { d.onWin(); } catch (_) {} if (d.after) for (const a of d.after) setTimeout(() => { try { VZ.say(a[1], a[2], { now: 1 }); } catch (_) {} }, a[0] * 1000); party(d.race ? '¡Ganaste la carrera!' : d.who === 'ZORRO' ? '¡Le ganaste a Zorro!' : '¡Meta!'); }
+        if (me >= len - 30 && !antes) { E.st = 'end'; E.t = 0; if (d.leg) ZLEG.result(d.fin, true); else (ri().du || (ri().du = {}))[d.fin] = 1; try { PROG.save(); SND.ui('cp'); } catch (_) {} say(d.who, d.win || (d.race && !d.leg ? '¡Me ganaste! Ya esquías mejor que yo.' : LINE[d.who][1])); if (d.onWin) try { d.onWin(); } catch (_) {} if (d.after) for (const a of d.after) setTimeout(() => { try { VZ.say(a[1], a[2], { now: 1, conv: 1 }); } catch (_) {} }, a[0] * 1000); party(d.race ? '¡Ganaste la carrera!' : d.who === 'ZORRO' ? '¡Le ganaste a Zorro!' : '¡Meta!'); }
         else if (d.leg && E.s >= len - 30) { E.st = 'lost'; E.t = 0; say('ZORRO', 'Todavía te falta velocidad, novato.'); ZLEG.result(d.fin, false); }
         else if (antes && E.s >= len - 30 && me > len * 0.5) { E.st = 'lost'; E.t = 0; (ri().du || (ri().du = {}))[d.fin] = 1; try { PROG.save(); } catch (_) {} say(d.who, '¡Gané! Tienes harto que aprender, alumno.'); toast('Tomás llegó primero', 'Todavía es mejor que tú. Ya lo vas a alcanzar.'); }
         else if (d.race && E.s >= len - 30) { E.st = 'lost'; E.t = 0; say(d.who, d.lose || '¡Gané! Otra vez, dale.'); if (d.onLose) try { d.onLose(); } catch (_) {} toast('Tomás llegó primero', 'A la largada. Agáchate con W en las rectas y quítaselo.'); }
@@ -18756,7 +18760,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   // Diálogos: guion, escenas 3, 6, 8, 9, 10, 11, 13 y 15 (sin mp3 todavía: quedan en window.__vzMiss para grabarlos con WASD Engine).
   const TRAMA = (() => {
     const ri = () => PROG.d.ri || (PROG.d.ri = {}), cs = () => PROG.d.cs || (PROG.d.cs = {});
-    const say = (who, t) => { try { VZ.say(who, t, { now: 1 }); } catch (_) {} };
+    const say = (who, t, conv) => { try { VZ.say(who, t, { now: 1, conv }); } catch (_) {} };
     const toast = (a, b) => { try { LGR.toast(a, b); } catch (_) {} };
     const refresh = () => { try { LGR.check(); LGR.goalRefresh(); } catch (_) {} };
     const ZC = { j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 };
@@ -18776,8 +18780,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     // líneas con tiempo (y acciones): [[s, quién, texto] | [s, función]]
     const Q = { q: [], i: 0, t: 0 };
     function lines(L) { Q.q = L; Q.i = 0; Q.t = 0; }
-    function qtick(dt) { Q.t += dt; while (Q.i < Q.q.length && Q.t >= Q.q[Q.i][0]) { const l = Q.q[Q.i++]; if (typeof l[1] === 'function') { try { l[1](); } catch (e) { console.warn('trama', e); } } else say(l[1], l[2]); } }
-    const qdone = () => Q.i >= Q.q.length;
+    function qtick(dt) { if (Q.i < Q.q.length && VZ.convN()) return;   /* espera a que se diga lo anterior: ni las frases se cruzan ni la elección sale antes de la pregunta */ Q.t += dt; while (Q.i < Q.q.length && Q.t >= Q.q[Q.i][0]) { const l = Q.q[Q.i++]; if (typeof l[1] === 'function') { try { l[1](); } catch (e) { console.warn('trama', e); } } else { say(l[1], l[2], 1); break; } } }
+    const qdone = () => Q.i >= Q.q.length, talk = () => Q.i < Q.q.length;
     function fail(k, msg) { const r = ri(), f = r.tf || (r.tf = {}); f[k] = (f[k] | 0) + 1; try { PROG.save(); } catch (_) {} if (f[k] >= 3) { toast('Tomás', 'Ya, esta la damos por buena. Sigamos.'); return true; } if (msg) toast(msg[0], msg[1]); return false; }
     // cartel de la misión (arriba al centro)
     const hud = document.createElement('div'); hud.id = 'trHud';
@@ -19206,7 +19210,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       }, 700);
       return true;
     }
-    return { hideAll: () => hideA(), cur, activo: () => [HU, GR, TL, DR, FU].some(o => o.st !== 'idle'), is: st => ALL.includes(st), gk: st => (ALL.includes(st) ? st.gk : 0), block: () => prsP() || husP() || grsP() || tlsP() || drsP(), tick, probar, PROBAR, choose, setHud, glac, FR, ultima, ultFlag, PRS, HUS, GRS, TLS, DRS, INS, FUS, Q, dbg: () => ({ DOM, PROG, place, run, at, near, RIV, CUT, HU, GR, TL, DR, FU }) };   // dbg: solo para pruebas automáticas
+    return { talk, hideAll: () => hideA(), cur, activo: () => [HU, GR, TL, DR, FU].some(o => o.st !== 'idle'), is: st => ALL.includes(st), gk: st => (ALL.includes(st) ? st.gk : 0), block: () => prsP() || husP() || grsP() || tlsP() || drsP(), tick, probar, PROBAR, choose, setHud, glac, FR, ultima, ultFlag, PRS, HUS, GRS, TLS, DRS, INS, FUS, Q, dbg: () => ({ DOM, PROG, place, run, at, near, RIV, CUT, HU, GR, TL, DR, FU }) };   // dbg: solo para pruebas automáticas
   })();
   window.__trama = TRAMA;
   // ---------- FRIO (2026-12-24, pedido de Willy): con el traje oscuro (ri.os = 1 o 2) se nota que te cambia la personalidad. Mientras esquías, cada tanto tu personaje piensa algo más frío.
@@ -19406,7 +19410,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (Math.abs(d) > 0.001) { E.show += Math.sign(d) * Math.min(Math.abs(d), sp * dt); if (os === 2 && d > 0.02) { E.rage += dt; if (((E.rage * 2.5) | 0) !== (((E.rage - dt) * 2.5) | 0)) { try { SND.thud(); } catch (_) {} } } }
       // etapas: cada vez que el hielo pasa un punto, tú lo notas y Tomás también (una vez cada una, guardado en ri.hs)
       if (os === 1 && p && DOM.on && !CUT.on && !paused && !window.__prolOn && !window.__duel && !DOM.ride) {
-        const i = r.hs | 0, st = STG[i]; E.stT = (E.stT || 0) + dt; if (st && E.show >= st[0] && E.stT > 20) { r.hs = i + 1; E.stT = 0; try { PROG.save(); } catch (_) {} let w = 0; for (const [who, t] of st[1]) { setTimeout(() => { try { VZ.say(who, t, { now: 1 }); } catch (_) {} }, w * 1000); w += t.length * 0.065 + 1.4; } }
+        const i = r.hs | 0, st = STG[i]; E.stT = (E.stT || 0) + dt; if (st && E.show >= st[0] && E.stT > 20) { r.hs = i + 1; E.stT = 0; try { PROG.save(); } catch (_) {} let w = 0; for (const [who, t] of st[1]) { setTimeout(() => { try { VZ.say(who, t, { now: 1, conv: 1 }); } catch (_) {} }, w * 1000); w += t.length * 0.065 + 1.4; } }
       }
       if (E.show !== E.last) { E.last = E.show; paint(E.show); }
       try { posture(E.show, true); } catch (e) { if (!window.__hieloPoErr) { window.__hieloPoErr = 1; console.warn('HIELO postura', e); } }
@@ -24051,12 +24055,13 @@ body.photoOn #photoUI{display:block}
       const R = ri();
       if (R.fin && !R.za && S.sxT > 12) { if ((R.zaN || 0) >= 4) done(); else attack(); return; }
       // una clase a la vez, mientras todavía aprendes (antes del Snow Park) y sin otro Tomás guiando la pista
-      if (sx >= 1 && sx <= 6 && S.sxT > 10 && p.v < 14 && !(typeof PACER !== 'undefined' && PACER.busy()) && !(typeof TUT !== 'undefined' && TUT.on)) { const i = LES.findIndex(l => !(R.les || {})[l.id]); if (i >= 0 && (i < 3 || sx >= 3)) { beginLesson(i); return; } }
+      if (sx >= 1 && sx <= 6 && S.sxT > 10 && p.v < 14 && !VZ.conv() && !(typeof PACER !== 'undefined' && PACER.busy()) && !(typeof TUT !== 'undefined' && TUT.on)) { const i = LES.findIndex(l => !(R.les || {})[l.id]); if (i >= 0 && (i < 3 || sx >= 3)) { beginLesson(i); return; } }
       if (sx === 12 && !cs.tom && S.sxT > 8) { PROL.begin('tom'); return; }
       if (ENDG.ytPend() || ENDG.cdPend() || ENDG.cur() === ENDG.TDS || ENDG.cur() === ENDG.FTS) return;
       if (window.__trama && window.__trama.cur()) return;   // 2026-12-25 (recorrido): ni escondite, ni bolas, ni persecución en medio de una misión de la trama (en la grieta del glaciar salía «¡Zorro te persigue!» encima del aviso de la grieta)
       const k = AT[sx], o = k && (ri().ev || {})[k];
-      if (k && !(o && (o.ok || o.n >= 3))) { if (S.sxT >= 25) begin(k); return; }
+      if (ENDG.cur() || VZ.conv()) return;   // tampoco encima de una carrera pendiente (la clasificatoria del club) ni de una conversación
+      if (k && !(o && (o.ok || o.n >= 2))) { if (S.sxT >= 25) begin(k); return; }   // 2026-12-25: dos intentos y no tres (Willy: «menos persecuciones»)
       if (sx >= 12 && !PROG.d.ach.a31 && !S.again && S.sxT > 60) { S.again = true; begin('persecucion'); }   // si no le escapaste, Zorro vuelve a perseguirte (una vez por sesión)
     }
     return { tick, begin, clear, beginLesson, attack, S, HIDE };
