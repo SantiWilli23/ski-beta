@@ -6923,7 +6923,8 @@ uniform vec3 uHiel;
 uniform float uHielM;
 uniform vec3 uHielT;
 uniform float uHielC;
-float hiGris = 0.0;   // cuánta escarcha tiene este punto: al final se le quita el color de la luz (ver HIEL_GRIS)
+uniform sampler2D uHielX;
+float hiGris = 0.0, hiCov = 0.0, hiBri = 0.0;   // cuánta escarcha tiene este punto: al final se le quita el color de la luz (ver HIEL_GRIS)
 float hiH(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
 float hiN(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
   return mix(mix(mix(hiH(i), hiH(i+vec3(1,0,0)), f.x), mix(hiH(i+vec3(0,1,0)), hiH(i+vec3(1,1,0)), f.x), f.y), mix(mix(hiH(i+vec3(0,0,1)), hiH(i+vec3(1,0,1)), f.x), mix(hiH(i+vec3(0,1,1)), hiH(i+vec3(1,1,1)), f.x), f.y), f.z); }
@@ -6933,12 +6934,44 @@ float hiCamino(vec3 p, float s){
   float t = clamp(dot(p-H, E-H)/dot(E-H, E-H), 0.0, 1.0), d = t*0.237 + max(0.0, length(p - mix(H, E, t)) - 0.075)*7.0;
   float u = clamp(dot(p-E, S-E)/dot(S-E, S-E), 0.0, 1.0); d = min(d, 0.237 + u*0.196 + max(0.0, length(p - mix(E, S, u)) - 0.085)*7.0);
   return min(d, 0.433 + length(p - S)); }
-// la helada entera (escena hfin): al tirar del trozo la escarcha tapa todo el traje y después se devuelve hacia la mano. Tapa el cambio al Clásico roto. uHielC = hasta dónde llega, en metros desde la mano
-vec3 hiCubre(vec3 c, vec3 p){
-  float k = smoothstep(-0.05, 0.06, uHielC - hiCamino(p, 1.0) + (hiN(p*12.0) - 0.5)*0.16); if (k <= 0.0) return c;
-  float ve = smoothstep(0.9, 0.985, 1.0 - abs(2.0*hiN(p*26.0) - 1.0));
-  vec3 g = vec3(mix(0.1, 0.24, smoothstep(0.3, 0.75, hiN(p*9.0) + 0.25*hiN(p*31.0) - 0.1)) * (0.88 + 0.24*hiN(p*300.0)));
-  hiGris = max(hiGris, k); return mix(c, mix(g, vec3(0.47), ve*0.85), k); }
+// hasta dónde llegó el hielo en este punto (metros que le lleva de ventaja al frente)
+float hiFrente(vec3 p){
+  float e = uHiel.x - hiCamino(p, 1.0);
+  if (uHiel.y > 0.0) e = max(e, uHiel.y - hiCamino(p, -1.0));
+  if (uHiel.z > 0.0) e = max(e, uHiel.z - length((p - vec3(0.135, 0.66, -0.1)) * vec3(1.0, 0.75, 1.0)));
+  if (uHiel.y == 0.0 && uHiel.z >= 0.0 && p.z > -0.03) e = max(e, 0.155 - length((p - vec3(0.115, 1.125, 0.055)) * vec3(1.0, 1.05, 0.7)));
+  return e; }
+// la textura propia (ver escarchaTex) proyectada por los tres lados en la pose de reposo: r = en qué orden se escarcha cada punto (1 = las venas, después las agujas, al final los huecos), g = alto, ba = hacia dónde sube. gr = esa subida en el espacio de la pose
+vec2 hiTri(vec3 p, vec3 n, out vec3 gr){
+  vec3 w = pow(abs(n) + 0.0001, vec3(8.0)); w /= w.x + w.y + w.z; p *= 3.6;
+  vec4 x = texture2D(uHielX, p.zy + vec2(0.37, 0.11)), y = texture2D(uHielX, p.xz + vec2(0.71, 0.53)), z = texture2D(uHielX, p.xy);
+  gr = (vec3(0.0, x.a, x.b) - vec3(0.0, 0.5, 0.5))*w.x + (vec3(y.b, 0.0, y.a) - vec3(0.5, 0.0, 0.5))*w.y + (vec3(z.b, z.a, 0.0) - vec3(0.5, 0.5, 0.0))*w.z;
+  return x.rg*w.x + y.rg*w.y + z.rg*w.z; }
+// 2026-12-25 (Willy: «que la nieve se vea más realista con el mismo color»): escarcha con espesor. La cantidad «a» sube con el hielo y va dejando pasar la textura: primero las venas, de ellas salen agujas y ramitas, y al final se tapan los huecos.
+// Se junta en hombros, puños, cuello y pliegues; en lo plano queda delgada y se ve la tela. El relieve mueve la normal, así agarra la luz.
+void hiEscarcha(inout vec3 c, inout vec3 nor, inout float rug, vec3 p, vec3 n, vec3 geo, vec3 vp, float cara, float pinta){
+  vec3 gr; vec2 t = hiTri(p, n, gr); float zona = hiN(p*9.0), a = 0.0, k = 0.0, lum = dot(c, vec3(0.3, 0.55, 0.15));
+  if (pinta > 0.5 && uHiel.x > 0.0) {
+    float e = hiFrente(p) + (hiN(p*14.0) - 0.5)*0.05, lado = (uHiel.y > 0.0 && p.x < -0.03) ? -1.0 : 1.0;
+    a = 0.84*smoothstep(p.y < 0.8 ? -0.09 : -0.16, p.y < 0.8 ? 0.03 : 0.1, e)*(0.74 + 0.4*zona);
+    float d = abs(hiCamino(p, lado) - 0.055), sisa = 1.0 - smoothstep(0.006, 0.02, abs(length(p - vec3(0.166*lado, 1.141, -0.063)) - 0.078)), cuello = 1.0 - smoothstep(0.008, 0.024, abs(p.y - 1.212));
+    float junta = max(max(1.0 - smoothstep(0.008, 0.026, d), sisa), cuello), pliegue = smoothstep(0.008, 0.09, 1.0 - dot(nor, geo));
+    a += smoothstep(0.15, 0.6, a)*(0.2*junta + 0.12*smoothstep(0.2, 0.95, n.y) + 0.22*pliegue); }
+  // la helada entera (escena hfin): al tirar del trozo la escarcha tapa todo el traje y después se devuelve hacia la mano. Tapa el cambio al Clásico roto. uHielC = hasta dónde llega, en metros desde la mano
+  if (uHielC > 0.0) { k = smoothstep(-0.05, 0.08, uHielC - hiCamino(p, 1.0) + (hiN(p*12.0) - 0.5)*0.16); a = max(a, k*1.2); }
+  if (a <= 0.004) return;
+  float corte = 1.0 - a, cov = smoothstep(corte, corte + 0.2, t.r);
+  float opaco = max(cov*mix(0.62, 1.0, smoothstep(0.2, 0.75, t.r)), smoothstep(0.7, 1.0, k));
+  c = mix(c, lum*vec3(0.66), min(1.0, a*1.4)*0.34);                                       // la tela se enfría (más apagada)
+  c *= 1.0 - 0.3*smoothstep(corte - 0.22, corte, t.r)*(1.0 - cov)*smoothstep(0.0, 0.2, a);   // sombra de contacto al pie de la costra
+  float polvo = smoothstep(0.25, 0.75, a)*(0.16 + 0.75*smoothstep(0.45, 0.8, zona + 0.2*(hiN(p*31.0) - 0.5)))*(0.5 + 2.4*t.g);   // entre medio, un polvo fino a parches por donde se ve la tela
+  c = mix(c, vec3(0.13 + 0.34*t.g), min(0.8, polvo)*(1.0 - k));
+  c = mix(c, vec3(mix(0.13, 0.4, smoothstep(0.0, 0.85, t.g))), opaco);
+  hiGris = clamp(max(opaco, smoothstep(0.15, 0.6, a)*0.8), 0.0, 1.0); hiCov = cov;
+  rug = mix(rug, 0.72, cov);
+  vec2 dh = vec2(dot(gr, dFdx(p)), dot(gr, dFdy(p)))*3.4*max(cov, 0.35*a); vec3 sx = dFdx(-vp), sy = dFdy(-vp), R1 = cross(sy, nor), R2 = cross(nor, sx); float det = dot(sx, R1)*cara;
+  nor = normalize(abs(det)*nor - sign(det)*(dh.x*R1 + dh.y*R2));
+  vec3 v = normalize(vp); hiBri = cov*pow(max(0.0, dot(nor, normalize(v + vec3(0.75, 0.55, 0.0)))), 26.0); }   // cristalitos que prenden y apagan al moverse
 vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
   float lum = dot(c, vec3(0.3, 0.55, 0.15));
   if (piel > 0.5) {   // piel: pálida, nariz y pómulos quemados por el frío y unas motas de escarcha
@@ -6948,23 +6981,7 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
     float quema = max(1.0 - smoothstep(0.008, 0.032, length(q - vec3(0.0, 1.345, -0.238))), 1.0 - smoothstep(0.01, 0.034, length(q - vec3(0.05, 1.33, -0.203))));
     c = mix(c, vec3(0.22, 0.055, 0.075), quema*(0.25 + 0.2*frio));
     return c; }
-  float e = uHiel.x - hiCamino(p, 1.0);
-  if (uHiel.y > 0.0) e = max(e, uHiel.y - hiCamino(p, -1.0));
-  if (uHiel.z > 0.0) e = max(e, uHiel.z - length((p - vec3(0.135, 0.66, -0.1)) * vec3(1.0, 0.75, 1.0)));
-  if (uHiel.y == 0.0 && uHiel.z >= 0.0 && p.z > -0.03) e = max(e, 0.155 - length((p - vec3(0.115, 1.125, 0.055)) * vec3(1.0, 1.05, 0.7)));   // Oscuro: un pedazo de la espalda
-  if (uHielM > 1.5) {   // escarcha en venas (elegida por Willy el 25-12, «más gris y no tan blanca»): la tela se toma de escarcha gris de hielo sucio a parches, y por delante avanzan venas
-    float vr = 1.0 - abs(2.0*hiN(p*26.0) - 1.0), vr2 = 1.0 - abs(2.0*hiN(p*61.0 + 3.1) - 1.0);
-    float frente = e + (hiN(p*14.0) - 0.5)*0.05, tomado = smoothstep(-0.01, 0.08, frente);
-    float venaL = max(smoothstep(0.9, 0.985, vr), 0.7*smoothstep(0.93, 0.99, vr2));
-    float adelante = smoothstep(p.y < 0.8 ? -0.07 : -0.17, -0.005, frente) * (1.0 - tomado);   // en el muslo las venas no se adelantan tanto (si no, toman toda la pierna)                 // venas que van delante del frente: marcan hacia dónde avanza
-    float parche = smoothstep(0.5, 0.85, hiN(p*9.0) + 0.25*hiN(p*31.0)) * tomado;        // la escarcha se junta a parches: entre medio se ve la tela
-    vec3 gris = vec3(0.215) * (0.85 + 0.25*hiN(p*300.0)) + step(0.975, hiH(floor(p*520.0)))*0.08;   // gris de hielo sucio (con la luz del día un gris claro se ve blanco)
-    c = mix(c, lum*vec3(0.66), smoothstep(-0.12, 0.02, frente)*0.3);         // la tela se enfría (más apagada) antes de que llegue
-    c = mix(c, gris, parche*0.65 + tomado*0.06);
-    float vn = venaL*(adelante*0.9 + tomado*0.7);
-    c = mix(c, vec3(0.47), vn);
-    hiGris = clamp(max(max(parche*0.9, vn*1.25), tomado*0.8), 0.0, 1.0);
-    return c; }
+  float e = hiFrente(p);
   if (uHielM > 0.5 && uHielM < 1.5) e -= 0.05;   // boceto A: la escarcha va solo un poco delante de la nieve
   // la escarcha no salpica: se junta arriba, en el puño, los pliegues, las costuras y los bordes
   float lado = (uHiel.y > 0.0 && p.x < -0.03) ? -1.0 : 1.0, d = hiCamino(p, lado), r = hiN(p*34.0)*5.0;
@@ -6988,8 +7005,37 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
   return c; }
 `;
   // Willy, 25-12: «quiero que la nieve sea menos azul». La escarcha era gris, pero la luz del cielo la pintaba de celeste: donde hay escarcha se deja solo la claridad, con una pizca de cálido para el filtro azul de la helada
-  const HIEL_GRIS = '{ float hl_ = dot(gl_FragColor.rgb, vec3(0.3, 0.55, 0.15)); gl_FragColor.rgb = mix(gl_FragColor.rgb, hl_ * uHielT, hiGris * 0.94); }\n #include <tonemapping_fragment>';
-  const HIELT = window.__hielT = { value: new THREE.Vector3(1, 1, 1) }, HIELC = window.__hielC = { value: 0 };
+  const HIEL_NORMAL = (pos, nor, pinta) => '#include <normal_fragment_maps>\n if (uHielM > 1.5 && (uHiel.x > 0.0 || uHielC > 0.0)) hiEscarcha(diffuseColor.rgb, normal, roughnessFactor, ' + pos + ', ' + nor + ', geometryNormal, vViewPosition, faceDirection, ' + pinta + ');';
+  const HIEL_GRIS = '{ float hl_ = dot(gl_FragColor.rgb, vec3(0.3, 0.55, 0.15)); gl_FragColor.rgb = mix(gl_FragColor.rgb, hl_ * uHielT, hiGris * 0.94); if (hiCov > 0.0) gl_FragColor.rgb *= 1.0 + hiBri * 0.7 + hiCov * 0.35 * pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0); }\n #include <tonemapping_fragment>';
+  const HIELT = window.__hielT = { value: new THREE.Vector3(1, 1, 1) }, HIELC = window.__hielC = { value: 0 }, HIELX = { value: null };
+  // la escarcha del traje se dibuja una sola vez, por código: venas de grosor desparejo que serpentean, agujas y ramitas que salen de ellas y se afinan, cristales sueltos y grano. Demora ~0,1 s y se hace al armar los trajes de la historia
+  function escarchaTex() { if (HIELX.value) return;
+      const N = 512, M = N - 1, T = new Float32Array(N * N), H = new Float32Array(N * N); let s = 20251225; const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+      // un trazo que se afina: t0→t1 = cuándo llega (1 = primero), w0→w1 = medio ancho en puntos, h0→h1 = alto
+      const trazo = (x0, y0, x1, y1, w0, w1, t0, t1, h0, h1) => {
+        const dx = x1 - x0, dy = y1 - y0, L2 = dx * dx + dy * dy || 1, m = Math.max(w0, w1) + 1.5;
+        for (let y = Math.floor(Math.min(y0, y1) - m), ye = Math.max(y0, y1) + m; y <= ye; y++) for (let x = Math.floor(Math.min(x0, x1) - m), xe = Math.max(x0, x1) + m; x <= xe; x++) {
+          let u = ((x - x0) * dx + (y - y0) * dy) / L2; u = u < 0 ? 0 : u > 1 ? 1 : u; const ex = x - x0 - dx * u, ey = y - y0 - dy * u, d = Math.sqrt(ex * ex + ey * ey), w = w0 + (w1 - w0) * u, k = Math.min(1, w + 0.8 - d); if (k <= 0) continue;
+          const i = (y & M) * N + (x & M), t = (t0 + (t1 - t0) * u) * k, q = d / (w + 0.8), h = (h0 + (h1 - h0) * u) * (1 - q * q); if (t > T[i]) T[i] = t; if (h > H[i]) H[i] = h; } };
+      // una aguja con ramitas: curva apenas, se afina hasta la punta
+      const rama = (x, y, a, L, w, t, h, niv) => { const paso = niv ? 5 : 6, n = Math.max(2, Math.round(L / paso)), gi = (rnd() - 0.5) * 0.05; let lado = rnd() < 0.5 ? 1 : -1;
+        for (let i = 0; i < n; i++) { const u = i / n, v = (i + 1) / n, nx = x + Math.cos(a) * paso, ny = y + Math.sin(a) * paso; trazo(x, y, nx, ny, w * (1 - u) + 0.15, w * (1 - v) + 0.15, t * (1 - u * 0.5), t * (1 - v * 0.5), h * (1 - u * 0.6), h * (1 - v * 0.6)); x = nx; y = ny; a += gi + (rnd() - 0.5) * 0.09;
+          if (niv < 2 && i > 0 && rnd() < 0.72) { lado = -lado; rama(x, y, a + lado * (0.85 + rnd() * 0.3), L * (1 - u) * (0.22 + rnd() * 0.3) + 4, w * 0.62 * (1 - u * 0.6), t * (1 - u * 0.5) * 0.86, h * 0.7, niv + 1); } } };
+      // venas: tallos que serpentean, de grosor desparejo, con agujas a los dos lados
+      for (let k = 0; k < 11; k++) { let x = rnd() * N, y = rnd() * N, a = rnd() * 6.283, g = 0, lado = 1, prox = 4, w = 1, h = 0.8, px = x, py = y; const a0 = a, n = 80 + (rnd() * 80 | 0), gr = 0.55 + rnd() * 0.75;
+        for (let i = 0; i < n; i++) { g = g * 0.8 + (rnd() - 0.5) * 0.24 - (a - a0) * 0.022; a += g + (rnd() < 0.07 ? (rnd() - 0.5) * 0.9 : 0); const pu = Math.min(1, i / 14, (n - i) / 34), w2 = pu * gr * (0.35 + 2.3 * Math.pow(rnd(), 1.6)) + 0.2, h2 = 0.5 + rnd() * 0.5; x += Math.cos(a) * 4; y += Math.sin(a) * 4; const j = (rnd() - 0.5) * 2.2, nx = x - Math.sin(a) * j, ny = y + Math.cos(a) * j;
+          trazo(px, py, nx, ny, w, w2, 1, 1, h, h2); px = nx; py = ny; w = w2; h = h2;
+          for (let q = 0; q < 2; q++) { const b = a + (q ? 1 : -1) * (0.7 + rnd() * 0.8), L = (2 + rnd() * 6) * (0.4 + 0.6 * pu) * gr; trazo(px, py, px + Math.cos(b) * L, py + Math.sin(b) * L, 1.0, 0.1, 0.95, 0.72, 0.6, 0.2); }   // pelusa de cristales pegada a la vena
+          if (--prox <= 0) { prox = 3 + (rnd() * 6 | 0); lado = rnd() < 0.8 ? -lado : lado; rama(px, py, a + lado * (0.7 + rnd() * 0.5), (14 + Math.pow(rnd(), 1.8) * 80) * (0.4 + 0.6 * pu), 1.15 * (0.6 + 0.4 * pu), 0.88, 0.62, 0); } } }
+      // cristales sueltos entre medio, en estrellitas y palitos
+      for (let k = 0; k < 420; k++) { const x = rnd() * N, y = rnd() * N, a = rnd() * 6.283, L = 3 + rnd() * 9, t = 0.28 + rnd() * 0.3; for (let j = 0, m = rnd() < 0.3 ? 3 : 1; j < m; j++) { const b = a + j * 2.09; trazo(x, y, x + Math.cos(b) * L, y + Math.sin(b) * L, 0.8, 0.2, t, t * 0.8, 0.4, 0.15); } }
+      // la escarcha también se junta alrededor de las venas: una copia borrosa de lo anterior
+      let B = Float32Array.from(T), C = new Float32Array(N * N); for (let k = 0; k < 3; k++) { const r = 5; for (let p = 0; p < 2; p++) { for (let y = 0; y < N; y++) { let q = 0; const at = p ? j => (j & M) * N + y : j => y * N + (j & M); for (let j = -r; j <= r; j++) q += B[at(j)]; for (let x = 0; x < N; x++) { C[at(x)] = q / (2 * r + 1); q += B[at(x + r + 1)] - B[at(x - r)]; } } const z = B; B = C; C = z; } }
+      // grano: cristalitos de uno a tres puntos, no ruido parejo
+      const G = new Float32Array(N * N); for (let i = 0; i < N * N; i++) G[i] = rnd() * 0.45; for (let k = 0; k < 15000; k++) { const x = rnd() * N | 0, y = rnd() * N | 0, v = 0.5 + rnd() * 0.5, i = (dx, dy) => ((y + dy) & M) * N + ((x + dx) & M); G[i(0, 0)] = v; if (rnd() < 0.5) G[i(1, 0)] = Math.max(G[i(1, 0)], v * 0.75); if (rnd() < 0.5) G[i(0, 1)] = Math.max(G[i(0, 1)], v * 0.7); }
+      for (let i = 0; i < N * N; i++) { T[i] = Math.min(1, Math.max(T[i], Math.min(1, B[i] * 1.5) * 0.55 + (G[i] - 0.3) * 0.28)); H[i] = Math.min(1, Math.max(H[i], G[i] * 0.34)); }
+      const D = new Uint8Array(N * N * 4), e8 = q => Math.max(0, Math.min(255, 127.5 + 127.5 * q)); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const i = y * N + x; D[i * 4] = 255 * Math.max(0, T[i]); D[i * 4 + 1] = 255 * H[i]; D[i * 4 + 2] = e8(H[y * N + ((x + 1) & M)] - H[y * N + ((x - 1) & M)]); D[i * 4 + 3] = e8(H[((y + 1) & M) * N + x] - H[((y - 1) & M) * N + x]); }   // las dos últimas: cuánto sube el alto hacia cada lado (el relieve)
+      const t = new THREE.DataTexture(D, N, N, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; HIELX.value = t; }
   // le pone la helada a un material que ya usa su posición en reposo
   const hielUni = m => m.userData.hiel || (m.userData.hiel = { value: new THREE.Vector3() });
   function suitDeco(m, nm) {
@@ -7001,9 +7047,10 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
       Object.assign(sh.uniforms, U);
       sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vBp; varying vec3 vBn; uniform float uDeco; uniform float uPart;\n' + DECO_GLSL.slice(DECO_GLSL.indexOf('float dkH'), DECO_GLSL.indexOf('float dkB(')) + 'void main() {')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n vBp = position; vBn = normal; if ((uDeco == 3.0 || uDeco == 5.0 || uDeco == 6.0) && uPart == 6.0) transformed += vec3(0.0, -0.098, 0.004) * (1.0 - smoothstep(-0.15, -0.02, position.z)); if (uDeco == 4.0 && uPart == 6.0) transformed += vec3(0.0, -0.098, 0.004);');
-      sh.uniforms.uHiel = hielUni(m); sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC;
+      sh.uniforms.uHiel = hielUni(m); sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC; sh.uniforms.uHielX = HIELX;
       sh.fragmentShader = sh.fragmentShader.replace('void main() {', DECO_GLSL + HIEL_GLSL + 'void main() {')
-        .replace('#include <color_fragment>', '#include <color_fragment>\n if (uDeco > 0.0 || uEsp > 0.0) diffuseColor.rgb = dkPaint(diffuseColor.rgb);\n if (uHiel.x > 0.0 && (uPart < 2.5 || uPart == 4.0)) diffuseColor.rgb = hiPinta(diffuseColor.rgb, vBp, vBn, 0.0);\n if (uHielC > 0.0) diffuseColor.rgb = hiCubre(diffuseColor.rgb, vBp);')
+        .replace('#include <color_fragment>', '#include <color_fragment>\n if (uDeco > 0.0 || uEsp > 0.0) diffuseColor.rgb = dkPaint(diffuseColor.rgb);\n if (uHielM < 1.5 && uHiel.x > 0.0 && (uPart < 2.5 || uPart == 4.0)) diffuseColor.rgb = hiPinta(diffuseColor.rgb, vBp, vBn, 0.0);')
+        .replace('#include <normal_fragment_maps>', HIEL_NORMAL('vBp', 'vBn', '(uPart < 2.5 || uPart == 4.0) ? 1.0 : 0.0'))
         .replace('#include <tonemapping_fragment>', HIEL_GRIS);
     };
     m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + 'deco'; };
@@ -7086,7 +7133,7 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
       const m = new THREE.MeshStandardMaterial({ map: m0.map, normalMap: m0.normalMap || null, vertexColors: true, roughness: 0.56, metalness: 0, skinning: true, morphTargets: true, side: THREE.DoubleSide });
       m.name = 'Nico'; m.envMapIntensity = 0.3; m.normalScale.set(0.6, 0.6); m.map.anisotropy = 8; m.map.nkAvg = [0.55, 0.30, 0.17];
       const hu = hielUni(m); if (SKIN.hielo) hu.value.fromArray(SKIN.hielo);
-      m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC; sh.vertexShader = 'varying vec3 vHp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHp = position;');
+      m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC; sh.uniforms.uHielX = HIELX; sh.vertexShader = 'varying vec3 vHp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHp = position;');
         sh.fragmentShader = 'varying vec3 vHp;\n' + HIEL_GLSL + sh.fragmentShader
         .replace('#include <color_fragment>', '#include <color_fragment>\n if (uHiel.x > 0.0 && nOjo + nDie + nBoc < 0.5) diffuseColor.rgb = hiPinta(diffuseColor.rgb, vHp, vec3(0.0), 1.0);')
         .replace('#include <map_fragment>', '#include <map_fragment>\n float nF = step(0.8535, vUv.y), nOjo = nF * step(0.127, vUv.x) * step(vUv.x, 0.275), nDie = nF * step(0.277, vUv.x) * step(vUv.x, 0.497), nBoc = nF * step(0.754, vUv.x) * step(vUv.x, 0.86), nPel = nF * step(0.861, vUv.x);')
@@ -7106,7 +7153,7 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
     function matBarba() {
       const m = new THREE.MeshStandardMaterial({ map: texRuido(), roughness: 0.75, metalness: 0, skinning: true, morphTargets: true, side: THREE.FrontSide }); m.name = 'NicoBarba'; m.envMapIntensity = 0.35;
       const hu = hielUni(m); if (SKIN.hielo) hu.value.fromArray(SKIN.hielo);
-      m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC; sh.vertexShader = 'attribute vec2 abar; varying vec2 vBar; varying vec3 vHp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vBar = abar; vHp = position;');
+      m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC; sh.uniforms.uHielX = HIELX; sh.vertexShader = 'attribute vec2 abar; varying vec2 vBar; varying vec3 vHp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vBar = abar; vHp = position;');
         sh.fragmentShader = 'varying vec2 vBar; varying vec3 vHp;\n' + HIEL_GLSL + sh.fragmentShader
         .replace('#include <color_fragment>', '#include <color_fragment>\n if (uHiel.y > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.33), 0.16);')   // muy tomado: la barba se apaga con la escarcha, sin puntitos
         .replace('#include <alphatest_fragment>', 'if (diffuseColor.a * pow(min(1.0, vBar.x * 1.15), 0.8) < vBar.y) discard; diffuseColor.a = 1.0;'); };
@@ -8510,10 +8557,10 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: kind === 'gorila' ? 0.95 : 0.75, metalness: 0, side: THREE.DoubleSide, skinning: true }); mat.name = 'Kit'; mat.envMapIntensity = 0.35;
     if (kind === 'gorila') mat.color.setRGB(0.54, 0.57, 0.65); else rimLight(mat, [0.55, 0.65, 0.8], 3.0, 0.22);   // el pelo blanco se quemaba con el sol
     if (kind === 'osc' || kind === 'roto') {   // 2026-12-25: los parches y vendas también se escarchan en la escena donde te sacas el hielo (si no, el cambio de traje se nota de golpe)
-      const ant = mat.onBeforeCompile, hu = hielUni(mat), pinta = kind === 'roto' ? 'if (uHiel.x > 0.0) diffuseColor.rgb = hiPinta(diffuseColor.rgb, vHk, vec3(0.0), 0.0);' : '';
-      mat.onBeforeCompile = function (sh, rd) { if (ant) ant.call(this, sh, rd); sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC;
-        sh.vertexShader = 'varying vec3 vHk;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHk = position;');
-        sh.fragmentShader = 'varying vec3 vHk;\n' + HIEL_GLSL + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n ' + pinta + ' if (uHielC > 0.0) diffuseColor.rgb = hiCubre(diffuseColor.rgb, vHk);').replace('#include <tonemapping_fragment>', HIEL_GRIS); };
+      const ant = mat.onBeforeCompile, hu = hielUni(mat); mat.extensions = { derivatives: true };
+      mat.onBeforeCompile = function (sh, rd) { if (ant) ant.call(this, sh, rd); sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC; sh.uniforms.uHielX = HIELX;
+        sh.vertexShader = 'varying vec3 vHk; varying vec3 vHkn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHk = position; vHkn = normal;');
+        sh.fragmentShader = 'varying vec3 vHk; varying vec3 vHkn;\n' + HIEL_GLSL + sh.fragmentShader.replace('#include <normal_fragment_maps>', HIEL_NORMAL('vHk', 'vHkn', '1.0')).replace('#include <tonemapping_fragment>', HIEL_GRIS); };
       mat.customProgramCacheKey = () => 'kithiel' + kind; }
     const sm = new THREE.SkinnedMesh(g, mat); sm.name = 'Kit_' + kind; sm.bind(ref.skeleton, ref.bindMatrix);
     sm.castShadow = true; sm.frustumCulled = false; sm.visible = false; sm.userData.v3 = true; sm.userData.noSlim = true; body.add(sm); kits[kind] = sm;
@@ -8717,6 +8764,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     SKIN = SKINS.find(s => s.id === id) || SKINS[0];
     if (!force && skinLockInfo(SKIN.id)) { const st = storySkin(); SKIN = SKINS.find(s => s.id === st) || SKINS[0]; }   // en la historia, solo el traje que tienes
     U_LINEAS.value = SKIN.lineas ? 1 : 0;
+    if (SKIN.hielo) escarchaTex();
     const CC = Object.assign({}, SKIN.colors, ropaColors());   // colores del traje + prendas del ropero
     for (const [model, real] of [[skierStyl, false], [skierReal, true]]) {
       if (!model) continue;
