@@ -16801,8 +16801,12 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     // los dedos de la mano que agarra: cuatro, cerrados alrededor del trozo (el guante del modelo es un puño y el hielo lo tapaba)
     let tiDed = null; const tiM = new THREE.Matrix4(), tiN = new THREE.Matrix4();
     function dedosHielo() {
-      if (tiDed) return tiDed; const G = new THREE.Group(), mt = new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.75 }); G.name = 'dedosHielo'; G.matrixAutoUpdate = false; G.userData.mt = mt; const gr = G.userData.gr = { value: 0.5 };
-      mt.onBeforeCompile = sh => { sh.uniforms.uGr = gr; sh.fragmentShader = 'uniform float uGr;\n' + sh.fragmentShader.replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(dot(gl_FragColor.rgb, vec3(0.3, 0.55, 0.15))) * vec3(0.9, 1.0, 1.12), uGr * 0.94);\n #include <tonemapping_fragment>'); };   // con escarcha, gris como el guante
+      if (tiDed) return tiDed; const G = new THREE.Group(), mt = new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.75 }); G.name = 'dedosHielo'; G.matrixAutoUpdate = false; G.userData.mt = mt;
+      // la misma escarcha del guante: se dibuja como si los dedos estuvieran en la mano derecha en reposo
+      const hu = hielUni(mt); G.userData.hu = hu; mt.extensions = { derivatives: true };
+      mt.onBeforeCompile = sh => { Object.assign(sh.uniforms, { uHiel: hu, uHielM: HIELM, uHielT: HIELT, uHielC: HIELC, uHielX: HIELX, uHielF: HIELF, uHielV: HIELV });
+        sh.vertexShader = 'varying vec3 vHk; varying vec3 vHkn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHk = position + vec3(-0.2, 0.85, -0.25); vHkn = normal;');
+        sh.fragmentShader = 'varying vec3 vHk; varying vec3 vHkn;\n' + HIEL_GLSL + sh.fragmentShader.replace('#include <normal_fragment_maps>', HIEL_NORMAL('vHk', 'vHkn', '1.0')).replace('#include <tonemapping_fragment>', HIEL_GRIS); };
       for (let i = 0; i < 4; i++) { const fin = 3.5 - Math.abs(i - 1.3) * 0.16, z = 0.034 + i * 0.0225, gr_ = i === 3 ? 0.0103 : 0.0115, pts = [];
         for (let j = 0; j <= 14; j++) { const a = fin * j / 14, rr = 0.0375 + 0.022 * Math.max(0, 1 - a / 0.9) + 0.0015 * Math.cos(a * 4); pts.push(new THREE.Vector3(Math.cos(a) * rr, Math.sin(a) * rr, z)); }
         const c = new THREE.CatmullRomCurve3(pts), m = new THREE.Mesh(new THREE.TubeGeometry(c, 28, gr_, 8, false), mt), y = new THREE.Mesh(new THREE.SphereGeometry(gr_, 8, 6), mt); m.userData = { c, y, n: m.geometry.index.count, seg: 28 }; m.castShadow = true; G.add(m, y); }
@@ -16817,9 +16821,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         tiM.makeBasis(X.multiplyScalar(es), Y.multiplyScalar(es), Z_.multiplyScalar(es)).setPosition(o); P.dM = tiN.copy(g.matrixWorld).invert().multiply(tiM).clone(); if (cierre >= 0.99) P.dRel = true; }
       g.updateWorldMatrix(true, false); G.matrix.copy(g.matrixWorld).multiply(P.dM); G.matrixWorldNeedsUpdate = true; G.visible = true;
       for (const m of G.children) if (m.userData.c) { const k = Math.max(1, Math.round(m.userData.seg * cierre)); m.geometry.setDrawRange(0, m.userData.n / m.userData.seg * k); m.userData.c.getPointAt(k / m.userData.seg, m.userData.y.position); }
-      const gl = (skierReal && skierReal.userData.v3 || []).find(m => m.name === 'V3_Gloves' && m.visible), hc = window.__hielC.value, q = sua((hc - 0.75) / 0.3); if (gl) G.userData.mt.color.copy(gl.material.color); G.userData.mt.color.lerp(tiCol, 0.35 + 0.65 * q); G.userData.gr.value = 0.35 + 0.65 * q;
+      const gl = (skierReal && skierReal.userData.v3 || []).find(m => m.name === 'V3_Gloves' && m.visible); if (gl) { G.userData.mt.color.copy(gl.material.color); G.userData.hu.value.copy(hielUni(gl.material).value); }
     }
-    const tiCol = new THREE.Color(0.075, 0.075, 0.075);
+
     function tirar(sh, B) {
       const T = sh.tira, Z = window.__hieloTZ; if (!T || !Z || !B.HandR || !B.HandL) return; const t = S.st;
       const P = manoHelada(B, Math.max(sua(t / 0.6), S.tuM || 0), T.f, T.r, T.h), sL = P.sL; if (!P.ok) return;
