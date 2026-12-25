@@ -6921,6 +6921,8 @@ vec3 dkPaint(vec3 c){
   const HIEL_GLSL = `
 uniform vec3 uHiel;
 uniform float uHielM;
+uniform vec3 uHielT;
+float hiGris = 0.0;   // cuánta escarcha tiene este punto: al final se le quita el color de la luz (ver HIEL_GRIS)
 float hiH(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
 float hiN(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
   return mix(mix(mix(hiH(i), hiH(i+vec3(1,0,0)), f.x), mix(hiH(i+vec3(0,1,0)), hiH(i+vec3(1,1,0)), f.x), f.y), mix(mix(hiH(i+vec3(0,0,1)), hiH(i+vec3(1,0,1)), f.x), mix(hiH(i+vec3(0,1,1)), hiH(i+vec3(1,1,1)), f.x), f.y), f.z); }
@@ -6949,10 +6951,12 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
     float venaL = max(smoothstep(0.9, 0.985, vr), 0.7*smoothstep(0.93, 0.99, vr2));
     float adelante = smoothstep(p.y < 0.8 ? -0.07 : -0.17, -0.005, frente) * (1.0 - tomado);   // en el muslo las venas no se adelantan tanto (si no, toman toda la pierna)                 // venas que van delante del frente: marcan hacia dónde avanza
     float parche = smoothstep(0.5, 0.85, hiN(p*9.0) + 0.25*hiN(p*31.0)) * tomado;        // la escarcha se junta a parches: entre medio se ve la tela
-    vec3 gris = vec3(0.19, 0.215, 0.25) * (0.85 + 0.25*hiN(p*300.0)) + step(0.975, hiH(floor(p*520.0)))*0.08;   // gris de hielo sucio (con la luz del día un gris claro se ve blanco)
-    c = mix(c, lum*vec3(0.6, 0.66, 0.74), smoothstep(-0.12, 0.02, frente)*0.3);         // la tela se enfría (más apagada) antes de que llegue
+    vec3 gris = vec3(0.215) * (0.85 + 0.25*hiN(p*300.0)) + step(0.975, hiH(floor(p*520.0)))*0.08;   // gris de hielo sucio (con la luz del día un gris claro se ve blanco)
+    c = mix(c, lum*vec3(0.66), smoothstep(-0.12, 0.02, frente)*0.3);         // la tela se enfría (más apagada) antes de que llegue
     c = mix(c, gris, parche*0.65 + tomado*0.06);
-    c = mix(c, vec3(0.42, 0.47, 0.54), venaL*(adelante*0.9 + tomado*0.7));
+    float vn = venaL*(adelante*0.9 + tomado*0.7);
+    c = mix(c, vec3(0.47), vn);
+    hiGris = clamp(max(max(parche*0.9, vn*1.25), tomado*0.8), 0.0, 1.0);
     return c; }
   if (uHielM > 0.5 && uHielM < 1.5) e -= 0.05;   // boceto A: la escarcha va solo un poco delante de la nieve
   // la escarcha no salpica: se junta arriba, en el puño, los pliegues, las costuras y los bordes
@@ -6976,6 +6980,9 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
   c = mix(c, vec3(0.42, 0.50, 0.62)*(0.92 + 0.16*hiN(p*260.0)), copo*0.78);
   return c; }
 `;
+  // Willy, 25-12: «quiero que la nieve sea menos azul». La escarcha era gris, pero la luz del cielo la pintaba de celeste: donde hay escarcha se deja solo la claridad, con una pizca de cálido para el filtro azul de la helada
+  const HIEL_GRIS = '{ float hl_ = dot(gl_FragColor.rgb, vec3(0.3, 0.55, 0.15)); gl_FragColor.rgb = mix(gl_FragColor.rgb, hl_ * uHielT, hiGris * 0.94); }\n #include <tonemapping_fragment>';
+  const HIELT = window.__hielT = { value: new THREE.Vector3(1, 1, 1) };
   // le pone la helada a un material que ya usa su posición en reposo
   const hielUni = m => m.userData.hiel || (m.userData.hiel = { value: new THREE.Vector3() });
   function suitDeco(m, nm) {
@@ -6987,9 +6994,10 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
       Object.assign(sh.uniforms, U);
       sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vBp; varying vec3 vBn; uniform float uDeco; uniform float uPart;\n' + DECO_GLSL.slice(DECO_GLSL.indexOf('float dkH'), DECO_GLSL.indexOf('float dkB(')) + 'void main() {')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n vBp = position; vBn = normal; if ((uDeco == 3.0 || uDeco == 5.0 || uDeco == 6.0) && uPart == 6.0) transformed += vec3(0.0, -0.098, 0.004) * (1.0 - smoothstep(-0.15, -0.02, position.z)); if (uDeco == 4.0 && uPart == 6.0) transformed += vec3(0.0, -0.098, 0.004);');
-      sh.uniforms.uHiel = hielUni(m); sh.uniforms.uHielM = HIELM;
+      sh.uniforms.uHiel = hielUni(m); sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT;
       sh.fragmentShader = sh.fragmentShader.replace('void main() {', DECO_GLSL + HIEL_GLSL + 'void main() {')
-        .replace('#include <color_fragment>', '#include <color_fragment>\n if (uDeco > 0.0 || uEsp > 0.0) diffuseColor.rgb = dkPaint(diffuseColor.rgb);\n if (uHiel.x > 0.0 && (uPart < 2.5 || uPart == 4.0)) diffuseColor.rgb = hiPinta(diffuseColor.rgb, vBp, vBn, 0.0);');
+        .replace('#include <color_fragment>', '#include <color_fragment>\n if (uDeco > 0.0 || uEsp > 0.0) diffuseColor.rgb = dkPaint(diffuseColor.rgb);\n if (uHiel.x > 0.0 && (uPart < 2.5 || uPart == 4.0)) diffuseColor.rgb = hiPinta(diffuseColor.rgb, vBp, vBn, 0.0);')
+        .replace('#include <tonemapping_fragment>', HIEL_GRIS);
     };
     m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + 'deco'; };
     m.needsUpdate = true;
@@ -7071,7 +7079,7 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
       const m = new THREE.MeshStandardMaterial({ map: m0.map, normalMap: m0.normalMap || null, vertexColors: true, roughness: 0.56, metalness: 0, skinning: true, morphTargets: true, side: THREE.DoubleSide });
       m.name = 'Nico'; m.envMapIntensity = 0.3; m.normalScale.set(0.6, 0.6); m.map.anisotropy = 8; m.map.nkAvg = [0.55, 0.30, 0.17];
       const hu = hielUni(m); if (SKIN.hielo) hu.value.fromArray(SKIN.hielo);
-      m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.vertexShader = 'varying vec3 vHp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHp = position;');
+      m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.vertexShader = 'varying vec3 vHp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHp = position;');
         sh.fragmentShader = 'varying vec3 vHp;\n' + HIEL_GLSL + sh.fragmentShader
         .replace('#include <color_fragment>', '#include <color_fragment>\n if (uHiel.x > 0.0 && nOjo + nDie + nBoc < 0.5) diffuseColor.rgb = hiPinta(diffuseColor.rgb, vHp, vec3(0.0), 1.0);')
         .replace('#include <map_fragment>', '#include <map_fragment>\n float nF = step(0.8535, vUv.y), nOjo = nF * step(0.127, vUv.x) * step(vUv.x, 0.275), nDie = nF * step(0.277, vUv.x) * step(vUv.x, 0.497), nBoc = nF * step(0.754, vUv.x) * step(vUv.x, 0.86), nPel = nF * step(0.861, vUv.x);')
@@ -7091,9 +7099,9 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
     function matBarba() {
       const m = new THREE.MeshStandardMaterial({ map: texRuido(), roughness: 0.75, metalness: 0, skinning: true, morphTargets: true, side: THREE.FrontSide }); m.name = 'NicoBarba'; m.envMapIntensity = 0.35;
       const hu = hielUni(m); if (SKIN.hielo) hu.value.fromArray(SKIN.hielo);
-      m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.vertexShader = 'attribute vec2 abar; varying vec2 vBar; varying vec3 vHp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vBar = abar; vHp = position;');
+      m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.vertexShader = 'attribute vec2 abar; varying vec2 vBar; varying vec3 vHp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vBar = abar; vHp = position;');
         sh.fragmentShader = 'varying vec2 vBar; varying vec3 vHp;\n' + HIEL_GLSL + sh.fragmentShader
-        .replace('#include <color_fragment>', '#include <color_fragment>\n if (uHiel.y > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.33, 0.38), 0.16);')   // muy tomado: la barba se apaga con la escarcha, sin puntitos
+        .replace('#include <color_fragment>', '#include <color_fragment>\n if (uHiel.y > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.33), 0.16);')   // muy tomado: la barba se apaga con la escarcha, sin puntitos
         .replace('#include <alphatest_fragment>', 'if (diffuseColor.a * pow(min(1.0, vBar.x * 1.15), 0.8) < vBar.y) discard; diffuseColor.a = 1.0;'); };
       m.customProgramCacheKey = () => 'nicobarba2'; return m;
     }
@@ -19302,9 +19310,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     // desde hel0 hasta que te lo sacas en la última curva. Crece un poco con el nivel. De ahí parten las venas de escarcha.
     const TZ = { list: [], suelto: null };
     function trozo() {
-      const g = new THREE.Group(), mt = new THREE.MeshPhongMaterial({ color: 0xffffff, vertexColors: true, emissive: 0x0a2438, specular: 0xcfeaff, shininess: 60, flatShading: true, transparent: true, opacity: 0.94 }), base = new THREE.MeshPhongMaterial({ color: 0x7d94a8, emissive: 0x141d27, flatShading: true });
+      const g = new THREE.Group(), mt = new THREE.MeshPhongMaterial({ color: 0xffffff, vertexColors: true, emissive: 0x1c1d1e, specular: 0xe6ecee, shininess: 90, flatShading: true, transparent: true, opacity: 0.88 }), base = new THREE.MeshPhongMaterial({ color: 0x92979b, emissive: 0x1b1d1f, flatShading: true });
       const pris = (r, h) => new THREE.LatheGeometry([new THREE.Vector2(0.001, -h * 0.25), new THREE.Vector2(r, -h * 0.1), new THREE.Vector2(r * 1.05, h * 0.5), new THREE.Vector2(r * 0.55, h * 0.82), new THREE.Vector2(0.001, h)], 6).toNonIndexed();
-      const tinta = (q, h) => { const p = q.attributes.position, c = new Float32Array(p.count * 3), a = new THREE.Color(0x2f6f9c), b = new THREE.Color(0x9fd3ee), d = new THREE.Color(0xf2fbff), k = new THREE.Color(); for (let i = 0; i < p.count; i++) { const y = p.getY(i) / h, f = 0.86 + 0.22 * (((i / 3 | 0) * 37) % 11) / 10; if (y < 0.5) k.copy(a).lerp(b, Math.max(0, y * 2)); else k.copy(b).lerp(d, (y - 0.5) * 2); c[i * 3] = k.r * f; c[i * 3 + 1] = k.g * f; c[i * 3 + 2] = k.b * f; } q.setAttribute('color', new THREE.BufferAttribute(c, 3)); return q; };   // azul en la base y blanco en la punta, cada cara un poco distinta
+      const tinta = (q, h) => { const p = q.attributes.position, c = new Float32Array(p.count * 3), a = new THREE.Color(0x6a767e), b = new THREE.Color(0xbecad1), d = new THREE.Color(0xf8fcfd), k = new THREE.Color(); for (let i = 0; i < p.count; i++) { const y = p.getY(i) / h, f = 0.86 + 0.22 * (((i / 3 | 0) * 37) % 11) / 10; if (y < 0.5) k.copy(a).lerp(b, Math.max(0, y * 2)); else k.copy(b).lerp(d, (y - 0.5) * 2); c[i * 3] = k.r * f; c[i * 3 + 1] = k.g * f; c[i * 3 + 2] = k.b * f; } q.setAttribute('color', new THREE.BufferAttribute(c, 3)); return q; };   // gris de hielo, apenas frío, en la base y blanco en la punta (Willy: menos azul), cada cara un poco distinta
       for (const [r, h, x, y, z, rx, rz] of [[0.026, 0.165, 0, 0.015, 0, 0.1, -0.45], [0.018, 0.1, 0.024, 0.005, 0.012, -0.35, -1.0], [0.015, 0.085, -0.022, 0.0, -0.008, 0.4, 0.25]]) { const m = new THREE.Mesh(tinta(pris(r, h), h), mt); m.position.set(x, y, z); m.rotation.set(rx, 0, rz); g.add(m); }
       for (const [x, y, z, r] of [[0.01, -0.005, 0.01, 0.034], [-0.025, 0.0, 0.0, 0.026], [0.032, 0.0, -0.008, 0.022], [0.0, 0.0, -0.028, 0.022]]) { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 0), base); m.scale.y = 0.6; m.position.set(x, y, z); g.add(m); }
       g.userData.mt = mt; g.name = 'hieloTrozo'; return g; }
@@ -24449,10 +24457,10 @@ body.photoOn #photoUI{display:block}
     const ri = () => PROG.d.ri || (PROG.d.ri = {});
     const ZC = { j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 };
     const css = document.createElement('style');
-    css.textContent = 'body.deshielo::before,body.deshielo::after{opacity:var(--dsh,1)!important}body.clx #cxBtn{margin-bottom:52px}body.clx #rwBtn{display:none!important}body.helada::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:40;box-shadow:inset 0 0 calc(90px + var(--hf,0) * 170px) calc(22px + var(--hf,0) * 75px) rgba(170,215,255,.7);background:radial-gradient(ellipse at center,transparent calc(78% - var(--hf,0) * 46%),rgba(225,243,255,.55) 100%),repeating-conic-gradient(from 7deg,rgba(255,255,255,calc(var(--hf,0) * .22)) 0 1.5deg,transparent 1.5deg 9deg);-webkit-mask-image:radial-gradient(ellipse at center,transparent calc(70% - var(--hf,0) * 38%),#000 100%);mask-image:radial-gradient(ellipse at center,transparent calc(70% - var(--hf,0) * 38%),#000 100%)}#cxHud{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:56;display:none;text-align:center;color:#fff;font:800 19px system-ui,sans-serif;text-shadow:0 2px 6px #000;width:min(620px,94vw)}#cxHud small{display:block;font-weight:600;font-size:13px}#cxWarn{position:fixed;left:50%;top:30%;transform:translateX(-50%);z-index:57;display:none;color:#fff;background:#b3122acc;border-radius:14px;padding:10px 22px;font:900 22px system-ui,sans-serif;text-align:center;white-space:nowrap}#cxWhite{position:fixed;inset:0;z-index:40;pointer-events:none;background:#eef4ff;opacity:0}#cxBtn{position:fixed;right:84px;bottom:16px;z-index:57;display:none;padding:12px 22px;border-radius:14px;border:2px solid #fff;background:#2b7be0;color:#fff;font:800 17px system-ui}#cxOut{position:fixed;left:14px;bottom:10px;z-index:100;display:none;background:#0009;color:#fff;border:0;border-radius:8px;padding:8px 12px;font:600 13px system-ui}body.clx #lgGoal,body.clx #lgMark,body.clx #lgToast,body.clx #nav,body.clx #hint,body.clx #budTag,body.clx #runT,body.clx #trick,body.clx #trickRes,body.clx #trickNow,body.clx #trickScore,body.clx #coach,body.clx #tags,body.clx #bdP,body.clx #unlockFx,body.clx #lgBox,body.clx #achFx,body.clx #sAlt{display:none!important}';
+    css.textContent = 'body.deshielo::before,body.deshielo::after{opacity:var(--dsh,1)!important}body.clx #cxBtn{margin-bottom:52px}body.clx #rwBtn{display:none!important}body.helada::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:40;box-shadow:inset 0 0 calc(90px + var(--hf,0) * 170px) calc(22px + var(--hf,0) * 75px) rgba(205,212,218,.62);background:radial-gradient(ellipse at center,transparent calc(78% - var(--hf,0) * 46%),rgba(236,239,241,.5) 100%),repeating-conic-gradient(from 7deg,rgba(255,255,255,calc(var(--hf,0) * .22)) 0 1.5deg,transparent 1.5deg 9deg);-webkit-mask-image:radial-gradient(ellipse at center,transparent calc(70% - var(--hf,0) * 38%),#000 100%);mask-image:radial-gradient(ellipse at center,transparent calc(70% - var(--hf,0) * 38%),#000 100%)}#cxHud{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:56;display:none;text-align:center;color:#fff;font:800 19px system-ui,sans-serif;text-shadow:0 2px 6px #000;width:min(620px,94vw)}#cxHud small{display:block;font-weight:600;font-size:13px}#cxWarn{position:fixed;left:50%;top:30%;transform:translateX(-50%);z-index:57;display:none;color:#fff;background:#b3122acc;border-radius:14px;padding:10px 22px;font:900 22px system-ui,sans-serif;text-align:center;white-space:nowrap}#cxWhite{position:fixed;inset:0;z-index:40;pointer-events:none;background:#eef4ff;opacity:0}#cxBtn{position:fixed;right:84px;bottom:16px;z-index:57;display:none;padding:12px 22px;border-radius:14px;border:2px solid #fff;background:#2b7be0;color:#fff;font:800 17px system-ui}#cxOut{position:fixed;left:14px;bottom:10px;z-index:100;display:none;background:#0009;color:#fff;border:0;border-radius:8px;padding:8px 12px;font:600 13px system-ui}body.clx #lgGoal,body.clx #lgMark,body.clx #lgToast,body.clx #nav,body.clx #hint,body.clx #budTag,body.clx #runT,body.clx #trick,body.clx #trickRes,body.clx #trickNow,body.clx #trickScore,body.clx #coach,body.clx #tags,body.clx #bdP,body.clx #unlockFx,body.clx #lgBox,body.clx #achFx,body.clx #sAlt{display:none!important}';
     document.head.appendChild(css);
     { const c = document.createElement('canvas'); c.width = 640; c.height = 360; const g = c.getContext('2d'); g.lineCap = 'round'; let sd = 7; const rn = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
-      const rama = (x, y, a, len, w, d) => { const x2 = x + Math.cos(a) * len, y2 = y + Math.sin(a) * len; g.strokeStyle = 'rgba(235,248,255,' + (0.45 + 0.4 * rn()) + ')'; g.lineWidth = w; g.beginPath(); g.moveTo(x, y); g.lineTo(x2, y2); g.stroke(); if (d > 0) { rama(x2, y2, a + (rn() - 0.5) * 0.5, len * 0.78, w * 0.7, d - 1); rama((x + x2) / 2, (y + y2) / 2, a + 1.05, len * 0.5, w * 0.6, d - 1); rama((x + x2) / 2, (y + y2) / 2, a - 1.05, len * 0.5, w * 0.6, d - 1); } };
+      const rama = (x, y, a, len, w, d) => { const x2 = x + Math.cos(a) * len, y2 = y + Math.sin(a) * len; g.strokeStyle = 'rgba(242,244,245,' + (0.45 + 0.4 * rn()) + ')'; g.lineWidth = w; g.beginPath(); g.moveTo(x, y); g.lineTo(x2, y2); g.stroke(); if (d > 0) { rama(x2, y2, a + (rn() - 0.5) * 0.5, len * 0.78, w * 0.7, d - 1); rama((x + x2) / 2, (y + y2) / 2, a + 1.05, len * 0.5, w * 0.6, d - 1); rama((x + x2) / 2, (y + y2) / 2, a - 1.05, len * 0.5, w * 0.6, d - 1); } };
       for (let i = 0; i < 46; i++) { const e = i % 4, t = rn(), x = e === 0 ? t * 640 : e === 1 ? 640 : e === 2 ? t * 640 : 0, y = e === 0 ? 0 : e === 1 ? t * 360 : e === 2 ? 360 : t * 360; rama(x, y, Math.atan2(180 - y, 320 - x) + (rn() - 0.5) * 0.9, 22 + rn() * 22, 2.4, 3); }
       css.textContent += 'body.helada::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:40;opacity:calc(.35 + var(--hf,0) * .65);background:url(' + c.toDataURL() + ') center/100% 100%;-webkit-mask-image:radial-gradient(ellipse at center,transparent calc(72% - var(--hf,0) * 44%),#000 calc(100% - var(--hf,0) * 30%));mask-image:radial-gradient(ellipse at center,transparent calc(72% - var(--hf,0) * 44%),#000 calc(100% - var(--hf,0) * 30%))}'; }
     const mk = (tag, id, txt) => { const e = document.createElement(tag); e.id = id; if (txt) e.textContent = txt; document.body.appendChild(e); return e; };
