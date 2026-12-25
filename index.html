@@ -16126,8 +16126,11 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     }
     const sinGuantes = T => { if (T.guantes) { for (const G of T.guantes) { if (G.m.parent) G.m.parent.remove(G.m); G.m.geometry.dispose(); G.m.material.dispose(); G.m.skeleton.dispose(); } T.guantes = null; } };
     function soltar(T) { if (!T) return; T.act = null; T.forma = null; T.vel = null; T.resp = null; T.clave = null; sinGuantes(T); const sk = T.za && T.za.sk; if (sk && sk.geometry.userData.orig) sk.geometry = sk.geometry.userData.orig; }
+    // 2026-12-25 (Willy: «movimientos humanos reales»): valor que se queda quieto y salta a otro (mirar a un punto y después a otro, cargar el peso en una pierna y cambiar)
+    const escalon = (t, per, sd) => { const k = Math.floor(t / per), f = t / per - k, h = i => { const x = Math.sin((i + sd) * 127.1) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; }, u = Math.max(0, Math.min(1, (f * per - (per - 0.3)) / 0.3)); return h(k) + (h(k + 1) - h(k)) * u * u * (3 - 2 * u); };
     const GEST = {
-      stand: t => { const w = Math.sin(t * 0.55); return { sw: w * 0.035, kr: Math.max(0, w) * 0.05, kl: Math.max(0, -w) * 0.05, c: 0.08 + Math.sin(t * 1.6) * 0.012, rp: 0.05 + Math.sin(t * 1.6) * 0.03, lp: 0.05 - Math.sin(t * 1.6) * 0.02, ra: 0.12 + w * 0.03, la: 0.12 - w * 0.03, hy: Math.sin(t * 0.37) * 0.16, hx: Math.sin(t * 0.29) * 0.05, tw: Math.sin(t * 0.43) * 0.04 }; },
+      stand: t => { const w = Math.max(-1, Math.min(1, Math.sin(t * 0.31) * 3)), br = Math.sin(t * 1.6);   // parado: el peso queda en una pierna unos segundos y pasa a la otra (antes se mecía sin parar); respira; la mirada se queda y salta
+        return { sw: w * 0.035, kr: Math.max(0, w) * 0.06, kl: Math.max(0, -w) * 0.06, c: 0.08 + br * 0.01, rp: 0.05 + br * 0.02, lp: 0.05 - br * 0.015, ra: 0.12 + w * 0.03, la: 0.12 - w * 0.03, hy: escalon(t, 2.7, 3) * 0.17, hx: escalon(t + 1.1, 3.9, 7) * 0.05, tw: w * 0.035 }; },
       glide: t => ({ c: 0.62 + Math.sin(t * 2) * 0.01, lean: 0.6, rp: 0.8, re: 0.9, lp: 0.8, le: 0.9, ra: 0.2, la: 0.2, hx: -0.2 }),
       brake: () => ({ c: 0.32, lean: -0.12, rp: 0.3, ra: 0.75, lp: 0.3, la: 0.75, re: 0.3, le: 0.3 }),
       wave: t => { const u = Math.min(1, t / 0.4), up = u * u * (3 - 2 * u), w = Math.sin(t * 8.5); return { ra: 0.12 + 2.45 * up, rp: 0, re: 0.25 + 0.3 * up + Math.abs(w) * 0.12, rw: w * 0.5 * up, hy: 0.12 * up + Math.sin(t * 1.3) * 0.05, hx: -0.05 * up, tw: -0.14 * up, sw: -0.03 * up, lean: -0.03, hop: Math.max(0, Math.sin(t * 5)) * 0.015 * up, kr: 0.04, poles: 0, mo: 0.15 }; },
@@ -16146,7 +16149,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       carve: t => { const w = Math.sin(t * 2.1); return { c: 0.52, lean: 0.5, kr: 0.12, kl: -0.04, rp: 0.8 + w * 0.1, re: 0.95, lp: 0.8 - w * 0.1, le: 0.95, ra: 0.22, la: 0.22, hx: -0.12, tw: 0.1, poles: 1 }; },
       board: t => ({ c: 0.42, lean: 0.25, rp: 1.0, lp: 1.0, re: 0.7, le: 0.7, ra: 0.25, la: 0.25, kr: 0.12, kl: 0.1, hx: -0.1, poles: 0 }),
       skate: t => { const w = Math.sin(t * 4.2), c1 = Math.max(0, w), c2 = Math.max(0, -w); return { c: 0.28 + (c1 + c2) * 0.05, kr: c1 * 0.3, kl: c2 * 0.3, sw: w * 0.05, lean: 0.25, rp: 0.5 + w * 0.5, lp: 0.5 - w * 0.5, re: 0.7, le: 0.7, ra: 0.25, la: 0.25, tw: w * 0.12, hx: -0.06, poles: 1 }; },
-      nod: t => ({ hx: Math.sin(t * 5.5) * 0.14 + 0.03, c: 0.08, rp: 0.1, lp: 0.1, tw: 0.03, sw: Math.sin(t * 0.6) * 0.02 }),
+      nod: t => { const ph = ((t % 2.6) + 2.6) % 2.6, env = ph < 1.15 ? Math.sin(Math.PI * ph / 1.15) : 0; return { hx: Math.sin(ph * 11) * 0.12 * env + 0.03, c: 0.08, rp: 0.1, lp: 0.1, tw: 0.03, sw: Math.sin(t * 0.6) * 0.02 }; },   // 2026-12-25: asiente dos veces seguidas y se queda escuchando (antes asentía sin parar como muñeco)
       laugh: t => ({ mo: 1, hx: -0.32 + Math.sin(t * 22) * 0.06, lean: -0.15, c: 0.1, hop: Math.abs(Math.sin(t * 11)) * 0.1, rp: 0.9, re: 1.6, la: 0.1, lp: 0.2, poles: 0 }),
       slip: t => t < 0.7 ? ({ mo: 1, lean: -0.55, ra: 1.9 + Math.sin(t * 20) * 0.7, la: 1.9 + Math.cos(t * 20) * 0.7, rp: Math.sin(t * 17) * 1.2, lp: -Math.sin(t * 17) * 1.2, c: 0.5, hop: Math.sin(t / 0.7 * Math.PI) * 0.25, poles: 0 }) : ({ mo: 0.6, c: 1.5, lean: 0.3, hx: 0.35, ra: 0.5, la: 0.5, rp: -0.3, lp: -0.3, re: 0.3, le: 0.3, poles: 0 }),
       thumbs: t => ({ mo: 0.4, rp: 1.35, ra: 0.1, re: 1.1, rw: 0, hop: Math.abs(Math.sin(t * 5)) * 0.06, la: 0.2, hx: -0.1, poles: 0 }),
@@ -16159,6 +16162,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         return { c: t < 0.4 ? sit : t < 1.15 ? sit - 0.75 * b : 0.75 - 0.67 * c2, lean: 0.15 + 0.5 * a * (1 - c2) - 0.1 * c2, hx: 0.35 * (1 - c2) * a, mo: t < 1.15 ? 0.5 : 0.2,
           rp: -0.5 * a * (1 - b) + 0.3 * b * (1 - c2) + dust * (0.9 + Math.sin(t * 28) * 0.35), lp: -0.5 * a * (1 - b) + 0.3 * b * (1 - c2) + dust * (0.9 - Math.sin(t * 28) * 0.35),
           ra: 0.55 * a * (1 - b) + 0.2, la: 0.55 * a * (1 - b) + 0.2, re: 0.1 + dust * 0.8, le: 0.1 + dust * 0.8, tr: dust > 0 ? 1 : 0, hop: 0, poles: 0 }; },
+      tumbo: t => {   // 2026-12-25: caída en carrera con gravedad: se le van los pies, sobresalto con los brazos arriba, cae acelerando, brazos atrás a frenar, golpe y rebote corto (no aspa)
+        const a = ease(t / 0.13), u = Math.max(0, Math.min(1, (t - 0.22) / 0.3)), fall = u * u, hit = t > 0.52 ? Math.sin(Math.PI * Math.min(1, (t - 0.52) / 0.22)) : 0, g = Math.min(1, Math.max(0, (t - 0.22) / 0.25));
+        return { mo: 1, c: 0.4 + 1.1 * fall, lean: -0.3 * a - 0.25 * fall + 0.5 * (t > 0.52 ? ease((t - 0.52) / 0.3) : 0), hx: -0.2 * a + 0.4 * hit + 0.15 * g,
+          ra: 0.3 + 1.2 * a * (1 - g) + 0.35 * g, la: 0.3 + 1.1 * ease((t - 0.05) / 0.13) * (1 - g) + 0.35 * g, rp: 0.3 * a * (1 - g) - 0.35 * g, lp: 0.25 * a * (1 - g) - 0.35 * g, re: 0.3, le: 0.3, poles: 0 }; },
       crash: t => { const f = Math.min(t * 7.5, Math.PI * 2 + 1.55); return { flip: f, hop: Math.max(0, Math.sin(Math.min(t * 3.4, Math.PI))) * 1.1, ra: 1.3 + Math.sin(t * 19) * 0.6, la: 1.3 + Math.sin(t * 17 + 1) * 0.6, rp: Math.sin(t * 13) * 0.8, lp: Math.sin(t * 11) * 0.8, re: 0.5, le: 0.5, c: 0.4, poles: 0 }; },
     };
     // Zorro el rival mete miedo (Willy, 2026-12-22): mismas llamadas de siempre, pero cada gesto tiene su versión de villano: lento, quieto, cabeza gacha y sin brincos
@@ -17240,17 +17247,24 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const curv = -A * w * w * Math.sin(S.ph), lzT = moving && !o.pose ? Math.max(-0.62, Math.min(0.62, Math.atan(S.v * (S.v * curv + S.om) / 9.8))) : 0;
     S.lz += (lzT - S.lz) * k(9);
     const a = Math.abs(S.lz) / 0.62, spd = Math.min(1, S.v / 18), sd = S.lz > 0.1 ? 1 : S.lz < -0.1 ? -1 : S.side;
-    if (sd !== S.side) { S.side = sd; S.pl = 0; } S.pl = Math.min(1, S.pl + dt / 0.45);
-    const pu = S.pl < 1 ? Math.sin(Math.PI * S.pl) : 0, iL = sd > 0, now = performance.now() / 1000, deep = o.deep ? 0.18 : 0;
+    // 2026-12-25 (Willy: «movimientos humanos reales»): el bastón se clava un poco ANTES de cambiar de canto (como un esquiador de verdad), no después;
+    // se ve cuándo viene el cambio por la fase del viraje. La mano llega, se queda mientras la punta está en la nieve y vuelve. La cabeza mira hacia la curva que viene.
+    const tOn = A > 0.25 && Math.abs(S.om) < 0.6 && moving && !o.pose, cyc = Math.floor(S.ph / Math.PI), tzc = (Math.PI - (S.ph - cyc * Math.PI)) / Math.max(0.1, S.v * w), nSd = -Math.sign(curv) || -S.side;
+    if (S.pside == null) S.pside = sd;
+    if (tOn && tzc < 0.18 && S.pc !== cyc) { S.pc = cyc; S.pside = nSd; S.pl = 0; }
+    if (sd !== S.side) { S.side = sd; if (!tOn && S.pl >= 1) { S.pl = 0; S.pside = sd; } }
+    S.pl = Math.min(1, S.pl + dt / 0.55);
+    const pu = S.pl < 1 ? (S.pl < 0.3 ? sm01(S.pl / 0.3) : S.pl < 0.55 ? 1 : 1 - sm01((S.pl - 0.55) / 0.45)) : 0, iL = sd > 0, now = performance.now() / 1000, deep = o.deep ? 0.18 : 0;
+    const lookA = tOn ? nSd * 0.24 * Math.max(0, Math.min(1, 1 - tzc / 0.55)) : 0;
     let pose = o.pose;
     if (!pose) {
-      if (S.v < 0.8) pose = o.arms || CUT.GEST.stand(now);
+      if (S.v < 0.8) pose = o.arms || CUT.GEST.stand(now + (T.seed || (T.seed = 1 + Math.random() * 30)));   // 2026-12-25: cada uno con su tiempo (antes Tomás y Zorro giraban la cabeza a la vez)
       else if (S.v < 3.5) pose = Object.assign({}, CUT.GEST.skate(now));
       else {
         pose = { c: 0.24 + 0.36 * a + 0.16 * spd + deep, lean: 0.3 + 0.22 * spd + 0.08 * a + deep * 0.6, hop: (1 - a) * 0.03 * spd,
           rp: 0.62 + (iL ? 0.22 * a : 0), lp: 0.62 + (iL ? 0 : 0.22 * a), re: 0.8, le: 0.8, ra: 0.34 + (iL ? 0.05 : 0.34) * a, la: 0.34 + (iL ? 0.34 : 0.05) * a,
-          hx: -0.16 - deep * 0.5, hy: S.lz * 0.55, tw: -S.lz * 0.35, kr: iL ? 0 : 0.14 * a, kl: iL ? 0.14 * a : 0, poles: 1 };
-        if (pu) { const h = iL ? 'l' : 'r'; pose[h + 'p'] += pu * 0.55; pose[h + 'e'] -= pu * 0.4; }
+          hx: -0.16 - deep * 0.5, hy: S.lz * 0.55 + lookA, tw: -S.lz * 0.35, kr: iL ? 0 : 0.14 * a, kl: iL ? 0.14 * a : 0, poles: 1 };
+        if (pu) { const h = S.pside > 0 ? 'l' : 'r'; pose[h + 'p'] += pu * 0.5; pose[h + 'e'] -= pu * 0.38; pose[h + 'a'] += pu * 0.08; }   // clavada del lado de la curva que empieza
       }
       if (o.arms && S.v >= 0.8) { pose = Object.assign({}, pose); for (const q of ['rp', 'ra', 're', 'rw', 'lp', 'la', 'le', 'lw', 'hx', 'hy']) if (o.arms[q] != null) pose[q] = o.arms[q]; }
     }
@@ -17738,7 +17752,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const dy = wrapA(yawT - E.yaw); E.yaw += dy * (1 - Math.exp(-dt * 4)); E.x = tmp.x; E.z = tmp.z;
       const R = E.rs, free = !!R && (R.st === 'back' || R.st === 'stay' || R.st === 'ret'); if (free) freeMove(R, dt, p, tmp);
       let g = E.st === 'done' ? (c.who === 'zor' ? ZT.ges(true, E.won) : 'thumbs') : E.st === 'wait' ? (E.gT < 3 ? 'wave' : null) : null, gt = performance.now() / 1000, full = null;
-      if (R && R.st === 'down') { full = R.t < 0.9 ? CUT.GEST.slip(R.t) : CUT.GEST.getup(0); } else if (R && R.st === 'up') full = CUT.GEST.getup(R.t); else if (free && R.st === 'stay') g = 'thumbs';
+      if (R && R.st === 'down') { full = R.t < 0.9 ? CUT.GEST.tumbo(R.t) : CUT.GEST.getup(0); }   // 2026-12-25: caída con gravedad (antes aspaba en el aire) else if (R && R.st === 'up') full = CUT.GEST.getup(R.t); else if (free && R.st === 'stay') g = 'thumbs';
       const arms = g && CUT.GEST[g] ? CUT.GEST[g](gt) : null;
       const K = skiActor(dt, T, E.cur[c.who], E.x, E.z, { yaw: E.yaw, pose: full, arms, turns: free || R || E.seg === 2 || E.st !== 'go' ? 0 : 1, deep: c.who === 'zor' }), gy = K.py;
       const cam = camera.position, dc = Math.hypot(cam.x - K.px, cam.z - K.pz, cam.y - gy - 1); T.g.visible = dc > 1.0 && dc < 450; if (T.bl) T.bl.visible = T.g.visible;
