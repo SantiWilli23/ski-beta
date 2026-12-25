@@ -5067,14 +5067,22 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
     if (rampK) return rampK;
     const p = DOM.p; if (!p || !Number.isFinite(p.x) || !DOM.kick || !DOM.kick.length) return null;
     let best = null, bd = 1e9;
-    for (const k of DOM.kick) { if (k.cv || k.park2 || k.line != null || k.h < 2.2) continue; const d = Math.hypot(k.x - p.x, k.z - p.z); if (d < bd) { bd = d; best = k; } }
-    return best ? (rampK = { x: best.x - best.ux * 6, z: best.z - best.uz * 6 }) : null;
+    const hp = dH(p.x, p.z);
+    for (const k of DOM.kick) { if (k.cv || k.park2 || k.line != null || k.h < 2.2) continue; const d = Math.hypot(k.x - p.x, k.z - p.z) + (dH(k.x - k.ux * 60, k.z - k.uz * 60) > hp + 4 ? 400 : 0); if (d < bd) { bd = d; best = k; } }   // 2026-12-25: mejor una rampa a la que llegas bajando (con su entrada más abajo que tú) que una que te obliga a subir caminando
+    return best ? (rampK = { x: best.x - best.ux * 6, z: best.z - best.uz * 6, k: best }) : null;
+  };
+  // 2026-12-25 (recorrido de la historia): el marcador primero te lleva arriba de la rampa para que llegues con velocidad; desde abajo o de lado llegabas lento y saltabas 3-4 m
+  const rampGoal = () => {
+    const r = rampPick(), p = DOM.p; if (!r || !r.k || !p) return r; const k = r.k, dx = p.x - k.x, dz = p.z - k.z, al = dx * k.ux + dz * k.uz, la = Math.abs(dx * -k.uz + dz * k.ux);
+    if (al > -150 && al < -18 && la < 12 + (-al) * 0.12) return r;   // ya vienes por la entrada, de frente a la rampa
+    for (const s of [75, 55, 35]) { const x = k.x - k.ux * s, z = k.z - k.uz * s; if (dH(x, z) <= dH(p.x, p.z) + 3) return { x, z }; }   // la entrada más larga a la que llegas bajando
+    return r;
   };
   const lineK = () => DOM.line ? { x: DOM.line.x0, z: DOM.line.z0 } : null;
   const STORY = [
     { c: 'Capítulo 1 · Primer día', why: 'Las bajadas empiezan arriba y solo se llega en andarivel. Tomás te espera abajo para verte esquiar.', nav: 'lift', onlyL: 'Prado', tg: g => 'Sube al andarivel «' + g.name + '»: acércate a su base y párate en la marca', t: 'Sube a un andarivel: párate en la marca de su base', f: S => S.lifts >= 1, say: '¡Así se sube! Ahora bájame una pista entera: te espero abajo y veo cómo esquías.' },
     { c: 'Capítulo 1 · Primer día', why: 'La copa de cristal de la premiación de mañana quedó arriba, en el refugio. Tomás te usa de examen: bájala entera hasta la base. Si te caes 3 veces, se rompe.', nav: 'run', only: 'Cuando', tg: g => 'Baja la copa por «' + g.name + '» sin romperla', t: 'La entrega urgente: baja la copa de cristal entera', f: S => S.runs >= 1 && (PROG.all || !!(S.d.ri && S.d.ri.eu)), cut: 'c0' },
-    { c: 'Capítulo 1 · Primer día', why: 'Tomás reconoce en ti el estilo de Rafa, y ella saltaba antes que nada. Quiere verte volar: hay una rampa marcada cerca, tómala a velocidad y pulsa Espacio.', w: () => rampPick(), p: S => [S.jump, 8, ' m'], t: 'Salta 8 m desde la rampa marcada (Espacio en el labio)', f: S => S.jump >= 8, say: 'Primer día completo. Mañana te enseño la montaña.', cut: 'c1' },
+    { c: 'Capítulo 1 · Primer día', why: 'Tomás reconoce en ti el estilo de Rafa, y ella saltaba antes que nada. Quiere verte volar: hay una rampa marcada cerca, tómala a velocidad y pulsa Espacio.', w: () => rampGoal(), p: S => [S.jump, 8, ' m'], t: 'Salta 8 m desde la rampa marcada (Espacio en el labio)', f: S => S.jump >= 8, say: 'Primer día completo. Mañana te enseño la montaña.', cut: 'c1' },
     { c: 'Capítulo 2 · Conocer la montaña', why: 'Zorro se quedó con la medalla de Rafa, y para quitársela hay que poder seguirlo por toda la montaña. Tomás te lleva primero por la base: Polka y La Candonga.', p: S => [tourN(TOUR_W, S), TOUR_W.length, ' tramos'], nav: 'tour', tour: TOUR_W, tg: tourTg, t: 'Recorre la base: pista Polka y andarivel La Candonga', f: S => tourDone(TOUR_W, S), say: 'Zorro subió por el este: sus huellas llegan a los andariveles largos. Vamos tras él.' },
     { c: 'Capítulo 2 · Conocer la montaña', why: 'Zorro pasó por aquí: sus huellas suben por el andarivel Escondida y bajan por Retorno Bajo, la pista que lleva a los hoteles. Tomás quiere que conozcas cómo se conectan para poder alcanzarlo; cada tramo del cartel dice por qué.', p: S => [tourN(TOUR_E, S), TOUR_E.length, ' tramos'], nav: 'tour', tour: TOUR_E, tg: tourTg, t: 'Sigue a Zorro por el este: sube en Escondida y baja Retorno Bajo', f: S => tourDone(TOUR_E, S), say: 'Mira: Zorro baja Retorno Medio a toda velocidad con la medalla rota al cuello. Para alcanzarlo hay que ir rápido: agáchate (W).' },
     { c: 'Capítulo 2 · Conocer la montaña', why: 'Zorro te reta en Retorno Medio: tocar los 60 no sirve, hay que aguantarlos. Agachado (W), sin frenar de más, 8 segundos seguidos.', p: S => [Math.min(8, Math.floor(S.hold >= 8 ? 8 : S.holdNow || 0)), 8, ' s sobre 60 km/h'], nav: 'fast', hold: 1, only: 'Retorno Medio', tg: g => 'Baja «' + g.name + '» agachado (W) y aguanta sobre 60 km/h', t: 'Aguanta 8 segundos a más de 60 km/h en Retorno Medio', f: S => (S.hold || 0) >= 8, say: 'Rápido, pero una caída te deja atrás: demuestra que también controlas. Baja una pista entera sin caerte.' },
@@ -5118,7 +5126,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   // Se decide una sola vez, al terminar la escena del epílogo (PROG.d.ri.fin = 'rival'|'amigo'|'rafa'); ri.fi = paso del camino; al llegar a la meta se guarda ri.fd y se ve la escena fin_<final>, y el traje se abre solo (logros a25-a27).
   // ENDG.calc() puntúa las banderas DEC (why, rafa, zorro, momia, zend, rescue), ri.rw (carreras ganadas a Zorro) y ri.co (rescates). Empate: Aurora > Cordada > Cumbre; sin respuestas (escenas saltadas) = Aurora, el hilo principal.
   const nearW = (T, r) => { const p = DOM.p; return !!(T && p && Number.isFinite(p.x) && !p.air && !(p.fallT > 0) && Math.hypot(T.x - p.x, T.z - p.z) < (r || 35)); };
-  const finRun = n => { const r = DOM.runs && DOM.runs.find(q => q.n === n); return r ? { x: r.xs[0], z: r.zs[0] } : null; };
+  const finRun = n => { const r = DOM.runs && DOM.runs.filter(q => q.n === n).sort((a, b) => b.N - a.N)[0]; return r ? { x: r.xs[0], z: r.zs[0] } : null; };   // 2026-12-25: la más larga con ese nombre, la misma que usan las carreras (con «Cuando» la primera era un tramo corto abajo y el marcador te mandaba a la base)
   // ---------- TRJ (2026-12-22): lugares de las misiones de traje: la guarida de Bruno (Yeti) y la cima más alta (Cóndor). Se arman una vez con el mapa; la ruta lleva a la base del andarivel y arriba la flecha apunta al lugar.
   const TRJ = (() => {
     let P = null;
@@ -15319,7 +15327,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     function runAhead(r, p) {
       if (!p || !Number.isFinite(p.x)) return null; runKey(r); let bd = 1e9, bi = 0;
       for (let i = 0; i <= r.N; i += 2) { const d = Math.hypot(r.xs[i] - p.x, r.zs[i] - p.z); if (d < bd) { bd = d; bi = i; } }
-      if (bd > (r.hws ? r.hws[bi] : 14) + 12 || r.cum[bi] < 12) return null;   // lejos de la pista, o aún en la salida: sigue apuntando al inicio
+      if (bd > (r.hws ? r.hws[bi] : 14) + 12 || (r.cum[bi] < 12 && bd > 9)) return null;   // lejos de la pista, o llegando a la salida: apunta al inicio. 2026-12-25: parado en la salida ya apunta pista abajo (antes el marcador quedaba encima tuyo y no se sabía para dónde ir)
       const tgt = Math.min(r.cum[r.N], r.cum[bi] + 140); let j = bi; while (j < r.N && r.cum[j] < tgt) j++;
       return { x: r.xs[j], z: r.zs[j] };
     }
@@ -15328,7 +15336,12 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const st = curStep(); if (!st) return null; let T = null, lab = st.t;
       if (st.w) T = st.w();
       if (st.nav && (STORY[PROG.d.sx] === st || ENDG.is(st)) && GD.k === ENDG.gk() && GD.node >= 0 && DOM.graph) { const R = DOM.graph.R; if (!T) { if (GD.node < R) { const r = DOM.runs[GD.node]; T = runAhead(r, DOM.p) || { x: r.xs[0], z: r.zs[0] }; } else { const L = DOM.lifts[GD.node - R]; T = { x: L.A0.x, z: L.A0.z }; } } lab = st.tg(GD); }
-      if (T && DOM.runs) { const r0 = DOM.runs.find(r => r.xs[0] === T.x && r.zs[0] === T.z); if (r0) T = runAhead(r0, DOM.p) || T; }   // pasos con w() a una pista (p. ej. Momia) también guían por la pista
+      // 2026-12-25 (recorrido de la historia): una carrera que parte arriba de una pista (Tomás por «Cuando»…) te guía por los andariveles hasta la largada; antes el marcador te dejaba en la meta de abajo o apuntaba en línea recta
+      let r0 = T && DOM.runs ? DOM.runs.find(r => r.xs[0] === T.x && r.zs[0] === T.z) : null;
+      if (r0 && st.duel && !st.nav && !window.__duel && DOM.graph && DOM.p && !DOM.ride) { const p = DOM.p; runKey(r0); let bd = 1e9, bi = 0; for (let k = 0; k <= r0.N; k += 2) { const d = Math.hypot(r0.xs[k] - p.x, r0.zs[k] - p.z); if (d < bd) { bd = d; bi = k; } }
+        const enMeta = r0.cum[bi] > r0.cum[r0.N] * 0.6, i = DOM.runs.indexOf(r0);
+        if (Math.hypot(T.x - p.x, T.z - p.z) > 60 && (enMeta || bd > 40)) { r0 = null; if (NAV.dest !== i && !GD.user && !DOM.pick) { try { navSetDestQuiet(i); } catch (_) {} } if (NAV.dest === i && NAV.wp && NAV.route && NAV.route.length > 1) T = { x: NAV.wp.x, z: NAV.wp.z }; } }
+      if (r0) T = runAhead(r0, DOM.p) || T;   // pasos con w() a una pista (p. ej. Momia) también guían por la pista
       return { T, lab, st };
     }
     const shortL = t => { t = t.replace(/\s*\(.*?\)/g, ''); { const i = t.indexOf(': '); if (i > 8) t = t.slice(0, i); } return t.length > 46 ? t.slice(0, 44) + '…' : t; };
@@ -21682,6 +21695,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     if (NAV.off) { NAV.wp = { x: NAV.off.x, z: NAV.off.z }; NAV.text = (src >= R ? 'Ve a la base de ' : 'Vuelve a ') + names[0] + ' (' + Math.round(NAV.off.d / 5) * 5 + ' m)' + (first ? ' · luego: ' + names.slice(1, 3).join(' → ') : ''); }
     else if (!first) { NAV.text = 'Llegaste a ' + names[0]; NAV.wp = null; }
     else { NAV.wp = { x: first.via.x, z: first.via.z };
+      if (nl && src >= R && !DOM.ride) { try { const S = bdSpot(nl); NAV.wp = { x: S.x - S.ux * 3, z: S.z - S.uz * 3 }; } catch (_) {} }   // 2026-12-25 (recorrido): en la base del andarivel el marcador va a la marca para subirte, no a la cima (desde la base apuntaba 600 m arriba y te sacaba de la fila)
       NAV.text = (first.node >= R ? `Esquía hasta la base de ${names[1]} y sube (E)` : `Sigue por ${names[0]} hasta el cruce con ${names[1]}`) + (path.length > 2 ? ' · luego: ' + names.slice(2, 4).join(' → ') : ''); }
   }
   // (señalización) flechas amarillas sobre la nieve, ~150 m de la ruta por delante y 5 m a su derecha (la cámara mira justo a la línea: en el centro las tapaba el esquiador): una sola malla instanciada, sin luz ni sombra
@@ -25848,6 +25862,7 @@ body.photoOn #photoUI{display:block}
   else if (DOMAIN) { showMenu(); try { domMenuBg(); } catch (e) { console.warn('fondo del menú', e); } }   // el dominio entero: menú y "Empezar", con el esquiador arriba del último andarivel de fondo
   else vnOpen();                                           // carrera sin pista elegida: el mapa
 
+  window.__dbg = () => ({ DOM, LGR, NAV, PROG, STORY, ENDG, CUT, keys, CLX, TRAMA, RIV, PROL, rampPick, rampGoal, get paused() { return paused; } });   // solo para pruebas automáticas (recorrido de la historia)
   window.__ski = { get skier() { return skier; }, IKS, XPL, domRunFinish, domRepeat, domRetry, domainStep, setLvl: i => setLvl(i), speedProps, SPD, emitSpray, demH, SKI, CULL, SLIM, FRZ, DYN, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderFull: () => { const ac = activeComp(); if (ac) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; ac.render(); } else renderer.render(scene, camera); }, renderer, scene, world, sun, camera,
                    applyMode, get mode() { return MODE; }, setPause };
   // dificultad (jugabilidad): se recuerda la última elegida
