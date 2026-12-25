@@ -6951,6 +6951,16 @@ vec2 hiTri(vec3 p, vec3 n, out vec3 gr){
   return x.rg*w.x + y.rg*w.y + z.rg*w.z; }
 // 2026-12-25 (Willy: «que la nieve se vea más realista con el mismo color», «que el cuerpo también se congele», «las venas lo hacen ver poco realista»): la ropa se congela desde la mano. Primero polvo fino y tela apagada, después una capa de escarcha con grano por la que
 // todavía se adivina la tela, más cargada donde se junta de verdad (costuras, puños, cuello, pliegues, hombros), y al final placas delgadas de hielo en hombros, pecho, codos y rodillas. Nada de venas largas: las agujas quedan solo en el borde que avanza.
+// Del cristal clavado salen un par de venas de hielo que suben por el antebrazo (Willy: «un par de venas saliendo del cristal, hacia el antebrazo»): gruesas y disparejas en la raíz, se afinan hasta el codo, con púas cortas.
+// Devuelve (cuánto hay de vena, su perfil de alto). t va de 0 en el cristal a 1 en el codo; el ángulo es alrededor del brazo
+vec2 hiVenas(vec3 p, vec2 tx){
+  const vec3 R = vec3(0.1963, 0.8558, -0.2607), U = vec3(0.203, 0.422, 0.884); vec3 d = p - R; float t = dot(d, U)/0.273; if (t < -0.12 || t > 1.05 || p.x < 0.1) return vec2(0.0);
+  d -= U*dot(d, U); float r = length(d); if (r > 0.12) return vec2(0.0);
+  vec3 A = normalize(cross(U, vec3(0.0, 1.0, 0.0))), B = cross(A, U); float an = atan(dot(d, B), dot(d, A)), hasta = (uHielF + 0.05)/0.25, m = 0.0, tt = max(t, 0.0);   // asoman de a poco: van apenas delante de la escarcha
+  for (int i = 0; i < 3; i++) { float f = float(i), a0 = i == 0 ? 3.0 : i == 1 ? -2.25 : 2.9, camino_ = a0 + (hiN(vec3(tt*4.2, f*7.0, 1.0)) - 0.5)*1.25*smoothstep(0.0, 0.3, tt) + (hiN(vec3(tt*15.0, f*5.0, 4.0)) - 0.5)*0.2; if (i == 2) camino_ -= 1.3*max(0.0, tt - 0.34);
+    float w = (i == 2 ? step(0.3, tt)*0.0022 : 0.0046)*(1.0 - 0.72*tt)*(0.6 + 0.9*hiN(vec3(tt*30.0, f*3.0, 9.0)))*smoothstep(0.0, 0.12, min(hasta, i == 2 ? 0.8 : 0.97 - 0.14*f) - tt);
+    float da = abs(mod(an - camino_ + 3.14159, 6.28318) - 3.14159)*r + (0.45 - tx.x)*0.0052*step(0.0005, w); if (w > 0.0003) m = max(m, 1.0 - da/(w + 0.0008)); }
+  return vec2(smoothstep(0.0, 0.3, m), clamp(m, 0.0, 1.0)); }
 // uHielV = cuánto se asoman esas agujas: 0 casi nada (boceto A), 1 finas y cortas (boceto B)
 void hiEscarcha(inout vec3 c, inout vec3 nor, inout float rug, vec3 p, vec3 n, vec3 geo, vec3 vp, float cara, float pinta){
   vec3 gr; vec2 t = hiTri(p, n, gr); float zona = hiN(p*9.0), bz = hiN(p*23.0 + 7.0), bf = hiN(p*57.0), cam = hiCamino(p, 1.0), lum = dot(c, vec3(0.3, 0.55, 0.15)), x = -1.0;
@@ -6966,21 +6976,24 @@ void hiEscarcha(inout vec3 c, inout vec3 nor, inout float rug, vec3 p, vec3 n, v
   carga = max(carga, cubre*(0.8 + 0.25*bz));
   // el borde que avanza: la escarcha termina en agujitas cortas que salen de ella, no en una línea
   float puntas = smoothstep(0.0, 0.012 + 0.03*(1.0 - uHielV), x + mix(0.012, 0.13, uHielV)*(t.r - 0.36)), orilla = puntas*(1.0 - smoothstep(0.02, 0.12, x));
-  c = mix(c, lum*vec3(0.66), smoothstep(-0.1, 0.2, x)*0.7);                                  // la tela se enfría: pierde color y brillo
-  float capa = clamp(carga, 0.0, 1.0)*puntas, op = clamp(capa*1.15 + (grano - 0.35)*0.5*smoothstep(0.02, 0.35, capa), 0.0, 0.94);   // el grano decide dónde se alcanza a ver la tela
+  c = mix(c, lum*vec3(0.7), smoothstep(-0.1, 0.2, x)*0.5);                                  // la tela se enfría: pierde color y brillo
+  float capa = clamp(carga, 0.0, 1.0)*puntas, op = clamp(capa*1.15 + (grano - 0.35)*0.5*smoothstep(0.02, 0.35, capa), 0.0, 0.86);   // el grano decide dónde se alcanza a ver la tela
   op = max(op, smoothstep(0.75, 1.0, cubre)); op = max(op, orilla*uHielV*0.72*smoothstep(0.3, 0.55, t.r));
-  vec3 g = vec3(0.125 + 0.15*grano + 0.055*(zona - 0.4) + 0.05*(bf - 0.5) + 0.07*max(junta, pliegue)*capa + 0.075*smoothstep(0.35, 0.9, t.r)*uHielV);
+  float duro = smoothstep(0.35, 0.8, x);   // bien congelado: deja de ser polvo y pasa a hielo, más claro y con brillo
+  vec3 g = vec3(0.135 + 0.03*duro + 0.17*grano + 0.04*(zona - 0.4) + 0.05*(bf - 0.5) + 0.07*max(junta, pliegue)*capa + 0.075*smoothstep(0.35, 0.9, t.r)*uHielV);
   c = mix(c, g, op);
   // placas: islas de hielo liso, delgadas, con el borde apenas levantado y alguna trizadura
   float nudo = min(min(length(q - vec3(0.166, 1.165, -0.063)) - 0.06, length(q - vec3(0.25, 0.965, -0.01)) - 0.045), min(length(q - vec3(0.08, 1.1, -0.17)) - 0.05, min(length(q - vec3(0.21, 0.9, -0.17)) - 0.02, length(q - vec3(0.115, 0.53, -0.13)) - 0.03)));
   float pl = smoothstep(0.0, 0.04, bz*0.6 + 0.32*bf - 0.38 - smoothstep(-0.01, 0.07, nudo)*0.5)*smoothstep(0.3, 0.55, x), filo = pl*(1.0 - pl)*4.0;
   c = mix(c, vec3(0.1 + 0.05*zona + 0.04*grano), pl*0.55); c = mix(c, vec3(0.24), filo*0.16);
-  hiGris = clamp(max(op, smoothstep(0.0, 0.3, x)*0.85), 0.0, 1.0); hiCov = op;
-  rug = mix(mix(rug, 0.78, op), 0.16, pl*0.8);
-  vec2 dh = vec2(dot(gr, dFdx(p)), dot(gr, dFdy(p)))*2.6*op*(1.0 - 0.8*pl); float bulto = op*(0.8*bz + 0.45*bf) + 0.28*pl; dh += vec2(dFdx(bulto), dFdy(bulto))*0.0045;
+  vec2 ve = vec2(0.0); if (pinta > 0.5 && uHielF > 0.0) ve = hiVenas(p, t)*(1.0 - cubre);
+  c = mix(c, c*0.6, smoothstep(0.0, 0.5, ve.x)*(1.0 - ve.x)); c = mix(c, vec3(0.16 + 0.22*sqrt(ve.y) + 0.12*(grano - 0.3)), ve.x*0.92); op = max(op, ve.x); pl *= 1.0 - ve.x;
+  hiGris = clamp(max(op, smoothstep(0.0, 0.3, x)*0.6), 0.0, 1.0); hiCov = op;
+  rug = mix(mix(rug, mix(0.78, 0.4, duro*(0.45 + 0.55*bz)), op), 0.14, pl*0.85); rug = mix(rug, 0.42, ve.x);
+  vec2 dh = vec2(dot(gr, dFdx(p)), dot(gr, dFdy(p)))*2.6*op*(1.0 - 0.8*pl); float bulto = op*(0.8*bz + 0.45*bf) + 0.28*pl + 0.3*sqrt(ve.y); dh += vec2(dFdx(bulto), dFdy(bulto))*0.0045;
   vec3 sx = dFdx(-vp), sy = dFdy(-vp), R1 = cross(sy, nor), R2 = cross(nor, sx); float det = dot(sx, R1)*cara;
   nor = normalize(abs(det)*nor - sign(det)*(dh.x*R1 + dh.y*R2));
-  vec3 v = normalize(vp); hiBri = max(op*0.7, pl)*pow(max(0.0, dot(nor, normalize(v + vec3(0.75, 0.55, 0.0)))), 26.0); }   // cristalitos que prenden y apagan al moverse
+  vec3 v = normalize(vp); hiBri = max(op*(0.7 + 0.8*duro), 1.6*pl)*(1.0 - 0.8*ve.x)*pow(max(0.0, dot(nor, normalize(v + vec3(0.75, 0.55, 0.0)))), 26.0); }   // cristalitos que prenden y apagan al moverse
 vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
   float lum = dot(c, vec3(0.3, 0.55, 0.15));
   if (piel > 0.5) {   // piel: pálida, nariz y pómulos quemados por el frío y unas motas de escarcha
@@ -6996,7 +7009,7 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
       c = mix(c, vec3(0.17, 0.125, 0.14), boca*f*0.6);                                    // labios fríos
       float pelo = (1.0 - smoothstep(0.035, 0.11, lum))*(1.0 - boca), fino = hiN(p*230.0);   // cejas, pestañas y pelo: se les pega la escarcha
       vec3 gz; vec2 t = hiTri(p*1.7, vec3(p.x, 0.0, -0.12), gz); float borde = max(smoothstep(0.045, 0.085, q.x), smoothstep(1.385, 1.42, p.y))*(1.0 - ojo);
-      float gn = t.y, es = max(pelo*smoothstep(0.3, 0.62, fino)*0.8*f, f*(0.1 + 0.75*borde*smoothstep(0.3, 0.6, hiN(p*40.0)))*(0.35 + 0.9*gn)*(1.0 - ojo)*(1.0 - boca));
+      float gn = t.y, es = max(pelo*smoothstep(0.38, 0.72, hiN(p*vec3(620.0, 240.0, 300.0)))*0.55*f, f*(0.1 + 0.75*borde*smoothstep(0.3, 0.6, hiN(p*40.0)))*(0.35 + 0.9*gn)*(1.0 - ojo)*(1.0 - boca));
       c = mix(c, vec3(0.3 + 0.1*gn), min(es, 0.85)); hiGris = max(es, f*0.3); hiCov = es*0.6; }
     return c; }
   float e = hiFrente(p);
@@ -7024,8 +7037,9 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
 `;
   // Willy, 25-12: «quiero que la nieve sea menos azul». La escarcha era gris, pero la luz del cielo la pintaba de celeste: donde hay escarcha se deja solo la claridad, con una pizca de cálido para el filtro azul de la helada
   const HIEL_NORMAL = (pos, nor, pinta) => '#include <normal_fragment_maps>\n if (uHielM > 1.5 && (uHiel.x > 0.0 || uHielC > 0.0)) hiEscarcha(diffuseColor.rgb, normal, roughnessFactor, ' + pos + ', ' + nor + ', geometryNormal, vViewPosition, faceDirection, ' + pinta + ');';
-  const HIEL_GRIS = '{ float hl_ = dot(gl_FragColor.rgb, vec3(0.3, 0.55, 0.15)); gl_FragColor.rgb = mix(gl_FragColor.rgb, hl_ * uHielT, hiGris * 0.94); if (hiCov > 0.0) gl_FragColor.rgb *= 1.0 + hiBri * 0.7 + hiCov * 0.18 * pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0); }\n #include <tonemapping_fragment>';
-  const HIELT = window.__hielT = { value: new THREE.Vector3(1, 1, 1) }, HIELC = window.__hielC = { value: 0 }, HIELX = { value: null }, HIELF = window.__hielF = { value: 0 }, HIELV = window.__hielV = { value: /[?&]venas=a/.test(location.search) ? 0 : 1 };   // bocetos (2026-12-25): ?venas=a casi sin agujas · ?venas=b agujas finas solo en el borde
+  const HIEL_GRIS = '{ float hl_ = dot(gl_FragColor.rgb, vec3(0.3, 0.55, 0.15)); gl_FragColor.rgb = mix(gl_FragColor.rgb, hl_ * uHielT, hiGris * 0.94); if (hiCov > 0.0) gl_FragColor.rgb *= 1.0 + hiBri * 0.7 + hiCov * 0.3 * pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0); }\n #include <tonemapping_fragment>';
+  const HIELT = window.__hielT = { value: new THREE.Vector3(0.9, 1.0, 1.12) }, HIELC = window.__hielC = { value: 0 }, HIELX = { value: null }, HIELF = window.__hielF = { value: 0 }, HIELV = window.__hielV = { value: /[?&]venas=a/.test(location.search) ? 0 : 1 };   // bocetos (2026-12-25): ?venas=a casi sin agujas · ?venas=b agujas finas solo en el borde
+  // HIELT = el tono: gris celeste, apenas (Willy, 25-12 en la tarde: el gris neutro lo sentía demasiado gris; el celeste de antes era mucho). Es el mismo con cualquier luz
   // la escarcha del traje se dibuja una sola vez, por código: venas de grosor desparejo que serpentean, agujas y ramitas que salen de ellas y se afinan, cristales sueltos y grano. Demora ~0,1 s y se hace al armar los trajes de la historia
   function escarchaTex() { if (HIELX.value) return;
       const N = 512, M = N - 1, T = new Float32Array(N * N), H = new Float32Array(N * N); let s = 20251225; const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
@@ -16787,7 +16801,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     let tiDed = null; const tiM = new THREE.Matrix4(), tiN = new THREE.Matrix4();
     function dedosHielo() {
       if (tiDed) return tiDed; const G = new THREE.Group(), mt = new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.75 }); G.name = 'dedosHielo'; G.matrixAutoUpdate = false; G.userData.mt = mt; const gr = G.userData.gr = { value: 0.5 };
-      mt.onBeforeCompile = sh => { sh.uniforms.uGr = gr; sh.fragmentShader = 'uniform float uGr;\n' + sh.fragmentShader.replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(dot(gl_FragColor.rgb, vec3(0.3, 0.55, 0.15))), uGr * 0.94);\n #include <tonemapping_fragment>'); };   // con escarcha, gris como el guante
+      mt.onBeforeCompile = sh => { sh.uniforms.uGr = gr; sh.fragmentShader = 'uniform float uGr;\n' + sh.fragmentShader.replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(dot(gl_FragColor.rgb, vec3(0.3, 0.55, 0.15))) * vec3(0.9, 1.0, 1.12), uGr * 0.94);\n #include <tonemapping_fragment>'); };   // con escarcha, gris como el guante
       for (let i = 0; i < 4; i++) { const fin = 3.5 - Math.abs(i - 1.3) * 0.16, z = 0.034 + i * 0.0225, gr_ = i === 3 ? 0.0103 : 0.0115, pts = [];
         for (let j = 0; j <= 14; j++) { const a = fin * j / 14, rr = 0.0375 + 0.022 * Math.max(0, 1 - a / 0.9) + 0.0015 * Math.cos(a * 4); pts.push(new THREE.Vector3(Math.cos(a) * rr, Math.sin(a) * rr, z)); }
         const c = new THREE.CatmullRomCurve3(pts), m = new THREE.Mesh(new THREE.TubeGeometry(c, 28, gr_, 8, false), mt), y = new THREE.Mesh(new THREE.SphereGeometry(gr_, 8, 6), mt); m.userData = { c, y, n: m.geometry.index.count, seg: 28 }; m.castShadow = true; G.add(m, y); }
@@ -19487,7 +19501,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4)); g.setAttribute('abase', new THREE.Float32BufferAttribute(bas, 3)); g.setAttribute('aum', new THREE.Float32BufferAttribute(um, 1)); g.setIndex(idx);
         const mt = new THREE.MeshStandardMaterial({ color: 0x74777a, roughness: 0.2, metalness: 0, skinning: true, transparent: true, opacity: 0.86, side: THREE.DoubleSide }); mt.name = 'Carambanos';
         mt.onBeforeCompile = q => { q.uniforms.uHielF = HIELF; q.vertexShader = 'attribute vec3 abase; attribute float aum; uniform float uHielF;\n' + q.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed = abase;').replace('#include <project_vertex>', '#include <project_vertex>\n mvPosition.xyz += (viewMatrix * vec4((position - abase) * 1.3 * smoothstep(aum + 0.12, aum + 0.42, uHielF), 0.0)).xyz; gl_Position = projectionMatrix * mvPosition; vNormal = normalize((viewMatrix * vec4(normal, 0.0)).xyz);');   // cuelgan siempre hacia abajo, se mueva como se mueva el brazo
-          q.fragmentShader = q.fragmentShader.replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(dot(gl_FragColor.rgb, vec3(0.3, 0.55, 0.15))), 0.9);\n #include <tonemapping_fragment>'); }; mt.customProgramCacheKey = () => 'caramb';
+          q.fragmentShader = q.fragmentShader.replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(dot(gl_FragColor.rgb, vec3(0.3, 0.55, 0.15))) * vec3(0.9, 1.0, 1.12), 0.9);\n #include <tonemapping_fragment>'); }; mt.customProgramCacheKey = () => 'caramb';
         const m = new THREE.SkinnedMesh(g, mt); m.name = 'Carambanos'; m.bind(sh.skeleton, sh.bindMatrix); m.frustumCulled = false; m.userData.v3 = true; m.userData.noSlim = true; sh.parent.add(m); CB.m = m; }
       if (CB.m) CB.m.visible = !!on && HIELF.value > 0.12; }
     // la marca que queda donde estuvo clavado (solo con el Clásico roto)
