@@ -10633,8 +10633,21 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
   // justo antes de bajar la pista, a la derecha del panel; al pulsar Continuar el panel sale por la izquierda y la cámara se acerca hasta quedar detrás de ti, sin corte
   function domMenuView() {
     const p = DOM.p;
-    if (p && isFinite(p.x) && isFinite(p.z)) { let t = 0;   // parte de la cámara de juego que domainStep acaba de poner detrás del esquiador (ya sabe de la pendiente y del grupo del dominio) y la corre a un lado y atrás
-      return dt => { t += dt; camera.translateX(-2.4 - Math.sin(t * 0.09) * 0.5); camera.translateY(0.5 + Math.sin(t * 0.13) * 0.12); camera.translateZ(2.2); camera.updateMatrixWorld(true); };
+    if (p && isFinite(p.x) && isFinite(p.z)) { let t = 0; const W = new THREE.Vector3(), F = new THREE.Vector3(), R = new THREE.Vector3(), U = new THREE.Vector3(), T = new THREE.Vector3();
+      const OFS = [[-3.8, -1.6], [-3.8, 1.6], [-2.6, -1.1], [-2.6, 1.1], [-1.8, -0.7]], oW = new THREE.Vector3(1e9, 0, 0), C = new THREE.Vector3(), H = new THREE.Vector3(), D = new THREE.Vector3(), RC = new THREE.Raycaster(); let oK = 0;
+      const isIn = (o, a) => { for (let q = o; q; q = q.parent) if (q === a) return true; return false; };
+      // parte de la cámara de juego que domainStep acaba de poner detrás del esquiador (ya sabe de la pendiente y del grupo del dominio, que va inclinado) y se acerca a la altura de los ojos,
+      // un poco a la izquierda: el esquiador queda grande a la derecha del panel, de pie y mirando la pista que va a bajar
+      return dt => { t += dt;
+        // de pie y listo: en el menú la física está quieta y la pose del paso anterior salía con velocidad y agachada (parecía sentado); se repite la pose de espera con todo en cero
+        try { domAnim(dt, { phase: 'idle', hdg: p.h, v: 0, speedK: 0, turn: 0, tuck: 0, squat: 0, skate: 0, slope: 0, pt: t }); } catch (e) {}
+        const g = DOM.group || scene; g.updateMatrixWorld(true); F.set(Math.sin(p.h), 0, -Math.cos(p.h)).transformDirection(g.matrixWorld); U.set(0, 1, 0).transformDirection(g.matrixWorld); R.crossVectors(F, U).normalize();   // base desde el rumbo del esquiador y el grupo del dominio (inclinado), no desde la cámara: si no, se corre sola
+        skier.rotation.order = 'YXZ'; skier.rotation.y = -p.h;   // en el menú quedaba mirando hacia arriba de la pista: se gira como en el juego (de frente a la bajada)
+        skier.updateMatrixWorld(true); skier.getWorldPosition(W); const sw = Math.sin(t * 0.11) * 0.25;
+        // si entre la cámara y el esquiador hay una estación, un árbol o la ladera (pasa al partir junto a un edificio), se prueba otro lado o más cerca; se decide una vez por lugar
+        if (!(W.distanceToSquared(oW) < 1)) { oW.copy(W); oK = 0; try { for (let i = 0; i < OFS.length; i++) { const o = OFS[i]; C.copy(W).addScaledVector(F, o[0]).addScaledVector(R, o[1]).addScaledVector(U, 1.55); H.copy(W).addScaledVector(U, 1.2); D.subVectors(C, H); const d = D.length(); RC.set(H, D.normalize()); RC.far = d + 0.4; if (!RC.intersectObjects(scene.children, true).some(q => q.object.visible && !q.object.isSprite && !q.object.isPoints && !q.object.isLine && !isIn(q.object, skier))) { oK = i; break; } } } catch (e) {} }
+        const o = OFS[oK]; camera.position.copy(W).addScaledVector(F, o[0]).addScaledVector(R, o[1] - sw * Math.sign(o[1])).addScaledVector(U, 1.55);
+        T.copy(W).addScaledVector(F, 9).addScaledVector(R, OFS[oK][1] > 0 ? -12 : -1.9).addScaledVector(U, 0.35); camera.up.copy(U); camera.lookAt(T); camera.fov = 48; camera.updateProjectionMatrix(); camera.updateMatrixWorld(true); };
     }
     const L = DOM.lifts.find(q => q.type === 'gondola'); if (!L) return null;
     const A = L.B0, ux = -L.p1.ux, uz = -L.p1.uz, far = L.at(L.len - 120), x = A.x - ux * 45 + uz * 28, z = A.z - uz * 45 - ux * 28, y = Math.max(dH(x, z), dH(A.x, A.z)) + 22;
