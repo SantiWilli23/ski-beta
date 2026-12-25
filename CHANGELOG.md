@@ -1,5 +1,12 @@
 # Cambios
 
+## 2026-12-25 · Caras y bocas al hablar (pedido de Willy)
+- Cada personaje mueve la boca con los sonidos de su voz (A, E, I, O, U, labios juntos, silencios), en escenas y mientras juegas: tú, Tomás, Zorro y Rafa. Sin mp3 se anima desde el texto.
+- Protagonista: mandíbula que se ve, labios, cejas y mirada a quien le habla; en las líneas de Rafa o de culpa ya no sonríe.
+- Rafa, Pro, Pro Nevado, Copa y Cóndor: ahora tienen mandíbula, dientes y fondo de boca.
+- Voces nuevas o regrabadas: correr `python3 tools/labios.py` (con `--todo` si se cambió un mp3 existente).
+- Probado en Chromium sin pantalla. Sin probar a mano ni medir fps en PC real.
+
 ## 2026-12-25 · Jugabilidad de la historia
 - Persecución de la cinta más larga: si vas en la huella de Zorro tomas vuelo; tira nieve 3 veces y hay que salirse de su huella.
 - Pelea nueva (capítulo 5, camino a El Plomo): no te deja pasar; 3 derrapadas cerca de él para devolverle la nieve.
