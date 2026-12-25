@@ -16634,6 +16634,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (t >= G.nx || G.nx - t > 3) { G.a = t; G.sg = Math.random() < 0.7 ? -G.sg : G.sg; G.k = 0.5 + Math.random() * 0.5; G.nx = t + 0.3 + Math.random() * 0.55 + (Math.random() < 0.18 ? 0.7 : 0); }
       const x = t - G.a, env = x < 0 ? 0 : x < 0.08 ? Math.sin(x / 0.08 * Math.PI / 2) : Math.exp(-(x - 0.08) / 0.24);
       return [G.sg * env * G.k, Math.sin(t * 0.9 + 1.3) * 0.55 + G.sg * env * G.k * 0.45]; }
+    // 2026-12-25 (realismo, punto 17: «los personajes quedan en la misma pose muchos segundos»): cada ~2 s hacen algo distinto durante poco más de un segundo
+    const latido = (st, per, off) => { const t0 = st - 0.8; if (t0 <= 0) return null; const n = Math.floor(t0 / per), u = (t0 - n * per) / 1.3; if (u >= 1) return null; return { k: (n + off) % 4, e: sm01(Math.min(1, u / 0.35)) * sm01(Math.min(1, (1 - u) / 0.35)), l: n % 2 ? -1 : 1 }; };
+    const SIN_LATIDO = /^(sit|mochi|caido|cut|glide|ride|carve|brake|skate|empuja|hold|present)$/;
     function actuar(tt, T) {
       const a = T.act, o = Object.assign({}, tt), t = performance.now() / 1000 + (T.zor ? 3 : 0), quieto = !!QUIETOS[a.g], Z = !!T.zor;
       let forma = FORMA[a.g] || null;
@@ -16670,6 +16673,18 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       // anticipación: antes de cada gesto o emoción nueva el cuerpo toma impulso hacia el lado contrario
       const clave = a.g + '|' + a.rol + '|' + em;
       if (clave !== T.clave) { if (T.clave && T.vel && a.g !== 'ride' && a.g !== 'sit') { const f = Z ? 0.35 : 1; T.vel.c = (T.vel.c || 0) + 1.5 * f; T.vel.lean = (T.vel.lean || 0) - 1.1 * f; T.vel.hx = (T.vel.hx || 0) - 1.3 * f; T.vel.sh = (T.vel.sh || 0) + 1.2 * f; } T.clave = clave; }
+      if (!SIN_LATIDO.test(a.g)) { const L = latido(a.st, Z ? 2.5 : 2.0, (Z ? 2 : 0) + (a.rol === 'habla' ? 0 : 1)); if (L) { const e = L.e * (Z ? 1 : 1.3), br = quieto ? 1 : 0.45, suma = (k, d) => { o[k] = (o[k] != null ? o[k] : P0[k]) + d * e; };
+        if (a.rol === 'habla') {
+          if (L.k === 0) { suma('hx', 0.12); suma('lean', 0.14); suma('c', 0.08); suma('rp', 0.9 * br); suma('re', 0.6 * br); suma('ra', 0.25 * br); }
+          else if (L.k === 1) { suma('hy', 0.22 * L.l); suma('tw', 0.16 * L.l); suma('lp', 0.85 * br); suma('le', 0.6 * br); suma('la', 0.25 * br); }
+          else if (L.k === 2) { suma('lean', -0.08); suma('sh', 0.12); suma('ra', 0.55 * br); suma('la', 0.55 * br); suma('rp', 0.35 * br); suma('lp', 0.35 * br); suma('re', 0.4 * br); suma('le', 0.4 * br); }
+          else { suma('sw', 0.08 * L.l); suma('kr', L.l > 0 ? 0.2 : 0); suma('kl', L.l < 0 ? 0.2 : 0); suma('hx', 0.1); }
+        } else {
+          if (L.k === 0) { suma('hy', 0.42 * L.l); suma('tw', 0.1 * L.l); }
+          else if (L.k === 1) { suma('hx', 0.24); suma('c', 0.05); }
+          else if (L.k === 2) { suma('sw', 0.1 * L.l); suma('tw', -0.14 * L.l); suma('kr', L.l > 0 ? 0.25 : 0); suma('kl', L.l < 0 ? 0.25 : 0); }
+          else { suma('hy', -0.2 * L.l); suma('lean', -0.1); suma('sh', 0.14); }
+        } } }
       T.forma = forma || (o.poles > 0.5 ? 'grip' : 'relax');
       return o;
     }
@@ -17270,6 +17285,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       let e = TUP[k0] || TUP.n; if (k0 === 'mano' && S.crisB === 'HandR') { const a = e[0]; e = [[a[0], a[1], a[5], a[6], a[7], a[2], a[3], a[4]], e[1]]; }   // levanta la mano donde está el cristal
       const suave = k0 === 'angry' && !habla && !sh.me ? 0.55 : 1, V = S.tuV || (S.tuV = new Array(8).fill(0)), k = 1 - Math.exp(-dt * (SKIN && SKIN.id === 'oscuro' && window.__hielo2 && window.__hielo2.E.show > 0.5 ? 5 : 9)), on = S.st > (y.g ? 0 : 0.15) ? 1 : 0;
       for (let i = 0; i < 8; i++) V[i] += (e[0][i] * suave * on - V[i]) * k;
+      const Lt = y.pone || sh.tira || y.g === 'mano' || /^(mano|flinch|grab|fist|manoT)$/.test(k0) ? null : latido(S.st, 2.2, habla ? 0 : 1), LV = [0, 0, 0, 0, 0, 0, 0, 0]; let giraCab = 0;
+      if (Lt) { const q = Lt.e; if (habla) { if (Lt.k === 0) { LV[0] = 0.1; LV[2] = 0.6; LV[4] = 0.55; } else if (Lt.k === 1) { LV[5] = 0.6; LV[7] = 0.55; giraCab = 0.2 * Lt.l; } else if (Lt.k === 2) { LV[2] = 0.25; LV[3] = 0.25; LV[5] = 0.25; LV[6] = 0.25; LV[4] = 0.3; LV[7] = 0.3; } else LV[1] = 0.14; }
+        else { if (Lt.k === 0) giraCab = 0.4 * Lt.l; else if (Lt.k === 1) LV[1] = 0.22; else if (Lt.k === 2) { LV[0] = -0.07; giraCab = -0.15 * Lt.l; } else { LV[0] = 0.09; LV[1] = 0.1; } }
+        for (let i = 0; i < 8; i++) LV[i] *= q; giraCab *= q; }
       TUN.forEach((n, i) => { if (B[n]) tuQ[i].copy(B[n].quaternion); }); if (B.Pelvis) tuP.copy(B.Pelvis.position); S.tuB = B;
       const yw = S.you.yaw; tuR.set(Math.cos(yw), 0, -Math.sin(yw)); tuF.set(-Math.sin(yw), 0, -Math.cos(yw));
       const hablando = habla && (VOX.talking('TÚ') || S.st < 0.4 + String(S.lineTxt || '').length * 0.05), b1 = hablando ? Math.sin(t * 5.3) : 0, b2 = hablando ? Math.sin(t * 3.4 + 1) : 0;
@@ -17290,10 +17309,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       }
       girar(B.Neck, tuR, -(W_[2] + imp * 0.06)); girar(B.Head, tuR, W_[2] * 0.75 - imp * 0.08);
       for (const n of ['L', 'R']) { const c = B['Clavicle' + n], u = B['UpperArm' + n]; if (!c || !u) continue; u.getWorldPosition(tuU2).sub(B.Chest.getWorldPosition(tuU3)); const sd = Math.sign(tuU2.dot(tuR)) || 1; girar(c, tuF, -sd * (W_[0] + bresp * 1.5 + imp * 0.12)); girar(c, tuU, sd * W_[1]); }
-      girar(B.Chest, tuR, -(V[0] + resp + tiembla + bresp + W_[4] * 0.5 - imp * 0.1));
-      girar(B.Head, tuR, -(V[1] + b1 * 0.07)); if (b2 || y.g === 'no') girar(B.Head, tuU, y.g === 'no' ? Math.sin(t * 9) * 0.4 : b2 * 0.1);
-      girar(B.UpperArmR, tuR, V[2] + b1 * 0.12); girar(B.UpperArmR, tuF, -V[3]); girar(B.ForearmR, tuR, V[4] + b2 * 0.2 + tiembla * 2);
-      girar(B.UpperArmL, tuR, V[5]); girar(B.UpperArmL, tuF, V[6]); girar(B.ForearmL, tuR, V[7] + b1 * 0.06);
+      girar(B.Chest, tuR, -(V[0] + LV[0] + resp + tiembla + bresp + W_[4] * 0.5 - imp * 0.1)); if (giraCab) girar(B.Head, tuU, giraCab);
+      girar(B.Head, tuR, -(V[1] + LV[1] + b1 * 0.07)); if (b2 || y.g === 'no') girar(B.Head, tuU, y.g === 'no' ? Math.sin(t * 9) * 0.4 : b2 * 0.1);
+      girar(B.UpperArmR, tuR, V[2] + LV[2] + b1 * 0.12); girar(B.UpperArmR, tuF, -V[3] - LV[3]); girar(B.ForearmR, tuR, V[4] + LV[4] + b2 * 0.2 + tiembla * 2);
+      girar(B.UpperArmL, tuR, V[5] + LV[5]); girar(B.UpperArmL, tuF, V[6] + LV[6]); girar(B.ForearmL, tuR, V[7] + LV[7] + b1 * 0.06);
       if (y.pone) try { ponerse(y.pone, B, S.st / sh.d); } catch (e) { if (!S.tiE) { S.tiE = 1; console.warn('ponerse', e); } }
       if (sh.tira) try { tirar(sh, B); S.tuM = 1; } catch (e) { if (!S.tiE) { S.tiE = 1; console.warn('tirar', e); } }
       else { S.tuM = (S.tuM || 0) + ((k0 === 'mano' && on ? 1 : 0) - (S.tuM || 0)) * (1 - Math.exp(-dt * 6)); if (S.tuM > 0.01) try { manoHelada(B, S.tuM, 0.34, 0.09, 0.06, y.ver); } catch (e) { if (!S.tiE) { S.tiE = 1; console.warn('mano', e); } } }
