@@ -382,6 +382,7 @@
   #cutCard { position: fixed; right: 7%; top: 20%; z-index: 26; display: none; width: min(230px, 40vw); padding: 12px 14px 14px; text-align: center; color: #fff; background: linear-gradient(160deg, #26354f, #0f1a2e); border: 3px solid #f2c14e; border-radius: 6px; box-shadow: 0 10px 30px rgba(0,0,0,.55); transform: rotate(2.5deg); font-family: var(--num); }
   #cutCard b { display: block; font: 900 15px/1.1 var(--num); letter-spacing: .2em; color: #f2c14e; } #cutCard i { display: block; font: 900 40px/1.05 var(--num); font-style: normal; letter-spacing: .06em; margin: 6px 0; } #cutCard span { display: block; font: 700 13px/1.3 var(--ui); opacity: .9; margin-bottom: 12px; } #cutCard em { display: block; position: relative; margin: 0 auto; width: 70px; height: 70px; border-radius: 50%; background: radial-gradient(circle at 50% 38%, #f1c9a0 0 36%, transparent 37%), radial-gradient(circle at 50% 100%, #c43d2a 0 46%, transparent 47%), #3b4b6b; border: 3px solid #f2c14e; }
   body.cut #cutCard.on { display: block; }
+  #cutCard.traje { width: min(260px, 42vw); top: 26%; } #cutCard.traje i { font-size: 28px; } #cutCard.traje em { display: none; }
   #cutSep { position: fixed; inset: 0; z-index: 29; display: none; pointer-events: none; background: radial-gradient(ellipse at 50% 50%, rgba(80,50,10,.05) 35%, rgba(30,15,0,.75) 100%); backdrop-filter: sepia(.95) saturate(.75) contrast(1.08); }
   #cutMed { position: fixed; top: 14vh; left: 50%; transform: translateX(-50%); z-index: 32; display: none; pointer-events: none; text-align: center; color: #ffd75e; font: 800 22px var(--num); text-shadow: 0 2px 4px rgba(0,0,0,.7); animation: cutPop .6s cubic-bezier(.2,1.4,.4,1); } #cutMed b { margin-left: 8px; }
 
@@ -7564,9 +7565,11 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
   const modOk = n => !!(NEW[n] || NEW[n + 'b']);   // …b = versión liviana (menos de la mitad de los triángulos) para calidad Baja
   function proMat() {
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, skinning: true }); m.name = 'KitPro'; m.envMapIntensity = 0.55;
+    const hu = hielUni(m);
     m.onBeforeCompile = sh => {
+      sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC;   // 2026-12-25: la escarcha del cambio de etapa también cubre el Pro
       sh.vertexShader = 'attribute vec3 gpos;\nvarying vec3 vGp;\nvarying vec2 vPm;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vGp = gpos; vPm = uv;');
-      sh.fragmentShader = 'varying vec3 vGp;\nvarying vec2 vPm;\n' + sh.fragmentShader
+      sh.fragmentShader = 'varying vec3 vGp;\nvarying vec2 vPm;\n' + HIEL_GLSL + sh.fragmentShader
         .replace('#include <color_fragment>', `#include <color_fragment>
         float pT = floor(vPm.x + 0.002), pR = clamp(vPm.x - pT, 0.04, 1.0);
         // casco: franja naranja ancha que se abre hacia la nuca, con la aleta naranja encima (desde atrás no es una bola azul)
@@ -7584,16 +7587,17 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.25 + vec3(0.20, 0.13, 0.09), e * 0.75); }
         if (pT == 3.0) {   // fibra de carbono: sarga
           vec2 c = vec2(vGp.x + vGp.z, vGp.y - vGp.z * 0.4) / 0.0052; float f = 1.0 - smoothstep(0.25, 0.8, max(fwidth(c.x), fwidth(c.y)));
-          float t = step(0.5, fract((floor(c.x) + floor(c.y) * 2.0) * 0.25)) * 2.0 - 1.0; diffuseColor.rgb *= 1.0 + 0.20 * t * f; pR += 0.07 * t * f; }`)
+          float t = step(0.5, fract((floor(c.x) + floor(c.y) * 2.0) * 0.25)) * 2.0 - 1.0; diffuseColor.rgb *= 1.0 + 0.20 * t * f; pR += 0.07 * t * f; }
+        if (uHielC > 0.0) diffuseColor.rgb = hiCubre(diffuseColor.rgb, vGp);`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = pR;')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vPm.y;')
         .replace('gl_FragColor = vec4( outgoingLight, diffuseColor.a );', `
         { float fr = 1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
           if (pT == 1.0 || pT == 2.0) outgoingLight += diffuseColor.rgb * pow(fr, 2.5) * 0.35;   // pelusa de la tela a contraluz
           if (pT == 5.0) outgoingLight = mix(outgoingLight, diffuseColor.rgb * 1.15, 0.5 * (1.0 - fr * 0.6)); }
-        gl_FragColor = vec4( outgoingLight, diffuseColor.a );`);
+        gl_FragColor = vec4( outgoingLight, diffuseColor.a );`).replace('#include <tonemapping_fragment>', HIEL_GRIS);
     };
-    m.customProgramCacheKey = () => 'kitpro1'; return m;
+    m.customProgramCacheKey = () => 'kitpro2'; return m;
   }
   function kitPro(model, kits) {
     const n = V5LV === 'u' ? 'pro_v1' : 'pro_v1b'; if (!NEW[n]) modLoad(n);
@@ -16501,6 +16505,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const A = S.A;
       if (s.hand) { const h = (clBn() || {})[S.crisB || 'HandL'] || skier.getObjectByName(S.crisB || 'HandL'); if (h) return h.getWorldPosition(out); return out.set(A.x, dS(A.x, A.z) + 1, A.z); }
       if (Array.isArray(s)) { const q = loc(A, s[0], s[1]), h = s[2] || 0; return out.set(q.x, dS(q.x, q.z) + (h < 2.5 ? h * S.hk : h), q.z); }
+      if (s.tuyo) { const [f, r, h] = s.tuyo, fx = -Math.sin(S.you.yaw), fz = -Math.cos(S.you.yaw), b = skier.getObjectByName(s.de || 'Chest'); let x = A.x, z = A.z, y = dS(A.x, A.z) + h;   // [adelante, al lado, alto] de donde miras, centrado en tu pecho (o cabeza): el Pro se para agachado y se salía del cuadro
+        if (b) { b.getWorldPosition(out); x = out.x; z = out.z; y += out.y - dS(A.x, A.z) - (s.de === 'Head' ? 1.68 : 1.46); } return out.set(x + fx * f - fz * r, y, z + fz * f + fx * r); }
       if (s.t) { const T = S.T || A; return out.set(T.x, dS(T.x, T.z) + (s.h || 0), T.z); }
       return out.set(A.x, dS(A.x, A.z) + (s.h || 0), A.z);
     }
@@ -16756,8 +16762,28 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (o.userData.idxP) return; const g = o.geometry, I = g.index, P = g.attributes.position, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight, bs = o.skeleton.bones, inv = new THREE.Matrix4().copy(o.bindMatrix).invert(), mu = {}, v = new THREE.Vector3(), out = [];
       bs.forEach((b, i) => { if (/^Hand[LR]$/.test(b.name)) mu[i] = new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(o.skeleton.boneInverses[i]).invert()).applyMatrix4(inv); });
       const palo = i => { let k = 0; for (let c = 1; c < 4; c++) if (SW['get' + 'XYZW'[c]](i) > SW['get' + 'XYZW'[k]](i)) k = c; const m = mu[SI['get' + 'XYZW'[k]](i)]; return !!m && v.fromBufferAttribute(P, i).distanceTo(m) > 0.13; };
-      for (let t = 0; t < I.count; t += 3) { const a = I.getX(t), b = I.getX(t + 1), c = I.getX(t + 2); if (!(palo(a) || palo(b) || palo(c))) out.push(a, b, c); }
+      // 2026-12-25: se va la pieza entera que se aleja de la mano (el bastón con su empuñadura); cortando solo a 13 cm quedaban dos palitos en los puños
+      const par = [], f = k => { while (par[k] !== k) k = par[k] = par[par[k]]; return k; }, ids = new Map(), id = i => { const q = Math.round(P.getX(i) * 2000) + ',' + Math.round(P.getY(i) * 2000) + ',' + Math.round(P.getZ(i) * 2000); let k = ids.get(q); if (k === undefined) { k = par.length; par.push(k); ids.set(q, k); } return k; };
+      for (let t = 0; t < I.count; t += 3) { const a = id(I.getX(t)); par[f(id(I.getX(t + 1)))] = f(a); par[f(id(I.getX(t + 2)))] = f(a); }
+      const largo = new Set(); for (let t = 0; t < I.count; t++) { const i = I.getX(t); if (palo(i)) largo.add(f(id(i))); }
+      for (let t = 0; t < I.count; t += 3) { const a = I.getX(t), b = I.getX(t + 1), c = I.getX(t + 2); if (!largo.has(f(id(a)))) out.push(a, b, c); }
       o.userData.idxP = [I, new THREE.BufferAttribute(new I.array.constructor(out), 1)];
+    }
+    // ponerse el traje: la muñeca va al guante, sube el cierre o baja las antiparras (brazo calculado hacia el punto, como al sacarse el hielo)
+    function ponerse(q, B, k) {
+      const C = B.Chest, H = B.Head; if (!C || !H) return;
+      const pecho = C.getWorldPosition(new THREE.Vector3()), cara = H.getWorldPosition(new THREE.Vector3());
+      const lado = n => Math.sign(B['UpperArm' + n].getWorldPosition(new THREE.Vector3()).sub(pecho).dot(tuR)) || 1, sL = lado('L'), sR = lado('R');
+      const en = (base, f, r, u) => base.clone().addScaledVector(tuF, f).addScaledVector(tuR, r).addScaledVector(tuU, u);
+      const w = sua(k / 0.22);
+      if (q === 'guante') { const tiron = Math.max(0, Math.sin(Math.max(0, k - 0.3) * 13)) * 0.05;
+        brazoA(B, 'R', en(pecho, 0.3, sR * 0.04, -0.06), w); brazoA(B, 'L', en(pecho, 0.33, sL * (0.02 + tiron), -0.03 - tiron * 0.4), w);
+      } else if (q === 'cierre') { const sube = sua((k - 0.25) / 0.45);
+        brazoA(B, 'L', en(pecho, 0.22, sL * 0.07, -0.26), w); brazoA(B, 'R', en(pecho, 0.24 - sube * 0.04, sR * 0.02, -0.2 + sube * 0.38), w);
+      } else if (q === 'antiparras') { const baja = sua((k - 0.45) / 0.25), suelta = sua((k - 0.8) / 0.2) * 0.12;
+        for (const n of ['L', 'R']) brazoA(B, n, en(cara, 0.12, lado(n) * (0.12 + suelta), 0.16 - baja * 0.1 - suelta), w);
+        girar(B.Head, tuR, -0.16 * Math.sin(Math.PI * Math.min(1, k)));
+      }
     }
     function tuActuar(dt, sh) {
       const y = sh.you || {}, B0 = clBn(); if (!B0 || y.g === 'cheer') { window.__nicoMix = null; return; }
@@ -16779,7 +16805,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const lado = Math.max(-1, Math.min(1, Math.sin(t * 0.33 + 1) * 3));
       [C_[0] * suave, C_[1] * suave, C_[2] * suave, C_[3] * lado, C_[4] * suave].forEach((x, i) => { W_[i] += (x * on - W_[i]) * (1 - Math.exp(-dt * (i === 3 ? 3 : 7))); });
       const bresp = Math.sin(t * C_[5]) * C_[6];
-      if (k0 === 'mano' || S.tuM > 0.05 || sh.tira || V[2] > 0.35 || V[3] > 0.3 || V[4] > 0.7 || V[7] > 0.7) { const L_ = []; skier.traverse(o => { if (o.isMesh && o.visible && /^(Poles|Grip)$/.test([].concat(o.material)[0].name)) L_.push(o); else if (o.isSkinnedMesh && o.visible && /^Kit_pro/.test(o.name)) { sinPalo(o); L_.push(o); } }); for (const o of L_) { if (o.userData.idxP) o.geometry.setIndex(o.userData.idxP[1]); else o.visible = false; } S.tuPal = L_; }   // gesticulando, sin bastones: parecían espadas
+      if (y.pone || k0 === 'mano' || S.tuM > 0.05 || sh.tira || V[2] > 0.35 || V[3] > 0.3 || V[4] > 0.7 || V[7] > 0.7) { const L_ = []; skier.traverse(o => { if (o.isMesh && o.visible && /^(Poles|Grip)$/.test([].concat(o.material)[0].name)) L_.push(o); else if (o.isSkinnedMesh && o.visible && /^Kit_pro/.test(o.name)) { sinPalo(o); L_.push(o); } }); for (const o of L_) { if (o.userData.idxP) o.geometry.setIndex(o.userData.idxP[1]); else o.visible = false; } S.tuPal = L_; }   // gesticulando, sin bastones: parecían espadas
       if (B.Pelvis && W_[3]) {   // la cadera se va sobre una pierna y gira para que los pies no patinen
         B.Pelvis.parent.updateWorldMatrix(true, false); B.Pelvis.getWorldPosition(tuU2).addScaledVector(tuR, W_[3] * 1.3); tuU2.y -= Math.abs(imp) * 0.035; B.Pelvis.position.copy(B.Pelvis.parent.worldToLocal(tuU2));
         girar(B.Pelvis, tuF, W_[3] * 1.3); girar(B.Spine, tuF, -W_[3] * 2.1);
@@ -16791,6 +16817,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       girar(B.Head, tuR, -(V[1] + b1 * 0.07)); if (b2 || y.g === 'no') girar(B.Head, tuU, y.g === 'no' ? Math.sin(t * 9) * 0.4 : b2 * 0.1);
       girar(B.UpperArmR, tuR, V[2] + b1 * 0.12); girar(B.UpperArmR, tuF, -V[3]); girar(B.ForearmR, tuR, V[4] + b2 * 0.2 + tiembla * 2);
       girar(B.UpperArmL, tuR, V[5]); girar(B.UpperArmL, tuF, V[6]); girar(B.ForearmL, tuR, V[7] + b1 * 0.06);
+      if (y.pone) try { ponerse(y.pone, B, S.st / sh.d); } catch (e) { if (!S.tiE) { S.tiE = 1; console.warn('ponerse', e); } }
       if (sh.tira) try { tirar(sh, B); S.tuM = 1; } catch (e) { if (!S.tiE) { S.tiE = 1; console.warn('tirar', e); } }
       else { S.tuM = (S.tuM || 0) + ((k0 === 'mano' && on ? 1 : 0) - (S.tuM || 0)) * (1 - Math.exp(-dt * 6)); if (S.tuM > 0.01) try { manoHelada(B, S.tuM, 0.34, 0.09, 0.06, y.ver); } catch (e) { if (!S.tiE) { S.tiE = 1; console.warn('mano', e); } } }
       const C = S.tuC || (S.tuC = [0, 0, 0, 0]); for (let i = 0; i < 4; i++) C[i] += (e[1][i] - C[i]) * k;
@@ -16802,7 +16829,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (sh.fade) { fade.style.transition = 'none'; fade.style.background = sh.fade === 'w' ? '#fff' : '#000'; fade.style.opacity = 1; void fade.offsetWidth; fade.style.transition = 'opacity ' + (sh.fade === 'w' ? 0.5 : 0.6) + 's'; fade.style.opacity = 0; }
       sep.style.display = sh.sep ? 'block' : 'none'; title.style.display = sh.title && sc.title ? 'block' : 'none';
       if (sh.title && sc.title) { title.innerHTML = '<b>' + sc.title[0] + '</b><i>' + sc.title[1] + '</i>'; title.classList.remove('pop'); void title.offsetWidth; title.classList.add('pop'); }
-      { let cd = document.getElementById('cutCard'); if (!cd) { cd = document.createElement('div'); cd.id = 'cutCard'; document.body.appendChild(cd); } if (sh.card) { cd.innerHTML = '<b></b><i></i><span></span><em></em>'; cd.children[0].textContent = sh.card[0]; cd.children[1].textContent = sh.card[1]; cd.children[2].textContent = sh.card[2]; cd.classList.add('on'); } else cd.classList.remove('on'); }
+      { let cd = document.getElementById('cutCard'); if (!cd) { cd = document.createElement('div'); cd.id = 'cutCard'; document.body.appendChild(cd); } if (sh.card) { cd.innerHTML = '<b></b><i></i><span></span><em></em>'; cd.children[0].textContent = sh.card[0]; cd.children[1].textContent = sh.card[1]; cd.children[2].textContent = sh.card[2]; cd.classList.add('on'); cd.classList.toggle('traje', !!sh.traje); const H = window.__hab, T = sh.traje && H && H.T[sh.traje], a = T && H.A[T.e]; if (a) cd.children[2].textContent += (sh.card[2] ? ' · ' : '') + 'Habilidad: ' + a.n; if (sh.traje && !LINEA.includes(sh.traje) && !trajesLibres()) cd.children[2].textContent += ' · Lo usas al terminar la historia'; } else cd.classList.remove('on'); }
       medH.style.display = sh.medHud ? 'block' : 'none'; if (sh.medHud) medH.innerHTML = medalSVG(sh.medHud === 'all' ? 8 : Math.min(8, 2 * Object.keys(PROG.d.sec).length), 64) + '<b>' + (sh.medHud === 'all' ? 8 : Math.min(8, 2 * Object.keys(PROG.d.sec).length)) + ' / ' + 8 + '</b>';
       actorStart('t', S.tom, sh.tom); actorStart('r', S.riv, sh.riv);
       if (sh.rafa && !S.raf) { const R = RAFAM.actor(); if (R) { S.raf = R; S.curF = Object.assign({}, P0); DOM.group.add(R.g); } }
@@ -16814,13 +16841,30 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       else S.med.w.visible = false;
       try { direct(sh); } catch (e) { S.dc = null; console.warn('dir', e.message); }
     }
+    // la helada cambia de etapa a la vista: la escarcha sale de la mano, cubre todo el traje, y al retirarse ya es el nuevo (antes: destello celeste y aparecías distinto)
+    const BARRE_SUBE = 1.0, BARRE_BAJA = 1.3;
+    function barreInicia() { S.barre = { t: 0, puesto: false, desde: window.__hielC.value }; try { SND.boom(0.35, 2.2, 300, 2600); if (window.__prepTraje) window.__prepTraje(storySkin()); } catch (e) {} }
+    function barreTick(dt) {
+      const b = S.barre; if (!b) return; b.t += dt;
+      if (!b.puesto && b.t >= BARRE_SUBE) { b.puesto = true; applySkin(storySkin(), true, true); gearSum(); SND.ding(3); emitSpray(S.A.x, S.A.z, 0, 0, 60, 1.8); }
+      const s = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+      window.__hielC.value = b.t < BARRE_SUBE ? b.desde + (1.8 - b.desde) * s(b.t / BARRE_SUBE) : 1.8 * (1 - s((b.t - BARRE_SUBE) / BARRE_BAJA));
+      if (b.t >= BARRE_SUBE + BARRE_BAJA) { S.barre = null; window.__hielC.value = 0; }
+    }
+    function barreFin() { const b = S.barre; if (!b) return; S.barre = null; window.__hielC.value = 0; if (!b.puesto) { applySkin(storySkin(), true, true); gearSum(); } }
     function ev(sh, name) {
       try {
+        if (name.startsWith('prep:')) { if (window.__prepTraje) window.__prepTraje(name.slice(5)); return; }
+        if (name.startsWith('viste:')) { if (!S.replay || window.__probar) { const id = name.slice(6);
+            if (PROG.d.wq) { const lv = LINEA.indexOf(id); PROG.d.wq = PROG.d.wq.filter(x => x !== id && !(LINEA.includes(x) && LINEA.indexOf(x) < lv)); }
+            if (LINEA.includes(id)) window.__linea(id);   // queda marcado: sin esto, al recargar volvías al traje anterior
+            applySkin(id, true, true); gearSum(); } return; }
+        if (name.startsWith('sfx:')) { const n = name.slice(4); if (n === 'cierre') SND.boom(0.16, 0.45, 700, 4200); else if (n === 'broche') SND.boom(0.28, 0.07, 3200, 1600); else { SND.ding(3); SND.boom(0.3, 0.6, 1400, 200); emitSpray(S.A.x, S.A.z, 0, 0, 40, 1.4); } return; }
         if (name.startsWith('wear:')) { if (!S.replay) { if (PROG.d.wq) { const lv = LINEA.indexOf(name.slice(5)); PROG.d.wq = PROG.d.wq.filter(x => x !== name.slice(5) && !(LINEA.includes(x) && LINEA.indexOf(x) < lv)); } applySkin(name.slice(5), true, true); gearSum(); SND.ding(3); emitSpray(S.A.x, S.A.z, 0, 0, 90, 2.4); fade.style.transition = 'none'; fade.style.background = '#fff'; fade.style.opacity = 0.9; void fade.offsetWidth; fade.style.transition = 'opacity .7s'; fade.style.opacity = 0; } return; }
         if (name.startsWith('linea:')) { if (!S.replay || window.__probar) { const n = name.slice(6); try { window.__linea(n); } catch (_) {} applySkin(n, false, true); gearSum(); emitSpray(S.A.x, S.A.z, 0, 0, 90, 2.4); } return; }
         if (name === 'espina') { if (!S.cris) crisHacer(true); else { S.crisP = 1; try { SND.ui('cp'); } catch (e) {} } return; }   // 2026-12-24: el cristal ya venía pegado desde la caída; aquí solo brilla y punza
         if (name === 'golpe') { S.shk = 0.9; try { SND.thud(); emitSpray(S.A.x, S.A.z, 0, 0, 60, 2.0); } catch (e) {} fade.style.transition = 'none'; fade.style.background = '#fff'; fade.style.opacity = 0.45; void fade.offsetWidth; fade.style.transition = 'opacity .35s'; fade.style.opacity = 0; return; }   // el contacto: sacudón, nieve y un destello corto
-        if (name.startsWith('os:')) { if (!S.replay || window.__probar) { if (+name.slice(3) === 1 && !((PROG.d.ri || {}).os >= 1)) window.__hieloDesde0 = 1; (PROG.d.ri || (PROG.d.ri = {})).os = +name.slice(3); PROG.d.osv = PROG.d.ri.os; applySkin(storySkin(), true, true); gearSum(); SND.ding(3); emitSpray(S.A.x, S.A.z, 0, 0, 90, 2.4); fade.style.transition = 'none'; fade.style.background = '#cfe9ff'; fade.style.opacity = 0.85; void fade.offsetWidth; fade.style.transition = 'opacity .8s'; fade.style.opacity = 0; } return; }
+        if (name.startsWith('os:')) { if (!S.replay || window.__probar) { if (+name.slice(3) === 1 && !((PROG.d.ri || {}).os >= 1)) window.__hieloDesde0 = 1; (PROG.d.ri || (PROG.d.ri = {})).os = +name.slice(3); PROG.d.osv = PROG.d.ri.os; barreInicia(); } return; }
         if (name === 'nieve') { const hd = skier.getObjectByName('UpperArmR') || skier, c = new THREE.Vector3(); hd.getWorldPosition(c); c.y += 0.07;
           const n = 60, pos = new Float32Array(n * 3), vel = [], g = new THREE.BufferGeometry(), dx = S.rpos ? S.rpos.x - S.A.x : 0, dz = S.rpos ? S.rpos.z - S.A.z : 0, l = Math.hypot(dx, dz) || 1;
           for (let i = 0; i < n; i++) { pos.set([c.x + (Math.random() - 0.5) * 0.16, c.y + (Math.random() - 0.5) * 0.08, c.z + (Math.random() - 0.5) * 0.16], i * 3); vel.push([-dx / l * Math.random() * 0.7 + (Math.random() - 0.5) * 0.9, Math.random() * 1.1, -dz / l * Math.random() * 0.7 + (Math.random() - 0.5) * 0.9]); }
@@ -17009,12 +17053,14 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const A = S.A, u = Math.min(1, S.st / sh.d), gy = dS(A.x, A.z);
       if (S.copos) coposTick(d2);
       if (sh.ev) for (; S.fired < sh.ev.length && sh.ev[S.fired][0] <= S.st; S.fired++) ev(sh, sh.ev[S.fired][1]);
+      barreTick(dt);
       // tú
       { const y = sh.you || {}, ph = y.g === 'cheer' ? 'finish' : 'idle';
         if (y.fall === 'hit' && !S.yf && S.st >= (y.at || 0)) S.yf = { t: 0, g: -1, sd: y.sd || 1, cris: !!y.cris };
         if (S.yf && S.yf.g < 0 && (y.fall === 'up' ? S.st >= (y.at || 0) : y.fall !== 'hit' && y.fall !== 'down')) S.yf.g = 0;
         if (S.yf) { yfPaso(dt, A, gy); } else {
         let tgtYaw = 0, F = y.face || 'fwd';
+        if (F === 'keep') tgtYaw = S.you.yaw;
         if (F === 'tom' && S.tpos) tgtYaw = yawOf(S.tpos.x - A.x, S.tpos.z - A.z); else if (F === 'riv' && S.rpos) tgtYaw = yawOf(S.rpos.x - A.x, S.rpos.z - A.z); else if (F === 'tgt' && S.T) tgtYaw = yawOf(S.T.x - A.x, S.T.z - A.z); else if (F === 'cam') tgtYaw = yawOf(camera.position.x - A.x, camera.position.z - A.z); else tgtYaw = -A.h;
         if (S.dc && S.dc.yaw != null) tgtYaw = S.dc.yaw;
         S.you.yaw += wrapA(tgtYaw - S.you.yaw) * (1 - Math.exp(-dt * 5));
@@ -17078,6 +17124,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       ZAD.cid = id; ZAD.etapa(S.riv, id); if (window.__herir && S.riv) window.__herir(S.riv, id === 'cxko' ? 2 : 0); shotStart(); return true;
     }
     function finish() {
+      barreFin();
       if (!S.on) return; S.on = false; const sc = S.sc; VOX.stop(); try { VZ.hide(); } catch (e) {}   /* 2026-12-25 (recorrido): la última frase de la escena volvía a aparecer como subtítulo al empezar a jugar */ HUD3D.restore(); S.dc = null; yfSoltar(); crisFuera(); soltar(S.tom); soltar(S.riv); soltar(S.raf); tuSoltar(); window.__nicoMix = null; S.tuV = S.tuW = S.tuK = S.tuC = null; if (S.copos) { S.copos.forEach(coposFuera); S.copos = null; }
       if (!S.replay && S.id.startsWith('tj_') && !trajesLibres() && (!LINEA.includes(S.id.slice(3)) || LINEA.indexOf(storySkin()) > LINEA.indexOf(S.id.slice(3)))) try { applySkin(storySkin(), true, true); gearSum(); } catch (e) {}   // te lo probaste en la escena; queda guardado
       // 2026-12-23 (Willy: «en las animaciones cambia la cámara al final para que sea más fluido»): si la escena pasó donde estabas, la cámara vuelve sola y suave a tu espalda (1,4 s) y tu esquiador gira despacio a su rumbo; solo si la escena te llevó a otro lugar (o es repetición) hay un fundido a negro
@@ -19546,7 +19593,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     }
     function tick(dt, p) {
       { const mk = !!(SKIN && SKIN.id === 'roto'); if (mk !== E.mk) { E.mk = mk; try { marca(mk); } catch (_) {} } }
-      if (HIELC.value && !TH.on && !(CUT.on && CUT.S && ((CUT.S.sc.shots[CUT.S.si] || {}).tira))) HIELC.value = 0;   // escena saltada a la mitad
+      if (HIELC.value && !TH.on && !(CUT.on && CUT.S && (CUT.S.barre || (CUT.S.sc.shots[CUT.S.si] || {}).tira))) HIELC.value = 0;   // escena saltada a la mitad
       if (derretir(dt)) return;
       { const r = ri(); if ((r.os | 0) === 3 && r.clx && !r.fu && !r.ml && !(PROG.d.cs && PROG.d.cs.hfin)) { r.os = 2; PROG.d.osv = 2; if (!CUT.on) { try { applySkin(storySkin(), true, true); } catch (_) {} } } }   // partidas guardadas a mitad de la última bajada con la versión de antes: el hielo se va recién en la última curva
       if (!OSC || !SKIN || SKIN.id !== 'oscuro') { if (E.show >= 0) { trozoPon(0, false); try { shards(0, false); } catch (_) {} try { posture(0, false); } catch (_) {} } E.show = -1; return; }
@@ -20435,6 +20482,27 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       { d: 4.2, cam: [[-3.5, -6.5, 1.0], [-7, 6.5, 6.5]], look: [[1.6, -0.6, 1.4]], fov: [60, 48], you: { g: 'cheer', face: 'cam' }, who: 'RAFA', say: ['📻', 'Mis colores ahora son tuyos. Eres mi heredero'], ev: [[0.2, 'ding'], [0.2, 'wear:finrival'], [0.2, 'big']] },
     ] },
   };
+  // 2026-12-25 (Willy: «mejores cambios de trajes»): en la escena en que ganas un traje ahora se ve cómo te lo pones (guante, cierre, antiparras y de cuerpo entero,
+  // con su nombre, por qué lo llevas y qué hace). Antes era un fogonazo blanco y aparecías cambiado. Aplica a todo plano que tenga el evento 'wear:traje'.
+  { const PORQUE = { reforzado: 'Te lo pones de la rabia', pro: 'Ya esquías como un pro', yeti: 'El pelaje que dejó Bruno', invisible: 'Ni Zorro te vio', tomas: 'Tomás va en tu mochila', retro: 'La ropa del primer esquiador', condor: 'El de la cima más alta', finrival: 'Los colores de Rafa' };
+    const solo = { vis: false }, P = o => Object.assign({ v: 'libre', tom: solo, riv: solo, who: 'TÚ', emo: 'proud' }, o);
+    const cam = (f, r, h, de) => ({ tuyo: [f, r, h], de }), y = pone => ({ g: 'n', face: 'keep', pone });
+    const montaje = id => {
+      const k = SKINS.find(x => x.id === id) || { name: id };
+      return [
+        P({ d: 1.25, cam: [cam(2.15, 0.8, 1.55), cam(1.9, 0.66, 1.52)], look: [cam(0.25, 0, 1.4)], fov: [34, 31], you: y('guante'), ev: [[0, 'viste:' + id], [0.55, 'sfx:broche'], [0.95, 'sfx:broche']] }),
+        P({ d: 1.35, cam: [cam(2.25, -0.95, 1.3), cam(2.05, -0.75, 1.62)], look: [cam(0.12, 0, 1.33), cam(0.12, 0, 1.52)], fov: [34, 31], you: y('cierre'), ev: [[0.35, 'sfx:cierre']] }),
+        P({ d: 1.35, cam: [cam(1.75, 0.55, 1.72, 'Head'), cam(1.4, 0.4, 1.72, 'Head')], look: [cam(0, 0, 1.64, 'Head')], fov: [32, 29], you: y('antiparras'), ev: [[0.8, 'sfx:broche']] }),
+        P({ d: 2.9, cam: [cam(3.9, 1.9, 0.6), cam(4.0, -0.6, 1.3)], look: [cam(0, 0, 1.02), cam(0, 0, 1.08)], fov: [44, 41], you: { g: 'n', g2: 'proud', g2t: 0.5, face: 'keep' }, traje: id, card: ['TRAJE NUEVO', k.name, PORQUE[id] || ''], ev: [[0.1, 'sfx:listo']] }),
+      ];
+    };
+    for (const sid in SCENES) { const L = SCENES[sid].shots; if (!L) continue; const puestos = [];
+      for (let i = 0; i < L.length; i++) { const sh = L[i], e = sh.ev && sh.ev.find(q => /^wear:/.test(q[1])); if (!e) continue; const id = e[1].slice(5), M = montaje(id); puestos.push(id);
+        const antes = sh.who === 'TÚ' && sid !== 'tj_glaciar';   // si la frase es tu reacción («¡Me queda perfecto!»), primero te lo pones
+        L[i] = Object.assign({}, sh, { ev: sh.ev.filter(q => q !== e) });
+        L.splice(antes ? i : i + 1, 0, ...M); i += M.length; }
+      if (puestos.length) L[0] = Object.assign({}, L[0], { ev: puestos.map(id => [0, 'prep:' + id]).concat(L[0].ev || []) }); }   // se arma al partir la escena: el corte no se traba
+  }
   // 2026-12-22 (Willy): la helada negra. No da superpoderes: da confianza, y la confianza te cambia. Solo te pasa a ti; Zorro lo hizo sin nada y nunca pide perdón.
   // las dos carreras contra Zorro (Willy, 2026-12-23): en la primera te caes solo y quedas nevado; en la segunda vas adelante y te empuja
   { const L = SCENES.c1.shots, b = L.find(h => h.tom && h.say && !h.who); if (b) L.splice(Math.min(2, L.length), 0, Object.assign({}, b, { d: 3.6, tom: Object.assign({}, b.tom, { from: undefined, g: 'sigh', g2: undefined }), say: ['', 'Antes Rafa miraba esto conmigo. Ya no sube'], ev: undefined, ask: undefined, fade: undefined, card: undefined, when: undefined })); }
