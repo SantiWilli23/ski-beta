@@ -15310,12 +15310,18 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (GD.k !== k || GD.node < 0 || done) {
         const prev = GD.k === k && GD.node >= 0 ? GD.name : '', t = guideTarget(st.nav, S, p);
         if (!t) { GD.k = k; GD.node = -1; return null; }
-        GD.k = k; GD.lk = t.lk || ''; GD.node = t.node; GD.name = t.name; GD.d = t.d; GD.len = t.len; GD.f = { rides: 0, was: false, legs: null, near: false };
+        GD.k = k; GD.lk = t.lk || ''; GD.node = t.node; GD.name = t.name; GD.d = t.d; GD.len = t.len; GD.up = null; GD.f = { rides: 0, was: false, legs: null, near: false };
         navSetDestQuiet(DOM.pick ? DOM.pick.node : t.node);   // tu destino de la silla manda hasta que llegas
         if (prev) { toast('Tomás', '¡Bien! Ahora toca esto. ' + st.tg(GD) + (st.tour && LEGWHY[GD.name] ? '. ' + LEGWHY[GD.name] : '')); }
       }
       if (DOM.pick && !DOM.ride && Math.hypot(DOM.pick.ex - p.x, DOM.pick.ez - p.z) < 40) DOM.pick = null;   // llegaste: vuelve a guiar la historia
-      if (NAV.dest !== GD.node && !GD.user && !DOM.pick) navSetDestQuiet(GD.node);
+      // 2026-12-25 (recorrido de la historia): si estás en la parte baja de la pista que hay que bajar entera, el camino va por el andarivel que sube a su salida (antes el marcador quedaba encima tuyo, en la meta, y la ruta decía que ya estabas)
+      if (GD.node >= 0 && GD.node < DOM.graph.R && kind !== 'lift' && kind !== 'park' && !DOM.ride) { const r = DOM.runs[GD.node]; runKey(r); let bd = 1e9, bi = 0; for (let i = 0; i <= r.N; i += 2) { const d = Math.hypot(r.xs[i] - p.x, r.zs[i] - p.z); if (d < bd) { bd = d; bi = i; } }
+        const onIt = bd < (r.hws ? r.hws[bi] : 14) + 12, f = r.cum[bi] / Math.max(1, r.cum[r.N]);
+        if (onIt && f > 0.7 && GD.up == null) { const G = DOM.graph; let best = -1, be = 1e9; for (let u = G.R; u < G.R + G.LC; u++) for (const e of G.E[u] || []) if (e.to === GD.node && (e.ei == null ? 0 : e.ei) < be) { be = e.ei == null ? 0 : e.ei; best = u; } if (best >= 0 && be < r.N * 0.15) GD.up = best; }
+        else if (GD.up != null && onIt && f < 0.3) GD.up = null; }
+      else if (DOM.ride && GD.up != null && DOM.lifts[GD.up - DOM.graph.R] === DOM.ride.L) GD.up = null;
+      { const want = GD.up != null ? GD.up : GD.node; if (NAV.dest !== want && !GD.user && !DOM.pick) navSetDestQuiet(want); }
       GD.sub = st.tour ? tourSub(st, S) : subSteps(kind, S, p);
       // una sola línea con todo el camino (la misma ruta que dibujan las flechas): evita que el cartel diga un nombre y el texto de ruta otro
       { const rt = NAV.route; if (rt && rt.length > 1) { const nm = rt.map(q => nodeName(q.node)), last = nm[nm.length - 1]; GD.m = 'Ruta: ' + (nm.length > 4 ? nm.slice(0, 3).join(' → ') + ' → … → ' + last : nm.join(' → ')) + (rt[1].node >= DOM.graph.R ? ' (en andarivel)' : '');
@@ -15335,7 +15341,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     function objective() {
       const st = curStep(); if (!st) return null; let T = null, lab = st.t;
       if (st.w) T = st.w();
-      if (st.nav && (STORY[PROG.d.sx] === st || ENDG.is(st)) && GD.k === ENDG.gk() && GD.node >= 0 && DOM.graph) { const R = DOM.graph.R; if (!T) { if (GD.node < R) { const r = DOM.runs[GD.node]; T = runAhead(r, DOM.p) || { x: r.xs[0], z: r.zs[0] }; } else { const L = DOM.lifts[GD.node - R]; T = { x: L.A0.x, z: L.A0.z }; } } lab = st.tg(GD); }
+      if (st.nav && (STORY[PROG.d.sx] === st || ENDG.is(st)) && GD.k === ENDG.gk() && GD.node >= 0 && DOM.graph) { const R = DOM.graph.R; if (!T) { if (GD.up != null) { const L = DOM.lifts[GD.up - R]; T = { x: L.A0.x, z: L.A0.z }; } else if (GD.node < R) { const r = DOM.runs[GD.node]; T = runAhead(r, DOM.p) || { x: r.xs[0], z: r.zs[0] }; } else { const L = DOM.lifts[GD.node - R]; T = { x: L.A0.x, z: L.A0.z }; } } lab = st.tg(GD); }
       // 2026-12-25 (recorrido de la historia): una carrera que parte arriba de una pista (Tomás por «Cuando»…) te guía por los andariveles hasta la largada; antes el marcador te dejaba en la meta de abajo o apuntaba en línea recta
       let r0 = T && DOM.runs ? DOM.runs.find(r => r.xs[0] === T.x && r.zs[0] === T.z) : null;
       if (r0 && st.duel && !st.nav && !window.__duel && DOM.graph && DOM.p && !DOM.ride) { const p = DOM.p; runKey(r0); let bd = 1e9, bi = 0; for (let k = 0; k <= r0.N; k += 2) { const d = Math.hypot(r0.xs[k] - p.x, r0.zs[k] - p.z); if (d < bd) { bd = d; bi = k; } }
@@ -21675,7 +21681,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const R = G.R, nC = G.R + G.LC, nl = domNearLift(p), dist = new Float32Array(nC).fill(1e9), prev = new Int16Array(nC).fill(-1), pe = new Array(nC), done = new Uint8Array(nC), ent = new Array(nC), ei = new Int32Array(nC).fill(-1), py = dH(p.x, p.z);
     let src = -1, sd = 1e9, any = false;
     if (nl) { src = R + DOM.lifts.indexOf(nl); dist[src] = 0; ent[src] = { d: 0, x: nl.A0.x, z: nl.A0.z }; any = true; }
-    else for (let r = 0; r < R; r++) { const ru = DOM.runs[r]; let bd = 1e9, bi = 0; for (let i = 0; i <= ru.N; i += 3) { const d = Math.hypot(ru.xs[i] - p.x, ru.zs[i] - p.z); if (d < bd) { bd = d; bi = i; } }
+    // 2026-12-25 (recorrido): parado en la base de un andarivel también puedes ir a otro andarivel o pista cercana (antes la ruta partía sí o sí por el de al lado: desde Mirador, para ir a Escondida a 80 m, te mandaba arriba por Mirador y a bajar dos pistas)
+    DOM.lifts.forEach((L, l) => { if (L === nl) return; const d = Math.hypot(L.A0.x - p.x, L.A0.z - p.z); if (d > 160) return; const c = d / 3.5 + Math.max(0, dH(L.A0.x, L.A0.z) - py) * 3 + 8; if (c < dist[R + l]) { dist[R + l] = c; ent[R + l] = { d, x: L.A0.x, z: L.A0.z }; any = true; } });
+    for (let r = 0; r < R; r++) { const ru = DOM.runs[r]; let bd = 1e9, bi = 0; for (let i = 0; i <= ru.N; i += 3) { const d = Math.hypot(ru.xs[i] - p.x, ru.zs[i] - p.z); if (d < bd) { bd = d; bi = i; } }
       if (bd < sd) { sd = bd; src = r; } if (bd > 320) continue; const up = Math.max(0, dH(ru.xs[bi], ru.zs[bi]) - py);
       dist[r] = bd < 22 ? 0 : bd / 3.5 + up * 3 + 8; ent[r] = { d: bd, x: ru.xs[bi], z: ru.zs[bi] }; ei[r] = bi; any = true; }
     if (!any && src >= 0) { dist[src] = sd / 2; ent[src] = { d: sd, x: 0, z: 0 }; }
@@ -25862,7 +25870,7 @@ body.photoOn #photoUI{display:block}
   else if (DOMAIN) { showMenu(); try { domMenuBg(); } catch (e) { console.warn('fondo del menú', e); } }   // el dominio entero: menú y "Empezar", con el esquiador arriba del último andarivel de fondo
   else vnOpen();                                           // carrera sin pista elegida: el mapa
 
-  window.__dbg = () => ({ DOM, LGR, NAV, PROG, STORY, ENDG, CUT, keys, CLX, TRAMA, RIV, PROL, rampPick, rampGoal, get paused() { return paused; } });   // solo para pruebas automáticas (recorrido de la historia)
+  window.__dbg = () => ({ DOM, LGR, NAV, PROG, STORY, ENDG, CUT, keys, CLX, TRAMA, RIV, PROL, rampPick, rampGoal, domTeleport, domBoard, get paused() { return paused; } });   // solo para pruebas automáticas (recorrido de la historia)
   window.__ski = { get skier() { return skier; }, IKS, XPL, domRunFinish, domRepeat, domRetry, domainStep, setLvl: i => setLvl(i), speedProps, SPD, emitSpray, demH, SKI, CULL, SLIM, FRZ, DYN, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderFull: () => { const ac = activeComp(); if (ac) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; ac.render(); } else renderer.render(scene, camera); }, renderer, scene, world, sun, camera,
                    applyMode, get mode() { return MODE; }, setPause };
   // dificultad (jugabilidad): se recuerda la última elegida
