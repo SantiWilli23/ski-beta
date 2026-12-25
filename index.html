@@ -6922,6 +6922,7 @@ vec3 dkPaint(vec3 c){
 uniform vec3 uHiel;
 uniform float uHielM;
 uniform vec3 uHielT;
+uniform float uHielC;
 float hiGris = 0.0;   // cuánta escarcha tiene este punto: al final se le quita el color de la luz (ver HIEL_GRIS)
 float hiH(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
 float hiN(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
@@ -6932,6 +6933,12 @@ float hiCamino(vec3 p, float s){
   float t = clamp(dot(p-H, E-H)/dot(E-H, E-H), 0.0, 1.0), d = t*0.237 + max(0.0, length(p - mix(H, E, t)) - 0.075)*7.0;
   float u = clamp(dot(p-E, S-E)/dot(S-E, S-E), 0.0, 1.0); d = min(d, 0.237 + u*0.196 + max(0.0, length(p - mix(E, S, u)) - 0.085)*7.0);
   return min(d, 0.433 + length(p - S)); }
+// la helada entera (escena hfin): al tirar del trozo la escarcha tapa todo el traje y después se devuelve hacia la mano. Tapa el cambio al Clásico roto. uHielC = hasta dónde llega, en metros desde la mano
+vec3 hiCubre(vec3 c, vec3 p){
+  float k = smoothstep(-0.05, 0.06, uHielC - hiCamino(p, 1.0) + (hiN(p*12.0) - 0.5)*0.16); if (k <= 0.0) return c;
+  float ve = smoothstep(0.9, 0.985, 1.0 - abs(2.0*hiN(p*26.0) - 1.0));
+  vec3 g = vec3(mix(0.1, 0.24, smoothstep(0.3, 0.75, hiN(p*9.0) + 0.25*hiN(p*31.0) - 0.1)) * (0.88 + 0.24*hiN(p*300.0)));
+  hiGris = max(hiGris, k); return mix(c, mix(g, vec3(0.47), ve*0.85), k); }
 vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
   float lum = dot(c, vec3(0.3, 0.55, 0.15));
   if (piel > 0.5) {   // piel: pálida, nariz y pómulos quemados por el frío y unas motas de escarcha
@@ -6982,7 +6989,7 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
 `;
   // Willy, 25-12: «quiero que la nieve sea menos azul». La escarcha era gris, pero la luz del cielo la pintaba de celeste: donde hay escarcha se deja solo la claridad, con una pizca de cálido para el filtro azul de la helada
   const HIEL_GRIS = '{ float hl_ = dot(gl_FragColor.rgb, vec3(0.3, 0.55, 0.15)); gl_FragColor.rgb = mix(gl_FragColor.rgb, hl_ * uHielT, hiGris * 0.94); }\n #include <tonemapping_fragment>';
-  const HIELT = window.__hielT = { value: new THREE.Vector3(1, 1, 1) };
+  const HIELT = window.__hielT = { value: new THREE.Vector3(1, 1, 1) }, HIELC = window.__hielC = { value: 0 };
   // le pone la helada a un material que ya usa su posición en reposo
   const hielUni = m => m.userData.hiel || (m.userData.hiel = { value: new THREE.Vector3() });
   function suitDeco(m, nm) {
@@ -6994,9 +7001,9 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
       Object.assign(sh.uniforms, U);
       sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vBp; varying vec3 vBn; uniform float uDeco; uniform float uPart;\n' + DECO_GLSL.slice(DECO_GLSL.indexOf('float dkH'), DECO_GLSL.indexOf('float dkB(')) + 'void main() {')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n vBp = position; vBn = normal; if ((uDeco == 3.0 || uDeco == 5.0 || uDeco == 6.0) && uPart == 6.0) transformed += vec3(0.0, -0.098, 0.004) * (1.0 - smoothstep(-0.15, -0.02, position.z)); if (uDeco == 4.0 && uPart == 6.0) transformed += vec3(0.0, -0.098, 0.004);');
-      sh.uniforms.uHiel = hielUni(m); sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT;
+      sh.uniforms.uHiel = hielUni(m); sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC;
       sh.fragmentShader = sh.fragmentShader.replace('void main() {', DECO_GLSL + HIEL_GLSL + 'void main() {')
-        .replace('#include <color_fragment>', '#include <color_fragment>\n if (uDeco > 0.0 || uEsp > 0.0) diffuseColor.rgb = dkPaint(diffuseColor.rgb);\n if (uHiel.x > 0.0 && (uPart < 2.5 || uPart == 4.0)) diffuseColor.rgb = hiPinta(diffuseColor.rgb, vBp, vBn, 0.0);')
+        .replace('#include <color_fragment>', '#include <color_fragment>\n if (uDeco > 0.0 || uEsp > 0.0) diffuseColor.rgb = dkPaint(diffuseColor.rgb);\n if (uHiel.x > 0.0 && (uPart < 2.5 || uPart == 4.0)) diffuseColor.rgb = hiPinta(diffuseColor.rgb, vBp, vBn, 0.0);\n if (uHielC > 0.0) diffuseColor.rgb = hiCubre(diffuseColor.rgb, vBp);')
         .replace('#include <tonemapping_fragment>', HIEL_GRIS);
     };
     m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + 'deco'; };
@@ -7079,7 +7086,7 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
       const m = new THREE.MeshStandardMaterial({ map: m0.map, normalMap: m0.normalMap || null, vertexColors: true, roughness: 0.56, metalness: 0, skinning: true, morphTargets: true, side: THREE.DoubleSide });
       m.name = 'Nico'; m.envMapIntensity = 0.3; m.normalScale.set(0.6, 0.6); m.map.anisotropy = 8; m.map.nkAvg = [0.55, 0.30, 0.17];
       const hu = hielUni(m); if (SKIN.hielo) hu.value.fromArray(SKIN.hielo);
-      m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.vertexShader = 'varying vec3 vHp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHp = position;');
+      m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC; sh.vertexShader = 'varying vec3 vHp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHp = position;');
         sh.fragmentShader = 'varying vec3 vHp;\n' + HIEL_GLSL + sh.fragmentShader
         .replace('#include <color_fragment>', '#include <color_fragment>\n if (uHiel.x > 0.0 && nOjo + nDie + nBoc < 0.5) diffuseColor.rgb = hiPinta(diffuseColor.rgb, vHp, vec3(0.0), 1.0);')
         .replace('#include <map_fragment>', '#include <map_fragment>\n float nF = step(0.8535, vUv.y), nOjo = nF * step(0.127, vUv.x) * step(vUv.x, 0.275), nDie = nF * step(0.277, vUv.x) * step(vUv.x, 0.497), nBoc = nF * step(0.754, vUv.x) * step(vUv.x, 0.86), nPel = nF * step(0.861, vUv.x);')
@@ -7099,7 +7106,7 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
     function matBarba() {
       const m = new THREE.MeshStandardMaterial({ map: texRuido(), roughness: 0.75, metalness: 0, skinning: true, morphTargets: true, side: THREE.FrontSide }); m.name = 'NicoBarba'; m.envMapIntensity = 0.35;
       const hu = hielUni(m); if (SKIN.hielo) hu.value.fromArray(SKIN.hielo);
-      m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.vertexShader = 'attribute vec2 abar; varying vec2 vBar; varying vec3 vHp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vBar = abar; vHp = position;');
+      m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC; sh.vertexShader = 'attribute vec2 abar; varying vec2 vBar; varying vec3 vHp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vBar = abar; vHp = position;');
         sh.fragmentShader = 'varying vec2 vBar; varying vec3 vHp;\n' + HIEL_GLSL + sh.fragmentShader
         .replace('#include <color_fragment>', '#include <color_fragment>\n if (uHiel.y > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.33), 0.16);')   // muy tomado: la barba se apaga con la escarcha, sin puntitos
         .replace('#include <alphatest_fragment>', 'if (diffuseColor.a * pow(min(1.0, vBar.x * 1.15), 0.8) < vBar.y) discard; diffuseColor.a = 1.0;'); };
@@ -8502,6 +8509,12 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         if (B.cross(C).dot(n) < 0) { const x = I[t + 1]; I[t + 1] = I[t + 2]; I[t + 2] = x; } } }
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: kind === 'gorila' ? 0.95 : 0.75, metalness: 0, side: THREE.DoubleSide, skinning: true }); mat.name = 'Kit'; mat.envMapIntensity = 0.35;
     if (kind === 'gorila') mat.color.setRGB(0.54, 0.57, 0.65); else rimLight(mat, [0.55, 0.65, 0.8], 3.0, 0.22);   // el pelo blanco se quemaba con el sol
+    if (kind === 'osc' || kind === 'roto') {   // 2026-12-25: los parches y vendas también se escarchan en la escena donde te sacas el hielo (si no, el cambio de traje se nota de golpe)
+      const ant = mat.onBeforeCompile, hu = hielUni(mat), pinta = kind === 'roto' ? 'if (uHiel.x > 0.0) diffuseColor.rgb = hiPinta(diffuseColor.rgb, vHk, vec3(0.0), 0.0);' : '';
+      mat.onBeforeCompile = function (sh, rd) { if (ant) ant.call(this, sh, rd); sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC;
+        sh.vertexShader = 'varying vec3 vHk;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHk = position;');
+        sh.fragmentShader = 'varying vec3 vHk;\n' + HIEL_GLSL + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n ' + pinta + ' if (uHielC > 0.0) diffuseColor.rgb = hiCubre(diffuseColor.rgb, vHk);').replace('#include <tonemapping_fragment>', HIEL_GRIS); };
+      mat.customProgramCacheKey = () => 'kithiel' + kind; }
     const sm = new THREE.SkinnedMesh(g, mat); sm.name = 'Kit_' + kind; sm.bind(ref.skeleton, ref.bindMatrix);
     sm.castShadow = true; sm.frustumCulled = false; sm.visible = false; sm.userData.v3 = true; sm.userData.noSlim = true; body.add(sm); kits[kind] = sm;
     if ((kind === 'osc' || kind === 'muy') && get('Shirt')) {   // nieve pegada donde lo toma el frío (la misma de la caída)
@@ -16675,11 +16688,11 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       laugh: [[0.05, -0.22, 0.3, 0.1, 0.9, 0.3, 0.1, 0.9], [0, 1, 0, 0]], pout: [[0.08, 0.16, 0.4, -0.06, 1.45, 0.4, -0.06, 1.45], [0, 0, 0, 0.8]],
       proud: [[-0.15, -0.16, -0.1, 0.42, 0.5, -0.1, 0.42, 0.5], [0.75, 0, 0, 0.2]],
       fist: [[0.2, -0.04, 1.05, 0.2, 1.9, -0.1, 0.25, 0.5], [0, 0, 0, 1]], grab: [[0.1, 0.22, 0.75, -0.12, 1.85, 0.75, -0.12, 1.85], [0, 0, 0, 1]],
-      bent: [[0.68, -0.3, 0.55, 0.12, 0.35, 0.55, 0.12, 0.35], [0, 0, 0.45, 0.3]], mano: [[0.16, 0.42, 0.5, -0.05, 1.25, 0.8, -0.05, 1.55], [0, 0, 0.55, 0.6]], manoT: [[0.14, 0.34, 0.45, 0, 1.1, 0.62, -0.22, 1.3], [0, 0, 0.2, 1]], flinch: [[-0.14, -0.05, -0.15, 0.1, 0.3, -0.15, 0.1, 0.3], [0, 0, 0.2, 0.8]],
+      bent: [[0.68, -0.3, 0.55, 0.12, 0.35, 0.55, 0.12, 0.35], [0, 0, 0.45, 0.3]], mano: [[0.16, 0.42, 0.12, 0.06, 0.4, 0.4, -0.05, 0.8], [0, 0, 0.55, 0.6]], manoT: [[0.14, 0.34, 0.45, 0, 1.1, 0.62, -0.22, 1.3], [0, 0, 0.2, 1]], flinch: [[-0.14, -0.05, -0.15, 0.1, 0.3, -0.15, 0.1, 0.3], [0, 0, 0.2, 0.8]],
     };
     TUP.smug = TUP.proud; TUP.firm = TUP.fist; TUP.tense = TUP.worry; TUP.grit = TUP.angry; TUP.wink = TUP.happy; TUP.cheeky = TUP.happy; TUP.tongue = TUP.happy; TUP.focus = TUP.think;
     const TUN = ['Chest', 'Head', 'UpperArmR', 'ForearmR', 'UpperArmL', 'ForearmL', 'Neck', 'ClavicleL', 'ClavicleR', 'Pelvis', 'Spine', 'ThighL', 'ShinL', 'ThighR', 'ShinR', 'HandR', 'HandL'], tuP = new THREE.Vector3(), tuHuesos = new WeakMap(), tuQ = TUN.map(() => new THREE.Quaternion()), tuA = new THREE.Quaternion(), tuB = new THREE.Quaternion(), tuR = new THREE.Vector3(), tuF = new THREE.Vector3(), tuU = new THREE.Vector3(0, 1, 0), tuU2 = new THREE.Vector3(), tuU3 = new THREE.Vector3();
-    function tuSoltar() { if (S.tuPal) { for (const o of S.tuPal) o.visible = true; S.tuPal = null; } if (S.tuB) { TUN.forEach((n, i) => { const b = S.tuB[n]; if (b) b.quaternion.copy(tuQ[i]); }); if (S.tuB.Pelvis) S.tuB.Pelvis.position.copy(tuP); S.tuB = null; } }
+    function tuSoltar() { if (tiDed) tiDed.visible = false; if (S.tuPal) { for (const o of S.tuPal) { if (o.userData.idxP) o.geometry.setIndex(o.userData.idxP[0]); else o.visible = true; } S.tuPal = null; } if (S.tuB) { TUN.forEach((n, i) => { const b = S.tuB[n]; if (b) b.quaternion.copy(tuQ[i]); }); if (S.tuB.Pelvis) S.tuB.Pelvis.position.copy(tuP); S.tuB = null; } }
     const girar = (b, eje, ang) => { if (!b || !ang) return; b.parent.getWorldQuaternion(tuA); tuB.setFromAxisAngle(eje, ang).multiply(tuA); tuA.conjugate().multiply(tuB); b.quaternion.premultiply(tuA); };
     // 2026-12-25 (Willy: que se vea la mano sacando el hielo): la otra mano va de verdad hasta el trozo, lo agarra, tira y se queda con él. El brazo se calcula hacia un punto (dos huesos), encima de la postura.
     const tiA = new THREE.Vector3(), tiB = new THREE.Vector3(), tiC = new THREE.Vector3(), tiD = new THREE.Vector3(), tiE = new THREE.Vector3(), tiF = new THREE.Vector3(), tiQ = new THREE.Quaternion(), tiP = new THREE.Quaternion(), tiS = new THREE.Vector3();
@@ -16694,22 +16707,57 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       girarQ(U, tiQ.setFromUnitVectors(tiB.clone().sub(tiA).normalize(), codo.clone().sub(tiA).normalize())); U.updateMatrixWorld(true);
       F.getWorldPosition(tiB); H.getWorldPosition(tiC); girarQ(F, tiQ.setFromUnitVectors(tiC.sub(tiB).normalize(), tiD.clone().sub(tiB).normalize())); F.updateMatrixWorld(true);
     }
+    // la mano tomada, delante del pecho y con el trozo hacia arriba y hacia la otra mano (antes el codo se doblaba entero y el guante quedaba al lado de la oreja)
+    function manoHelada(B, w, f, r, h, ver) {   // ver: gira la mano para mostrar la marca
+      const Z = window.__hieloTZ, P = S.tiP || (S.tiP = { m: new THREE.Vector3(), eje: new THREE.Vector3(), ok: false, gir: new THREE.Quaternion() }); if (!B.HandL) return P;
+      const pecho = B.Chest.getWorldPosition(new THREE.Vector3()), sL = P.sL = Math.sign(B.UpperArmL.getWorldPosition(new THREE.Vector3()).sub(pecho).dot(tuR)) || 1;
+      brazoA(B, 'L', pecho.clone().addScaledVector(tuF, f).addScaledVector(tuR, sL * r).addScaledVector(tuU, h), w);
+      const ve = () => { const g = S.cris || (Z ? Z.list.find(o => { let q = o; while (q) { if (!q.visible) return false; q = q.parent; } return true; }) : null); P.g = g || null; if (g) { g.updateWorldMatrix(true, false); P.m.set(0.05, 0.085, 0.0).applyMatrix4(g.matrixWorld); P.ok = true; } P.eje.set(0.42, 0.9, 0).transformDirection(B.HandL.matrixWorld); return g; };
+      const des = new THREE.Vector3().addScaledVector(tuU, ver ? 0.3 : 0.75).addScaledVector(tuR, -sL * (ver ? 0.05 : 0.55)).addScaledVector(tuF, ver ? 0.85 : 0.35).normalize();
+      ve(); P.gir.setFromUnitVectors(P.eje, des); const an = 2 * Math.acos(Math.min(1, Math.abs(P.gir.w))); tiQ.set(0, 0, 0, 1).slerp(P.gir, Math.min(1, w) * Math.min(1, (ver ? 1.5 : 1.1) / Math.max(0.01, an))); girarQ(B.HandL, tiQ); B.HandL.updateMatrixWorld(true); ve();
+      return P;
+    }
+    // los dedos de la mano que agarra: cuatro, cerrados alrededor del trozo (el guante del modelo es un puño y el hielo lo tapaba)
+    let tiDed = null; const tiM = new THREE.Matrix4(), tiN = new THREE.Matrix4();
+    function dedosHielo() {
+      if (tiDed) return tiDed; const G = new THREE.Group(), mt = new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.75 }); G.name = 'dedosHielo'; G.matrixAutoUpdate = false; G.userData.mt = mt; const gr = G.userData.gr = { value: 0.5 };
+      mt.onBeforeCompile = sh => { sh.uniforms.uGr = gr; sh.fragmentShader = 'uniform float uGr;\n' + sh.fragmentShader.replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(dot(gl_FragColor.rgb, vec3(0.3, 0.55, 0.15))), uGr * 0.94);\n #include <tonemapping_fragment>'); };   // con escarcha, gris como el guante
+      for (let i = 0; i < 4; i++) { const fin = 3.5 - Math.abs(i - 1.3) * 0.16, z = 0.034 + i * 0.0225, gr_ = i === 3 ? 0.0103 : 0.0115, pts = [];
+        for (let j = 0; j <= 14; j++) { const a = fin * j / 14, rr = 0.0375 + 0.022 * Math.max(0, 1 - a / 0.9) + 0.0015 * Math.cos(a * 4); pts.push(new THREE.Vector3(Math.cos(a) * rr, Math.sin(a) * rr, z)); }
+        const c = new THREE.CatmullRomCurve3(pts), m = new THREE.Mesh(new THREE.TubeGeometry(c, 28, gr_, 8, false), mt), y = new THREE.Mesh(new THREE.SphereGeometry(gr_, 8, 6), mt); m.userData = { c, y, n: m.geometry.index.count, seg: 28 }; m.castShadow = true; G.add(m, y); }
+      G.traverse(o => { o.frustumCulled = false; }); DOM.group.add(G); return tiDed = G;
+    }
+    function dedosPon(P, B, cierre, g) {   // cierre 0..1: cuánto rodean el trozo
+      if (!g || cierre <= 0.02) return; const G = dedosHielo(); if (G.parent !== DOM.group) DOM.group.add(G);
+      if (!P.dRel) {   // la base: desde el lado de la mano, pasando por delante
+        g.updateWorldMatrix(true, false); const e = new THREE.Vector3(0.43, 0.9, 0.09).transformDirection(g.matrixWorld), o = new THREE.Vector3(0, 0.015, 0).applyMatrix4(g.matrixWorld), es = tiS.setFromMatrixScale(g.matrixWorld).x;
+        const X = B.HandR.getWorldPosition(new THREE.Vector3()).sub(P.m); X.addScaledVector(e, -X.dot(e)).normalize(); const Y = tuF.clone().addScaledVector(tuR, -P.sL * 0.5); Y.addScaledVector(e, -Y.dot(e)); Y.addScaledVector(X, -Y.dot(X)).normalize();
+        const Z_ = e.clone();
+        tiM.makeBasis(X.multiplyScalar(es), Y.multiplyScalar(es), Z_.multiplyScalar(es)).setPosition(o); P.dM = tiN.copy(g.matrixWorld).invert().multiply(tiM).clone(); if (cierre >= 0.99) P.dRel = true; }
+      g.updateWorldMatrix(true, false); G.matrix.copy(g.matrixWorld).multiply(P.dM); G.matrixWorldNeedsUpdate = true; G.visible = true;
+      for (const m of G.children) if (m.userData.c) { const k = Math.max(1, Math.round(m.userData.seg * cierre)); m.geometry.setDrawRange(0, m.userData.n / m.userData.seg * k); m.userData.c.getPointAt(k / m.userData.seg, m.userData.y.position); }
+      const gl = (skierReal && skierReal.userData.v3 || []).find(m => m.name === 'V3_Gloves' && m.visible), hc = window.__hielC.value, q = sua((hc - 0.75) / 0.3); if (gl) G.userData.mt.color.copy(gl.material.color); G.userData.mt.color.lerp(tiCol, 0.35 + 0.65 * q); G.userData.gr.value = 0.35 + 0.65 * q;
+    }
+    const tiCol = new THREE.Color(0.075, 0.075, 0.075);
     function tirar(sh, B) {
-      const T = sh.tira, Z = window.__hieloTZ; if (!T || !Z || !B.HandR || !B.HandL) return; const t = S.st, P = S.tiP || (S.tiP = { m: new THREE.Vector3(), eje: new THREE.Vector3(), ok: false });
-      const pecho = B.Chest.getWorldPosition(new THREE.Vector3()), sL = Math.sign(B.UpperArmL.getWorldPosition(new THREE.Vector3()).sub(pecho).dot(tuR)) || 1, entra = sua(t / 0.6);
-      // la mano tomada, quieta delante del pecho y con el trozo hacia arriba y hacia la otra mano
-      const mL = pecho.clone().addScaledVector(tuF, T.f).addScaledVector(tuR, sL * T.r).addScaledVector(tuU, T.h); brazoA(B, 'L', mL, entra);
-      const ve = () => { const g = Z.list.find(o => { let q = o; while (q) { if (!q.visible) return false; q = q.parent; } return true; }); if (g) { g.updateWorldMatrix(true, false); P.m.set(0.05, 0.085, 0.0).applyMatrix4(g.matrixWorld); P.eje.set(0.42, 0.9, 0).transformDirection(g.matrixWorld); P.ok = true; } return g; };
-      const des = new THREE.Vector3().addScaledVector(tuU, 0.75).addScaledVector(tuR, -sL * 0.55).addScaledVector(tuF, 0.35).normalize();
-      if (ve()) { P.gir = P.gir || new THREE.Quaternion(); P.gir.setFromUnitVectors(P.eje, des); const an = 2 * Math.acos(Math.min(1, Math.abs(P.gir.w))); tiQ.set(0, 0, 0, 1).slerp(P.gir, entra * Math.min(1, 1.1 / Math.max(0.01, an))); P.ult = tiQ.clone(); girarQ(B.HandL, tiQ); B.HandL.updateMatrixWorld(true); ve(); }
-      else if (P.ult) { girarQ(B.HandL, tiQ.copy(P.ult)); B.HandL.updateMatrixWorld(true); }
-      if (!P.ok) return;
+      const T = sh.tira, Z = window.__hieloTZ; if (!T || !Z || !B.HandR || !B.HandL) return; const t = S.st;
+      const P = manoHelada(B, Math.max(sua(t / 0.6), S.tuM || 0), T.f, T.r, T.h), sL = P.sL; if (!P.ok) return;
+      if (t < T.sale) window.__hielC.value = 1.8 * sua((t - T.agarra) / (T.sale - T.agarra - 0.1));   // al tirar, la helada se defiende: tapa el traje entero
       const llega = sua((t - T.va) / (T.agarra - T.va)), jala = sua((t - T.sale) / 0.6), suelta = sua((t - T.bota - 0.2) / 0.8), tem = t > T.agarra && t < T.sale ? 1 : 0;
       const meta = P.m.clone().addScaledVector(P.eje, (1 - llega) * 0.14 + tem * (0.01 + 0.01 * Math.sin(t * 34)) + jala * 0.17);
       meta.addScaledVector(tuF, jala * 0.06).addScaledVector(tuR, -sL * jala * 0.1);   // sale siguiendo el filo, hacia afuera
       const cd = B.ForearmR.getWorldPosition(new THREE.Vector3()), v = meta.clone().sub(cd).normalize(); meta.addScaledVector(v, -0.075);   // la muñeca queda un poco antes que los dedos
       brazoA(B, 'R', meta, llega * (1 - suelta));
       const q = Z.suelto; if (q && q.mano) { const H = B.HandR; H.updateWorldMatrix(true, false); if (!q.rel) q.rel = H.matrixWorld.clone().invert().multiply(q.g.matrixWorld); const M = H.matrixWorld.clone().multiply(q.rel), e = new THREE.Vector3(); M.decompose(q.g.position, q.g.quaternion, e); if (t >= T.bota) { q.mano = false; q.v.copy(tuR).multiplyScalar(-sL * 0.35).addScaledVector(tuF, 0.15); q.v.y = 0.2; } }
+      if (t < T.bota) dedosPon(P, B, sua((t - T.agarra + 0.3) / 0.3), q ? q.g : P.g);
+    }
+    // los trajes Pro traen los bastones dentro de la misma malla: se arma una vez la lista de caras sin ellos (lo que cuelga de la mano, lejos de la mano)
+    function sinPalo(o) {
+      if (o.userData.idxP) return; const g = o.geometry, I = g.index, P = g.attributes.position, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight, bs = o.skeleton.bones, inv = new THREE.Matrix4().copy(o.bindMatrix).invert(), mu = {}, v = new THREE.Vector3(), out = [];
+      bs.forEach((b, i) => { if (/^Hand[LR]$/.test(b.name)) mu[i] = new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(o.skeleton.boneInverses[i]).invert()).applyMatrix4(inv); });
+      const palo = i => { let k = 0; for (let c = 1; c < 4; c++) if (SW['get' + 'XYZW'[c]](i) > SW['get' + 'XYZW'[k]](i)) k = c; const m = mu[SI['get' + 'XYZW'[k]](i)]; return !!m && v.fromBufferAttribute(P, i).distanceTo(m) > 0.13; };
+      for (let t = 0; t < I.count; t += 3) { const a = I.getX(t), b = I.getX(t + 1), c = I.getX(t + 2); if (!(palo(a) || palo(b) || palo(c))) out.push(a, b, c); }
+      o.userData.idxP = [I, new THREE.BufferAttribute(new I.array.constructor(out), 1)];
     }
     function tuActuar(dt, sh) {
       const y = sh.you || {}, B0 = clBn(); if (!B0 || y.g === 'cheer') { window.__nicoMix = null; return; }
@@ -16731,7 +16779,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const lado = Math.max(-1, Math.min(1, Math.sin(t * 0.33 + 1) * 3));
       [C_[0] * suave, C_[1] * suave, C_[2] * suave, C_[3] * lado, C_[4] * suave].forEach((x, i) => { W_[i] += (x * on - W_[i]) * (1 - Math.exp(-dt * (i === 3 ? 3 : 7))); });
       const bresp = Math.sin(t * C_[5]) * C_[6];
-      if (V[2] > 0.35 || V[3] > 0.3 || V[4] > 0.7 || V[7] > 0.7) { const L_ = []; skier.traverse(o => { if (o.isMesh && o.visible && /^(Poles|Grip)$/.test([].concat(o.material)[0].name)) L_.push(o); }); for (const o of L_) o.visible = false; S.tuPal = L_; }   // gesticulando, sin bastones: parecían espadas
+      if (k0 === 'mano' || S.tuM > 0.05 || sh.tira || V[2] > 0.35 || V[3] > 0.3 || V[4] > 0.7 || V[7] > 0.7) { const L_ = []; skier.traverse(o => { if (o.isMesh && o.visible && /^(Poles|Grip)$/.test([].concat(o.material)[0].name)) L_.push(o); else if (o.isSkinnedMesh && o.visible && /^Kit_pro/.test(o.name)) { sinPalo(o); L_.push(o); } }); for (const o of L_) { if (o.userData.idxP) o.geometry.setIndex(o.userData.idxP[1]); else o.visible = false; } S.tuPal = L_; }   // gesticulando, sin bastones: parecían espadas
       if (B.Pelvis && W_[3]) {   // la cadera se va sobre una pierna y gira para que los pies no patinen
         B.Pelvis.parent.updateWorldMatrix(true, false); B.Pelvis.getWorldPosition(tuU2).addScaledVector(tuR, W_[3] * 1.3); tuU2.y -= Math.abs(imp) * 0.035; B.Pelvis.position.copy(B.Pelvis.parent.worldToLocal(tuU2));
         girar(B.Pelvis, tuF, W_[3] * 1.3); girar(B.Spine, tuF, -W_[3] * 2.1);
@@ -16743,7 +16791,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       girar(B.Head, tuR, -(V[1] + b1 * 0.07)); if (b2 || y.g === 'no') girar(B.Head, tuU, y.g === 'no' ? Math.sin(t * 9) * 0.4 : b2 * 0.1);
       girar(B.UpperArmR, tuR, V[2] + b1 * 0.12); girar(B.UpperArmR, tuF, -V[3]); girar(B.ForearmR, tuR, V[4] + b2 * 0.2 + tiembla * 2);
       girar(B.UpperArmL, tuR, V[5]); girar(B.UpperArmL, tuF, V[6]); girar(B.ForearmL, tuR, V[7] + b1 * 0.06);
-      if (sh.tira) try { tirar(sh, B); } catch (e) { if (!S.tiE) { S.tiE = 1; console.warn('tirar', e); } }
+      if (sh.tira) try { tirar(sh, B); S.tuM = 1; } catch (e) { if (!S.tiE) { S.tiE = 1; console.warn('tirar', e); } }
+      else { S.tuM = (S.tuM || 0) + ((k0 === 'mano' && on ? 1 : 0) - (S.tuM || 0)) * (1 - Math.exp(-dt * 6)); if (S.tuM > 0.01) try { manoHelada(B, S.tuM, 0.34, 0.09, 0.06, y.ver); } catch (e) { if (!S.tiE) { S.tiE = 1; console.warn('mano', e); } } }
       const C = S.tuC || (S.tuC = [0, 0, 0, 0]); for (let i = 0; i < 4; i++) C[i] += (e[1][i] - C[i]) * k;
       const op = hablando ? Math.abs(Math.sin(t * 11)) * 0.38 : 0; window.__nicoMix = [C[0], Math.max(C[1], op * (k0 === 'angry' || k0 === 'sad' ? 0 : 0.7)), Math.max(C[2], op * (k0 === 'angry' || k0 === 'sad' ? 0.8 : 0.25)), C[3]];
     }
@@ -19380,7 +19429,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (TZ.suelto) { const q = TZ.suelto; q.t += dt; if (!q.mano) q.v.y -= 7 * dt; const p = q.g.position; if (!q.y0 && !q.mano) { p.addScaledVector(q.v, dt); q.g.rotation.x += 5 * dt; q.g.rotation.z += 3 * dt; const y = dH(p.x, p.z) + 0.05; if (p.y < y) { p.y = y; q.y0 = 1; try { SND.thud(); emitSpray(p.x, p.z, 0, 0, 8, 0.5); } catch (_) {} } } if (!CUT.on) { DOM.group.remove(q.g); q.g.traverse(o => { if (o.geometry) o.geometry.dispose(); }); TZ.suelto = null; } }
       if (!TH.on) return false;
       if (!SKIN || SKIN.id !== 'roto' || !CUT.on) { TH.on = false; E.show = -1; claro(); casco(); if (SKIN && SKIN.id === 'roto') paint(0, true); return false; }
-      TH.t += dt; const u = Math.min(1, TH.t / TH.dur), e = u * u * (3 - 2 * u), L = TH.L0 * (1 - e); E.show = L; paint(L, true); posture(L * 0.6, u < 1); document.body.classList.add('deshielo'); document.body.style.setProperty('--dsh', (0.6 * (1 - e)).toFixed(3));
+      TH.t += dt; if (TH.dur > 7) { const w = Math.min(1, TH.t / 3.6); HIELC.value = 1.8 * (1 - w) * (1 - w * 0.25); }
+      const u = Math.min(1, TH.t / TH.dur), e = u * u * (3 - 2 * u), L = TH.L0 * (1 - e); E.show = L; paint(L, true); posture(L * 0.6, u < 1); document.body.classList.add('deshielo'); document.body.style.setProperty('--dsh', (0.6 * (1 - e)).toFixed(3));
       TH.drip -= dt; if (TH.drip <= 0 && u < 0.98) { TH.drip = 0.11; const nm = GOT[Math.max(0, Math.min(4, Math.floor((1 - L) * 4.2 + Math.random())))], m = skier.getObjectByName(nm); if (m) { const b = [skierReal, skierStyl].find(q => q && q.visible); const h = (b && b.getObjectByName(nm)) || m; h.getWorldPosition(gv); gotas(CUT.S, gv, 5, 0.25); } }
       if (u >= 1) { TH.on = false; E.show = -1; claro(); paint(0, true); posture(0, false); E.mats = null; try { SND.ding(2); } catch (_) {} }
       return TH.on; }
@@ -19496,6 +19546,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     }
     function tick(dt, p) {
       { const mk = !!(SKIN && SKIN.id === 'roto'); if (mk !== E.mk) { E.mk = mk; try { marca(mk); } catch (_) {} } }
+      if (HIELC.value && !TH.on && !(CUT.on && CUT.S && ((CUT.S.sc.shots[CUT.S.si] || {}).tira))) HIELC.value = 0;   // escena saltada a la mitad
       if (derretir(dt)) return;
       { const r = ri(); if ((r.os | 0) === 3 && r.clx && !r.fu && !r.ml && !(PROG.d.cs && PROG.d.cs.hfin)) { r.os = 2; PROG.d.osv = 2; if (!CUT.on) { try { applySkin(storySkin(), true, true); } catch (_) {} } } }   // partidas guardadas a mitad de la última bajada con la versión de antes: el hielo se va recién en la última curva
       if (!OSC || !SKIN || SKIN.id !== 'oscuro') { if (E.show >= 0) { trozoPon(0, false); try { shards(0, false); } catch (_) {} try { posture(0, false); } catch (_) {} } E.show = -1; return; }
@@ -20410,7 +20461,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       EVY('', 'Si me lo hizo a mí… ¿a ella también?', { wide: 1, cam: [[2.2, -0.8, 2.1], [1.8, -0.7, 2.1]], look: [[0, 0, 2.1]], fov: [36, 32] }),
       EVY('', '¡Siempre él! ¡Siempre!', { wide: 1, cam: [[3.8, -1.8, 1.2], [4.2, -2.0, 1.3]], look: [[0, 0, 1.6]], fov: [48, 44], ev: [[0.5, 'shake'], [0.5, 'burstY'], [1.2, 'shake']] }),
       // la mano: el cristal queda clavado y se ve de cerca
-      EVY('', 'Au… se me clavó un cristal en la mano', { wide: 1, d: 3.8, cam: [[1.9, 0.5, 1.9], [1.45, 0.4, 1.75]], look: [{ hand: 1 }], fov: [32, 24], you: { g: 'mano', face: 'tom' }, ev: [[0.5, 'espina'], [3.3, 'os:1']] }),
+      EVY('', 'Au… se me clavó un cristal en la mano', { wide: 1, d: 3.8, cam: [[1.95, -0.3, 2.0], [1.55, -0.25, 1.9]], look: [{ hand: 1 }], fov: [34, 26], you: { g: 'mano', face: 'tom' }, ev: [[0.5, 'espina'], [3.3, 'os:1']] }),
       EVY('', 'La chaqueta se rajó entera. Menos mal que abajo ando con la de siempre', { wide: 1, cam: [[3.6, -1.2, 1.8], [3.2, -1.0, 1.8]], look: [[0, 0, 1.45]], fov: [44, 38] }),   // 2026-12-25 (Willy): no te cambias de traje porque sí: se rajó en la caída y abajo está el Clásico, que el hielo va a ir tomando
       EVT('', 'Tu mano. Está azul', 'shock'),
       EVT('', 'Sácate ese hielo. Ahora, antes de que se pegue.', 'point'),   // 1.ª vez que te lo pide (de 4)
@@ -20481,7 +20532,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     SCENES.hfin = { tgt: null, med: rest.slice(0, 3), shots: [
       EVT('🥹', '', 'stand', { fade: 'k', d: 4.0, say: () => (PROG.d.ri || {}).esp ? ['🥹', 'Paraste. Y yo no te dije nada.'] : ['🥹', 'Más lento, pero llegamos juntos'] }),
       // 2026-12-25 (Willy): «que simplemente se saque el hielo y descongele»: nadie se lo pide. Le quiere dar la mano a Tomás, no la siente, y ahí cacha. Es el único momento de la historia en que se lo saca
-      EVY('😶', 'Te iba a dar la mano… y no la siento.', { d: 4.6, wide: 1, cam: [[1.95, 0.95, 1.75], [1.5, 0.75, 1.65]], look: [{ hand: 1 }], fov: [34, 26], you: { g: 'mano', face: 'tom' } }),
+      EVY('😶', 'Te iba a dar la mano… y no la siento.', { d: 4.6, wide: 1, cam: [[2.0, 0.1, 1.9], [1.6, 0.0, 1.85]], look: [{ hand: 1 }], fov: [36, 29], you: { g: 'mano', face: 'tom' } }),
       EVY('😔', 'Me lo pediste todo este tiempo. Yo pensaba que el hielo era mío.', { d: 4.8, wide: 1, cam: [[3.0, 1.3, 1.6], [2.5, 1.1, 1.65]], look: [[0, 0, 1.5]], fov: [40, 34], you: { g: 'mano', face: 'tom' } }),
       EVY('😨', 'Y era al revés. Ya me consumió entero.', { d: 4.6, wide: 1, cam: [[2.9, 1.1, 1.3], [4.3, 1.7, 1.6]], look: [[0, 0, 1.35]], fov: [46, 46], you: { g: 'sad', face: 'tom' }, ev: [[0.4, 'shake']] }),
       { d: 5.6, who: 'TÚ', me: 1, emo: 'grit', cam: [[2.0, 0.2, 2.0], [1.9, 0.12, 2.0]], look: [[0.3, -0.08, 1.88]], fov: [34, 32], v: 'libre', you: { g: 'manoT', face: 'tom' }, tira: { va: 0.5, agarra: 1.4, sale: 2.4, bota: 4.4, f: 0.34, r: 0.07, h: 0.0 }, tom: { at: [3.6, -2.2], g: 'stand', face: 'you', vis: false }, ev: [[1.4, 'shake'], [1.9, 'shake'], [2.4, 'sacar']] },
@@ -20492,7 +20543,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       EVT('🙂', 'Ya. Pero ahora espérame siempre', 'thumbs'),
       EVY('💙', 'Siempre siempre.'),
       EVT('📒', 'Eso ya lo tenía anotado. No lo borré.', 'present', { d: 4.4, when: () => !!(PROG.d.ri || {}).prm, ev: [[0.3, 'hoja:1']] }),
-      EVY('✋', 'La marca de la mano no se va', { d: 4.4, wide: 1, cam: [[-0.25, 0.62, 2.6], [-0.15, 0.5, 2.45]], look: [{ hand: 1 }], fov: [30, 24], you: { g: 'mano', face: 'tom' } }),
+      EVY('✋', 'La marca de la mano no se va', { d: 4.4, wide: 1, cam: [[1.65, -0.72, 2.3], [1.4, -0.6, 2.2]], look: [{ hand: 1 }], fov: [30, 21], you: { g: 'mano', ver: 1, face: 'tom' } }),
     ], after: () => { const r = PROG.d.ri || (PROG.d.ri = {}); r.os = 3; r.ml = 1; PROG.d.osv = 3; } }; }
   // ---------- escenas de la trama nueva (2026-12-25, «Guion de diálogos»: escenas 2, 16, 18 y 19). Rafa no vuelve a esquiar: no se la ve y habla por la radio.
   { const yo = () => { try { return (WHO && !WHO.guest && WHO.name) ? WHO.name : 'Tú'; } catch (_) { return 'Tú'; } }, NO = { vis: false };
