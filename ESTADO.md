@@ -102,3 +102,13 @@ Hasta terminar la historia (STORY pasos 0-13, `ADV_SX = 14`, el epílogo no cuen
 - Módulo `BOCA` en `index.html` (`window.__boca`): `BOCA.di(quién, texto, audio, id)` anota la línea y cada cara pregunta `BOCA.f(quién)` en cada cuadro. Ya lo llaman `VOX.play` y `VZ.say`.
 - `audio/voces/labios.json` se genera con `python3 tools/labios.py` (ffmpeg + numpy). Correrlo después de grabar voces nuevas; `--todo` si se regrabó un mp3.
 - Protagonista (NICO) y Tomás/Zorro usan morphs; Rafa, Pro, Copa y Cóndor usan morphs sacados de la malla (`BOCA.morfos`) y dientes/fondo (`BOCA.piezas`). Un traje nuevo con cabeza propia se agrega en `CABEZAS`.
+
+## Las grabaciones (2026-12-26, pedido de Willy; rama `las-grabaciones`, a main solo con su sí)
+
+- Módulo `CINTAS` (`window.__cintas`) en index.html, antes de «MEDALLAS POR PUNTAJE». `PASADO` junta todas las líneas sobre la vida del personaje: para cambiarle el pasado se cambia ahí.
+- Pasos virtuales `CALS` (gk 78, sx 12, antes de «Tu línea») y `MTS` (gk 79, sx 13, después del dorsal). Escenas `ct1` a `ct4` y las tomas de la cinta sin nombre metidas en `pl1`. Banderas: `cs.ct1..4` vistas, `ri.ct2` y `ri.ct4` hechas.
+- Una toma con `cin: 'vals' | 'calc' | 'puesto' | 'cerro' | 'pausa' | 'yo'` usa la cámara de la cinta, `vhs: [símbolo, título]` pone el marco y `util: 'caja' | 'camara'` pone eso en las manos de Tomás.
+- Fuera de pista el suelo que se ve es `dS`, no `dH` (hay 0,4 m de nieve encima): lo que se apoya en la nieve va con `dS`.
+- Probar: `?probar=caja`, `calcetines`, `mejortiempo`, `tucinta`, `sinnombre`.
+- Números: Calcetines pide ir a menos de 9 m de los surcos el 50 % del tiempo y a la tercera falla te lleva al final. Su mejor tiempo es 0:47 (un piloto automático por el centro hace 0:41) y con cada intento perdido Tomás aprieta el reloj 3 s después, hasta 12 s.
+- Sin probar: a mano en un PC, fps y celular. Al unir con `inicio-enganche` y `zorro-jugable` chocan solo las listas de capítulos y de modo prueba.

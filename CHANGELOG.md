@@ -1,5 +1,12 @@
 # Cambios
 
+## 2026-12-26 · Las grabaciones: quién eres tú aparte de Rafa (pedido de Willy)
+
+- Tú eras el que grababa a Rafa. Tomás te pasa una caja con cintas y se ven dentro de los capítulos: «Vals» (cap. 3), «La de los Calcetines» y «Su mejor tiempo» (cap. 4) y la que no tiene nombre (cap. 5), donde se ve una mancha morada. A Rafa no se la ve: la cámara va en su casco.
+- Misiones nuevas, dentro del capítulo 4: bajar por los surcos de Rafa fuera de pista al lado de Momia, y ganarle a su mejor tiempo en Tango 1 con una cinta que se corta a la mitad. Después te grabas tú por primera vez.
+- Mientras sigues una cinta no aparecen preguntas sueltas de Tomás, el aviso de fuera de pista ni el recuerdo de Tomás en Momia (sale después).
+- Voces nuevas sin grabar (solo subtítulo).
+
 ## 2026-12-26 · Que las cosas no se traspasen, segunda pasada (pedido de Willy)
 
 - Trucos y agarres en el aire: las botas, los esquís y las rodillas ya no atraviesan el cuerpo (botas más abajo y rodillas abiertas al encogerse).
