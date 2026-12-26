@@ -7066,6 +7066,101 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
     m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + 'deco'; };
     m.needsUpdate = true;
   }
+  // ---------- MATERIA (2026-12-25, Willy, punto 14 del realismo: «faltan materiales y texturas»): tela, cuero y piel con relieve de verdad ----------
+  // No cambia forma, diseño ni colores, y no suma mallas ni llamadas de dibujo: son dos texturas que se repiten y un trozo de shader en los materiales que ya existen.
+  // materia_p = pliegues (R,G inclinación, B altura); materia_m = trama de la tela (R), cuero (G) y poros (B). Se hacen con blender/materia/hazmat.py.
+  // La tela se mira en una postura «estirada» (aCan: brazos y piernas derechos hacia abajo), así los pliegues cruzan mangas y piernas como en la ropa real y no se mueven al doblarse.
+  const MATERIA = (() => {
+    const gris = (a, b, c) => { const t = new THREE.DataTexture(new Uint8Array([a, b, c, 255]), 1, 1, THREE.RGBAFormat); t.needsUpdate = true; return t; };
+    const U = { uMtP: { value: gris(128, 128, 60) }, uMtM: { value: gris(128, 128, 128) }, uMtK: { value: 1 } };   // uMtK = 0 apaga todo (para comparar)
+    const baja = async (n, u) => { try { const r = await fetch('models/' + n + '.wasm'); if (!r.ok) return; const im = new Image(); im.src = URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: 'image/webp' })); await im.decode();
+      const t = new THREE.Texture(im); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.flipY = false; t.anisotropy = 4; t.needsUpdate = true; u.value = t; } catch (e) {} };
+    baja('materia_p', U.uMtP); baja('materia_m', U.uMtM);
+    const GLSL = `
+uniform sampler2D uMtP; uniform sampler2D uMtM; uniform float uMtK;
+varying vec4 vCan; varying vec3 vCn;
+float mtH = 0.0, mtA = 0.0; vec3 mtG = vec3(0.0); vec2 mtU = vec2(0.0);
+void mtPliegue(float amp) {   // suma el pliegue visto de frente y de lado; en lo que mira hacia arriba (hombros) casi no hay
+  vec3 n = abs(normalize(vCn)); float wz = smoothstep(0.35, 0.65, n.z / (n.x + n.z + 1e-4)); mtA = amp * (1.0 - 0.75 * smoothstep(0.62, 0.92, n.y));
+  vec3 a = texture2D(uMtP, vCan.xy * 2.0 + vec2(vCn.z > 0.0 ? 0.0 : 0.37, vCn.z > 0.0 ? 0.0 : 0.21)).rgb, b = texture2D(uMtP, vCan.zy * 2.0 + vec2(vCan.x > 0.0 ? 0.13 : 0.61, 0.5)).rgb;
+  a.rg -= 0.502; b.rg -= 0.502; mtG = vec3(a.r * wz, mix(b.g, a.g, wz), b.r * (1.0 - wz)) * mtA * 2.7; mtG /= 1.0 + 0.9 * length(mtG); mtH = mix(b.b, a.b, wz); }
+vec2 mtPlano(vec3 p, vec3 n) { n = abs(n); return n.z > n.x && n.z > n.y ? p.xy : n.x > n.y ? p.zy : p.xz; }
+vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(p), sy = dFdy(p), ra = cross(sy, N), rb = cross(N, sx); float d = dot(sx, ra) * cara; return normalize(abs(d) * N - sign(d) * (dh.x * ra + dh.y * rb)); }
+`;
+    // TIPOS: amp pliegue, tam baldosa de la trama (m), canal, hondura de la trama (m), rugosidad, cuánto varía, tono
+    const T = {
+      Shirt: [1, 0.055, 0, 0.00008, 0.74, 0.16], Pants: [1.7, 0.065, 0, 0.00014, 0.7, 0.14], Gloves: [0.35, 0.034, 1, 0.00012, 0.7, 0.2], Collar: [0.35, 0.05, 0, 0.0002, 0.88, 0.08], Zipper: [0.6, 0.02, 0, 0.0003, 0.5, 0.1], PantSeam: [1.7, 0.03, 0, 0.0003, 0.7, 0.1] };
+    T.JacketSeam = T.Shirt; T.PantPanel = T.PantCuff = T.Pants; T.GloveSeam = T.Gloves; T.Jacket = T.Shirt; T.Gaiter = T.Collar; T.Skin = [0, 0.034, 2, 0.00006, 0.55, 0.16];
+    // postura estirada + cuánto se arruga cada punto; huesos en reposo desde las inversas del esqueleto del archivo
+    function estira(geo, malla) {
+      const B = {}, sk = malla.skeleton, M = new THREE.Matrix4(), v = new THREE.Vector3(), n = new THREE.Vector3(), q = new THREE.Vector3(), s = new THREE.Vector3(), sn = new THREE.Vector3();
+      sk.bones.forEach((b, i) => { M.copy(sk.boneInverses[i]).invert(); B[b.name] = new THREE.Vector3().setFromMatrixPosition(M); });
+      const X = sk.bones.map(() => null), AB = new THREE.Vector3(0, -1, 0);   // por hueso: [origen, giro, destino]
+      const idx = nm => sk.bones.findIndex(b => b.name === nm);
+      for (const l of ['L', 'R']) for (const c of [['UpperArm', 'Forearm', 'Hand'], ['Thigh', 'Shin', 'Foot']]) {
+        const [a, b, d] = c.map(k => B[k + l]); if (!a || !b || !d) return false;
+        const q1 = new THREE.Quaternion().setFromUnitVectors(b.clone().sub(a).normalize(), AB), q2 = new THREE.Quaternion().setFromUnitVectors(d.clone().sub(b).normalize(), AB), b2 = a.clone().addScaledVector(AB, b.distanceTo(a)), d2 = b2.clone().addScaledVector(AB, d.distanceTo(b));
+        X[idx(c[0] + l)] = [a, q1, a]; X[idx(c[1] + l)] = [b, q2, b2]; const h = idx(c[2] + l); if (h >= 0) X[h] = [d, q2, d2];
+      }
+      const P = geo.attributes.position, N = geo.attributes.normal, I = malla.geometry.attributes.skinIndex, W = malla.geometry.attributes.skinWeight, C = new Float32Array(P.count * 4), R = new Int8Array(P.count * 3), g = (a, i, k) => k === 0 ? a.getX(i) : k === 1 ? a.getY(i) : k === 2 ? a.getZ(i) : a.getW(i);
+      const cerca = (d, r) => Math.exp(-d * d / (r * r));
+      for (let i = 0; i < P.count; i++) {
+        v.fromBufferAttribute(P, i); n.fromBufferAttribute(N, i).normalize(); s.set(0, 0, 0); sn.set(0, 0, 0); let t = 0, brazo = 0, pierna = 0;
+        for (let k = 0; k < 4; k++) { const w = g(W, i, k); if (!(w > 0)) continue; const j = g(I, i, k), x = X[j], nb = sk.bones[j].name; t += w; if (/Arm|Forearm|Hand/.test(nb)) brazo += w; if (/Thigh|Shin|Foot/.test(nb)) pierna += w;
+          if (x) { s.addScaledVector(q.copy(v).sub(x[0]).applyQuaternion(x[1]).add(x[2]), w); sn.addScaledVector(q.copy(n).applyQuaternion(x[1]), w); } else { s.addScaledVector(v, w); sn.addScaledVector(n, w); } }
+        s.multiplyScalar(1 / (t || 1)); sn.normalize(); brazo /= t || 1; pierna /= t || 1;
+        const l = v.x > 0 === B.UpperArmL.x > 0 ? 'L' : 'R', hom = v.distanceTo(B['UpperArm' + l]), codo = v.distanceTo(B['Forearm' + l]), rod = v.distanceTo(B['Shin' + l]), cad = v.distanceTo(B['Thigh' + l]), pie = v.y - B['Foot' + l].y;
+        // dónde se arruga: codo (más por dentro), axila, cintura y puño; en el pantalón, detrás de la rodilla, la ingle y sobre la bota
+        const torso = Math.max(0, 1 - brazo - pierna);
+        let a = torso * (0.30 + 0.5 * cerca(v.y - 0.86, 0.085) + 0.5 * cerca(hom, 0.12) * (v.y < B['UpperArm' + l].y ? 1 : 0.3)) + brazo * (0.5 + 0.75 * cerca(codo, 0.085) * (sn.z < 0 ? 1.2 : 0.7) + 0.5 * cerca(hom, 0.09) * (v.y < B['UpperArm' + l].y ? 1 : 0.35))
+          + pierna * (0.42 + 0.85 * cerca(rod, 0.1) * (sn.z > 0 ? 1.15 : 0.35) + 0.5 * cerca(cad, 0.11) + 0.6 * cerca(Math.max(0, pie - 0.24), 0.07));
+        C[i * 4] = s.x; C[i * 4 + 1] = s.y; C[i * 4 + 2] = s.z; C[i * 4 + 3] = Math.min(a, 1.5); R[i * 3] = sn.x * 127; R[i * 3 + 1] = sn.y * 127; R[i * 3 + 2] = sn.z * 127;
+      }
+      geo.setAttribute('aCan', new THREE.BufferAttribute(C, 4)); geo.setAttribute('aCn', new THREE.BufferAttribute(R, 3, true)); return true;
+    }
+    function tela(m, nm, geo, malla) {
+      const t = T[nm]; if (!t || !estira(geo, malla)) return; const [amp, tam, can, hon, rug, vari] = t, c = 'rgb'[can];
+      if (nm !== 'Zipper') { m.roughnessMap = null; if (m.sheen) m.sheen = null; }   // con «sheen» three r128 apaga todo el brillo de la tela: quedaba un color plano
+      m.roughness = rug; m.reflectivity = /^Pant/.test(nm) ? 0.42 : nm === 'Skin' ? 0.5 : 0.3; m.userData.mt = 1;
+      const prev = m.onBeforeCompile, pk = m.customProgramCacheKey;
+      m.onBeforeCompile = function (sh, r) {
+        if (prev) prev.call(this, sh, r); Object.assign(sh.uniforms, U);
+        sh.vertexShader = 'attribute vec4 aCan; attribute vec3 aCn; varying vec4 vCan; varying vec3 vCn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vCan = aCan; vCn = aCn;');
+        sh.fragmentShader = sh.fragmentShader.replace('void main() {', GLSL + 'void main() {')
+          .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
+          mtPliegue(vCan.w * ${amp.toFixed(3)} * uMtK); mtU = mtPlano(vCan.xyz, vCn) / ${tam.toFixed(4)};
+          float mtT = texture2D(uMtM, mtU).${c}, mtS = texture2D(uMtP, vCan.xy * 0.83 + vCan.zy * 0.47 + 0.3).b;   // trama y uso
+          diffuseColor.rgb *= mix(1.0, 0.90 * clamp(1.0 + 0.45 * (mtH - 0.25) * min(mtA, 1.0) - 0.85 * mtG.y, 0.64, 1.3) * (${can ? '0.90 + 0.13' : '0.97 + 0.05'} * mtT) * (0.93 + 0.14 * mtS), uMtK);`)
+          .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+          roughnessFactor = clamp(roughnessFactor + uMtK * ${vari.toFixed(3)} * ((0.5 - mtT) * 0.7 + (mtS - 0.4)), 0.2, 1.0);`)
+          .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          if (uMtK > 0.0) { vec2 mx = dFdx(mtU), my = dFdy(mtU), dh = vec2(dot(mtG, dFdx(vCan.xyz)), dot(mtG, dFdy(vCan.xyz)));
+            if (max(dot(mx, mx), dot(my, my)) < 0.01) dh += (vec2(texture2D(uMtM, mtU + mx).${c}, texture2D(uMtM, mtU + my).${c}) - mtT) * ${hon.toFixed(6)};
+            normal = mtNormal(normal, dh, gl_FrontFacing ? 1.0 : -1.0); }`);
+      };
+      m.customProgramCacheKey = function () { return (pk ? pk.call(this) : '') + 'mt' + nm; }; m.needsUpdate = true;
+    }
+    // PIEL (cara de Nico): poros, manchas suaves de rojo por el frío y luz que entra y sale por debajo (la sombra de una cara es rojiza, no gris). mtK2 = 0 en ojos, dientes, boca y pelo.
+    const PIEL = [['#include <alphatest_fragment>', `#include <alphatest_fragment>
+      float mtK2 = uMtK * (1.0 - min(nOjo + nDie + nBoc + nPel, 1.0)); mtU = mtPlano(vCan.xyz, vCn) / 0.034;
+      float mtT = texture2D(uMtM, mtU).b, mtS = texture2D(uMtP, vCan.xy * 5.0 + vCan.zy * 2.0).b, mtF = 1.0 - smoothstep(0.02, 0.075, distance(vCan.xyz * vec3(0.75, 1.0, 1.0), vec3(0.0, 1.352, -0.235))), mtC = 1.0 - smoothstep(0.008, 0.034, distance(vec3(abs(vCan.x), vCan.yz), vec3(0.043, 1.342, -0.200)));
+      float mtR = mtK2 * ((mtS - 0.4) * 0.22 + (0.5 - mtT) * 0.16 - 0.10 * mtF);   // frente y nariz un poco más brillantes
+      diffuseColor.rgb *= mix(vec3(1.0), (0.93 + 0.08 * mtT) * mix(vec3(1.0), vec3(1.03, 0.92, 0.90), clamp((mtS - 0.25) * 0.5 + 0.45 * mtC + 0.25 * mtF, 0.0, 0.8)), mtK2);`],
+      ['#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      if (mtK2 > 0.0) { vec2 mx = dFdx(mtU), my = dFdy(mtU); if (max(dot(mx, mx), dot(my, my)) < 0.01) normal = mtNormal(normal, (vec2(texture2D(uMtM, mtU + mx).b, texture2D(uMtM, mtU + my).b) - mtT) * 0.00007 * mtK2, gl_FrontFacing ? 1.0 : -1.0); }`],
+      ['#include <aomap_fragment>', `#include <aomap_fragment>
+      #if NUM_DIR_LIGHTS > 0
+      { float nl = dot(geometry.normal, directionalLights[0].direction), w = max(0.0, (nl + 0.35) / 1.35) - max(0.0, nl); reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * vec3(0.20, 0.05, 0.02) * w * mtK2; }
+      #endif`]];
+    // Clásico Pro: todo va en una malla; solo su tela elástica (tipos 1 y 2) lleva pliegue corto y trama, y su piel (4) lleva poros
+    const PRO = [['#include <alphatest_fragment>', `#include <alphatest_fragment>
+      float mtP = (pT == 1.0 || pT == 2.0) ? uMtK : 0.0, mtQ = pT == 4.0 ? uMtK : 0.0, mtT = 0.0; mtPliegue(vCan.w * 0.75 * mtP); mtU = mtPlano(vCan.xyz, vCn) / (mtQ > 0.0 ? 0.034 : 0.05); vec3 mtX = texture2D(uMtM, mtU).rgb; mtT = mtQ > 0.0 ? mtX.b : mtX.r;
+      diffuseColor.rgb *= 1.0 + mtP * (0.25 * (mtH - 0.3) * min(mtA, 1.0) - 0.45 * mtG.y) + (mtP + mtQ) * 0.08 * (mtT - 0.5); pR = clamp(pR + (mtP + mtQ) * 0.12 * (0.5 - mtT), 0.04, 1.0);`],
+      ['#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      if (mtP + mtQ > 0.0) { vec2 mx = dFdx(mtU), my = dFdy(mtU), dh = vec2(dot(mtG, dFdx(vCan.xyz)), dot(mtG, dFdy(vCan.xyz))); vec3 sa = texture2D(uMtM, mtU + mx).rgb, sb = texture2D(uMtM, mtU + my).rgb;
+        dh += (mtQ > 0.0 ? vec2(sa.b, sb.b) - mtT : vec2(sa.r, sb.r) - mtT) * 0.00007 * step(max(dot(mx, mx), dot(my, my)), 0.01); normal = mtNormal(normal, dh, gl_FrontFacing ? 1.0 : -1.0); }`]];
+    return window.__materia = { U, GLSL, PIEL, PRO, tela, estira };
+  })();
   function attachV3(model, nameSrc, lv) {
     const src = nameSrc && NEW[nameSrc], body = model && model.getObjectByName('SkierBody'); if (!src || !body) return;
     let ref = null; body.children.forEach(m => { if (m.isSkinnedMesh && !ref) ref = m; }); if (!ref) return;
@@ -7118,6 +7213,7 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
       if (tela) addCloth(mat);   // costuras y cremalleras vibran junto con la tela que tienen debajo
       if (!lens) rimLight(mat, [0.55, 0.65, 0.8], 3.0, duro ? 0.16 : nm === 'Skin' ? 0.14 : 0.28);
       suitDeco(mat, nm);
+      if (isV5) MATERIA.tela(mat, nm, geo, o);
       const sm = new THREE.SkinnedMesh(geo, mat); sm.name = 'V3_' + nm; sm.bind(ref.skeleton, ref.bindMatrix);
       sm.castShadow = V3_SOMBRA.test(nm); sm.receiveShadow = !lens; sm.frustumCulled = false; sm.visible = false; sm.userData.v3 = true; sm.userData.lv = lv || null; if (lens) sm.renderOrder = 2; body.add(sm); return sm;
     }));
@@ -7227,11 +7323,11 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
       const m = new THREE.MeshStandardMaterial({ map: m0.map, normalMap: m0.normalMap || null, vertexColors: true, roughness: 0.56, metalness: 0, skinning: true, morphTargets: true, side: THREE.DoubleSide });
       m.name = 'Nico'; m.envMapIntensity = 0.3; m.normalScale.set(0.6, 0.6); m.map.anisotropy = 8; m.map.nkAvg = [0.55, 0.30, 0.17];
       const hu = hielUni(m); if (SKIN.hielo) hu.value.fromArray(SKIN.hielo);
-      m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC; sh.uniforms.uHielX = HIELX; sh.uniforms.uHielY = HIELY; sh.uniforms.uHielF = HIELF; sh.uniforms.uHielD = HIELD; sh.vertexShader = 'varying vec3 vHp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHp = position;');
-        sh.fragmentShader = 'varying vec3 vHp;\n' + HIEL_GLSL + sh.fragmentShader
+      m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC; sh.uniforms.uHielX = HIELX; sh.uniforms.uHielY = HIELY; sh.uniforms.uHielF = HIELF; sh.uniforms.uHielD = HIELD; Object.assign(sh.uniforms, MATERIA.U); sh.vertexShader = 'varying vec3 vHp; varying vec4 vCan; varying vec3 vCn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHp = position; vCan = vec4(position, 1.0); vCn = normal;');
+        sh.fragmentShader = 'varying vec3 vHp;\n' + HIEL_GLSL + sh.fragmentShader.replace('void main() {', MATERIA.GLSL + 'void main() {').replace(...MATERIA.PIEL[0]).replace(...MATERIA.PIEL[1]).replace(...MATERIA.PIEL[2])
         .replace('#include <color_fragment>', '#include <color_fragment>\n if (uHiel.x > 0.0 && nOjo + nDie + nBoc < 0.5) diffuseColor.rgb = hiPinta(diffuseColor.rgb, vHp, vec3(0.0), 1.0);').replace('#include <tonemapping_fragment>', HIEL_GRIS)
         .replace('#include <map_fragment>', '#include <map_fragment>\n float nF = step(0.8535, vUv.y), nOjo = nF * step(0.127, vUv.x) * step(vUv.x, 0.275), nDie = nF * step(0.277, vUv.x) * step(vUv.x, 0.497), nBoc = nF * step(0.754, vUv.x) * step(vUv.x, 0.86), nPel = nF * step(0.861, vUv.x);')
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(mix(mix(roughness, 0.5, nOjo), 0.7, nDie), 1.0, nBoc), 0.5, nPel);')
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(mix(mix(roughness + mtR, 0.5, nOjo), 0.7, nDie), 1.0, nBoc), 0.5, nPel);')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * nDie * 0.10;')
         .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.specularColor *= 1.0 - 0.6 * nOjo - 0.85 * nDie - nBoc - 0.55 * nPel;'); };
       m.customProgramCacheKey = () => 'nico3'; return m;
@@ -7636,7 +7732,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       S.pieces = SKINNED(s).map(o => {
         const geo = o.geometry.clone(), SI = geo.attributes.skinIndex, jn = o.skeleton.bones.map(b => b.name);
         for (let i = 0; i < SI.array.length; i++) { const j = BI[jn[SI.array[i]]]; SI.array[i] = j == null ? 0 : j; }
-        const sm = new THREE.SkinnedMesh(geo, mat(o.material, S.wind)); sm.name = 'RF_' + o.material.name; sm.bind(ref.skeleton, ref.bindMatrix);
+        const mr = mat(o.material, S.wind); MATERIA.tela(mr, o.material.name.replace(/^R_/, ''), geo, o); const sm = new THREE.SkinnedMesh(geo, mr); sm.name = 'RF_' + o.material.name; sm.bind(ref.skeleton, ref.bindMatrix);
         sm.castShadow = /(Jacket|Side|Pants|Skin|Helmet|Boots|Gloves|Hair)$/.test(o.material.name); sm.receiveShadow = true; sm.frustumCulled = false; sm.visible = false; sm.userData.rafa = true; sm.userData.v3 = true; if (GOLD_RE.test(o.material.name.replace(/^R_/, ''))) sm.onBeforeRender = tickGold; if (MOUTH_RE.test(o.material.name.replace(/^R_/, ''))) { sm.updateMorphTargets(); sm.onBeforeRender = mouthTick; } if (BRAID_RE.test(o.material.name.replace(/^R_/, ''))) sm.onBeforeRender = braidTick(S.wind); body.add(sm); return sm;
       });
       const med = S.pieces.filter(m => /Medal/.test(m.name));
@@ -7668,7 +7764,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       T.ey = new THREE.Object3D(); T.mo = new THREE.Object3D();
       const model = THREE.SkeletonUtils.clone(s); g.add(model);
       const mats = new Map(), wind = T.wind = newWind();
-      model.traverse(o => { if (!o.isMesh) return; let m = mats.get(o.material); if (!m) mats.set(o.material, m = mat(o.material, wind)); if (GOLD_RE.test(o.material.name.replace(/^R_/, ''))) o.onBeforeRender = tickGold; if (MOUTH_RE.test(o.material.name.replace(/^R_/, ''))) { o.updateMorphTargets(); o.onBeforeRender = mouthTick; } if (BRAID_RE.test(o.material.name.replace(/^R_/, ''))) o.onBeforeRender = braidTick(wind); o.material = m; o.frustumCulled = false; o.castShadow = false; });
+      model.traverse(o => { if (!o.isMesh) return; let m = mats.get(o.material); if (!m) { mats.set(o.material, m = mat(o.material, wind)); if (o.isSkinnedMesh) MATERIA.tela(m, o.material.name.replace(/^R_/, ''), o.geometry, o); } if (GOLD_RE.test(o.material.name.replace(/^R_/, ''))) o.onBeforeRender = tickGold; if (MOUTH_RE.test(o.material.name.replace(/^R_/, ''))) { o.updateMorphTargets(); o.onBeforeRender = mouthTick; } if (BRAID_RE.test(o.material.name.replace(/^R_/, ''))) o.onBeforeRender = braidTick(wind); o.material = m; o.frustumCulled = false; o.castShadow = false; });
       model.updateMatrixWorld(true);
       { const med = []; model.traverse(o => { if (o.isSkinnedMesh && /Medal/.test(o.name)) med.push(o); }); if (med.length) pendulum(med, med[0].skeleton, med[0].bindMatrix); }
       // bastones y esquís (mismas piezas sueltas que usan los gestos de Tomás)
@@ -7761,9 +7857,9 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, skinning: true }); m.name = 'KitPro'; m.envMapIntensity = 0.55;
     const hu = hielUni(m);
     m.onBeforeCompile = sh => {
-      sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC; sh.uniforms.uHielX = HIELX; sh.uniforms.uHielY = HIELY; sh.uniforms.uHielF = HIELF; sh.uniforms.uHielD = HIELD;   // 2026-12-25: la escarcha del cambio de etapa también cubre el Pro
-      sh.vertexShader = 'attribute vec3 gpos;\nvarying vec3 vGp;\nvarying vec3 vGn;\nvarying vec2 vPm;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vGp = gpos; vGn = normal; vPm = uv;');
-      sh.fragmentShader = 'varying vec3 vGp;\nvarying vec3 vGn;\nvarying vec2 vPm;\n' + HIEL_GLSL + sh.fragmentShader
+      Object.assign(sh.uniforms, MATERIA.U); sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC; sh.uniforms.uHielX = HIELX; sh.uniforms.uHielY = HIELY; sh.uniforms.uHielF = HIELF; sh.uniforms.uHielD = HIELD;   // 2026-12-25: la escarcha del cambio de etapa también cubre el Pro
+      sh.vertexShader = 'attribute vec3 gpos; attribute vec4 aCan; attribute vec3 aCn; varying vec4 vCan; varying vec3 vCn;\nvarying vec3 vGp;\nvarying vec3 vGn;\nvarying vec2 vPm;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vGp = gpos; vGn = normal; vPm = uv; vCan = aCan; vCn = aCn;');
+      sh.fragmentShader = 'varying vec3 vGp;\nvarying vec3 vGn;\nvarying vec2 vPm;\n' + HIEL_GLSL + sh.fragmentShader.replace('void main() {', MATERIA.GLSL + 'void main() {').replace(...MATERIA.PRO[0]).replace(...MATERIA.PRO[1])
         .replace('#include <color_fragment>', `#include <color_fragment>
         float pT = floor(vPm.x + 0.002), pR = clamp(vPm.x - pT, 0.04, 1.0);
         // casco: franja naranja ancha que se abre hacia la nuca, con la aleta naranja encima (desde atrás no es una bola azul)
@@ -7800,6 +7896,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     const BI = {}; ref.skeleton.bones.forEach((b, i) => BI[b.name] = i);
     const geo = o.geometry.clone(), SI = geo.attributes.skinIndex, jn = o.skeleton.bones.map(b => b.name);
     for (let i = 0; i < SI.array.length; i++) { const j = BI[jn[SI.array[i]]]; SI.array[i] = j == null ? 0 : j; }
+    MATERIA.estira(geo, o);
     geo.setAttribute('gpos', geo.attributes.position);   // posición en reposo: las tramas no se mueven con el cuerpo
     const sm = new THREE.SkinnedMesh(geo, proMat()); sm.name = 'Kit_pro'; sm.bind(ref.skeleton, ref.bindMatrix);
     sm.castShadow = sm.receiveShadow = true; sm.frustumCulled = false; sm.visible = false; sm.userData.v3 = true; sm.userData.noSlim = true; sm.userData.src = s; if (old) { body.remove(old); old.geometry.dispose(); } body.add(sm); kits.pro = sm;
