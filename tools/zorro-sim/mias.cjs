@@ -1,6 +1,6 @@
 const s = require('./sim.cjs'), { ok, pon, hasta, ZOR, TRAMA, PROG, DOM, keys, B, CC, gira, cercaR, VZ, DEC, base } = s, H = TRAMA.dbg(); const G0 = TRAMA.glac();
 // 1 huellas
-pon(7, Object.assign({}, B, { zh1: undefined }), CC); delete PROG.d.ri.zh1; const R = base.PROL.mkRoute(); Object.assign(DOM.p, { x: R.xs[0], z: R.zs[0], h: 0, v: 0 });
+pon(7, Object.assign({}, B, { zh1: undefined }), CC); delete PROG.d.ri.zh1; const R = base.PROL.mkRoute(); { let i = 0; while (R.cum[i] < R.tot * 0.4) i++; Object.assign(DOM.p, { x: R.xs[i], z: R.zs[i], h: 0, v: 0 }); }
 let t = hasta(() => PROG.d.ri.zh1, 400, () => { const i = Math.min(R.N, cercaR(R) + 4); if (H.HU.st === 'go' && H.HU.zs - R.cum[cercaR(R)] > 32) keys.KeyW = 1; else if (H.HU.st === 'go' && H.HU.zs - R.cum[cercaR(R)] < 24) keys.KeyS = 1; if (H.HU.st === 'idle') keys.KeyW = 1; gira(R.xs[i], R.zs[i]); });
 ok(!!t, 'huellas: ' + t.toFixed(0) + ' s · contados ' + ZOR.M.tu.toFixed(0)); console.log(VZ.log.map(l => l[1] + ': ' + l[2]).join('\n'));
 t = hasta(() => s.E.on, 20, null); ok(!!t && s.E.id === 1, 'después de huellas eres Zorro (parte 1) a los ' + t.toFixed(1) + ' s'); ZOR.finish(); hasta(() => !s.E.on, 5);
