@@ -7192,7 +7192,33 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       ['#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       if (mtP + mtQ > 0.0) { vec2 mx = dFdx(mtU), my = dFdy(mtU), dh = vec2(dot(mtG, dFdx(vCan.xyz)), dot(mtG, dFdy(vCan.xyz))); vec3 sa = texture2D(uMtM, mtU + mx).rgb, sb = texture2D(uMtM, mtU + my).rgb;
         dh += (mtQ > 0.0 ? vec2(sa.b, sb.b) - mtT : vec2(sa.r, sb.r) - mtT) * 0.00007 * step(max(dot(mx, mx), dot(my, my)), 0.01); normal = mtNormal(normal, dh, gl_FrontFacing ? 1.0 : -1.0); }`]];
-    return window.__materia = { U, GLSL, PIEL, PRO, tela, estira };
+    // Trajes con pieza propia (Copa y Cóndor): aMt = [materia, lugar a lo ancho de la pluma -1..1, a lo largo 0..1]. 1 tela elástica, 2 plástico duro, 3 pluma corta, 4 pluma larga, 5 garra escamosa
+    function kit(m, geo, skeleton, mt, kind) {
+      if (!estira(geo, { skeleton, geometry: geo })) return; geo.setAttribute('aMt', new THREE.BufferAttribute(new Float32Array(mt), 3)); const con = kind === 'condor';
+      const prev = m.onBeforeCompile, pk = m.customProgramCacheKey; m.extensions = { derivatives: true };
+      m.onBeforeCompile = function (sh, r) {
+        if (prev) prev.call(this, sh, r); Object.assign(sh.uniforms, U);
+        sh.vertexShader = 'attribute vec4 aCan; attribute vec3 aCn; attribute vec3 aMt; varying vec4 vCan; varying vec3 vCn; varying vec3 vMt;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vCan = aCan; vCn = aCn; vMt = aMt;');
+        sh.fragmentShader = 'varying vec3 vMt;\n' + sh.fragmentShader.replace('void main() {', GLSL + 'void main() {')
+          .replace('#include <alphatest_fragment>', con ? `#include <alphatest_fragment>
+          float mtQ = floor(vMt.x + 0.5), mtB = 0.0, mtV = 0.0, mtT = 0.0;
+          if (mtQ == 3.0 || mtQ == 4.0) {   // pluma: barbas en diagonal desde la caña, raíz en sombra (la tapa la de arriba) y borde que clarea
+            float a = abs(vMt.y), f = vMt.z * (mtQ == 3.0 ? 23.0 : 60.0) - a * (mtQ == 3.0 ? 3.2 : 4.0), w = fwidth(f); mtV = uMtK * (1.0 - smoothstep(0.25, 0.7, w)); mtB = 0.5 + 0.5 * sin(f * 6.2832 + 1.5 * sin(vCan.y * 90.0 + vCan.x * 70.0));
+            diffuseColor.rgb *= mix(1.0, (mtQ == 3.0 ? mix(0.42, 1.16, smoothstep(0.05, 0.75, vMt.z)) : mix(0.62, 1.08, smoothstep(0.0, 0.35, vMt.z))) * (1.0 - 0.18 * smoothstep(0.72, 1.0, a)), uMtK) * (1.0 + mtV * 0.30 * (mtB - 0.5)) * (1.0 + mtV * 0.5 * (1.0 - smoothstep(0.02, 0.09, a))); }
+          else if (mtQ == 5.0) { mtU = mtPlano(vCan.xyz, vCn) / 0.045; mtT = texture2D(uMtM, mtU).g; diffuseColor.rgb *= mix(1.0, 0.72 + 0.42 * mtT, uMtK); }` : `#include <alphatest_fragment>
+          float mtQ = floor(vMt.x + 0.5), mtT = 0.0, mtP = mtQ == 1.0 ? uMtK : 0.0; mtPliegue(vCan.w * 0.85 * mtP); mtU = mtPlano(vCan.xyz, vCn) / 0.05; float mtS = texture2D(uMtP, vCan.xy * 1.7 + vCan.zy * 0.9 + 0.3).b;
+          if (mtQ == 1.0) mtT = texture2D(uMtM, mtU).r;
+          diffuseColor.rgb *= 1.0 + mtP * (0.34 * (mtH - 0.28) * min(mtA, 1.0) - 0.6 * mtG.y + 0.09 * (mtT - 0.5)) + (uMtK - mtP) * 0.16 * (mtS - 0.4);`)
+          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + (con ? 'roughnessFactor = mix(roughnessFactor, mtQ == 5.0 ? 0.62 - 0.22 * mtT : 0.60 - 0.14 * mtB * mtV, uMtK);' : 'roughnessFactor = mix(roughnessFactor, mtQ == 1.0 ? 0.60 + 0.14 * (0.5 - mtT) : 0.36 + 0.34 * mtS, uMtK);'))
+          .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          if (uMtK > 0.0) { vec2 dh = vec2(0.0); ` + (con ? `if (mtV > 0.0) dh = vec2(dFdx(mtB), dFdy(mtB)) * 0.00013 * mtV;
+            else if (mtQ == 5.0) { vec2 mx = dFdx(mtU), my = dFdy(mtU); if (max(dot(mx, mx), dot(my, my)) < 0.01) dh = (vec2(texture2D(uMtM, mtU + mx).g, texture2D(uMtM, mtU + my).g) - mtT) * 0.0003; }` : `if (mtP > 0.0) { vec2 mx = dFdx(mtU), my = dFdy(mtU); dh = vec2(dot(mtG, dFdx(vCan.xyz)), dot(mtG, dFdy(vCan.xyz)));
+            if (max(dot(mx, mx), dot(my, my)) < 0.01) dh += (vec2(texture2D(uMtM, mtU + mx).r, texture2D(uMtM, mtU + my).r) - mtT) * 0.00008; }`) + `
+            normal = mtNormal(normal, dh, gl_FrontFacing ? 1.0 : -1.0); }`);
+      };
+      m.customProgramCacheKey = function () { return (pk ? pk.call(this) : '') + 'mtkit' + kind; }; m.needsUpdate = true;
+    }
+    return window.__materia = { U, GLSL, PIEL, PRO, tela, estira, kit };
   })();
   function attachV3(model, nameSrc, lv) {
     const src = nameSrc && NEW[nameSrc], body = model && model.getObjectByName('SkierBody'); if (!src || !body) return;
@@ -7369,9 +7395,14 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
     let ruido = null;
     function texRuido() {
       if (ruido) return ruido; const n = 256, N = n * n; let s = 9; const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296), blur = a => { for (let k = 0; k < 2; k++) { const o = new Float32Array(N); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const i = y * n + x; o[i] = a[i] * 0.4 + 0.15 * (a[y * n + (x + 1) % n] + a[y * n + (x + n - 1) % n] + a[(y + 1) % n * n + x] + a[(y + n - 1) % n * n + x]); } a = o; } return a; };
-      let a = new Float32Array(N); for (let i = 0; i < N; i++) a[i] = rnd(); a = blur(a); const ord = Array.from(a.keys()).sort((i, j) => a[i] - a[j]), D = new Uint8Array(N * 4);
-      ord.forEach((i, k) => { const q = k / N, t = 0.45 + Math.pow(q, 1.5); D[i * 4] = Math.min(255, 82 * t); D[i * 4 + 1] = Math.min(255, 56 * t); D[i * 4 + 2] = Math.min(255, 40 * t); D[i * 4 + 3] = 51 + 204 * q; });
-      ruido = new THREE.DataTexture(D, n, n, THREE.RGBAFormat); ruido.wrapS = ruido.wrapT = THREE.RepeatWrapping; ruido.repeat.set(8, 8); ruido.encoding = THREE.sRGBEncoding; ruido.magFilter = THREE.LinearFilter; ruido.minFilter = THREE.LinearMipmapLinearFilter; ruido.generateMipmaps = true; ruido.anisotropy = 4; ruido.needsUpdate = true; return ruido;
+      let a = new Float32Array(N), z = new Float32Array(N); for (let i = 0; i < N; i++) a[i] = rnd(); a = blur(a);
+      // 2026-12-26: hebras y no puntos: el ruido se estira hacia abajo siguiendo una onda suave (mechones) y cada mechón tiene su tono
+      const S = Math.PI * 2 / n, lee = (A, x, y) => { x = ((x % n) + n) % n; const x0 = Math.floor(x), f = x - x0, q = (((y % n) + n) % n) * n; return A[q + x0] * (1 - f) + A[q + (x0 + 1) % n] * f; };
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { let t = 0, X = x; for (let k = 0; k < 13; k++) { t += lee(a, X, y + k) * (1 - k / 16); X += 0.55 * Math.sin(S * (x * 3 + 2 * y)) + 0.45 * Math.sin(S * (5 * x - 3 * y) + 1.7); } z[y * n + x] = t; } a = z;
+      const mech = (x, y) => 0.5 + 0.28 * Math.sin(S * (7 * x + 2 * y) + 1.4 * Math.sin(S * (3 * y + 2 * x))) + 0.22 * Math.sin(S * (13 * x - 3 * y) + 2.1);
+      const ord = Array.from(a.keys()).sort((i, j) => a[i] - a[j]), D = new Uint8Array(N * 4);
+      ord.forEach((i, k) => { const q = k / N, w = mech(i % n, Math.floor(i / n)), t = (0.36 + 1.0 * Math.pow(q, 1.6)) * (0.80 + 0.40 * w); D[i * 4] = Math.min(255, (80 + 5 * w) * t); D[i * 4 + 1] = Math.min(255, 56 * t); D[i * 4 + 2] = Math.min(255, (41 - 5 * w) * t); D[i * 4 + 3] = 51 + 204 * q; });
+      ruido = new THREE.DataTexture(D, n, n, THREE.RGBAFormat); ruido.wrapS = ruido.wrapT = THREE.RepeatWrapping; ruido.repeat.set(12, 11); ruido.encoding = THREE.sRGBEncoding; ruido.magFilter = THREE.LinearFilter; ruido.minFilter = THREE.LinearMipmapLinearFilter; ruido.generateMipmaps = true; ruido.anisotropy = 4; ruido.needsUpdate = true; return ruido;
     }
     function matBarba() {
       const m = new THREE.MeshStandardMaterial({ map: texRuido(), roughness: 0.75, metalness: 0, skinning: true, morphTargets: true, side: THREE.FrontSide }); m.name = 'NicoBarba'; m.envMapIntensity = 0.35;
@@ -7379,8 +7410,12 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC; sh.uniforms.uHielX = HIELX; sh.uniforms.uHielY = HIELY; sh.uniforms.uHielF = HIELF; sh.uniforms.uHielD = HIELD; sh.vertexShader = 'attribute vec2 abar; varying vec2 vBar; varying vec3 vHp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vBar = abar; vHp = position;');
         sh.fragmentShader = 'varying vec2 vBar; varying vec3 vHp;\n' + HIEL_GLSL + sh.fragmentShader
         .replace('#include <color_fragment>', '#include <color_fragment>\n { float f_ = smoothstep(0.05, 0.45, uHielF - hiCamino(vHp, 1.0) + (hiN(vHp*16.0) - 0.5)*0.14), e_ = f_*smoothstep(0.62, 0.95, hiN(vHp*vec3(760.0, 230.0, 760.0))*0.6 + hiN(vHp*60.0)*0.3 + vBar.y*0.45 - 0.1)*0.42; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36), e_); hiGris = e_; }').replace('#include <tonemapping_fragment>', HIEL_GRIS)   // muy tomado: la barba se apaga con la escarcha, sin puntitos
-        .replace('#include <alphatest_fragment>', 'if (diffuseColor.a * pow(min(1.0, vBar.x * 1.15), 0.8) < vBar.y) discard; diffuseColor.a = 1.0;'); };
-      m.customProgramCacheKey = () => 'nicobarba3'; return m;
+        .replace('#include <alphatest_fragment>', `if (diffuseColor.a * pow(min(1.0, vBar.x * 1.15), 0.8) < vBar.y) discard;
+        float bL = diffuseColor.a, bH = mix(0.62, 1.10, smoothstep(0.35, 0.80, vBar.y)); diffuseColor.a = 1.0; diffuseColor.rgb *= bH;   // la raíz queda en sombra y la punta toma luz`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = 0.78 - 0.26 * smoothstep(0.70, 1.0, bL);')
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        { vec2 dh = vec2(dFdx(bL), dFdy(bL)); vec3 p = -vViewPosition, sx = dFdx(p), sy = dFdy(p), ra = cross(sy, normal), rb = cross(normal, sx); float d = dot(sx, ra), le = length(sx); normal = normalize(abs(d) * normal - sign(d) * clamp(1.0 - le / 0.0009, 0.0, 1.0) * 0.00042 * (dh.x * ra + dh.y * rb)); }`); };
+      m.customProgramCacheKey = () => 'nicobarba4'; return m;
     }
     // ---- formas nuevas (2026-12-25, Willy: «las bocas no se mueven»): el modelo solo traía gestos; las de hablar, las cejas y la mirada se sacan aquí de la misma malla
     const OJOS = [-1, 1].map(s => ({ s, c: new THREE.Vector3(s * 0.032, 1.368, -0.19) }));
@@ -8128,9 +8163,9 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     const wOf = h => { const si = h.g.attributes.skinIndex, sw = h.g.attributes.skinWeight; return { i: [si.getX(h.i), si.getY(h.i), si.getZ(h.i), si.getW(h.i)], w: [sw.getX(h.i), sw.getY(h.i), sw.getZ(h.i), sw.getW(h.i)] }; };
     const only = name => ({ i: [Math.max(0, bones.indexOf(name)), 0, 0, 0], w: [1, 0, 0, 0] });
     let puas = null;
-    const pos = [], col = [], sin = [], swe = [], idx = [], lisas = [];   // lisas: vértices con la normal de la superficie (pelo de Bruno)
+    const pos = [], col = [], sin = [], swe = [], idx = [], lisas = [], mt = kind === 'copa' || kind === 'condor' ? [] : null; let mtTipo = 0;   // mt: qué materia es cada punto (MATERIA.KIT) y su lugar en la pluma; lisas: vértices con la normal de la superficie (pelo de Bruno)
     const lin = hex => new THREE.Color(hex).convertSRGBToLinear();
-    const vert = (p, c, sk) => { pos.push(p.x, p.y, p.z); col.push(c.r, c.g, c.b); sin.push(...sk.i); swe.push(...sk.w); return pos.length / 3 - 1; };
+    const vert = (p, c, sk) => { if (mt) mt.push(mtTipo, 0, 0); pos.push(p.x, p.y, p.z); col.push(c.r, c.g, c.b); sin.push(...sk.i); swe.push(...sk.w); return pos.length / 3 - 1; };
     const grid = (rows, sk) => {   // filas de [puntos, colores] -> caras
       const ids = rows.map(r => r.map(([p, c]) => vert(p, c, sk)));
       for (let a = 0; a + 1 < ids.length; a++) for (let b = 0; b + 1 < ids[a].length; b++) idx.push(ids[a][b], ids[a + 1][b], ids[a][b + 1], ids[a][b + 1], ids[a + 1][b], ids[a + 1][b + 1]); };
@@ -8291,7 +8326,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         const eje = tramo(p, J['Thigh' + S], J['Shin' + S])[1], c = J['Thigh' + S].clone().lerp(J['Shin' + S], eje), ang = Math.atan2(p.z - c.z, (p.x - c.x) * s);
         return rayo(Math.abs(ang) - 0.72, p.y) ? BLA : ROJ;
       };
-      const sb = skinBody(body_), piel = surface(body_, 0.0095, 0.024, color, sb, true);
+      mtTipo = 1; const sb = skinBody(body_), piel = surface(body_, 0.0095, 0.024, color, sb, true); mtTipo = 2;   // el mono es tela elástica; lo demás, plástico duro
       const g0 = new THREE.BufferGeometry(); g0.setAttribute('position', new THREE.Float32BufferAttribute(piel.pts.reduce((a, p) => (a.push(p.x, p.y, p.z), a), []), 3)); g0.setIndex(piel.tris);
       g0.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(piel.sks.reduce((a, k) => (a.push(...k.i), a), []), 4)); g0.setAttribute('skinWeight', new THREE.Float32BufferAttribute(piel.sks.reduce((a, k) => (a.push(...k.w), a), []), 4));
       const tg = [new THREE.Mesh(g0, dbl)], en = o => Object.assign({ t: tg, each: true }, o);
@@ -8328,10 +8363,15 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       placa((u, v) => { const a = u * Math.PI, c = V(0, 0.874 + v * 0.015, -0.012), d = V(Math.sin(a), 0, -Math.cos(a)); return [c.clone().addScaledVector(d, 0.15), c]; }, 44, 2, 0.011, () => DARK);
       placa((u, v) => frente(u * 0.022, 0.874 + v * 0.018), 4, 4, 0.022, () => STL);
       // cuello alto
-      { const rows = [];
-        for (const [y, r, col] of [[1.175, 0.07, DARK], [1.195, 0.062, CARB], [1.225, 0.056, CARB], [1.252, 0.054, ROJ], [1.262, 0.051, DARK]]) {
-          const ring = []; for (let j = 0; j <= 28; j++) { const a = j / 28 * Math.PI * 2; ring.push([V(Math.sin(a) * r, y - 0.008 * Math.max(0, Math.cos(a)) + Math.max(0, -Math.cos(a)) * (y - 1.175) * 0.6, -0.062 - (y - 1.18) * 0.55 - Math.cos(a) * r * 0.95), lin(col)]); }
-          rows.push(ring); }
+      // 2026-12-26: el cuello del traje mide el de la persona y pasa siempre por fuera (por delante quedaba metido en la piel); la base se hunde en el mono
+      { const rows = [], cuello = get('Skin') ? [new THREE.Mesh(get('Skin').geometry, dbl)] : null, NC = 36;
+        const nivel = (a, y) => y - Math.max(0, Math.cos(a)) * (0.008 + Math.max(0, y - 1.2) * 0.25) + Math.max(0, -Math.cos(a)) * Math.max(0, y - 1.175) * 0.6;
+        for (const [y, r, c0, c1, t] of [[1.16, 0.074, DARK, DARK, 0], [1.175, 0.07, DARK, DARK, 0], [1.187, 0.066, DARK, CARB, 0.5], [1.199, 0.062, CARB, CARB, 0], [1.212, 0.059, CARB, CARB, 0], [1.225, 0.056, CARB, CARB, 0], [1.239, 0.055, CARB, ROJ, 0.5], [1.252, 0.054, ROJ, ROJ, 0], [1.262, 0.051, DARK, DARK, 0]]) {
+          let R = []; for (let j = 0; j < NC; j++) { const a = j / NC * Math.PI * 2, d = V(Math.sin(a), 0, -Math.cos(a) * 0.95); let m = r;
+            for (const dy of [-0.011, 0, 0.007]) { const c = V(0, nivel(a, y) + dy, -0.062 - (y - 1.18) * 0.55), h = cuello && cast(c.clone().addScaledVector(d, 0.2), c, cuello); if (h) m = Math.max(m, Math.min(r + 0.034, h.p.distanceTo(c) / d.length() + 0.006)); }
+            R.push(m); }
+          R = R.map((v, j) => Math.max(v, R[(j + 1) % NC], R[(j + NC - 1) % NC])); for (let k = 0; k < 2; k++) R = R.map((v, j) => Math.max(v * 0.97, (v * 2 + R[(j + 1) % NC] + R[(j + NC - 1) % NC]) / 4));
+          rows.push(Array.from({ length: NC + 1 }, (_, j) => { const a = j / NC * Math.PI * 2; return [V(Math.sin(a) * R[j % NC], nivel(a, y), -0.062 - (y - 1.18) * 0.55 - Math.cos(a) * R[j % NC] * 0.95), lin(c0).lerp(lin(c1), t)]; })); }
         grid(rows, only('Chest')); }
       // casco: cúpula roja de una pieza en forma de gota (cola corta y pegada), abierto por delante, franja blanca y mentonera con rejilla
       { const hg = get('Helmet').geometry; hg.computeBoundingBox(); const bb = hg.boundingBox, cz = (bb.min.z + bb.max.z) / 2, rx = Math.min(0.116, (bb.max.x - bb.min.x) / 2 * 0.98), rz = Math.min(0.128, (bb.max.z - bb.min.z) / 2), top = Math.min(1.54, bb.max.y), cy = 1.4, ry = top - cy;
@@ -8594,16 +8634,20 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         const side = V().crossVectors(n, d).normalize().multiplyScalar(wid / 2), r = p.clone().addScaledVector(n, -0.002), m = p.clone().addScaledVector(d, len * 0.55).addScaledVector(n, lift), t = p.clone().addScaledVector(d, len).addScaledVector(n, lift * 0.75);
         const a = lin(c0), b = lin(c1), i0 = vert(r, a, sk); vert(m.clone().add(side), a, sk); vert(m.clone().addScaledVector(n, 0.003), b, sk); vert(m.clone().sub(side), a, sk); vert(t, b, sk);
         idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3, i0 + 1, i0 + 4, i0 + 2, i0 + 2, i0 + 4, i0 + 3);
-        const nn = n.clone().addScaledVector(d, 0.2).normalize(); for (let k = 0; k < 5; k++) lisas.push([i0 + k, nn]);
+        const nn = n.clone().addScaledVector(d, 0.2).normalize(); for (let k = 0; k < 5; k++) { lisas.push([i0 + k, nn]); mt.splice((i0 + k) * 3, 3, 3, [0, -1, 0, 1, 0][k], [0, 0.55, 0.55, 0.55, 1][k]); }
       };
       // pluma larga de vuelo: hoja de 5 tramos con borde oscuro y caña clara, plana respecto de n
       const larga = (root, dir, n, len, wid, borde, cana, sk, curva = 0.03) => {
-        const d = dir.clone().normalize(), side = V().crossVectors(n, d).normalize(), nn = V().crossVectors(d, side).normalize(), rows = [], N = 5;
+        const i0 = pos.length / 3, d = dir.clone().normalize(), side = V().crossVectors(n, d).normalize(), nn = V().crossVectors(d, side).normalize(), rows = [], N = 5;
         for (let k = 0; k <= N; k++) { const t = k / N, c = root.clone().addScaledVector(d, len * t).addScaledVector(nn, curva * t * t), w = wid / 2 * (k === N ? 0.08 : Math.pow(Math.sin(Math.PI * (0.14 + 0.72 * t)), 0.55));
           rows.push([[c.clone().addScaledVector(side, -w), lin(borde)], [c.clone().addScaledVector(nn, 0.004), lin(cana)], [c.clone().addScaledVector(side, w), lin(borde)]]); }
-        grid(rows, sk);
+        grid(rows, sk); for (let i = i0; i < pos.length / 3; i++) mt.splice(i * 3, 3, 4, (i - i0) % 3 - 1, Math.floor((i - i0) / 3) / N);
       };
       const azar = (i, k) => rnd(i + 0.37, k), UP = V(0, 1, 0);
+      // garra de cada mano (se modela más abajo); ninguna pluma puede nacer ni terminar dentro de ella
+      const garra = {}; for (const S of 'LR') { const s = S === 'L' ? 1 : -1, hand = garra[S] = [E(V(s * 0.222, 0.89, -0.193), V(0.038, 0.048, 0.04), [])];
+        for (let f = 0; f < 3; f++) { const y = 0.912 - f * 0.031; hand.push(K(V(s * 0.24, y, -0.205), V(s * 0.218, y - 0.004, -0.248), 0.0135, 0.0125, []), K(V(s * 0.218, y - 0.004, -0.248), V(s * 0.176, y - 0.01, -0.242), 0.0125, 0.01, [])); } }
+      const enGarra = (p, d, len, m) => { const g = garra[p.x > 0 ? 'L' : 'R'], q = V(); for (let k = 0; k <= 5; k++) { q.copy(p).addScaledVector(d, len * k / 5); for (const h of g) if (sdf(h, q) < m) return true; } return false; };
       // muestreo parejo de la superficie
       { const { pts, nrm, tris, sks } = piel, areas = [], A = V(), B = V(); let tot = 0;
         for (let t = 0; t < tris.length; t += 3) { tot += A.subVectors(pts[tris[t + 1]], pts[tris[t]]).cross(B.subVectors(pts[tris[t + 2]], pts[tris[t]])).length(); areas.push(tot); }
@@ -8616,7 +8660,8 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
           const ax = Math.abs(p.x), S = p.x > 0 ? 'L' : 'R', brazo = ax > 0.14 && p.y < 1.16 && p.y > 0.8;
           const flujo = brazo ? J['Hand' + S].clone().sub(J['Forearm' + S]).normalize().add(V(0, -0.7, 0.2)) : V((azar(i, 5) - 0.5) * 0.35, -1, 0);
           const k = azar(i, 6), pierna = p.y < 0.8, len = (pierna ? 0.05 : brazo ? 0.045 : 0.052) * (0.8 + azar(i, 7) * 0.5);
-          corta(p, n, flujo, len, len * 0.46, k < 0.5 ? NEGRO : NOCHE, k > 0.86 ? BRILLO : NOCHE, sk, 0.007 + azar(i, 8) * 0.006);
+          let L = len; if (brazo) { const fd = flujo.clone().normalize(); while (L > 0.014 && enGarra(p, fd, L, 0.007)) L *= 0.7; if (L <= 0.014) continue; }   // junto a la muñeca, plumas más cortas
+          corta(p, n, flujo, L, L === len ? len * 0.46 : L * 0.75, k < 0.5 ? NEGRO : NOCHE, k > 0.86 ? BRILLO : NOCHE, sk, 0.007 + azar(i, 8) * 0.006);
         }
       }
       const toca = (from, to) => cast(from, to, tg), pesos = h => sb(h.p);
@@ -8640,7 +8685,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
           larga(c.clone().add(V(s * 0.04, -0.012, 0.014)), V(s * (0.28 + t * 0.2), -0.9 + t * 0.2, 0.42 + t * 0.35), V(s, 0.12, 0.12).normalize(), len, 0.044, NEGRO, NOCHE, sk, 0.035); }
         for (let k = 0; k < 14; k++) { const t = k / 13, c = borde(t * 0.86), sk = sb(c);
           larga(c.clone().add(V(s * 0.05, 0.004, 0.004)), V(s * 0.3, -0.85, 0.48), V(s, 0.12, 0.12).normalize(), 0.085 + 0.045 * Math.sin(Math.PI * t), 0.036, k % 7 === 6 ? NEGRO : HUESO, k % 7 === 6 ? NOCHE : BLANCO, sk, 0.016); }
-        for (let k = 0; k < 6; k++) { const c = mix(fa, ha, 0.62 + k * 0.07), a = -0.35 + k * 0.2, sk = sb(c);
+        for (let k = 0; k < 6; k++) { const c = mix(fa, ha, 0.54 + k * 0.05), a = -0.35 + k * 0.2, sk = sb(c);
           larga(c.clone().add(V(s * 0.038, 0.012 - k * 0.004, 0)), V(s * 0.55, -0.45 + a, 0.55 - k * 0.04), V(s * 0.75, 0.2, -0.45).normalize(), 0.2 - Math.abs(k - 3) * 0.012, 0.022, NEGRO, BRILLO, sk, 0.04); }
         // ---- pantalón de plumas: flecos largos hasta la rodilla
         for (let k = 0; k < 22; k++) { const a = k / 22 * Math.PI * 2, out = V(Math.sin(a), 0, Math.cos(a)), t = 0.55 + (k % 2) * 0.12, c = th.clone().lerp(sh, t), root = c.clone().addScaledVector(out, 0.07);
@@ -8655,10 +8700,9 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       // ---- garras: manos doradas escamosas con uñas negras, y tres uñas sobre cada bota
       for (const S of 'LR') {
         const s = S === 'L' ? 1 : -1, H = only('Hand' + S), c = V(s * 0.208, 0.882, -0.205), oro = (p, n) => lin(0x9a6a14).lerp(lin(0xf2c04a), Math.max(0, Math.min(1, n.y * 0.55 + 0.45 + Math.sin(p.y * 420) * 0.18)));
-        const hand = [E(c.clone().add(V(s * 0.014, 0.008, 0.012)), V(0.038, 0.048, 0.04), [])];
-        for (let f = 0; f < 3; f++) { const y = 0.912 - f * 0.031; hand.push(K(V(s * 0.24, y, -0.205), V(s * 0.218, y - 0.004, -0.248), 0.0135, 0.0125, []), K(V(s * 0.218, y - 0.004, -0.248), V(s * 0.176, y - 0.01, -0.242), 0.0125, 0.01, [])); }
-        hand.push(K(V(s * 0.19, 0.915, -0.18), V(s * 0.17, 0.91, -0.228), 0.016, 0.012, []), K(V(s * 0.214, 0.885, -0.185), mix(J['Forearm' + S], J['Hand' + S], 0.82), 0.03, 0.033, []));
-        surface(hand, 0.0062, 0.01, oro, () => H);
+        const hand = garra[S];
+        mtTipo = 5; hand.push(K(V(s * 0.19, 0.915, -0.18), V(s * 0.17, 0.91, -0.228), 0.016, 0.012, []), K(V(s * 0.214, 0.885, -0.185), mix(J['Forearm' + S], J['Hand' + S], 0.82), 0.03, 0.033, []));
+        surface(hand, 0.0062, 0.01, oro, () => H); mtTipo = 0;
         for (let f = 0; f < 3; f++) { const y = 0.902 - f * 0.031; tube_([V(s * 0.178, y, -0.242), V(s * 0.158, y - 0.006, -0.234), V(s * 0.153, y - 0.028, -0.214)], 0.0085, 0.0005, 0x14100f, H); }
         const F = J['Foot' + S], FK = only('Foot' + S);
         for (let t = -1; t <= 1; t++) { tube_([V(F.x + t * 0.032, 0.172, -0.13), V(F.x + t * 0.04, 0.158, -0.176)], 0.015, 0.012, ORO, FK); tube_([V(F.x + t * 0.04, 0.158, -0.176), V(F.x + t * 0.045, 0.14, -0.2), V(F.x + t * 0.046, 0.108, -0.198)], 0.011, 0.0008, 0x14100f, FK); }
@@ -8843,6 +8887,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         sh.vertexShader = 'varying vec3 vHk; varying vec3 vHkn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHk = position; vHkn = normal;');
         sh.fragmentShader = 'varying vec3 vHk; varying vec3 vHkn;\n' + HIEL_GLSL + sh.fragmentShader.replace('#include <normal_fragment_maps>', HIEL_NORMAL('vHk', 'vHkn', '1.0')).replace('#include <tonemapping_fragment>', HIEL_GRIS); };
       mat.customProgramCacheKey = () => 'kithiel' + kind; }
+    if (mt) MATERIA.kit(mat, g, ref.skeleton, mt, kind);
     const sm = new THREE.SkinnedMesh(g, mat); sm.name = 'Kit_' + kind; sm.bind(ref.skeleton, ref.bindMatrix);
     sm.castShadow = true; sm.frustumCulled = false; sm.visible = false; sm.userData.v3 = true; sm.userData.noSlim = true; body.add(sm); kits[kind] = sm;
     if ((kind === 'osc' || kind === 'muy') && get('Shirt')) {   // nieve pegada donde lo toma el frío (la misma de la caída)
