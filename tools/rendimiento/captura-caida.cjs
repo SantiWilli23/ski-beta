@@ -14,7 +14,7 @@ const mime = { '.js': 'text/javascript', '.html': 'text/html', '.wasm': 'applica
     if (u.hostname === 'cdn.jsdelivr.net') { let m = u.pathname.match(/three@0\.128\.0\/(.*)/), f = m && DEPS + '/three/package/' + m[1]; if (!f) { m = u.pathname.match(/meshoptimizer@1\.3\.0\/(.*)/); f = m && DEPS + '/mo/package/' + m[1]; } if (f && fs.existsSync(f)) return r.fulfill({ path: f, contentType: 'text/javascript' }); return r.abort(); }
     if (u.hostname === 'localhost') { let f = path.join(REPO, decodeURIComponent(u.pathname)); if (u.pathname === '/') f = REPO + '/index.html'; if (f.startsWith(REPO) && fs.existsSync(f) && fs.statSync(f).isFile()) return r.fulfill({ path: f, contentType: mime[path.extname(f)] || 'application/octet-stream' }); return r.abort(); }
     return r.abort(); });
-  await pg.goto('http://localhost:8791/?guest=1');
+  await pg.goto('http://localhost:8791/?guest=1&modo=tec');
   await pg.waitForFunction(() => window.__ski, null, { timeout: 120000 });
   await pg.addStyleTag({ content: 'body>*:not(canvas){display:none!important}' });
   await pg.evaluate(async ([mode, escena, pasos]) => {
