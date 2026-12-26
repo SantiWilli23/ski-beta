@@ -100,3 +100,11 @@ Hasta terminar la historia (STORY pasos 0-13, `ADV_SX = 14`, el epílogo no cuen
 - Módulo `BOCA` en `index.html` (`window.__boca`): `BOCA.di(quién, texto, audio, id)` anota la línea y cada cara pregunta `BOCA.f(quién)` en cada cuadro. Ya lo llaman `VOX.play` y `VZ.say`.
 - `audio/voces/labios.json` se genera con `python3 tools/labios.py` (ffmpeg + numpy). Correrlo después de grabar voces nuevas; `--todo` si se regrabó un mp3.
 - Protagonista (NICO) y Tomás/Zorro usan morphs; Rafa, Pro, Copa y Cóndor usan morphs sacados de la malla (`BOCA.morfos`) y dientes/fondo (`BOCA.piezas`). Un traje nuevo con cabeza propia se agrega en `CABEZAS`.
+
+**Elegir cómo juegas (2026-12-26, rama `elegir-modo`, espera el sí de Willy para main):** antes del prólogo sale «¿Cómo vas a jugar?» con tres opciones: Teclado (normal), Control (normal) y Control experto (difícil). Módulo `MODO` (junto a `PROL`), guardado por perfil en `PROG.d.modo` (`tec|con|exp`); `PROG.d.rl` = modos que Rafa ya te enseñó. Las dos con control se encienden solas al conectar uno. Experto con teclado sigue sin ofrecerse, como antes.
+- **Prólogo:** `PROL.clases(modo)` arma las pausas de cada modo (experto: avanzar, doblar con los dos sticks, cuña, cuerpo, saltar, mortal). Las lecciones van por `id` (`S.hecha`), no por número. Ya no se salta en experto; la ayuda dobla con los dos esquís (`gira`). Si el control se desconecta, sigue con teclado. Con control se salta manteniendo Share.
+- **Avisos:** `TEC` cambia en los carteles las teclas por los botones del control (lista `IDS`; reglas `RULES`). Las líneas ya grabadas que nombran teclas («agáchate con W») siguen diciendo la tecla en la voz y en su subtítulo.
+- **Pausa → Niveles:** «Cómo juegas» y «Que Rafa te enseñe este modo» (`PROL.begin('clase')`: bajada corta, sin historia, vuelves a donde estabas).
+- **Capítulo extra «Modo experto»:** solo le sale a quien se cambió a experto después y nunca lo aprendió con Rafa (`MODO.extra()`).
+- **Control:** Share + cruceta abajo rebobina; las decisiones de la trama (`#trCh`) ya se eligen con el control.
+- **Pruebas:** `?modo=tec|con|exp` se salta la pregunta. Jugado con un control simulado, nunca con uno de verdad.

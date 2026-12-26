@@ -1,5 +1,11 @@
 # Cambios
 
+## 2026-12-26 · Eliges cómo juegas y Rafa te enseña solo eso (pedido de Willy)
+- Pantalla «¿Cómo vas a jugar?» antes del prólogo: teclado, control o control experto, cada una con su dificultad.
+- El prólogo con Rafa enseña solo lo elegido, con el dibujo del control cuando toca. En experto antes no había prólogo.
+- Los carteles dicen el botón del control en vez de la tecla. El modo se cambia en Pausa → Niveles, y ahí mismo Rafa te lo enseña si quieres.
+- El capítulo extra «Modo experto» ya no se le pone al frente a quien juega normal ni a quien ya lo aprendió.
+
 ## 2026-12-25 · Gestos que calzan con lo que se dice (revisión de realismo, punto 16)
 - Cada línea de las escenas tiene su emoción anotada (tabla `EMOL` junto a `faceFor`): cara, cejas y cuerpo de quien habla y de quien escucha salen de ahí. Antes casi todo salía neutro sonriendo, y «¡No! ¡Era de Rafa!» salía contento.
 - Línea nueva: anotarla en `EMOL` o empezarla con un emoji que diga cómo se siente (😠 😔 😨 😶 😏 😂 🤔).
