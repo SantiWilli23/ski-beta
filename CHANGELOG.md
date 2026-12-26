@@ -1,5 +1,11 @@
 # Cambios
 
+## 2026-12-25 · Gestos que calzan con lo que se dice (revisión de realismo, punto 16)
+- Cada línea de las escenas tiene su emoción anotada (tabla `EMOL` junto a `faceFor`): cara, cejas y cuerpo de quien habla y de quien escucha salen de ahí. Antes casi todo salía neutro sonriendo, y «¡No! ¡Era de Rafa!» salía contento.
+- Línea nueva: anotarla en `EMOL` o empezarla con un emoji que diga cómo se siente (😠 😔 😨 😶 😏 😂 🤔).
+- Tu personaje ahora muestra los dientes de arriba al hablar.
+- Los gestos van por nombre de emoción, así que sirven igual cuando cambien las caras.
+
 ## 2026-12-25 · Que las cosas no se traspasen (pedido de Willy)
 
 - Brazos, manos y bastones de tu esquiador, de Tomás y de Zorro ya no se meten en el pecho, la cabeza ni las piernas (módulo `ATR`; `window.__atr = false` lo apaga).
