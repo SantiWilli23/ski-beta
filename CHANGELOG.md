@@ -1,5 +1,13 @@
 # Cambios
 
+## 2026-12-26 · Que las cosas no se traspasen, segunda pasada (pedido de Willy)
+
+- Trucos y agarres en el aire: las botas, los esquís y las rodillas ya no atraviesan el cuerpo (botas más abajo y rodillas abiertas al encogerse).
+- Rafa: sus esquís quedaban enterrados en la nieve; ahora se apoyan y sus brazos y bastones se corrigen igual que los de los demás.
+- Zorro y Tomás caídos en una escena quedaban sentados en el aire; ahora se sientan en la nieve.
+- Al ponerte el traje tus manos ya no se meten en el pecho.
+- La cámara ya no se mete dentro de casetas de estaciones ni dentro de un personaje.
+
 ## 2026-12-25 · Gestos que calzan con lo que se dice (revisión de realismo, punto 16)
 - Cada línea de las escenas tiene su emoción anotada (tabla `EMOL` junto a `faceFor`): cara, cejas y cuerpo de quien habla y de quien escucha salen de ahí. Antes casi todo salía neutro sonriendo, y «¡No! ¡Era de Rafa!» salía contento.
 - Línea nueva: anotarla en `EMOL` o empezarla con un emoji que diga cómo se siente (😠 😔 😨 😶 😏 😂 🤔).
