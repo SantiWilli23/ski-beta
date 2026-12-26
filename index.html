@@ -8363,10 +8363,15 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       placa((u, v) => { const a = u * Math.PI, c = V(0, 0.874 + v * 0.015, -0.012), d = V(Math.sin(a), 0, -Math.cos(a)); return [c.clone().addScaledVector(d, 0.15), c]; }, 44, 2, 0.011, () => DARK);
       placa((u, v) => frente(u * 0.022, 0.874 + v * 0.018), 4, 4, 0.022, () => STL);
       // cuello alto
-      { const rows = [];
-        for (const [y, r, col] of [[1.175, 0.07, DARK], [1.195, 0.062, CARB], [1.225, 0.056, CARB], [1.252, 0.054, ROJ], [1.262, 0.051, DARK]]) {
-          const ring = []; for (let j = 0; j <= 28; j++) { const a = j / 28 * Math.PI * 2; ring.push([V(Math.sin(a) * r, y - 0.008 * Math.max(0, Math.cos(a)) + Math.max(0, -Math.cos(a)) * (y - 1.175) * 0.6, -0.062 - (y - 1.18) * 0.55 - Math.cos(a) * r * 0.95), lin(col)]); }
-          rows.push(ring); }
+      // 2026-12-26: el cuello del traje mide el de la persona y pasa siempre por fuera (por delante quedaba metido en la piel); la base se hunde en el mono
+      { const rows = [], cuello = get('Skin') ? [new THREE.Mesh(get('Skin').geometry, dbl)] : null, NC = 36;
+        const nivel = (a, y) => y - Math.max(0, Math.cos(a)) * (0.008 + Math.max(0, y - 1.2) * 0.25) + Math.max(0, -Math.cos(a)) * Math.max(0, y - 1.175) * 0.6;
+        for (const [y, r, c0, c1, t] of [[1.16, 0.074, DARK, DARK, 0], [1.175, 0.07, DARK, DARK, 0], [1.187, 0.066, DARK, CARB, 0.5], [1.199, 0.062, CARB, CARB, 0], [1.212, 0.059, CARB, CARB, 0], [1.225, 0.056, CARB, CARB, 0], [1.239, 0.055, CARB, ROJ, 0.5], [1.252, 0.054, ROJ, ROJ, 0], [1.262, 0.051, DARK, DARK, 0]]) {
+          let R = []; for (let j = 0; j < NC; j++) { const a = j / NC * Math.PI * 2, d = V(Math.sin(a), 0, -Math.cos(a) * 0.95); let m = r;
+            for (const dy of [-0.011, 0, 0.007]) { const c = V(0, nivel(a, y) + dy, -0.062 - (y - 1.18) * 0.55), h = cuello && cast(c.clone().addScaledVector(d, 0.2), c, cuello); if (h) m = Math.max(m, Math.min(r + 0.034, h.p.distanceTo(c) / d.length() + 0.006)); }
+            R.push(m); }
+          R = R.map((v, j) => Math.max(v, R[(j + 1) % NC], R[(j + NC - 1) % NC])); for (let k = 0; k < 2; k++) R = R.map((v, j) => Math.max(v * 0.97, (v * 2 + R[(j + 1) % NC] + R[(j + NC - 1) % NC]) / 4));
+          rows.push(Array.from({ length: NC + 1 }, (_, j) => { const a = j / NC * Math.PI * 2; return [V(Math.sin(a) * R[j % NC], nivel(a, y), -0.062 - (y - 1.18) * 0.55 - Math.cos(a) * R[j % NC] * 0.95), lin(c0).lerp(lin(c1), t)]; })); }
         grid(rows, only('Chest')); }
       // casco: cúpula roja de una pieza en forma de gota (cola corta y pegada), abierto por delante, franja blanca y mentonera con rejilla
       { const hg = get('Helmet').geometry; hg.computeBoundingBox(); const bb = hg.boundingBox, cz = (bb.min.z + bb.max.z) / 2, rx = Math.min(0.116, (bb.max.x - bb.min.x) / 2 * 0.98), rz = Math.min(0.128, (bb.max.z - bb.min.z) / 2), top = Math.min(1.54, bb.max.y), cy = 1.4, ry = top - cy;
@@ -8639,6 +8644,10 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         grid(rows, sk); for (let i = i0; i < pos.length / 3; i++) mt.splice(i * 3, 3, 4, (i - i0) % 3 - 1, Math.floor((i - i0) / 3) / N);
       };
       const azar = (i, k) => rnd(i + 0.37, k), UP = V(0, 1, 0);
+      // garra de cada mano (se modela más abajo); ninguna pluma puede nacer ni terminar dentro de ella
+      const garra = {}; for (const S of 'LR') { const s = S === 'L' ? 1 : -1, hand = garra[S] = [E(V(s * 0.222, 0.89, -0.193), V(0.038, 0.048, 0.04), [])];
+        for (let f = 0; f < 3; f++) { const y = 0.912 - f * 0.031; hand.push(K(V(s * 0.24, y, -0.205), V(s * 0.218, y - 0.004, -0.248), 0.0135, 0.0125, []), K(V(s * 0.218, y - 0.004, -0.248), V(s * 0.176, y - 0.01, -0.242), 0.0125, 0.01, [])); } }
+      const enGarra = (p, d, len, m) => { const g = garra[p.x > 0 ? 'L' : 'R'], q = V(); for (let k = 0; k <= 5; k++) { q.copy(p).addScaledVector(d, len * k / 5); for (const h of g) if (sdf(h, q) < m) return true; } return false; };
       // muestreo parejo de la superficie
       { const { pts, nrm, tris, sks } = piel, areas = [], A = V(), B = V(); let tot = 0;
         for (let t = 0; t < tris.length; t += 3) { tot += A.subVectors(pts[tris[t + 1]], pts[tris[t]]).cross(B.subVectors(pts[tris[t + 2]], pts[tris[t]])).length(); areas.push(tot); }
@@ -8651,7 +8660,8 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
           const ax = Math.abs(p.x), S = p.x > 0 ? 'L' : 'R', brazo = ax > 0.14 && p.y < 1.16 && p.y > 0.8;
           const flujo = brazo ? J['Hand' + S].clone().sub(J['Forearm' + S]).normalize().add(V(0, -0.7, 0.2)) : V((azar(i, 5) - 0.5) * 0.35, -1, 0);
           const k = azar(i, 6), pierna = p.y < 0.8, len = (pierna ? 0.05 : brazo ? 0.045 : 0.052) * (0.8 + azar(i, 7) * 0.5);
-          corta(p, n, flujo, len, len * 0.46, k < 0.5 ? NEGRO : NOCHE, k > 0.86 ? BRILLO : NOCHE, sk, 0.007 + azar(i, 8) * 0.006);
+          let L = len; if (brazo) { const fd = flujo.clone().normalize(); while (L > 0.014 && enGarra(p, fd, L, 0.007)) L *= 0.7; if (L <= 0.014) continue; }   // junto a la muñeca, plumas más cortas
+          corta(p, n, flujo, L, L === len ? len * 0.46 : L * 0.75, k < 0.5 ? NEGRO : NOCHE, k > 0.86 ? BRILLO : NOCHE, sk, 0.007 + azar(i, 8) * 0.006);
         }
       }
       const toca = (from, to) => cast(from, to, tg), pesos = h => sb(h.p);
@@ -8675,7 +8685,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
           larga(c.clone().add(V(s * 0.04, -0.012, 0.014)), V(s * (0.28 + t * 0.2), -0.9 + t * 0.2, 0.42 + t * 0.35), V(s, 0.12, 0.12).normalize(), len, 0.044, NEGRO, NOCHE, sk, 0.035); }
         for (let k = 0; k < 14; k++) { const t = k / 13, c = borde(t * 0.86), sk = sb(c);
           larga(c.clone().add(V(s * 0.05, 0.004, 0.004)), V(s * 0.3, -0.85, 0.48), V(s, 0.12, 0.12).normalize(), 0.085 + 0.045 * Math.sin(Math.PI * t), 0.036, k % 7 === 6 ? NEGRO : HUESO, k % 7 === 6 ? NOCHE : BLANCO, sk, 0.016); }
-        for (let k = 0; k < 6; k++) { const c = mix(fa, ha, 0.62 + k * 0.07), a = -0.35 + k * 0.2, sk = sb(c);
+        for (let k = 0; k < 6; k++) { const c = mix(fa, ha, 0.54 + k * 0.05), a = -0.35 + k * 0.2, sk = sb(c);
           larga(c.clone().add(V(s * 0.038, 0.012 - k * 0.004, 0)), V(s * 0.55, -0.45 + a, 0.55 - k * 0.04), V(s * 0.75, 0.2, -0.45).normalize(), 0.2 - Math.abs(k - 3) * 0.012, 0.022, NEGRO, BRILLO, sk, 0.04); }
         // ---- pantalón de plumas: flecos largos hasta la rodilla
         for (let k = 0; k < 22; k++) { const a = k / 22 * Math.PI * 2, out = V(Math.sin(a), 0, Math.cos(a)), t = 0.55 + (k % 2) * 0.12, c = th.clone().lerp(sh, t), root = c.clone().addScaledVector(out, 0.07);
@@ -8690,8 +8700,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       // ---- garras: manos doradas escamosas con uñas negras, y tres uñas sobre cada bota
       for (const S of 'LR') {
         const s = S === 'L' ? 1 : -1, H = only('Hand' + S), c = V(s * 0.208, 0.882, -0.205), oro = (p, n) => lin(0x9a6a14).lerp(lin(0xf2c04a), Math.max(0, Math.min(1, n.y * 0.55 + 0.45 + Math.sin(p.y * 420) * 0.18)));
-        const hand = [E(c.clone().add(V(s * 0.014, 0.008, 0.012)), V(0.038, 0.048, 0.04), [])];
-        for (let f = 0; f < 3; f++) { const y = 0.912 - f * 0.031; hand.push(K(V(s * 0.24, y, -0.205), V(s * 0.218, y - 0.004, -0.248), 0.0135, 0.0125, []), K(V(s * 0.218, y - 0.004, -0.248), V(s * 0.176, y - 0.01, -0.242), 0.0125, 0.01, [])); }
+        const hand = garra[S];
         mtTipo = 5; hand.push(K(V(s * 0.19, 0.915, -0.18), V(s * 0.17, 0.91, -0.228), 0.016, 0.012, []), K(V(s * 0.214, 0.885, -0.185), mix(J['Forearm' + S], J['Hand' + S], 0.82), 0.03, 0.033, []));
         surface(hand, 0.0062, 0.01, oro, () => H); mtTipo = 0;
         for (let f = 0; f < 3; f++) { const y = 0.902 - f * 0.031; tube_([V(s * 0.178, y, -0.242), V(s * 0.158, y - 0.006, -0.234), V(s * 0.153, y - 0.028, -0.214)], 0.0085, 0.0005, 0x14100f, H); }
