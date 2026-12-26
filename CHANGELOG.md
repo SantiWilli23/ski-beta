@@ -1,5 +1,13 @@
 # Cambios
 
+## 2026-12-25 · Eres Zorro: la historia del entrenador (pedido de Willy)
+
+- Cinco partes de la historia principal se juegan como Zorro: «Segundo es último» (tras Huellas), «Hasta que salga» (antes de tu mortal), «Ayer no pasó nada» (antes del dorsal), «Ese día» y «Otra vez» (justo antes de perseguirlo). Salen solas, en orden, con capítulo y título; se pueden saltar.
+- Zorro ya no te enseña el mortal ni baja contigo al glaciar: pasa, se burla y sigue. El consejo y el glaciar son con Tomás.
+- Lo que haces como Zorro no toca tus récords, logros, nivel ni traje.
+- Partidas guardadas a mitad de la subtrama: lo que falta sale en el siguiente momento de Zorro; con la persecución empezada no sale nada.
+- Voces nuevas sin grabar (solo subtítulo). Falta verlo en el navegador: solo se probó con el simulador `tools/zorro-sim`.
+
 ## 2026-12-25 · Gestos que calzan con lo que se dice (revisión de realismo, punto 16)
 - Cada línea de las escenas tiene su emoción anotada (tabla `EMOL` junto a `faceFor`): cara, cejas y cuerpo de quien habla y de quien escucha salen de ahí. Antes casi todo salía neutro sonriendo, y «¡No! ¡Era de Rafa!» salía contento.
 - Línea nueva: anotarla en `EMOL` o empezarla con un emoji que diga cómo se siente (😠 😔 😨 😶 😏 😂 🤔).
