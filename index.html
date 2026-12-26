@@ -7124,6 +7124,7 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
     const T = {
       Shirt: [1, 0.055, 0, 0.00008, 0.74, 0.16], Pants: [1.7, 0.065, 0, 0.00014, 0.7, 0.14], Gloves: [0.35, 0.034, 1, 0.00012, 0.7, 0.2], Collar: [0.35, 0.05, 0, 0.0002, 0.88, 0.08], Zipper: [0.6, 0.02, 0, 0.0003, 0.5, 0.1], PantSeam: [1.7, 0.03, 0, 0.0003, 0.7, 0.1] };
     T.JacketSeam = T.Shirt; T.PantPanel = T.PantCuff = T.Pants; T.GloveSeam = T.Gloves; T.Jacket = T.Shirt; T.Gaiter = T.Collar; T.Skin = [0, 0.034, 2, 0.00006, 0.55, 0.16];
+    const DESEMP = 'attribute vec4 aCan;\nvec4 canP() { return vec4(aCan.xyz, floor(aCan.w / 262144.0) / 42.0); }\nvec3 canN() { float w = mod(aCan.w, 262144.0), y = floor(w / 512.0); vec3 n = vec3((w - y * 512.0) / 255.5 - 1.0, y / 255.5 - 1.0, 0.0); n.z = 1.0 - abs(n.x) - abs(n.y); if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x < 0.0 ? -1.0 : 1.0, n.y < 0.0 ? -1.0 : 1.0); return normalize(n); }\n';
     // postura estirada + cuánto se arruga cada punto; huesos en reposo desde las inversas del esqueleto del archivo
     function estira(geo, malla) {
       const B = {}, sk = malla.skeleton, M = new THREE.Matrix4(), v = new THREE.Vector3(), n = new THREE.Vector3(), q = new THREE.Vector3(), s = new THREE.Vector3(), sn = new THREE.Vector3();
@@ -7149,7 +7150,11 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
           + pierna * (0.42 + 0.85 * cerca(rod, 0.1) * (sn.z > 0 ? 1.15 : 0.35) + 0.5 * cerca(cad, 0.11) + 0.6 * cerca(Math.max(0, pie - 0.24), 0.07));
         C[i * 4] = s.x; C[i * 4 + 1] = s.y; C[i * 4 + 2] = s.z; C[i * 4 + 3] = Math.min(a, 1.5); R[i * 3] = sn.x * 127; R[i * 3 + 1] = sn.y * 127; R[i * 3 + 2] = sn.z * 127;
       }
-      geo.setAttribute('aCan', new THREE.BufferAttribute(C, 4)); geo.setAttribute('aCn', new THREE.BufferAttribute(R, 3, true)); return true;
+      // 2026-12-26: la normal va empaquetada en aCan.w junto con el pliegue (6 bits + 9 + 9): con gpos y las 8 formas que three r128 siempre pide eran 17 atributos,
+      // la mayoría de las gráficas acepta 16 y el traje de Copa no se dibujaba. NO agregar más atributos a estas mallas
+      for (let i = 0; i < P.count; i++) { let x = R[i * 3], y = R[i * 3 + 1], z = R[i * 3 + 2]; const l = Math.abs(x) + Math.abs(y) + Math.abs(z) || 1; x /= l; y /= l; if (z < 0) { const u = (1 - Math.abs(y)) * (x < 0 ? -1 : 1); y = (1 - Math.abs(x)) * (y < 0 ? -1 : 1); x = u; }
+        C[i * 4 + 3] = Math.round(C[i * 4 + 3] * 42) * 262144 + Math.round((y * 0.5 + 0.5) * 511) * 512 + Math.round((x * 0.5 + 0.5) * 511); }
+      geo.setAttribute('aCan', new THREE.BufferAttribute(C, 4)); return true;
     }
     function tela(m, nm, geo, malla) {
       const t = T[nm]; if (!t || !estira(geo, malla)) return; const [amp, tam, can, hon, rug, vari] = t, c = 'rgb'[can];
@@ -7158,7 +7163,7 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       const prev = m.onBeforeCompile, pk = m.customProgramCacheKey;
       m.onBeforeCompile = function (sh, r) {
         if (prev) prev.call(this, sh, r); Object.assign(sh.uniforms, U);
-        sh.vertexShader = 'attribute vec4 aCan; attribute vec3 aCn; varying vec4 vCan; varying vec3 vCn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vCan = aCan; vCn = aCn;');
+        sh.vertexShader = DESEMP + 'varying vec4 vCan; varying vec3 vCn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vCan = canP(); vCn = canN();');
         sh.fragmentShader = sh.fragmentShader.replace('void main() {', GLSL + 'void main() {')
           .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
           mtPliegue(vCan.w * ${amp.toFixed(3)} * uMtK); mtU = mtPlano(vCan.xyz, vCn) / ${tam.toFixed(4)};
@@ -7198,7 +7203,7 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       const prev = m.onBeforeCompile, pk = m.customProgramCacheKey; m.extensions = { derivatives: true };
       m.onBeforeCompile = function (sh, r) {
         if (prev) prev.call(this, sh, r); Object.assign(sh.uniforms, U);
-        sh.vertexShader = 'attribute vec4 aCan; attribute vec3 aCn; attribute vec3 aMt; varying vec4 vCan; varying vec3 vCn; varying vec3 vMt;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vCan = aCan; vCn = aCn; vMt = aMt;');
+        sh.vertexShader = DESEMP + 'attribute vec3 aMt; varying vec4 vCan; varying vec3 vCn; varying vec3 vMt;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vCan = canP(); vCn = canN(); vMt = aMt;');
         sh.fragmentShader = 'varying vec3 vMt;\n' + sh.fragmentShader.replace('void main() {', GLSL + 'void main() {')
           .replace('#include <alphatest_fragment>', con ? `#include <alphatest_fragment>
           float mtQ = floor(vMt.x + 0.5), mtB = 0.0, mtV = 0.0, mtT = 0.0;
@@ -7218,7 +7223,7 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       };
       m.customProgramCacheKey = function () { return (pk ? pk.call(this) : '') + 'mtkit' + kind; }; m.needsUpdate = true;
     }
-    return window.__materia = { U, GLSL, PIEL, PRO, tela, estira, kit };
+    return window.__materia = { U, GLSL, PIEL, PRO, DESEMP, tela, estira, kit };
   })();
   function attachV3(model, nameSrc, lv) {
     const src = nameSrc && NEW[nameSrc], body = model && model.getObjectByName('SkierBody'); if (!src || !body) return;
@@ -7926,7 +7931,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     const hu = hielUni(m);
     m.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, MATERIA.U); sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC; sh.uniforms.uHielX = HIELX; sh.uniforms.uHielY = HIELY; sh.uniforms.uHielF = HIELF; sh.uniforms.uHielD = HIELD;   // 2026-12-25: la escarcha del cambio de etapa también cubre el Pro
-      sh.vertexShader = 'attribute vec3 gpos; attribute vec4 aCan; attribute vec3 aCn; varying vec4 vCan; varying vec3 vCn;\nvarying vec3 vGp;\nvarying vec3 vGn;\nvarying vec2 vPm;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vGp = gpos; vGn = normal; vPm = uv; vCan = aCan; vCn = aCn;');
+      sh.vertexShader = MATERIA.DESEMP + 'attribute vec3 gpos; varying vec4 vCan; varying vec3 vCn;\nvarying vec3 vGp;\nvarying vec3 vGn;\nvarying vec2 vPm;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vGp = gpos; vGn = normal; vPm = uv; vCan = canP(); vCn = canN();');
       sh.fragmentShader = 'varying vec3 vGp;\nvarying vec3 vGn;\nvarying vec2 vPm;\n' + HIEL_GLSL + sh.fragmentShader.replace('void main() {', MATERIA.GLSL + 'void main() {').replace(...MATERIA.PRO[0]).replace(...MATERIA.PRO[1])
         .replace('#include <color_fragment>', `#include <color_fragment>
         float pT = floor(vPm.x + 0.002), pR = clamp(vPm.x - pT, 0.04, 1.0);
