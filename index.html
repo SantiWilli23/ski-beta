@@ -7097,6 +7097,101 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
     m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + 'deco'; };
     m.needsUpdate = true;
   }
+  // ---------- MATERIA (2026-12-25, Willy, punto 14 del realismo: «faltan materiales y texturas»): tela, cuero y piel con relieve de verdad ----------
+  // No cambia forma, diseño ni colores, y no suma mallas ni llamadas de dibujo: son dos texturas que se repiten y un trozo de shader en los materiales que ya existen.
+  // materia_p = pliegues (R,G inclinación, B altura); materia_m = trama de la tela (R), cuero (G) y poros (B). Se hacen con blender/materia/hazmat.py.
+  // La tela se mira en una postura «estirada» (aCan: brazos y piernas derechos hacia abajo), así los pliegues cruzan mangas y piernas como en la ropa real y no se mueven al doblarse.
+  const MATERIA = (() => {
+    const gris = (a, b, c) => { const t = new THREE.DataTexture(new Uint8Array([a, b, c, 255]), 1, 1, THREE.RGBAFormat); t.needsUpdate = true; return t; };
+    const U = { uMtP: { value: gris(128, 128, 60) }, uMtM: { value: gris(128, 128, 128) }, uMtK: { value: 1 } };   // uMtK = 0 apaga todo (para comparar)
+    const baja = async (n, u) => { try { const r = await fetch('models/' + n + '.wasm'); if (!r.ok) return; const im = new Image(); im.src = URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: 'image/webp' })); await im.decode();
+      const t = new THREE.Texture(im); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.flipY = false; t.anisotropy = 4; t.needsUpdate = true; u.value = t; } catch (e) {} };
+    baja('materia_p', U.uMtP); baja('materia_m', U.uMtM);
+    const GLSL = `
+uniform sampler2D uMtP; uniform sampler2D uMtM; uniform float uMtK;
+varying vec4 vCan; varying vec3 vCn;
+float mtH = 0.0, mtA = 0.0; vec3 mtG = vec3(0.0); vec2 mtU = vec2(0.0);
+void mtPliegue(float amp) {   // suma el pliegue visto de frente y de lado; en lo que mira hacia arriba (hombros) casi no hay
+  vec3 n = abs(normalize(vCn)); float wz = smoothstep(0.35, 0.65, n.z / (n.x + n.z + 1e-4)); mtA = amp * (1.0 - 0.75 * smoothstep(0.62, 0.92, n.y));
+  vec3 a = texture2D(uMtP, vCan.xy * 2.0 + vec2(vCn.z > 0.0 ? 0.0 : 0.37, vCn.z > 0.0 ? 0.0 : 0.21)).rgb, b = texture2D(uMtP, vCan.zy * 2.0 + vec2(vCan.x > 0.0 ? 0.13 : 0.61, 0.5)).rgb;
+  a.rg -= 0.502; b.rg -= 0.502; mtG = vec3(a.r * wz, mix(b.g, a.g, wz), b.r * (1.0 - wz)) * mtA * 2.7; mtG /= 1.0 + 0.9 * length(mtG); mtH = mix(b.b, a.b, wz); }
+vec2 mtPlano(vec3 p, vec3 n) { n = abs(n); return n.z > n.x && n.z > n.y ? p.xy : n.x > n.y ? p.zy : p.xz; }
+vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(p), sy = dFdy(p), ra = cross(sy, N), rb = cross(N, sx); float d = dot(sx, ra) * cara; return normalize(abs(d) * N - sign(d) * (dh.x * ra + dh.y * rb)); }
+`;
+    // TIPOS: amp pliegue, tam baldosa de la trama (m), canal, hondura de la trama (m), rugosidad, cuánto varía, tono
+    const T = {
+      Shirt: [1, 0.055, 0, 0.00008, 0.74, 0.16], Pants: [1.7, 0.065, 0, 0.00014, 0.7, 0.14], Gloves: [0.35, 0.034, 1, 0.00012, 0.7, 0.2], Collar: [0.35, 0.05, 0, 0.0002, 0.88, 0.08], Zipper: [0.6, 0.02, 0, 0.0003, 0.5, 0.1], PantSeam: [1.7, 0.03, 0, 0.0003, 0.7, 0.1] };
+    T.JacketSeam = T.Shirt; T.PantPanel = T.PantCuff = T.Pants; T.GloveSeam = T.Gloves; T.Jacket = T.Shirt; T.Gaiter = T.Collar; T.Skin = [0, 0.034, 2, 0.00006, 0.55, 0.16];
+    // postura estirada + cuánto se arruga cada punto; huesos en reposo desde las inversas del esqueleto del archivo
+    function estira(geo, malla) {
+      const B = {}, sk = malla.skeleton, M = new THREE.Matrix4(), v = new THREE.Vector3(), n = new THREE.Vector3(), q = new THREE.Vector3(), s = new THREE.Vector3(), sn = new THREE.Vector3();
+      sk.bones.forEach((b, i) => { M.copy(sk.boneInverses[i]).invert(); B[b.name] = new THREE.Vector3().setFromMatrixPosition(M); });
+      const X = sk.bones.map(() => null), AB = new THREE.Vector3(0, -1, 0);   // por hueso: [origen, giro, destino]
+      const idx = nm => sk.bones.findIndex(b => b.name === nm);
+      for (const l of ['L', 'R']) for (const c of [['UpperArm', 'Forearm', 'Hand'], ['Thigh', 'Shin', 'Foot']]) {
+        const [a, b, d] = c.map(k => B[k + l]); if (!a || !b || !d) return false;
+        const q1 = new THREE.Quaternion().setFromUnitVectors(b.clone().sub(a).normalize(), AB), q2 = new THREE.Quaternion().setFromUnitVectors(d.clone().sub(b).normalize(), AB), b2 = a.clone().addScaledVector(AB, b.distanceTo(a)), d2 = b2.clone().addScaledVector(AB, d.distanceTo(b));
+        X[idx(c[0] + l)] = [a, q1, a]; X[idx(c[1] + l)] = [b, q2, b2]; const h = idx(c[2] + l); if (h >= 0) X[h] = [d, q2, d2];
+      }
+      const P = geo.attributes.position, N = geo.attributes.normal, I = malla.geometry.attributes.skinIndex, W = malla.geometry.attributes.skinWeight, C = new Float32Array(P.count * 4), R = new Int8Array(P.count * 3), g = (a, i, k) => k === 0 ? a.getX(i) : k === 1 ? a.getY(i) : k === 2 ? a.getZ(i) : a.getW(i);
+      const cerca = (d, r) => Math.exp(-d * d / (r * r));
+      for (let i = 0; i < P.count; i++) {
+        v.fromBufferAttribute(P, i); n.fromBufferAttribute(N, i).normalize(); s.set(0, 0, 0); sn.set(0, 0, 0); let t = 0, brazo = 0, pierna = 0;
+        for (let k = 0; k < 4; k++) { const w = g(W, i, k); if (!(w > 0)) continue; const j = g(I, i, k), x = X[j], nb = sk.bones[j].name; t += w; if (/Arm|Forearm|Hand/.test(nb)) brazo += w; if (/Thigh|Shin|Foot/.test(nb)) pierna += w;
+          if (x) { s.addScaledVector(q.copy(v).sub(x[0]).applyQuaternion(x[1]).add(x[2]), w); sn.addScaledVector(q.copy(n).applyQuaternion(x[1]), w); } else { s.addScaledVector(v, w); sn.addScaledVector(n, w); } }
+        s.multiplyScalar(1 / (t || 1)); sn.normalize(); brazo /= t || 1; pierna /= t || 1;
+        const l = v.x > 0 === B.UpperArmL.x > 0 ? 'L' : 'R', hom = v.distanceTo(B['UpperArm' + l]), codo = v.distanceTo(B['Forearm' + l]), rod = v.distanceTo(B['Shin' + l]), cad = v.distanceTo(B['Thigh' + l]), pie = v.y - B['Foot' + l].y;
+        // dónde se arruga: codo (más por dentro), axila, cintura y puño; en el pantalón, detrás de la rodilla, la ingle y sobre la bota
+        const torso = Math.max(0, 1 - brazo - pierna);
+        let a = torso * (0.30 + 0.5 * cerca(v.y - 0.86, 0.085) + 0.5 * cerca(hom, 0.12) * (v.y < B['UpperArm' + l].y ? 1 : 0.3)) + brazo * (0.5 + 0.75 * cerca(codo, 0.085) * (sn.z < 0 ? 1.2 : 0.7) + 0.5 * cerca(hom, 0.09) * (v.y < B['UpperArm' + l].y ? 1 : 0.35))
+          + pierna * (0.42 + 0.85 * cerca(rod, 0.1) * (sn.z > 0 ? 1.15 : 0.35) + 0.5 * cerca(cad, 0.11) + 0.6 * cerca(Math.max(0, pie - 0.24), 0.07));
+        C[i * 4] = s.x; C[i * 4 + 1] = s.y; C[i * 4 + 2] = s.z; C[i * 4 + 3] = Math.min(a, 1.5); R[i * 3] = sn.x * 127; R[i * 3 + 1] = sn.y * 127; R[i * 3 + 2] = sn.z * 127;
+      }
+      geo.setAttribute('aCan', new THREE.BufferAttribute(C, 4)); geo.setAttribute('aCn', new THREE.BufferAttribute(R, 3, true)); return true;
+    }
+    function tela(m, nm, geo, malla) {
+      const t = T[nm]; if (!t || !estira(geo, malla)) return; const [amp, tam, can, hon, rug, vari] = t, c = 'rgb'[can];
+      if (nm !== 'Zipper') { m.roughnessMap = null; if (m.sheen) m.sheen = null; }   // con «sheen» three r128 apaga todo el brillo de la tela: quedaba un color plano
+      m.roughness = rug; m.reflectivity = /^Pant/.test(nm) ? 0.42 : nm === 'Skin' ? 0.5 : 0.3; m.userData.mt = 1;
+      const prev = m.onBeforeCompile, pk = m.customProgramCacheKey;
+      m.onBeforeCompile = function (sh, r) {
+        if (prev) prev.call(this, sh, r); Object.assign(sh.uniforms, U);
+        sh.vertexShader = 'attribute vec4 aCan; attribute vec3 aCn; varying vec4 vCan; varying vec3 vCn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vCan = aCan; vCn = aCn;');
+        sh.fragmentShader = sh.fragmentShader.replace('void main() {', GLSL + 'void main() {')
+          .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
+          mtPliegue(vCan.w * ${amp.toFixed(3)} * uMtK); mtU = mtPlano(vCan.xyz, vCn) / ${tam.toFixed(4)};
+          float mtT = texture2D(uMtM, mtU).${c}, mtS = texture2D(uMtP, vCan.xy * 0.83 + vCan.zy * 0.47 + 0.3).b;   // trama y uso
+          diffuseColor.rgb *= mix(1.0, 0.90 * clamp(1.0 + 0.45 * (mtH - 0.25) * min(mtA, 1.0) - 0.85 * mtG.y, 0.64, 1.3) * (${can ? '0.90 + 0.13' : '0.97 + 0.05'} * mtT) * (0.93 + 0.14 * mtS), uMtK);`)
+          .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+          roughnessFactor = clamp(roughnessFactor + uMtK * ${vari.toFixed(3)} * ((0.5 - mtT) * 0.7 + (mtS - 0.4)), 0.2, 1.0);`)
+          .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          if (uMtK > 0.0) { vec2 mx = dFdx(mtU), my = dFdy(mtU), dh = vec2(dot(mtG, dFdx(vCan.xyz)), dot(mtG, dFdy(vCan.xyz)));
+            if (max(dot(mx, mx), dot(my, my)) < 0.01) dh += (vec2(texture2D(uMtM, mtU + mx).${c}, texture2D(uMtM, mtU + my).${c}) - mtT) * ${hon.toFixed(6)};
+            normal = mtNormal(normal, dh, gl_FrontFacing ? 1.0 : -1.0); }`);
+      };
+      m.customProgramCacheKey = function () { return (pk ? pk.call(this) : '') + 'mt' + nm; }; m.needsUpdate = true;
+    }
+    // PIEL (cara de Nico): poros, manchas suaves de rojo por el frío y luz que entra y sale por debajo (la sombra de una cara es rojiza, no gris). mtK2 = 0 en ojos, dientes, boca y pelo.
+    const PIEL = [['#include <alphatest_fragment>', `#include <alphatest_fragment>
+      float mtK2 = uMtK * (1.0 - min(nOjo + nDie + nBoc + nPel, 1.0)); mtU = mtPlano(vCan.xyz, vCn) / 0.034;
+      float mtT = texture2D(uMtM, mtU).b, mtS = texture2D(uMtP, vCan.xy * 5.0 + vCan.zy * 2.0).b, mtF = 1.0 - smoothstep(0.02, 0.075, distance(vCan.xyz * vec3(0.75, 1.0, 1.0), vec3(0.0, 1.352, -0.235))), mtC = 1.0 - smoothstep(0.008, 0.034, distance(vec3(abs(vCan.x), vCan.yz), vec3(0.043, 1.342, -0.200)));
+      float mtR = mtK2 * ((mtS - 0.4) * 0.22 + (0.5 - mtT) * 0.16 - 0.10 * mtF);   // frente y nariz un poco más brillantes
+      diffuseColor.rgb *= mix(vec3(1.0), (0.93 + 0.08 * mtT) * mix(vec3(1.0), vec3(1.03, 0.92, 0.90), clamp((mtS - 0.25) * 0.5 + 0.45 * mtC + 0.25 * mtF, 0.0, 0.8)), mtK2);`],
+      ['#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      if (mtK2 > 0.0) { vec2 mx = dFdx(mtU), my = dFdy(mtU); if (max(dot(mx, mx), dot(my, my)) < 0.01) normal = mtNormal(normal, (vec2(texture2D(uMtM, mtU + mx).b, texture2D(uMtM, mtU + my).b) - mtT) * 0.00007 * mtK2, gl_FrontFacing ? 1.0 : -1.0); }`],
+      ['#include <aomap_fragment>', `#include <aomap_fragment>
+      #if NUM_DIR_LIGHTS > 0
+      { float nl = dot(geometry.normal, directionalLights[0].direction), w = max(0.0, (nl + 0.35) / 1.35) - max(0.0, nl); reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * vec3(0.20, 0.05, 0.02) * w * mtK2; }
+      #endif`]];
+    // Clásico Pro: todo va en una malla; solo su tela elástica (tipos 1 y 2) lleva pliegue corto y trama, y su piel (4) lleva poros
+    const PRO = [['#include <alphatest_fragment>', `#include <alphatest_fragment>
+      float mtP = (pT == 1.0 || pT == 2.0) ? uMtK : 0.0, mtQ = pT == 4.0 ? uMtK : 0.0, mtT = 0.0; mtPliegue(vCan.w * 0.75 * mtP); mtU = mtPlano(vCan.xyz, vCn) / (mtQ > 0.0 ? 0.034 : 0.05); vec3 mtX = texture2D(uMtM, mtU).rgb; mtT = mtQ > 0.0 ? mtX.b : mtX.r;
+      diffuseColor.rgb *= 1.0 + mtP * (0.25 * (mtH - 0.3) * min(mtA, 1.0) - 0.45 * mtG.y) + (mtP + mtQ) * 0.08 * (mtT - 0.5); pR = clamp(pR + (mtP + mtQ) * 0.12 * (0.5 - mtT), 0.04, 1.0);`],
+      ['#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      if (mtP + mtQ > 0.0) { vec2 mx = dFdx(mtU), my = dFdy(mtU), dh = vec2(dot(mtG, dFdx(vCan.xyz)), dot(mtG, dFdy(vCan.xyz))); vec3 sa = texture2D(uMtM, mtU + mx).rgb, sb = texture2D(uMtM, mtU + my).rgb;
+        dh += (mtQ > 0.0 ? vec2(sa.b, sb.b) - mtT : vec2(sa.r, sb.r) - mtT) * 0.00007 * step(max(dot(mx, mx), dot(my, my)), 0.01); normal = mtNormal(normal, dh, gl_FrontFacing ? 1.0 : -1.0); }`]];
+    return window.__materia = { U, GLSL, PIEL, PRO, tela, estira };
+  })();
   function attachV3(model, nameSrc, lv) {
     const src = nameSrc && NEW[nameSrc], body = model && model.getObjectByName('SkierBody'); if (!src || !body) return;
     let ref = null; body.children.forEach(m => { if (m.isSkinnedMesh && !ref) ref = m; }); if (!ref) return;
@@ -7149,6 +7244,7 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
       if (tela) addCloth(mat);   // costuras y cremalleras vibran junto con la tela que tienen debajo
       if (!lens) rimLight(mat, [0.55, 0.65, 0.8], 3.0, duro ? 0.16 : nm === 'Skin' ? 0.14 : 0.28);
       suitDeco(mat, nm);
+      if (isV5) MATERIA.tela(mat, nm, geo, o);
       const sm = new THREE.SkinnedMesh(geo, mat); sm.name = 'V3_' + nm; sm.bind(ref.skeleton, ref.bindMatrix);
       sm.castShadow = V3_SOMBRA.test(nm); sm.receiveShadow = !lens; sm.frustumCulled = false; sm.visible = false; sm.userData.v3 = true; sm.userData.lv = lv || null; if (lens) sm.renderOrder = 2; body.add(sm); return sm;
     }));
@@ -7258,11 +7354,11 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
       const m = new THREE.MeshStandardMaterial({ map: m0.map, normalMap: m0.normalMap || null, vertexColors: true, roughness: 0.56, metalness: 0, skinning: true, morphTargets: true, side: THREE.DoubleSide });
       m.name = 'Nico'; m.envMapIntensity = 0.3; m.normalScale.set(0.6, 0.6); m.map.anisotropy = 8; m.map.nkAvg = [0.55, 0.30, 0.17];
       const hu = hielUni(m); if (SKIN.hielo) hu.value.fromArray(SKIN.hielo);
-      m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC; sh.uniforms.uHielX = HIELX; sh.uniforms.uHielY = HIELY; sh.uniforms.uHielF = HIELF; sh.uniforms.uHielD = HIELD; sh.vertexShader = 'varying vec3 vHp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHp = position;');
-        sh.fragmentShader = 'varying vec3 vHp;\n' + HIEL_GLSL + sh.fragmentShader
+      m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC; sh.uniforms.uHielX = HIELX; sh.uniforms.uHielY = HIELY; sh.uniforms.uHielF = HIELF; sh.uniforms.uHielD = HIELD; Object.assign(sh.uniforms, MATERIA.U); sh.vertexShader = 'varying vec3 vHp; varying vec4 vCan; varying vec3 vCn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHp = position; vCan = vec4(position, 1.0); vCn = normal;');
+        sh.fragmentShader = 'varying vec3 vHp;\n' + HIEL_GLSL + sh.fragmentShader.replace('void main() {', MATERIA.GLSL + 'void main() {').replace(...MATERIA.PIEL[0]).replace(...MATERIA.PIEL[1]).replace(...MATERIA.PIEL[2])
         .replace('#include <color_fragment>', '#include <color_fragment>\n if (uHiel.x > 0.0 && nOjo + nDie + nBoc < 0.5) diffuseColor.rgb = hiPinta(diffuseColor.rgb, vHp, vec3(0.0), 1.0);').replace('#include <tonemapping_fragment>', HIEL_GRIS)
         .replace('#include <map_fragment>', '#include <map_fragment>\n float nF = step(0.8535, vUv.y), nOjo = nF * step(0.127, vUv.x) * step(vUv.x, 0.275), nDie = nF * step(0.277, vUv.x) * step(vUv.x, 0.497), nBoc = nF * step(0.754, vUv.x) * step(vUv.x, 0.86), nPel = nF * step(0.861, vUv.x);')
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(mix(mix(roughness, 0.5, nOjo), 0.7, nDie), 1.0, nBoc), 0.5, nPel);')
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(mix(mix(roughness + mtR, 0.5, nOjo), 0.7, nDie), 1.0, nBoc), 0.5, nPel);')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * nDie * 0.10;')
         .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.specularColor *= 1.0 - 0.6 * nOjo - 0.85 * nDie - nBoc - 0.55 * nPel;'); };
       m.customProgramCacheKey = () => 'nico3'; return m;
@@ -7667,7 +7763,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       S.pieces = SKINNED(s).map(o => {
         const geo = o.geometry.clone(), SI = geo.attributes.skinIndex, jn = o.skeleton.bones.map(b => b.name);
         for (let i = 0; i < SI.array.length; i++) { const j = BI[jn[SI.array[i]]]; SI.array[i] = j == null ? 0 : j; }
-        const sm = new THREE.SkinnedMesh(geo, mat(o.material, S.wind)); sm.name = 'RF_' + o.material.name; sm.bind(ref.skeleton, ref.bindMatrix);
+        const mr = mat(o.material, S.wind); MATERIA.tela(mr, o.material.name.replace(/^R_/, ''), geo, o); const sm = new THREE.SkinnedMesh(geo, mr); sm.name = 'RF_' + o.material.name; sm.bind(ref.skeleton, ref.bindMatrix);
         sm.castShadow = /(Jacket|Side|Pants|Skin|Helmet|Boots|Gloves|Hair)$/.test(o.material.name); sm.receiveShadow = true; sm.frustumCulled = false; sm.visible = false; sm.userData.rafa = true; sm.userData.v3 = true; if (GOLD_RE.test(o.material.name.replace(/^R_/, ''))) sm.onBeforeRender = tickGold; if (MOUTH_RE.test(o.material.name.replace(/^R_/, ''))) { sm.updateMorphTargets(); sm.onBeforeRender = mouthTick; } if (BRAID_RE.test(o.material.name.replace(/^R_/, ''))) sm.onBeforeRender = braidTick(S.wind); body.add(sm); return sm;
       });
       const med = S.pieces.filter(m => /Medal/.test(m.name));
@@ -7699,7 +7795,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       T.ey = new THREE.Object3D(); T.mo = new THREE.Object3D();
       const model = THREE.SkeletonUtils.clone(s); g.add(model);
       const mats = new Map(), wind = T.wind = newWind();
-      model.traverse(o => { if (!o.isMesh) return; let m = mats.get(o.material); if (!m) mats.set(o.material, m = mat(o.material, wind)); if (GOLD_RE.test(o.material.name.replace(/^R_/, ''))) o.onBeforeRender = tickGold; if (MOUTH_RE.test(o.material.name.replace(/^R_/, ''))) { o.updateMorphTargets(); o.onBeforeRender = mouthTick; } if (BRAID_RE.test(o.material.name.replace(/^R_/, ''))) o.onBeforeRender = braidTick(wind); o.material = m; o.frustumCulled = false; o.castShadow = false; });
+      model.traverse(o => { if (!o.isMesh) return; let m = mats.get(o.material); if (!m) { mats.set(o.material, m = mat(o.material, wind)); if (o.isSkinnedMesh) MATERIA.tela(m, o.material.name.replace(/^R_/, ''), o.geometry, o); } if (GOLD_RE.test(o.material.name.replace(/^R_/, ''))) o.onBeforeRender = tickGold; if (MOUTH_RE.test(o.material.name.replace(/^R_/, ''))) { o.updateMorphTargets(); o.onBeforeRender = mouthTick; } if (BRAID_RE.test(o.material.name.replace(/^R_/, ''))) o.onBeforeRender = braidTick(wind); o.material = m; o.frustumCulled = false; o.castShadow = false; });
       model.updateMatrixWorld(true);
       { const med = []; model.traverse(o => { if (o.isSkinnedMesh && /Medal/.test(o.name)) med.push(o); }); if (med.length) pendulum(med, med[0].skeleton, med[0].bindMatrix); }
       // bastones y esquís (mismas piezas sueltas que usan los gestos de Tomás)
@@ -7727,6 +7823,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         const sx = t === 'R' ? 1 : -1, ua = align('UpperArm' + k, 'Forearm' + k, sx * 0.1), fa = align('Forearm' + k, 'Hand' + k, sx * 0.04), th = align('Thigh' + k, 'Shin' + k, sx * 0.05), shn = align('Shin' + k, 'Foot' + k, sx * 0.05);
         MAP.push(['UpperArm' + k, T['sh' + t], ua], ['Forearm' + k, T['el' + t], fa], ['Hand' + k, T['el' + t], fa], ['Thigh' + k, T['hp' + t], th], ['Shin' + k, T['kn' + t], shn], ['Foot' + k, T['ft' + t], null]);
       }
+      T.rfk = { model, bone, R0, P0 };   // para el anti-traspaso
       const inG = o => { const q = Q(); for (let n = o; n && n !== g; n = n.parent) q.premultiply(n.quaternion); return q; };
       const rootInv = Q(), qd = Q(), qp = Q(), pelvis = bone.Pelvis, parent = pelvis.parent;
       const pelvisLocal0 = pelvis.position.clone(), hand = [V(), V()];
@@ -7757,7 +7854,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         [['HandL', 0, T.elR, 1], ['HandR', 1, T.elL, -1]].forEach(([n, i, el, sx]) => { const po = T.poles[i]; toG(bone[n], po.position); po.position.x += sx * 0.01; po.position.z -= 0.03; po.quaternion.copy(inG(el)).slerp(Q(), 0.6); });
       };
       const bl = new THREE.Mesh(new THREE.CircleGeometry(1, 16), new THREE.MeshBasicMaterial({ color: 0x0a1020, transparent: true, opacity: 0.3, depthWrite: false })); bl.rotation.x = -Math.PI / 2; bl.position.y = 0.03; bl.scale.set(0.55, 1.1, 1); bl.renderOrder = 2; g.add(bl); T.bl = bl;
-      g.scale.setScalar(1.3); g.visible = false; return T;
+      g.scale.setScalar(1.3); g.visible = false; CUT.atrAdd(T); return T;
     }
     // recuerdo de Rafa (El Plomo y «La bajada de Rafa»): ella misma, translúcida y en posición de bajada
     function ghost(op) {
@@ -7791,9 +7888,9 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, skinning: true }); m.name = 'KitPro'; m.envMapIntensity = 0.55;
     const hu = hielUni(m);
     m.onBeforeCompile = sh => {
-      sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC; sh.uniforms.uHielX = HIELX; sh.uniforms.uHielY = HIELY; sh.uniforms.uHielF = HIELF; sh.uniforms.uHielD = HIELD;   // 2026-12-25: la escarcha del cambio de etapa también cubre el Pro
-      sh.vertexShader = 'attribute vec3 gpos;\nvarying vec3 vGp;\nvarying vec3 vGn;\nvarying vec2 vPm;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vGp = gpos; vGn = normal; vPm = uv;');
-      sh.fragmentShader = 'varying vec3 vGp;\nvarying vec3 vGn;\nvarying vec2 vPm;\n' + HIEL_GLSL + sh.fragmentShader
+      Object.assign(sh.uniforms, MATERIA.U); sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC; sh.uniforms.uHielX = HIELX; sh.uniforms.uHielY = HIELY; sh.uniforms.uHielF = HIELF; sh.uniforms.uHielD = HIELD;   // 2026-12-25: la escarcha del cambio de etapa también cubre el Pro
+      sh.vertexShader = 'attribute vec3 gpos; attribute vec4 aCan; attribute vec3 aCn; varying vec4 vCan; varying vec3 vCn;\nvarying vec3 vGp;\nvarying vec3 vGn;\nvarying vec2 vPm;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vGp = gpos; vGn = normal; vPm = uv; vCan = aCan; vCn = aCn;');
+      sh.fragmentShader = 'varying vec3 vGp;\nvarying vec3 vGn;\nvarying vec2 vPm;\n' + HIEL_GLSL + sh.fragmentShader.replace('void main() {', MATERIA.GLSL + 'void main() {').replace(...MATERIA.PRO[0]).replace(...MATERIA.PRO[1])
         .replace('#include <color_fragment>', `#include <color_fragment>
         float pT = floor(vPm.x + 0.002), pR = clamp(vPm.x - pT, 0.04, 1.0);
         // casco: franja naranja ancha que se abre hacia la nuca, con la aleta naranja encima (desde atrás no es una bola azul)
@@ -7830,6 +7927,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     const BI = {}; ref.skeleton.bones.forEach((b, i) => BI[b.name] = i);
     const geo = o.geometry.clone(), SI = geo.attributes.skinIndex, jn = o.skeleton.bones.map(b => b.name);
     for (let i = 0; i < SI.array.length; i++) { const j = BI[jn[SI.array[i]]]; SI.array[i] = j == null ? 0 : j; }
+    MATERIA.estira(geo, o);
     geo.setAttribute('gpos', geo.attributes.position);   // posición en reposo: las tramas no se mueven con el cuerpo
     const sm = new THREE.SkinnedMesh(geo, proMat()); sm.name = 'Kit_pro'; sm.bind(ref.skeleton, ref.bindMatrix);
     sm.castShadow = sm.receiveShadow = true; sm.frustumCulled = false; sm.visible = false; sm.userData.v3 = true; sm.userData.noSlim = true; sm.userData.src = s; if (old) { body.remove(old); old.geometry.dispose(); } body.add(sm); kits.pro = sm;
@@ -9097,6 +9195,9 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     // A = { up, fo, hn: hombro, codo, muñeca; s: lado; h, e: memoria suavizada }. qm = giro del personaje en el mundo; ws = su escala
     function brazo(C, A, qm, ws, dt) {
       const up = A.up, fo = A.fo, hn = A.hn, s = A.s;
+      const M = A.mem || (A.mem = { u: new THREE.Quaternion(), f: new THREE.Quaternion(), h: new THREE.Quaternion(), w: new THREE.Quaternion(), on: false });
+      if (M.on && up.quaternion.equals(M.w)) { up.quaternion.copy(M.u); fo.quaternion.copy(M.f); hn.quaternion.copy(M.h); }   // nadie volvió a posar: se deshace lo de antes para que no se acumule
+      M.on = false; M.u.copy(up.quaternion); M.f.copy(fo.quaternion); M.h.copy(hn.quaternion);
       up.updateWorldMatrix(true, true); hn.getWorldQuaternion(aQ); aQ2.copy(up.quaternion); aQ3.copy(fo.quaternion);
       aU.setFromMatrixPosition(up.matrixWorld); oE.setFromMatrixPosition(fo.matrixWorld); oH.setFromMatrixPosition(hn.matrixWorld);
       const l1 = aU.distanceTo(oE), l2 = oE.distanceTo(oH); aE.copy(oE); aH.copy(oH); aT.copy(oH); let toca = false;
@@ -9120,10 +9221,12 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         aT.copy(A.h).applyQuaternion(qm).add(oH); aP.copy(A.e).applyQuaternion(qm).add(oE).sub(aU);
         ik(up, fo, hn, aT, aP, l1, l2);
         hn.parent.getWorldQuaternion(aI).invert(); hn.quaternion.copy(aI.multiply(aQ)); hn.updateWorldMatrix(false, true);
+        M.w.copy(up.quaternion); M.on = true;
       }
     }
     // girar `pieza` (la muñeca) lo necesario para que el bastón (de `de` a la punta `tip`, en espacio de `ref`) pase por fuera del cuerpo
     function baston(C, pieza, ref, tl, s, mem, qm, ws, dt) {
+      const u = pieza.userData; if (u.atrW && pieza.quaternion.equals(u.atrW)) pieza.quaternion.copy(u.atr0); u.atrW = null; (u.atr0 || (u.atr0 = new THREE.Quaternion())).copy(pieza.quaternion);
       pieza.updateWorldMatrix(true, true); pieza.getWorldQuaternion(aQ); aH.setFromMatrixPosition(pieza.matrixWorld);
       const dir0 = aE.copy(tl).applyMatrix4(ref.matrixWorld).sub(aH), len = dir0.length(); if (len < 0.3) return; dir0.normalize();
       const dir = aN.copy(dir0);
@@ -9136,7 +9239,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       const inv = aI.copy(qm).invert(), delta = aM.copy(dir).applyQuaternion(inv).sub(aP.copy(dir0).applyQuaternion(inv));
       suave(mem, delta, dt); if (mem.lengthSq() < 1e-6) return;
       const to = aP.copy(mem).applyQuaternion(qm).add(dir0).normalize();
-      aQ2.setFromUnitVectors(dir0, to).multiply(aQ); pieza.parent.getWorldQuaternion(aQ3).invert(); pieza.quaternion.copy(aQ3.multiply(aQ2)); pieza.updateWorldMatrix(false, true);
+      aQ2.setFromUnitVectors(dir0, to).multiply(aQ); pieza.parent.getWorldQuaternion(aQ3).invert(); pieza.quaternion.copy(aQ3.multiply(aQ2)); pieza.updateWorldMatrix(false, true); u.atrW = (u.atrQ || (u.atrQ = new THREE.Quaternion())).copy(pieza.quaternion);
     }
     return { capsulas, mundo, empuja, brazo, baston };
   })();
@@ -9200,6 +9303,8 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     for (const S of 'LR') atr[S] = { up: b['UpperArm' + S], fo: b['Forearm' + S], hn: b['Hand' + S], s: S === 'L' ? 1 : -1, h: v(), e: v(), tip: v() };
     const atrCaps = () => { if (window.__atr === false) return null; if (atrC === undefined) atrC = ATR.capsulas(model, b, restM, restMQ); if (!atrC.length) return null; ATR.mundo(atrC, model, b, restMQ); model.getWorldQuaternion(aQm); return atrC; };
     function atrBrazos(dt) { const C = atrCaps(); if (C) for (const S of 'LR') ATR.brazo(C, atr[S], aQm, worldScale, dt); }
+    let atrP;   // segunda pasada para lo que posa los brazos después de la animación (ponerse el traje, sacarse el hielo)
+    const atrDespues = dt => { const C = atrCaps(); if (!C) return; if (!atrP) atrP = [atr.L, atr.R].map(A => ({ up: A.up, fo: A.fo, hn: A.hn, s: A.s, h: v(), e: v() })); model.updateMatrixWorld(true); for (const A of atrP) ATR.brazo(C, A, aQm, worldScale, dt); };
     function atrBastones(dt) {
       const C = atrCaps(); if (!C) return; if (poleTips === undefined) findTips();
       for (const S of 'LR') { const tl = poleTips[S], hn = b['Hand' + S]; if (tl) ATR.baston(C, hn, hn, tl, atr[S].s, atr[S].tip, aQm, worldScale, dt); }
@@ -9211,12 +9316,12 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       daffy: s => ({ y: s > 0 ? 0.04 : 0.12, z: s > 0 ? -0.26 : 0.28, p: s > 0 ? 0.3 : -0.35, hx: s * 0.3, hy: 0.1 }),
       eagle: s => ({ x: s * 0.2, y: 0.1, a: s * 0.4, hx: s * 0.34, hy: 0.16, hz: 0.05 }),
       scissors: s => ({ x: -s * 0.04, y: 0.06, z: s > 0 ? 0.28 : -0.28, a: -s * 0.5, p: s > 0 ? -0.25 : 0.25, hx: s * 0.2, hy: 0.08, hz: s > 0 ? 0.1 : -0.1 }),
-      tuck: s => ({ y: 0.3, z: -0.1, p: -0.5, hug: 1 }),
+      tuck: s => ({ y: 0.1, z: -0.22, p: -0.4, hug: 1 }),
       kosak: s => s > 0 ? ({ x: 0.34, y: 0.14, a: 0.6, hx: 0.34, hy: 0.16 }) : ({ y: 0.02, hx: -0.2, hy: 0.1 }),
       superman: s => ({ y: 0.22, z: 0.26, p: -0.55, hx: s * 0.1, hy: 0.22, hz: -0.3 }),
       tipsup: s => ({ y: 0.06, p: 0.55, hx: s * 0.2, hy: 0.05 }),
       spread: s => ({ x: s * 0.3, y: 0.08, a: s * 0.75, hx: s * 0.38, hy: 0.12 }),
-      golpeA: s => ({ y: 0.26, z: -0.06, p: -0.15, hx: s * 0.1, hy: 0.62, hz: -0.02 }),   // golpe de nieve: brazos arriba al subir
+      golpeA: s => ({ y: 0.1, z: -0.16, p: -0.15, hx: s * 0.1, hy: 0.62, hz: -0.02 }),   // golpe de nieve: brazos arriba al subir
       golpeB: s => ({ x: s * 0.08, y: 0.1, p: 0.12, hx: -s * 0.08, hy: -0.3, hz: -0.42 }) };   // y abajo, adelante, al caer
     const GRB = {   // agarres: [mano (+1 derecha / -1 izquierda), esquí del que se agarra (L = derecho, R = izquierdo), desplazamiento x,y,z]
       mute: [[-1, 'L', -0.02, 0, -0.12]], tail: [[-1, 'R', 0, 0.02, 0.34]], nose: [[1, 'L', 0, 0.02, -0.4]], safety: [[1, 'L', 0.07, 0, -0.05]], indy: [[1, 'R', -0.02, 0, -0.1]],
@@ -9272,7 +9377,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     const modelDir = d => v().copy(d).applyQuaternion(model.getWorldQuaternion(qq())).normalize();
 
     return {
-      dbg, springs: SP,
+      dbg, springs: SP, atrDespues,
       update(dt, st) {
         names.forEach(n => { b[n].quaternion.copy(rest[n].q); b[n].position.copy(rest[n].p); });
         if (isReal) NICO.gesto(model, dt, st);
@@ -9377,7 +9482,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
           foot.x += s * 0.12 * skE * Math.max(0, sk) * skateW; foot.z += 0.14 * skE * Math.max(0, sk) * skateW; foot.y += 0.07 * skE * Math.max(0, -sk) * skateW;
           // nieve honda: rodillas arriba, una y otra
           foot.y += Math.max(0, Math.sin(deepP + (s > 0 ? 0 : Math.PI))) * 0.1 * deepW;
-          foot.y += 0.07 * airS * (1 - preL) + 0.32 * midA + 0.2 * grabS * airS + 0.32 * flipS * (1 - 0.6 * preL); foot.z += 0.04 * airS + 0.05 * flipS; footT[S].copy(foot);   // en el aire se recogen las piernas (más si agarras o haces mortal); antes de caer se estiran
+          foot.y += 0.07 * airS * (1 - preL) + 0.26 * midA + 0.06 * grabS * airS + 0.24 * flipS * (1 - 0.6 * preL); foot.z += 0.04 * airS + 0.05 * flipS - 0.16 * grabS * airS - 0.1 * flipS;   /* antes las botas subían hasta meterse en el tronco */ footT[S].copy(foot);   // en el aire se recogen las piernas (más si agarras o haces mortal); antes de caer se estiran
           let aa = a;
           if (poseS > 0.01 && PF[poseK]) { const P_ = poseS * amp, d = PF[poseK](s);   // poses en el aire: cada pierna y cada esquí por separado
             foot.x += (d.x || 0) * P_; foot.y += (d.y || 0) * P_; foot.z += (d.z || 0) * P_; aa += (d.a || 0) * P_; }
@@ -9466,6 +9571,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
             const hip = b['Thigh' + S].getWorldPosition(gB), dv = gC.subVectors(target, hip), dl = dv.length(), mn = 0.5 * (LEG[S][0] + LEG[S][1]); if (dl > 1e-3 && dl < mn) target.copy(hip).addScaledVector(dv, mn / dl); }
           const dist = t3.subVectors(target, rootW).length(); dbg.reach[s > 0 ? 0 : 1] = dist / tot; dbg.cap[s > 0 ? 0 : 1] = LEG_CAP;
           if (dist > LEG_CAP * tot) target.copy(rootW).addScaledVector(t3, LEG_CAP * tot / dist);   // última red: nunca se estira del todo
+          { const kw = airS * clampN((0.85 - dist / tot) / 0.3, 0, 1); if (kw > 0.01) pole.addScaledVector(modelDir(v().set(s, 0, 0)), 1.0 * kw).normalize(); }   // encogido en el aire: las rodillas se abren y pasan por el lado del pecho, no por dentro
           ik(b['Thigh' + S], b['Shin' + S], b['Foot' + S], target, pole, LEG[S][0], LEG[S][1]);
           for (const nm of ['Thigh', 'Shin']) limitBone(nm + S, b[nm + S], fallM ? 0.22 : 0.14);
           qa.setFromAxisAngle(Z, -clampN(L * 0.8 + (st.lean || 0) * 0.12 * amp, -0.5, 0.5) + s * 0.2 * wk + dS * 0.6);   // canteo: el tobillo se inclina con la curva, cuña con cantos internos
@@ -9527,7 +9633,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
             else if (cel === 'pecho') { const beat = Math.max(0, Math.sin(pt * 9 + (s > 0 ? 0 : Math.PI))); hand.y += f * (0.18 + 0.05 * beat); hand.x -= s * f * 0.12; hand.z -= f * (0.12 - 0.1 * beat); }
           }
           if (rAng > 0.01 && s < 0) { const up = pulse(rct, 0.02, 0.72), hit = pulse(rct, 0.45, 1.05); hand.lerp(t1.copy(restM.Chest).add(t2.set(s * 0.3, 0.32 * up - 0.42 * hit, -0.28)), rAng * sm01(rct / 0.25) * (1 - sm01((rct - 1.0) / 0.35))); }   // rabia: puño arriba y golpe al aire
-          if (rPain > 0.01) { const k = rPain * sm01(rct / 0.35) * (1 - sm01((rct - 1.25) / 0.45)); if (s > 0) hand.lerp(t1.copy(restM.Chest).add(t2.set(0.1, -0.06 + Math.sin(rct * 9) * 0.015, -0.2)), k); else hand.lerp(t1.copy(restM.Pelvis).add(t2.set(-0.2, -0.16, -0.3)), k); }   // golpe fuerte: una mano a las costillas, la otra apoyada en la pierna
+          if (rPain > 0.01) { const k = rPain * sm01(rct / 0.35) * (1 - sm01((rct - 1.25) / 0.45)); if (s > 0) hand.lerp(t1.copy(restM.Chest).add(t2.set(0.17, -0.1 + Math.sin(rct * 9) * 0.015, -0.3)), k); else hand.lerp(t1.copy(restM.Pelvis).add(t2.set(-0.2, -0.16, -0.3)), k); }   // golpe fuerte: una mano a las costillas, la otra apoyada en la pierna
           if (rShake > 0.01 && s > 0) hand.lerp(t1.copy(restM.Chest).add(t2.set(0.1, -0.04 + Math.sin(rt * 13) * 0.09, -0.34)), rShake);   // una mano sacude la nieve del pecho (sin cruzar al otro hombro: el brazo se hundía en el torso)
           if (rLean > 0.01) hand.lerp(t1.copy(restM.Chest).add(t2.set(s * 0.13, -0.1, -0.42)), rLean);   // las dos manos adelante, cargadas en los bastones
           hand.y += 0.02 * airS; hand.x += s * 0.17 * airS; hand.z -= 0.04 * airS;     // en el aire los brazos se abren a los lados (antes quedaban pegados con los codos atrás)
@@ -9536,12 +9642,12 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
           const airN = 1 - clampN(grabS + poseS + flipS + Math.abs(spinS) + flail, 0, 1);
           hand.y -= (0.05 * preL + 0.14 * popS + 0.04 * airS) * airN; hand.z -= 0.03 * airS * airN;
           if (Math.abs(spinS) > 0.01) t1.copy(hand).sub(restM.Chest).applyAxisAngle(Y, -0.75 * spinS).add(restM.Chest), hand.copy(t1);   // los brazos envuelven el giro
-          if (flipS > 0.01) hand.lerp(t1.copy(footT[S]).add(t2.set(-s * 0.06, 0.4, -0.12)), flipS * 0.85 * (1 - grabS));   // mortal: manos a las canillas
+          if (flipS > 0.01) hand.lerp(t1.copy(footT[S]).add(t2.set(s * 0.04, 0.36, -0.26)), flipS * 0.85 * (1 - grabS));   // mortal: manos a las canillas
           if (poseS > 0.01 && PF[poseK]) { const P_ = poseS * amp, d = PF[poseK](s); hand.x += (d.hx || 0) * P_; hand.y += (d.hy || 0) * P_; hand.z += (d.hz || 0) * P_;
-            if (d.hug) hand.lerp(t1.copy(footT[S]).add(t2.set(-s * 0.06, 0.4 + (d.y || 0), -0.12 + (d.z || 0))), d.hug * P_ * 0.8); }
+            if (d.hug) hand.lerp(t1.copy(footT[S]).add(t2.set(s * 0.02, 0.33 + (d.y || 0) * 0.5, -0.26 + (d.z || 0))), d.hug * P_ * 0.8); }
           if (flail > 0.01) { hand.y += flail * (0.28 + 0.14 * Math.sin(flutterT * 13 + s)); hand.x += s * 0.26 * flail; hand.z += Math.sin(flutterT * 11 + s * 2) * 0.2 * flail; }
           if (grabS > 0.01) { const gk = st.grabK || 'mute', en = (GRB[gk] || GRB.mute).find(e => e[0] === s);   // agarres: cada mano va a la parte del esquí que le toca (tabla GRB); la mano libre se abre
-            if (en) hand.lerp(v().copy(footT[en[1]]).add(v().set(en[2], en[3], en[4])), grabS); else { hand.x += s * 0.22 * grabS; hand.y += 0.14 * grabS; } }
+            if (en) hand.lerp(v().copy(footT[en[1]]).add(v().set(en[2] + Math.sign(footT[en[1]].x || 1) * 0.09, en[3], en[4])), grabS); /* por fuera de la pierna */ else { hand.x += s * 0.22 * grabS; hand.y += 0.14 * grabS; } }
           hand.x += s * 0.07 * wk; hand.y += 0.03 * wk; hand.z += 0.04 * wk * (1 - sitS);   // frenando en cuña: brazos algo abiertos para equilibrarse
           if (perchS > 0.001) {   // arrastre J-bar: las dos manos agarran la barra, delante y a la altura del pecho; la de arriba tira, la de abajo apoya
             const pp = t1.copy(restM.Pelvis); pp.x = s * 0.07; pp.y += s > 0 ? 0.3 : 0.2 + Math.sin(idleT * 1.7) * 0.004; pp.z -= 0.36 - (s > 0 ? 0.02 : 0);   // 2026-12-25: a 12 cm del centro las manos quedaban metidas en el pecho
@@ -16642,7 +16748,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       g.visible = false; return reg(T);
     }
     // gestos: devuelven los valores que cambian (c agachado, lean inclinación, rp/ra/re/rw brazo derecho adelante/abierto/codo/saludo, lp… el izquierdo, hx/hy cabeza, hop/spin/flip/tr directos)
-    const P0 = { tw: 0, sw: 0, kr: 0, kl: 0, mo: 0, c: 0.08, lean: 0.04, rp: 0.05, ra: 0.12, re: 0.15, rw: 0, lp: 0.05, la: 0.12, le: 0.15, lw: 0, hx: 0, hy: 0, tr: 0, hop: 0, spin: 0, flip: 0, poles: 1, sit: 0, sh: 0, cf: 0, nk: 0 };
+    const P0 = { tw: 0, sw: 0, kr: 0, kl: 0, mo: 0, c: 0.08, lean: 0.04, rp: 0.05, ra: 0.12, re: 0.15, rw: 0, lp: 0.05, la: 0.12, le: 0.15, lw: 0, hx: 0, hy: 0, tr: 0, hop: 0, spin: 0, flip: 0, poles: 1, sit: 0, piso: 0, sh: 0, cf: 0, nk: 0 };
     const DIRECT = { mo: 1, hop: 1, spin: 1, flip: 1, tr: 1, poles: 1, sit: 1 };
     // ----- actuación (2026-12-23, pedido de Willy: cuerpo, cara y manos mucho más expresivos). El gesto escrito en la escena es la base; encima va lo que siente quien habla
     // (según lo que dice) y la reacción de quien escucha. Solo se usa dentro de las escenas (T.act).
@@ -16823,7 +16929,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       sigh: t => ({ hx: 0.5, lean: 0.2, ra: 0.02, la: 0.02, rp: 0.02, lp: 0.02, c: 0.1 + Math.sin(t * 1.3) * 0.02 }),
       shock: t => ({ ra: 0.16, la: 0.16, rp: 1.05 + Math.sin(t * 2.3) * 0.04, lp: 0.92, re: 2.05, le: 1.9, lean: -0.14, hx: -0.1, sw: Math.sin(t * 1.9) * 0.015, tr: 1, c: 0.16, poles: 0 }),
       present: t => ({ rp: 1.12, lp: 1.12, re: 1.25, le: 1.25, ra: 0.18, la: 0.18, lean: 0.08, hy: Math.sin(t * 1.2) * 0.06, poles: 0 }),
-      caido: t => ({ sit: 1, c: 0.35, lean: 0.28, hop: -0.43, rp: -0.35, lp: 0.5, ra: 0.35, la: 0.1, re: 0.2, le: 1.6, hx: 0.3 + Math.sin(t * 1.3) * 0.05, mo: 0.35, poles: 0 }),
+      caido: t => ({ piso: 1, sit: 1, c: 0.35, lean: 0.28, hop: -0.43, rp: -0.35, lp: 0.5, ra: 0.35, la: 0.1, re: 0.2, le: 1.6, hx: 0.3 + Math.sin(t * 1.3) * 0.05, mo: 0.35, poles: 0 }),
       trick: t => { const u = t / 2.4, jmp = Math.max(0, Math.sin(Math.PI * Math.min(1, Math.max(0, (u - 0.25) / 0.5)))), sp = ease((u - 0.3) / 0.4);
         return { c: u < 0.25 ? 0.65 * ease(u / 0.25) : u < 0.7 ? 0.45 * (1 - jmp * 0.5) : 0.5 * (1 - ease((u - 0.7) / 0.3)) + 0.1, lean: 0.3, hop: jmp * 2.1, spin: sp * Math.PI * 2, ra: 0.9 + 0.5 * jmp, la: 0.9 + 0.5 * jmp, rp: 0.2, lp: 0.2, re: 0.3, le: 0.3 }; },
       sit: t => ({ sit: 1, c: 0.1, lean: 0.06, rp: 0.3, lp: 0.3, ra: 0.12, la: 0.12, re: 0.55, le: 0.55, hx: Math.sin(t * 0.5) * 0.12, hy: Math.sin(t * 0.37) * 0.3, kr: Math.max(0, Math.sin(t * 1.7)) * 0.12, kl: Math.max(0, Math.sin(t * 1.7 + 2.4)) * 0.12, tw: Math.sin(t * 0.4) * 0.05, poles: 0 }),
@@ -17113,6 +17219,12 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const pv = P.poles > 0.5 && !fl; for (const o of T.poles) o.visible = pv; for (const o of T.skis) o.visible = !fl;
       if (T.carv) { T.carv = 0; for (const h of [T.hpR, T.hpL, T.ftR, T.ftL]) if (h) h.rotation.z = 0; }   // lo que dejó el viraje de skiActor
       { const cs = Math.cos(P.spin), sn = Math.sin(P.spin), off = Z ? (-Z.L1 * Math.sin(1.45) + Z.L2 * Math.sin(0.05)) * sm : -0.42 * sm, sy = Z ? 0.95 - Z.ho - Z.L1 * Math.cos(1.45) - Z.L2 * Math.cos(0.05) - Z.an : 0.42; T.skis.forEach((o, i) => { const x = (i ? -1 : 1) * 0.13, z = -0.2; o.position.set(x * cs + (z + off) * sn, (Z ? 0 : 0.015) + P.hop + sy * sm, -x * sn + (z + off) * cs); o.rotation.set(0, P.spin, 0); }); }   // los esquís giran y suben con él en el 360
+      if (P.piso > 0.001 && !fl) {   // sentado EN LA NIEVE (caído): antes usaba la pose de silla y quedaba sentado en el aire
+        const q = Math.min(1, P.piso), mz = (a, b) => a + (b - a) * q, L1 = Z ? Z.L1 : 0.4, L2 = Z ? Z.L2 : 0.4, an = Z ? Z.an : 0.08, a1 = 1.65, a2 = 1.1;
+        T.pv.position.y = mz(T.pv.position.y, an + L1 * Math.cos(a1) + L2 * Math.cos(a2));
+        for (const s of ['R', 'L']) { T['hp' + s].rotation.x = mz(T['hp' + s].rotation.x, a1); T['kn' + s].rotation.x = mz(T['kn' + s].rotation.x, a2 - a1); T['ft' + s].rotation.x = mz(T['ft' + s].rotation.x, -a2); }
+        const zf = -(L1 * Math.sin(a1) + L2 * Math.sin(a2)); T.skis.forEach((o, i) => { const x = (i ? -1 : 1) * 0.17; o.position.set(mz(o.position.x, x), mz(o.position.y, 0.015), mz(o.position.z, zf)); });
+      }
       if (Z && T.g.visible) ZAD.vive(T, P, dt, sm, fl);
       if (T.act) manos(T, dt);
       if (T.zauto && (T.zk = (T.zk || 0) + 1) % 200 === 0) ZAD.etapa(T, 0);   // si la historia avanzó, cambia de traje
@@ -17158,12 +17270,29 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         const sube = Math.max((a + c) / 2, h) + 0.055 - nv.y;   /* la nieve que se ve queda ~3 cm sobre dS: más abajo la tabla no se veía */ if (sube > 0.005) { u.atrL = sube / (ski.parent.getWorldScale(nv2).x || 1); u.atrY = ski.position.y += u.atrL; }
       }
     }
+    function atrRafa(T, dt) {   // Rafa usa el esqueleto del esquiador (no el muñeco de Tomás): mismas cápsulas que tú y el bastón vuelve a la mano
+      const R = T.rfk, b = R.bone; let A = T.atr;
+      if (!A) A = T.atr = { q: new THREE.Quaternion(), caps: ATR.capsulas(R.model, b, R.P0, R.R0), arm: ['L', 'R'].map(S => ({ up: b['UpperArm' + S], fo: b['Forearm' + S], hn: b['Hand' + S], s: S === 'L' ? 1 : -1, h: new THREE.Vector3(), e: new THREE.Vector3(), tip: new THREE.Vector3() })), tl: new THREE.Vector3(0, -0.8, 0) };
+      atrEsquis(T); if (!A.caps.length) return;
+      R.model.updateWorldMatrix(true, true); R.model.getWorldQuaternion(A.q); ATR.mundo(A.caps, R.model, b, R.R0); const ws = R.model.getWorldScale(nv).x;
+      A.arm.forEach((M, i) => { ATR.brazo(A.caps, M, A.q, ws, dt); const po = T.poles[i]; if (!po || !po.visible) return;
+        M.hn.getWorldPosition(po.position); T.g.worldToLocal(po.position); po.position.x += (i ? -0.01 : 0.01); po.position.z -= 0.03;
+        ATR.baston(A.caps, po, po, A.tl, M.s, M.tip, A.q, ws, dt); });
+    }
+    function atrCamara(T) {   // la cámara no se mete dentro de un personaje
+      const h = T.rfk ? T.rfk.bone.Head : T.za.G.cab; if (!h) return;
+      const a = nv.setFromMatrixPosition(T.g.matrixWorld), ab = nv2.setFromMatrixPosition(h.matrixWorld).sub(a), c = camera.position;
+      const t = Math.max(0, Math.min(1, nf.copy(c).sub(a).dot(ab) / (ab.lengthSq() || 1))); nf.copy(a).addScaledVector(ab, t); const d = c.distanceTo(nf);
+      if (d > 0.01 && d < 0.55) { c.addScaledVector(nf.subVectors(c, nf).normalize(), 0.55 - d); camera.updateMatrixWorld(); }
+    }
     let atrT = 0;
     function atrFrame() {
       const now = performance.now(), dt = Math.min(0.1, (now - atrT) / 1000 || 0.016); atrT = now; if (window.__atr === false) return;
       for (const T of ATRL) {
-        if (!T.za || !T.g.visible || !T.g.parent || T.g.parent.visible === false) continue;
+        if (!(T.za || T.rfk) || !T.g.visible || !T.g.parent || T.g.parent.visible === false) continue;
         T.g.updateWorldMatrix(true, true); nv.setFromMatrixPosition(T.g.matrixWorld); if (nv.distanceToSquared(camera.getWorldPosition(nv2)) > 45 * 45) continue;
+        atrCamara(T);
+        if (T.rfk) { atrRafa(T, dt); continue; }
         let A = T.atr; if (!A || A.sk !== T.za.sk) A = T.atr = atrArma(T);
         atrSuelo(T); atrEsquis(T);
         T.g.getWorldQuaternion(A.q); ATR.mundo(A.caps, T.g, A.b, A.restMQ); const ws = T.g.getWorldScale(nv).x;
@@ -17635,7 +17764,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         S.you.yaw += wrapA(tgtYaw - S.you.yaw) * (1 - Math.exp(-dt * 5));
         const fx = -Math.sin(S.you.yaw), fz = -Math.cos(S.you.yaw), along = (dS(A.x + fx, A.z + fz) - dS(A.x - fx, A.z - fz)) / 2;
         skier.visible = true; skier.position.set(A.x, gy, A.z); skier.rotation.order = 'YXZ'; skier.rotation.set(-Math.atan(along), S.you.yaw, 0); skier.scale.set(1, 1, 1);
-        tuSoltar(); domAnim(dt, { phase: ph, pt: S.t, v: 0, speedK: 0 }); tuActuar(dt, sh); } }
+        tuSoltar(); domAnim(dt, { phase: ph, pt: S.t, v: 0, speedK: 0 }); tuActuar(dt, sh); const an = window.__skiAnim; if (an && an.atrDespues && !(sh.you && sh.you.g === 'cheer')) an.atrDespues(dt); } }
       crisTick(dt);
       // Tomás y el rival
       actorTick('t', S.tom, S.cur, sh.tom || S.tk, dt, d2, ts); if (S.tom) { const e2 = S.sc.guagua ? 0.74 : 1; if (S.tom.esc2 !== e2) { S.tom.g.scale.multiplyScalar(e2 / (S.tom.esc2 || 1)); S.tom.esc2 = e2; } } actorTick('r', S.riv, S.curR, sh.riv || S.rk, dt, d2, ts); if (S.raf) actorTick('f', S.raf, S.curF, sh.rafa || S.fk, dt, d2, ts); brunoTick(sh, dt);
@@ -17725,7 +17854,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     // 2026-12-25 (recorrido): saltar una escena se comía lo que la escena deja hecho (el cristal, la rabia, el traje de la línea): la historia quedaba a medias. Lo que falta se aplica igual, sin animación
     skip.onclick = () => { if (!S.on) return; const L = S.sc.shots; for (let i = S.si; i < L.length; i++) { const h = L[i]; if (i > S.si && h.when) { try { if (!h.when()) continue; } catch (e) { continue; } } (h.ev || []).forEach((q, j) => { if ((i > S.si || j >= S.fired) && /^(os:|linea:|wear:|viste:|mano$|sacar$|casco$)/.test(q[1])) ev(h, q[1]); }); } finish(); };
     return {
-      get on() { return S.on; }, atrFrame, VOX, S, tick, begin, finish, GEST, mkTomas, TOMS, applyPose, P0, zorroEtapa: (T, e) => { if (T && T.zor) T.zauto = 0; ZAD.etapa(T, e); }, ZAD, tension, say: say_, face: face_, FACES, faceFor,
+      get on() { return S.on; }, atrFrame, atrAdd: T => { ATRL.push(T); }, VOX, S, tick, begin, finish, GEST, mkTomas, TOMS, applyPose, P0, zorroEtapa: (T, e) => { if (T && T.zor) T.zauto = 0; ZAD.etapa(T, e); }, ZAD, tension, say: say_, face: face_, FACES, faceFor,
       queue(id) { if (id && !S.pend.includes(id)) S.pend.push(id); },
       poll(p, dt) {   // cada fotograma desde LGR.tick: espera a que sea seguro (en el aire, caído o con el cronómetro corriendo no)
         if (S.dip) { S.dip.t += dt; if (S.dip.t >= 0.38) { const id = S.dip.id; S.dip = null; if (!begin(id)) { fade.style.transition = 'opacity .4s'; fade.style.opacity = 0; } } return; }   // 2026-12-23 (Willy: «que sea más fluido»): la escena entra con un fundido corto a negro mientras sigues esquiando, no de golpe
@@ -21254,7 +21383,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       EVT('😨', '¡Se fue por las rocas, por la ruta de Rafa! ¡Síguelo!', 'point'),
     ] };
     // 16 · Rescate en la tormenta: Zorro caído donde se cayó Rafa dice la verdad. Tu decisión: ayudarlo a bajar o dejarlo para la patrulla
-    const zS = { riv: { at: [4.0, 0.4], g: 'sit', face: 'you' }, tom: NO, wide: 1 }, zW = (e, t, d) => EVZ(e, t, Object.assign({ d }, zS)), yW = (e, t, o) => EVY(e, t, Object.assign({}, zS, { cam: [[2.7, -1.3, 1.6], [2.2, -1.1, 1.55]], look: [[0, 0, 1.56]], fov: [37, 31] }, o || {}));   // cuando hablas tú se te ve a ti (quedaba Zorro solo)
+    const zS = { riv: { at: [4.0, 0.4], g: 'caido', face: 'you' }, look: [[4.0, 0.4, 0.95]], tom: NO, wide: 1 }, zW = (e, t, d) => EVZ(e, t, Object.assign({ d }, zS)), yW = (e, t, o) => EVY(e, t, Object.assign({}, zS, { cam: [[2.7, -1.3, 1.6], [2.2, -1.1, 1.55]], look: [[0, 0, 1.56]], fov: [37, 31] }, o || {}));   // cuando hablas tú se te ve a ti (quedaba Zorro solo)
     SCENES.cx1u = { tgt: null, shots: [
       Object.assign(zW('😔', 'Mírame. Mismo lugar. Tres años después. La montaña tiene buen sentido del humor.', 5.0), { fade: 'k' }),
       zW('😔', 'Ese día escuché que me gritaba «cuidado» y no frené. Mi entrenador me había dicho que le cerrara la línea, y se la cerré.', 5.6),
@@ -27084,6 +27213,11 @@ body.photoOn #photoUI{display:block}
     { const hx = p.x, hy = y + 1.4, hz = p.z; let tmax = 1;   // si el terreno (una pared, un lomo) queda entre el esquiador y la cámara, la cámara se acerca hasta tener línea de vista
       for (let s = 1; s <= 12; s++) { const t = s / 12; if (hy + (dv.b.y - hy) * t < dS(hx + (dv.b.x - hx) * t, hz + (dv.b.z - hz) * t) + 0.5) { tmax = Math.max(0.2, (s - 1) / 12); break; } }
       if (tmax < 1) { camHit = true; dv.b.x = hx + (dv.b.x - hx) * tmax; dv.b.z = hz + (dv.b.z - hz) * tmax; dv.b.y = Math.max(hy + (dv.b.y - hy) * tmax, dS(dv.b.x, dv.b.z) + 1.0); } }
+    { const hx = p.x, hz = p.z; let tk = 1;   // casetas y estaciones: si un muro queda entre el esquiador y la cámara, la cámara se acerca (antes se metía dentro)
+      for (let s = 2; s <= 12; s++) { const t = s / 12, x = hx + (dv.b.x - hx) * t, z = hz + (dv.b.z - hz) * t, l = DOM.rocks && DOM.rocks.get(Math.floor(z / 20) * 10000 + Math.floor(x / 20));
+        if (l && l.some(q => { if (!q.hw) return false; const dx = x - q.x, dz = z - q.z; return Math.abs(dx * q.cs - dz * q.sn) < q.hw + 0.3 && Math.abs(dx * q.sn + dz * q.cs) < q.hd + 0.3; })) { tk = Math.max(0.3, (s - 1) / 12); break; } }
+      const k0 = cm.paK == null ? 1 : cm.paK; cm.paK = tk < k0 ? tk : k0 + (tk - k0) * (1 - Math.exp(-dtR * 3));
+      if (cm.paK < 0.995 && window.__atr !== false) { camHit = true; dv.b.x = hx + (dv.b.x - hx) * cm.paK; dv.b.z = hz + (dv.b.z - hz) * cm.paK; dv.b.y = Math.max(dv.b.y, dS(dv.b.x, dv.b.z) + 1.2); } }
     { const lat_ = -clamp(cm.lagS * 1.1, -0.55, 0.55) * Math.min(1, p.v / 8) * rmk * (1 - cm.airK); dv.b.x += -fz * lat_; dv.b.z += fx * lat_; }   // en curva la cámara se abre hacia fuera: se ve cómo el esquiador se inclina hacia dentro
     if (fresh || camHit) p.cam.pos.copy(dv.b); else p.cam.pos.lerp(dv.b, 1 - Math.exp(-dt * (7 - 2.5 * cm.airK)));   // en el aire sigue algo más suelta (arrastre)
     p.cam.pos.y = Math.max(p.cam.pos.y, dS(p.cam.pos.x, p.cam.pos.z) + 0.9);
