@@ -14965,6 +14965,49 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         const ib = mkI(new THREE.BoxGeometry(1, 1, 1), segs.length * 3, wm); segs.forEach(([a, b], i) => [0.4, 0.8, 1.2].forEach((h, j) => seg(ib, i * 3 + j, a, dH(a[0], a[1]) + h, b, dH(b[0], b[1]) + h, 0.1)));
         const ic = mkI(new THREE.BoxGeometry(1, 1, 1), posts.length, wd); posts.forEach((p, i) => { const q = segs.find(sg => sg[1] === p || sg[0] === p) || [p, p], a = q[0], b = q[1], d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / d, uz = (b[1] - a[1]) / d, e = [p[0] + ux * 0.9, p[1] + uz * 0.9]; seg(ic, i, e, dH(e[0], e[1]) + 0.02, p, dH(p[0], p[1]) + 1.0, 0.07); }); }
     }
+    {   // (2026-12-25, Willy, informe de realismo 7) la villa: hoteles escalonados en la ladera que queda detrás de la base de Prado, pisanieves estacionadas y gente. Fuera de toda pista, unidos en 4 mallas
+      const vr = (() => { let sd = 41; return () => (sd = (sd * 16807) % 2147483647) / 2147483647; })();
+      const fachada = (fondo, losa) => { const t = bannerTex(256, 128, (c, w, h) => { c.fillStyle = fondo; c.fillRect(0, 0, w, h);
+          for (let fl = 0; fl < 2; fl++) { const y0 = fl * 64; c.fillStyle = losa; c.fillRect(0, y0 + 50, w, 6); c.fillStyle = 'rgba(60,40,25,.4)'; c.fillRect(0, y0 + 56, w, 3);
+            for (let i = 0; i < 4; i++) { const x0 = 8 + i * 64; c.fillStyle = '#2f3a49'; c.fillRect(x0, y0 + 12, 46, 36); c.fillStyle = 'rgba(190,215,240,.35)'; c.fillRect(x0 + 3, y0 + 14, 18, 14); c.fillStyle = '#6b4c32'; c.fillRect(x0 + 22, y0 + 12, 3, 36); c.strokeStyle = '#4d3a28'; c.lineWidth = 2; c.strokeRect(x0 - 2, y0 + 38, 50, 12); } } });
+        t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; return t; };
+      const mats = [new THREE.MeshLambertMaterial({ map: fachada('#a8825c', '#d9cbb4') }), new THREE.MeshLambertMaterial({ map: fachada('#d8c8ae', '#8a6c50') }), new THREE.MeshLambertMaterial({ color: 0xf3f6fb }), new THREE.MeshLambertMaterial({ color: 0x6e6058 })];
+      mats[0].userData.sf = mats[1].userData.sf = 'bwall'; mats[2].userData.sf = 'bsnow'; mats[3].userData.sf = 'bstone';
+      const parts = [[], [], [], []], sitios = [], meter = (x, z, ex, ez, q) => { for (let i = Math.floor((x - ex) / 20); i <= Math.floor((x + ex) / 20); i++) for (let j = Math.floor((z - ez) / 20); j <= Math.floor((z + ez) / 20); j++) { const kk = j * 10000 + i; if (!DOM.rocks.has(kk)) DOM.rocks.set(kk, []); DOM.rocks.get(kk).push(q); } };
+      const caja = (x, z, ry, hw2, hd2) => { const cs = Math.cos(ry), sn = Math.sin(ry); meter(x, z, Math.abs(cs) * hw2 + Math.abs(sn) * hd2 + 0.4, Math.abs(sn) * hw2 + Math.abs(cs) * hd2 + 0.4, { x, z, hw: hw2, hd: hd2, cs, sn }); };
+      // tejado a dos aguas (nieve): ancho w a lo largo de la cumbrera, fondo d, alto h
+      const agua = (w, d, h) => { const a = w / 2, b = d / 2, P = [], tri = (p, q, t) => P.push(...p, ...q, ...t), quad = (p, q, t, u) => { tri(p, q, t); tri(p, t, u); };
+        quad([-a, 0, b], [a, 0, b], [a, h, 0], [-a, h, 0]); quad([a, 0, -b], [-a, 0, -b], [-a, h, 0], [a, h, 0]); tri([a, 0, b], [a, 0, -b], [a, h, 0]); tri([-a, 0, -b], [-a, 0, b], [-a, h, 0]);
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(P.length / 3 * 2), 2)); g.computeVertexNormals(); return g; };
+      const bloque = (w, h, d, uvReal) => { const g = new THREE.BoxGeometry(w, h, d), uv = g.attributes.uv; if (uvReal) for (let f = 0; f < 6; f++) { const fw = f < 2 ? d : w, fh = f === 2 || f === 3 ? d : h; for (let k = 0; k < 4; k++) { const i = f * 4 + k; uv.setXY(i, uv.getX(i) * fw / 16, uv.getY(i) * fh / 6); } } return g.toNonIndexed(); };
+      const HOT = [[-446, 788, 4, 30], [-440, 832, 5, 32], [-436, 877, 4, 28], [-512, 800, 3, 26], [-506, 843, 4, 30], [-500, 886, 3, 24], [-468, 918, 5, 34], [-420, 718, 2, 16]];
+      HOT.forEach(([x, z, pisos, W], n) => {
+        const gx = (dH(x + 8, z) - dH(x - 8, z)) / 16, gz = (dH(x, z + 8) - dH(x, z - 8)) / 16, gl = Math.hypot(gx, gz) || 1, ry = Math.atan2(-gx / gl, -gz / gl), cs = Math.cos(ry), sn = Math.sin(ry), D = 13;
+        const w3 = (lx, lz) => [x + lx * cs + lz * sn, z - lx * sn + lz * cs], esq = [[-W / 2, -D / 2], [W / 2, -D / 2], [-W / 2, D / 2], [W / 2, D / 2], [0, D / 2], [0, -D / 2]].map(([a, b]) => w3(a, b));
+        if (esq.some(q => onRun(q[0], q[1], 5))) return;
+        const hs = esq.map(q => dH(q[0], q[1])), lo = Math.min(...hs), hi = Math.max(...hs), y0 = Math.max(lo + 2.6, hi - 2.5);
+        const pon = (k, g, lx, y, lz) => { const [px, pz] = w3(lx, lz); parts[k].push(g.rotateY(ry).translate(px, y, pz)); };
+        pon(3, bloque(W + 1.2, y0 - lo + 1.5, D + 1.2), 0, (y0 + lo - 1.5) / 2, 0);   // zócalo de piedra hasta el suelo
+        for (let f = 0; f < pisos; f++) { const fw = W - f * 1.1, fd = D - f * 1.3, oz = -f * 0.65;   // cada piso retrocede hacia el cerro
+          pon(n % 2, bloque(fw, 3, fd, true), 0, y0 + f * 3 + 1.5, oz); pon(2, bloque(fw + 0.7, 0.28, fd + 0.9), 0, y0 + (f + 1) * 3 + 0.1, oz + 0.1); }
+        const tw = W - (pisos - 1) * 1.1, td = D - (pisos - 1) * 1.3, toz = -(pisos - 1) * 0.65;
+        pon(2, agua(tw + 1.2, td + 1.4, 2.4), 0, y0 + pisos * 3 + 0.2, toz);
+        for (const sx of [-0.28, 0.3]) pon(3, bloque(0.9, 2.2, 0.9), sx * tw, y0 + pisos * 3 + 2, toz - 1);
+        caja(x, z, ry, W / 2 + 0.6, D / 2 + 0.6); sitios.push([x, z, Math.hypot(W, D) / 2]);
+      });
+      parts.forEach((gs, k) => { if (!gs.length) return; const me = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(gs), mats[k]); me.castShadow = me.receiveShadow = true; DOM.group.add(me); DOM.mats.push({ o: me, styl: mats[k] }); });
+      // pisanieves estacionadas (una sola malla instanciada)
+      { const pinta = (w, h, d, x, y, z, hex) => { const g = new THREE.BoxGeometry(w, h, d).translate(x, y, z), c = new THREE.Color(hex).convertSRGBToLinear(), k = g.attributes.position.count, a = new Float32Array(k * 3); for (let i = 0; i < k; i++) a.set([c.r, c.g, c.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
+        const gp = THREE.BufferGeometryUtils.mergeBufferGeometries([pinta(0.8, 0.7, 4.2, 1.45, 0.35, 0, 0x1c1e22), pinta(0.8, 0.7, 4.2, -1.45, 0.35, 0, 0x1c1e22), pinta(3.3, 0.55, 3.5, 0, 0.95, -0.1, 0xc22a1c), pinta(2.3, 0.75, 1.9, 0, 1.6, 0.2, 0xc22a1c), pinta(2.25, 0.8, 1.8, 0, 2.37, 0.2, 0x22303f), pinta(2.4, 0.14, 2, 0, 2.84, 0.2, 0xc22a1c), pinta(1.6, 0.5, 1, 0, 1.45, -1.3, 0x8f1d13),
+          pinta(4.8, 0.85, 0.22, 0, 0.55, 2.75, 0x8b9098), pinta(0.16, 0.16, 1, 1, 0.7, 2.2, 0x33363c), pinta(0.16, 0.16, 1, -1, 0.7, 2.2, 0x33363c), pinta(4.5, 0.4, 0.75, 0, 0.3, -2.7, 0x33363c)]);
+        const P = [[-566, 852, 1.75], [-562, 866, 1.65], [-558, 880, 1.8], [-418, 738, -2.3]].filter(q => !onRun(q[0], q[1], 4));
+        const m = new THREE.MeshLambertMaterial({ vertexColors: true }), im = new THREE.InstancedMesh(gp, m, Math.max(1, P.length)), o = new THREE.Object3D(), up = new THREE.Vector3(0, 1, 0), nv = new THREE.Vector3(), q2 = new THREE.Quaternion();
+        P.forEach(([x, z, yaw], i) => { nv.set(dH(x - 2, z) - dH(x + 2, z), 4, dH(x, z - 2) - dH(x, z + 2)).normalize(); o.position.set(x, dH(x, z) + 0.05, z); o.quaternion.setFromUnitVectors(up, nv).multiply(q2.setFromAxisAngle(up, yaw)); o.updateMatrix(); im.setMatrixAt(i, o.matrix); caja(x, z, yaw, 2.4, 3); sitios.push([x, z, 4]); });
+        im.frustumCulled = false; im.castShadow = true; DOM.group.add(im); DOM.mats.push({ o: im, styl: m }); }
+      // gente en la villa: en la terraza delante de cada hotel
+      DOM.villaGente = []; for (const [hx, hz] of HOT) for (let k = 0; k < 6; k++) { const x = hx - 14 - vr() * 9, z = hz + (vr() - 0.5) * 26; if (!onRun(x, z, 2) && !sitios.some(v => Math.hypot(v[0] - x, v[1] - z) < v[2] * 0.75)) { DOM.villaGente.push([x, z, vr() * 6.28]); meter(x, z, 0.5, 0.5, { x, z, s: 0.05 }); } }
+      DOM.villa = sitios;
+    }
     {
       let sd = 191; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
       const cand = runs.filter(q => q.main && q.N > 20);
@@ -14972,9 +15015,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const pz = (g, k) => { const n = g.attributes.position.count, c = new Float32Array(n * 3).fill(k); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g; }, cj = (w, h, d, x, y, z, rx, rz, k) => pz(new THREE.BoxGeometry(w, h, d).rotateX(rx).rotateZ(rz).translate(x, y, z), k);
       const geo = THREE.BufferGeometryUtils.mergeBufferGeometries([cj(0.42, 0.56, 0.26, 0, 1.16, 0.03, 0.18, 0, 1), cj(0.17, 0.5, 0.2, 0.11, 0.7, 0, -0.2, 0, 0.13), cj(0.17, 0.5, 0.2, -0.11, 0.7, 0, -0.2, 0, 0.13), cj(0.15, 0.44, 0.18, 0.11, 0.28, 0, 0.22, 0, 0.09), cj(0.15, 0.44, 0.18, -0.11, 0.28, 0, 0.22, 0, 0.09),
         cj(0.12, 0.46, 0.14, 0.27, 1.12, 0.09, 0.5, 0.25, 0.86), cj(0.12, 0.46, 0.14, -0.27, 1.12, 0.09, 0.5, -0.25, 0.86), pz(new THREE.SphereGeometry(0.15, 8, 6).translate(0, 1.58, 0.06), 0.1), cj(0.1, 0.03, 1.6, 0.12, 0.05, 0.05, 0, 0, 0.12), cj(0.1, 0.03, 1.6, -0.12, 0.05, 0.05, 0, 0, 0.12)]);
-      const NS = 320, m = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }), im = new THREE.InstancedMesh(geo, m, NS), o = new THREE.Object3D(), pal = [0xe63946, 0x1d6fe0, 0xf4a300, 0x1fa34a, 0x111827, 0xd1d5db, 0xff5ca8, 0x7c3aed];
+      const NS = 320, m = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true }), im = new THREE.InstancedMesh(geo, m, NS + DOM.villaGente.length), o = new THREE.Object3D(), pal = [0xe63946, 0x1d6fe0, 0xf4a300, 0x1fa34a, 0x111827, 0xd1d5db, 0xff5ca8, 0x7c3aed];
       for (let i = 0; i < NS; i++) { const ru = cand[Math.floor(r() * cand.length)], k = 2 + Math.floor(r() * (ru.N - 4)), off = (r() * 2 - 1) * ru.hws[k] * 0.8, x = ru.xs[k] - ru.tz[k] * off, z = ru.zs[k] + ru.tx[k] * off;
         o.position.set(x, dH(x, z) + (SNOWP.ok ? 0.1 : 0), z); o.rotation.set(0, Math.atan2(ru.tx[k], ru.tz[k]) + (r() - 0.5) * 0.9, 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix); im.setColorAt(i, new THREE.Color(pal[Math.floor(r() * pal.length)])); }
+      DOM.villaGente.forEach(([x, z, a], k) => { o.position.set(x, dH(x, z) + (SNOWP.ok ? 0.1 : 0), z); o.rotation.set(0, a, 0); o.updateMatrix(); im.setMatrixAt(NS + k, o.matrix); im.setColorAt(NS + k, new THREE.Color(pal[k % pal.length])); });
       im.instanceColor.needsUpdate = true; im.frustumCulled = false; im.castShadow = true; DOM.group.add(im); DOM.mats.push({ o: im, styl: m });
     }
     await vnYield('real: pistas pisadas');
@@ -14989,7 +15033,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         const x = gx0 + r() * (nx - 1) * DCELL, z = gz0 + r() * (nz - 1) * DCELL, k = dCell(x, z); if (k < 0) continue;
         const rk = rockK[k], near = DG.bestR[k] >= 0 ? DG.bestD[k] - DG.bestW[k] : 99;
         if (near < 3 || r() > 0.015 + rk * rk * 1.0) continue;
-        if (stationPts.some(q => Math.hypot(q[0] - x, q[1] - z) < 30)) continue;
+        if (stationPts.some(q => Math.hypot(q[0] - x, q[1] - z) < 30) || DOM.villa.some(v => Math.hypot(v[0] - x, v[1] - z) < v[2] + 4)) continue;
         const s = (0.5 + r() * r() * 2.6) * (0.8 + rk * 1.6); list.push({ x, z, s, y: dH(x, z) + dV(x, z) - 0.28 * s, a: r() * 6.28 });
       }
       if (!ROCAS) list.length = 0;   // sin rocas en el dominio (ni sus choques)
