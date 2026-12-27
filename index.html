@@ -26845,6 +26845,31 @@ body.photoOn #photoUI{display:block}
     return { T, A, E, k, duro, use, tick, post, anim, boom, onGolpe: f => E.fns.push(f), cargar: q => { const a = A[cur().e]; E.cd = Math.min(E.cd, a.cd * (1 - Math.max(0, Math.min(1, q)))); }, oculto: () => E.on === 'oculto' };
   })();
   window.__hab = HAB;
+  // 2026-12-27 (evaluación, controles): hay unas 20 teclas y nadie se las aprende de una lista. Aquí sale UNA, dibujada, justo cuando sirve (rampa adelante, primer vuelo, curva rápida, habilidad lista junto a Zorro).
+  // Cada vez que la usas bien cuenta; a la segunda deja de salir para siempre. PROG.d.kt = { salto, aire, freno, hab }
+  const TECLA = (() => {
+    const E = { e: null, k: '', t: 0, cd: 0, was: {} }, kt = () => PROG.d.kt || (PROG.d.kt = {}), sabe = k => (kt()[k] | 0) >= 2;
+    const T = { salto: ['Espacio', 'mantén y suelta en la punta'], aire: ['A D', 'giras en el aire'], freno: ['A o D', 'a fondo para frenar'], hab: ['E', 'habilidad lista'] };
+    { const c = document.createElement('style'); c.textContent = '#tecla{position:fixed;left:50%;bottom:92px;transform:translate(-50%,8px);z-index:29;display:flex;align-items:center;gap:9px;opacity:0;transition:opacity .18s,transform .18s;pointer-events:none;color:#fff;font:700 15px/1.2 var(--ui,system-ui);text-shadow:0 1px 4px rgba(0,10,30,.75)}#tecla.on{opacity:1;transform:translate(-50%,0)}#tecla.ok{color:#8dffb0}#tecla kbd{min-width:30px;padding:7px 11px;border-radius:8px;border:1.5px solid #ffc13d;border-bottom-width:4px;background:rgba(10,20,38,.82);color:#fff;font:800 15px/1 var(--num,system-ui);text-align:center}#tecla.ok kbd{border-color:#8dffb0}body.cut #tecla,body.riding #tecla,body.mom #tecla{display:none}'; document.head.appendChild(c); }
+    function on(k) {
+      if (E.k === k) { E.t = 0.5; return; } if (E.k || E.cd > 0) return; E.k = k; E.t = 0.5;
+      if (!E.e) { E.e = document.createElement('div'); E.e.id = 'tecla'; E.e.innerHTML = '<kbd></kbd><span></span>'; document.body.appendChild(E.e); }
+      const q = T[k], tx = s => window.__pad ? window.__pad.tx(s) : s; E.e.firstChild.textContent = tx(k === 'hab' && document.body.dataset.habk ? document.body.dataset.habk : q[0]); E.e.lastChild.textContent = q[1]; E.e.className = 'on';
+    }
+    function bien(k) { if (sabe(k)) return; kt()[k] = (kt()[k] | 0) + 1; PROG.save(); if (E.k === k) { E.e.className = 'on ok'; E.t = 0.7; E.k = '-'; } }
+    function off() { E.k = ''; E.cd = 1.2; if (E.e) E.e.className = ''; }
+    function tick(dt, p) {
+      if (E.cd > 0) E.cd -= dt; if (E.k) { E.t -= dt; if (E.t <= 0) off(); }
+      if (!p || paused || CUT.on || DOM.ride || p.fallT > 0) { if (E.k) off(); return; }
+      const sx = Math.sin(p.h), cz = -Math.cos(p.h), W = E.was;
+      if (!sabe('salto')) { let r = false; if (!p.air && p.v > 6) for (let d = 5; d <= 5 + p.v * 1.3; d += 2.5) if (kickAt(p.x + sx * d, p.z + cz * d) > 0.45) { r = true; break; }
+        if (r) { on('salto'); W.r = 1.6; } else if (W.r > 0) W.r -= dt; if (W.r > 0 && W.sp && !keys.Space && p.air) { W.r = 0; bien('salto'); } W.sp = !!keys.Space; }
+      if (!sabe('aire') && p.air) { W.a = (W.a || 0) + dt; if (W.a > 0.35 && (p.yy == null || p.yy - dH(p.x, p.z) > 1.6)) { on('aire'); if ((keys.KeyA || keys.KeyD) && !W.g) { W.g = 1; bien('aire'); } } } else if (!p.air) W.a = W.g = 0;
+      if (!sabe('freno') && !p.air && DIFF !== 'real') { if (p.v > 17) { W.f = (W.f || 0) + dt; W.v = Math.max(W.v || 0, p.v); if (W.f > 1.5) on('freno'); } else { if (W.v && W.f > 1.5 && p.v < 12) bien('freno'); if (p.v < 12) W.f = W.v = 0; } }
+    }
+    return { tick, on, bien, sabe, E };
+  })();
+  window.__tecla = TECLA;
   function domainStep(dt) {
     dt = Math.min(dt, 0.05); DOM.rc = (DOM.rc || 0) + dt;
     if (window.__prolOn) PROL.pre(dt);
@@ -26886,7 +26911,7 @@ body.photoOn #photoUI{display:block}
     if (DOM.big || DOM.shop) { BUD.hide(); RAFAC.hide(); return; }
     if (DOM.shopDoor && !DOM.ride && Math.hypot(p.x - DOM.shopDoor.x, p.z - DOM.shopDoor.z) < 8) domHint(LOCK.on() ? '🔒 Taller de esquís: se abre al terminar el tutorial' : 'Pulsa F para entrar al taller de esquís (cambiar esquiador, largo y diseño de esquís)', 0.3);
     const app = (cur, tg, rate) => cur + Math.max(-rate * dt, Math.min(rate * dt, tg - cur));
-    HAB.tick(dt, p);
+    HAB.tick(dt, p); TECLA.tick(dt, p);
     const air = p.air, ctl = p.fallT <= 0 && !air && !window.__hideLock;
     if (p.fallT > 0) { if (!p.fCause) { p.fCause = 1; const w = p.fallWhy, T_ = p.fellBy;   // 2026-12-13: la causa de cada caída en una línea (antes solo la intuías)
         const m = w === 'speed' ? 'Perdiste el control por la velocidad: tu Velocidad controla hasta ' + Math.round(XPL.vs * 3.6) + ' km/h. Sube Velocidad en Progreso o ve más despacio.' : w === 'brake' ? 'Frenaste demasiado fuerte yendo rápido: tu Giro aguanta frenadas fuertes hasta ' + Math.round(XPL.vb * 3.6) + ' km/h.' : w === 'land' ? (p.hardL ? 'Aterrizaje muy duro: tu Aterrizaje aguanta golpes de ' + XPL.cap.toFixed(1) + ' m/s. Sube Aterrizaje en Progreso o salta más bajo.' : 'Aterrizaje torcido: llegaste con los esquís cruzados o a media vuelta. Gira solo vueltas enteras o suelta el truco antes.') : w === 'avalancha' ? 'La avalancha te alcanzó: baja más rápido (W agachado), sin frenar ni caerte.' : w === 'rock' ? 'Chocaste con un obstáculo a más de 29 km/h. Mira adelante y esquívalo girando.' : T_ === 'tips' ? 'Se juntaron o cruzaron las puntas de los esquís. Ábrelas con A/D y ←/→ por separado.' : T_ === 'tails' ? 'Se tocaron las colas: cerraste mucho la cuña. Suéltala antes.' : '';
