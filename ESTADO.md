@@ -101,6 +101,7 @@ Hasta terminar la historia (STORY pasos 0-13, `ADV_SX = 14`, el epílogo no cuen
 ## Bocas y voz (2026-12-25)
 - Módulo `BOCA` en `index.html` (`window.__boca`): `BOCA.di(quién, texto, audio, id)` anota la línea y cada cara pregunta `BOCA.f(quién)` en cada cuadro. Ya lo llaman `VOX.play` y `VZ.say`.
 - `audio/voces/labios.json` se genera con `python3 tools/labios.py` (ffmpeg + numpy). Correrlo después de grabar voces nuevas; `--todo` si se regrabó un mp3.
+- **Zorro persona (2026-12-27, `blender/zorro7/`):** Zorro ya no es un zorro: `zorro_p` (Ultra) y `zorro_pl` (Baja/Media), un solo traje de carrera en las tres etapas. `?zorro=0` vuelve al de antes. El traje `zorro` del jugador es él entero (`ZORM`, `window.__zorroM.wear`).
 - Protagonista (NICO) y Tomás/Zorro usan morphs; Rafa, Pro, Copa y Cóndor usan morphs sacados de la malla (`BOCA.morfos`) y dientes/fondo (`BOCA.piezas`). Un traje nuevo con cabeza propia se agrega en `CABEZAS`.
 
 ## Continuidad, tanda 1 (2026-12-27, Willy: «solo al main todo»)
