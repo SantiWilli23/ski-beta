@@ -9,7 +9,8 @@
 - «Ese día»: hay que ir por la huella de Rafa. Si te sales, el recuerdo se corrige («No fue así») y vuelves unos metros. Rafa no se ve, solo su huella. Al final puedes intentar volver con ella.
 - «Otra vez»: el entrenador te bota de verdad y si llega antes a la meta la repites. Si dejaste pasar a Matías, él lo tapa.
 - Zorro lleva el 7 en «Ese día», y la cámara se le pone de frente cuando importa. El entrenador es un adulto y los del club llevan número.
-- Tu mortal ya no se regala a los dos minutos: ayuda a la tercera caída, y dejarlo para mañana lo eliges tú a la sexta.
+- Tu mortal ya no se regala a los dos minutos: ayuda a la tercera caída, y dejarlo para mañana lo eliges tú a la sexta. Tomás te dice si te faltó o te sobró vuelta, y una vuelta cerrada justa vale aunque el salto sea grande (con poca experiencia la rampa más cercana era imposible).
+- Mientras eres Zorro no hay gente de paseo en la pista, y al entrenador y a los del club se les ve la cara a contraluz.
 - El dorsal pesa: si te lo guardas, corres la Copa con él puesto y Zorro baja más lento; si lo anota Tomás, averigua de quién era.
 
 ## 2026-12-25 · Eres Zorro: la historia del entrenador (pedido de Willy)

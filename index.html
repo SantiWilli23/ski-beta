@@ -15212,7 +15212,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       for (let i = 0; i < NS; i++) { const ru = cand[Math.floor(r() * cand.length)], k = 2 + Math.floor(r() * (ru.N - 4)), off = (r() * 2 - 1) * ru.hws[k] * 0.8, x = ru.xs[k] - ru.tz[k] * off, z = ru.zs[k] + ru.tx[k] * off;
         o.position.set(x, dH(x, z) + (SNOWP.ok ? 0.1 : 0), z); o.rotation.set(0, Math.atan2(ru.tx[k], ru.tz[k]) + (r() - 0.5) * 0.9, 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix); im.setColorAt(i, new THREE.Color(pal[Math.floor(r() * pal.length)])); }
       DOM.villaGente.forEach(([x, z, a], k) => { o.position.set(x, dH(x, z) + (SNOWP.ok ? 0.1 : 0), z); o.rotation.set(0, a, 0); o.updateMatrix(); im.setMatrixAt(NS + k, o.matrix); im.setColorAt(NS + k, new THREE.Color(pal[k % pal.length])); });
-      im.instanceColor.needsUpdate = true; im.frustumCulled = false; im.castShadow = true; DOM.group.add(im); DOM.mats.push({ o: im, styl: m });
+      im.instanceColor.needsUpdate = true; im.frustumCulled = false; im.castShadow = true; DOM.group.add(im); DOM.paseo = im; DOM.mats.push({ o: im, styl: m });
     }
     await vnYield('real: pistas pisadas');
     // ---- rocas: sobre todo donde la roca asoma (paredes, crestas), más grandes en lo empinado; las grandes se pueden chocar
@@ -19914,6 +19914,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const MZ = { on: false, s: 0, t: 0, fin: 0 };
     const mzOn = () => !PROG.all && (PROG.d.sx | 0) === 11 && !!ri().gr && !!ri().z2 && !ri().zm;
     const TIPS = ['Sin velocidad no hay vuelta. Rafa se agachaba hasta el labio.', 'W en el aire, no antes. Y la sueltas para caer.', 'Si te caes, la nieve no se ríe. El que se ríe es él.'];
+    const CAUSA = [['Te faltó vuelta. Aguanta la W un poquito más.', 'Caíste antes de terminar de girar. Más rato la W.'], ['Te pasaste de vuelta. Suéltala antes.', 'Giraste de más. Suelta la W cuando veas la nieve.']];   // Tomás te dice por qué te caíste, no un consejo cualquiera
     function mzPasa(p, dt, v) { const fx = Math.sin(p.h), fz = -Math.cos(p.h); MZ.s += v * dt; put(actor('zmo', ZC), p.x + fx * MZ.s + Math.cos(p.h) * 3.4, p.z + fz * MZ.s + Math.sin(p.h) * 3.4, p.h, 'glide', dt); }   // te pasa por la derecha y sigue
     function mzTick(dt, p) {
       if (!PROG.all && ri().zm0 && !ri().zm && (PROG.d.sx | 0) >= 12 && !p.air && p.fallT <= 0) { ri().zm = 1; PROG.save(); MZ.fin = 9; MZ.s = -22; lines(ri().mzp ? [[0.3, 'TOMÁS', 'Ya, mañana te sale. Nadie te va a hacer repetirlo cien veces.'], [6, 'ZORRO', '¿Se puede dejar para mañana? Mira tú.']] : [[1.2, 'ZORRO', 'Uno. A mí me hicieron hacer cien.'], [4.2, 'TÚ', '¿Quién?'], [5.8, 'ZORRO', 'Practica.']]); if (ri().mzp) { MZ.fin = 12; MZ.s = -60; } }
@@ -19921,8 +19922,11 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (!mzOn()) { if (MZ.on) { MZ.on = false; hideA('zmo'); } return; }
       if (busy(p) || DOM.ride) { hideA('zmo'); return; } window.__zor.tuyo('mortal', dt);
       // 2026-12-28 (Willy: «no quiero que regalen nada»): antes a los dos minutos se daba por buena. Ahora, como las otras misiones: a la tercera caída Tomás ofrece ayuda (el giro sale parejo si mantienes W; soltarla a tiempo sigue siendo tuyo) y a la sexta dejarla para mañana lo decides tú (ri.mzp)
-      { const r = ri(); r.mzt = (r.mzt || 0) + dt; if (p.air) { MZ.mx = Math.max(MZ.mx || 0, Math.abs(p.flip || 0)); MZ.va = 1.2; } else if (MZ.va > 0) MZ.va -= dt;
-        if (p.fallT > 0 && !MZ.cae && MZ.mx > 1 && MZ.va > 0) { r.mzc = (r.mzc | 0) + 1; fail('zm'); } MZ.cae = p.fallT > 0; if (!p.air && !(MZ.va > 0)) MZ.mx = 0;
+      { const r = ri(); r.mzt = (r.mzt || 0) + dt; if (p.air) { MZ.fl = Math.abs(p.flip || 0); MZ.mx = Math.max(MZ.mx || 0, MZ.fl); MZ.va = 1.2;
+          if (p.tLand != null && p.tLand < 0.12 && Math.abs(MZ.fl - Math.PI * 2) < 0.35) p.softLand = true; }   // aquí se juzga la vuelta: si la cerraste justa, un salto grande no te la bota por el golpe (antes, con la experiencia baja, la rampa más cercana era imposible aunque la hicieras perfecta)
+        else if (MZ.va > 0) MZ.va -= dt;
+        if (p.fallT > 0 && !MZ.cae && MZ.mx > 1 && MZ.va > 0) { r.mzc = (r.mzc | 0) + 1; fail('zm');
+          const c = MZ.fl < Math.PI * 2 ? 0 : 1, n = MZ.nc = (MZ.nc | 0) + 1; if (qdone() && r.mzc % 3) { MZ.tip = 14; lines([[1.5, 'TOMÁS', CAUSA[c][n % 2]]]); } } MZ.cae = p.fallT > 0; if (!p.air && !(MZ.va > 0)) MZ.mx = 0;
         if (ay('zm') && p.air) { p.softLand = true; if ((keys.KeyW || keys.ArrowUp) && p.airT > 0.15 && MZ.mx < 5.4) p.flipV = Math.max(p.flipV || 0, 6.4); if (p.tLand != null && p.tLand < 0.25 && MZ.mx > 4.5) { p.flip = Math.PI * 2; p.flipV = 0; } }
         if ((r.tsk || {}).zm && !r.mzp) { r.mzp = 1; delete r.zm; PROG.save(); refresh(); return; } }
       if (!MZ.on) { MZ.on = true; MZ.t = 0; MZ.s = 999; MZ.i = 0; MZ.tip = 40;
@@ -20211,7 +20215,8 @@ pon(SP, neg, T.pv, 0, 0.06, 0.005, 0.2, 0.2, 0.145); pon(SP, neg, T.pv, 0, -0.07
       const cv = document.createElement('canvas'); cv.width = 256; cv.height = 96; const x = cv.getContext('2d'); x.fillStyle = '#7d1420'; x.fillRect(0, 0, 256, 96); x.fillStyle = '#fff'; x.textAlign = 'center'; x.font = 'bold 34px system-ui'; x.fillText('ENTRENADOR', 128, 44); x.font = '600 22px system-ui'; x.fillText('Club Cóndor', 128, 76);
       const pl = new THREE.Mesh(new THREE.PlaneGeometry(0.29, 0.11), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv) })); pl.position.set(0, 0.36, 0.236); T.ch.add(pl);
     }
-    function actor(k) { let T = E.A[k]; if (!T) { T = CUT.mkTomas(COL[k], true, 0); T.g.rotation.order = 'YXZ'; T.g.scale.multiplyScalar(ESC[k] || 1); try { cuerpo(k, T); } catch (e) { console.warn('ZOR cuerpo', e); } DOM.group.add(T.g); T.cur = Object.assign({}, CUT.P0); E.A[k] = T; } return T; }
+    function actor(k) { let T = E.A[k]; if (!T) { T = CUT.mkTomas(COL[k], true, 0); T.g.rotation.order = 'YXZ'; T.g.scale.multiplyScalar(ESC[k] || 1); try { cuerpo(k, T); } catch (e) { console.warn('ZOR cuerpo', e); } if (k !== 'tom') T.g.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) if (m.isMeshLambertMaterial && !m.userData.zl && m.onBeforeCompile === THREE.Material.prototype.onBeforeCompile) { m.userData.zl = 1; m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.2;'); }; m.customProgramCacheKey = () => 'zorLuz'; } });   // un poco de luz de relleno: a contraluz no se les veía la cara
+      DOM.group.add(T.g); T.cur = Object.assign({}, CUT.P0); E.A[k] = T; } return T; }
     function put(k, x, z, h, g, dt, gt) { const T = actor(k); T.g.visible = true; T.g.position.set(x, dH(x, z), z); T.g.rotation.set(0, -h, 0); if (g === 'glide') { skiActor(dt, T, T.cur, x, z, { yaw: -h, amp: 1.1, max: 0.9, directo: 1 }); return T; } T.sk = null; CUT.applyPose(g === 'cross' ? { c: 0.05, lean: -0.06, rp: 0.62, re: 1.95, ra: 0.02, rw: -0.95, lp: 0.55, le: 1.8, la: 0.02, lw: -0.95, hx: 0.06, hy: Math.sin(E.t * 0.5) * 0.05, poles: 0 } : (CUT.GEST[g] || CUT.GEST.stand)(gt == null ? E.t : gt), dt, T, T.cur); return T; }
     const hideA = k => { for (const n in E.A) if (!k || n === k) E.A[n].g.visible = false; };
     const hacia = (x, z, p) => Math.atan2(p.x - x, -(p.z - z));
@@ -20417,6 +20422,7 @@ pon(SP, neg, T.pv, 0, 0.06, 0.005, 0.2, 0.2, 0.145); pon(SP, neg, T.pv, 0, -0.07
     // ================= la cámara: verle la cara a él y a los que le hablan =================
     const CM = { k: 0, q: '', p: null, l: null, f: 40, m: null, r: null };
     function camFx(dt, p) {
+      if (DOM.paseo && DOM.paseo.visible === E.on) DOM.paseo.visible = !E.on;   // la gente de paseo son muñecos de cajas para verse de lejos: mientras eres Zorro la pista está cerrada para el club
       const q = E.on && !E.end && p && E.cargando <= 0 && P[E.id].cam ? P[E.id].cam(E.st) || '' : ''; if (!CM.p) { CM.p = new THREE.Vector3(); CM.l = new THREE.Vector3(); CM.m = new THREE.Matrix4(); CM.r = new THREE.Quaternion(); }
       if (q !== CM.q) { if (q && CM.k > 0.9) CM.k = 1; else if (q) CM.k = Math.max(CM.k, 0.02); CM.q = q; CM.s = null; }
       CM.k = clamp(CM.k + (q ? dt / 0.55 : -dt / 0.45), 0, 1); if (CM.k < 0.004) { if (CM.on) { CM.on = 0; window.__zorMira = 0; document.body.classList.remove('zorCam'); } return; } CM.on = 1; window.__zorMira = CM.k;
