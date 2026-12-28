@@ -8,7 +8,7 @@
 - «Ayer no pasó nada»: los del club se defienden. El de verde se carga hacia ti con aviso: te separas, falla y queda abierto.
 - «Ese día»: hay que ir por la huella de Rafa. Si te sales, el recuerdo se corrige («No fue así») y vuelves unos metros. Rafa no se ve, solo su huella. Al final puedes intentar volver con ella.
 - «Otra vez»: el entrenador te bota de verdad y si llega antes a la meta la repites. Si dejaste pasar a Matías, él lo tapa.
-- Zorro va en tabla con el cuerpo de lado, lleva el 7 en «Ese día», y la cámara se le pone de frente cuando importa. El entrenador es un adulto y los del club llevan número.
+- Zorro lleva el 7 en «Ese día», y la cámara se le pone de frente cuando importa. El entrenador es un adulto y los del club llevan número.
 - Tu mortal ya no se regala a los dos minutos: ayuda a la tercera caída, y dejarlo para mañana lo eliges tú a la sexta.
 - El dorsal pesa: si te lo guardas, corres la Copa con él puesto y Zorro baja más lento; si lo anota Tomás, averigua de quién era.
 
@@ -21,6 +21,12 @@
 - Voces nuevas sin grabar (solo subtítulo).
 - Huellas empieza con la bajada ya partida (duraba más de tres minutos) y nadie comenta mientras lo sigues. En tu mortal hay ayuda tras la primera caída y a los dos minutos Tomás la da por buena.
 - El dorsal 7 vuelve en El Plomo: es lo que delata que Zorro corrió esa Copa.
+
+## 2026-12-26 · Eliges cómo juegas y Rafa te enseña solo eso (pedido de Willy)
+- Pantalla «¿Cómo vas a jugar?» antes del prólogo: teclado, control o control experto, cada una con su dificultad.
+- El prólogo con Rafa enseña solo lo elegido, con el dibujo del control cuando toca. En experto antes no había prólogo.
+- Los carteles dicen el botón del control en vez de la tecla. El modo se cambia en Pausa → Niveles, y ahí mismo Rafa te lo enseña si quieres.
+- El capítulo extra «Modo experto» ya no se le pone al frente a quien juega normal ni a quien ya lo aprendió.
 
 ## 2026-12-26 · Que las cosas no se traspasen, segunda pasada (pedido de Willy)
 

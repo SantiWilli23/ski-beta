@@ -104,4 +104,33 @@ Hasta terminar la historia (STORY pasos 0-13, `ADV_SX = 14`, el epílogo no cuen
 - Protagonista (NICO) y Tomás/Zorro usan morphs; Rafa, Pro, Copa y Cóndor usan morphs sacados de la malla (`BOCA.morfos`) y dientes/fondo (`BOCA.piezas`). Un traje nuevo con cabeza propia se agrega en `CABEZAS`.
 
 **Zorro jugable (2026-12-25, rama `zorro-jugable`):** módulo `ZOR` (justo después de `TRAMA`, `window.__zor`). Pasos virtuales `ZOR.ZS` 1 a 5 que `TRAMA.cur()` consulta; vistas en `PROG.d.ri.z1..z5`. Usa `__prolOn` para que nada del juego normal corra mientras eres él. **Su cuerpo se cambia solo en `ZOR.ROPA`**: si existe `window.__zorroM.wear(true|false)` lo usa (mismo esqueleto que rafa_v1), si no `applySkin('zorro')`. El entrenador, los del club y Tomás son `CUT.mkTomas` con otros colores (`COL`). Pruebas: `?probar=zorro1..zorro5`; sin navegador, `node tools/zorro-sim/sim.cjs`, `mias.cjs` y `bordes.cjs` (montaña y física de mentira: sirven para la lógica, no para ver si se ve bien). Jugado el 27 de diciembre en el juego real con piloto automático: 65 % del tiempo como Zorro jugando bien, 55 % jugando lento. `ZOR.M` cuenta los segundos como Zorro y como tú.
-**Zorro jugable, segunda vuelta (2026-12-28):** `window.__tabla` (giro del cuerpo) hace que `makeSkierAnim` pose en tabla: pies separados, sin bastones, mirada al frente; `ROPA.tabla/bib` esconden esquís y barba y cuelgan el dorsal. Cámara de frente: `ZOR.CM` y `P[n].cam(st)` devuelve 'cara', 'lejos', 'grieta' o el nombre de un actor. Rivales que empujan: opción `contra` de `rivTick` (devuelve 'empujon' o 'esquiva'). Decisiones guardadas en `ri`: `mat` (fuera/sigue), `z2q` (te fuiste), `z1w` (le ganaste al reloj), `z4v` (diste un paso hacia Rafa), `mzp` (dejaste tu mortal para mañana). Pruebas: `tools/zorro-sim`.
+**Zorro jugable, segunda vuelta (2026-12-28):** `ROPA.cara/bib` esconden la barba y cuelgan el dorsal del hueso del pecho. Cámara de frente: `ZOR.CM` y `P[n].cam(st)` devuelve 'cara', 'lejos', 'grieta' o el nombre de un actor. Rivales que empujan: opción `contra` de `rivTick` (devuelve 'empujon' o 'esquiva'). Decisiones guardadas en `ri`: `mat` (fuera/sigue), `z2q` (te fuiste), `z1w` (le ganaste al reloj), `z4v` (diste un paso hacia Rafa), `mzp` (dejaste tu mortal para mañana). Pruebas: `tools/zorro-sim`.
+
+**Elegir cómo juegas (2026-12-26, en main desde el 27 con el sí de Willy):** antes del prólogo sale «¿Cómo vas a jugar?» con tres opciones: Teclado (normal), Control (normal) y Control experto (difícil). Módulo `MODO` (junto a `PROL`), guardado por perfil en `PROG.d.modo` (`tec|con|exp`); `PROG.d.rl` = modos que Rafa ya te enseñó. Las dos con control se encienden solas al conectar uno. Experto con teclado sigue sin ofrecerse, como antes.
+- **Prólogo:** `PROL.clases(modo)` arma las pausas de cada modo (experto: avanzar, doblar con los dos sticks, cuña, cuerpo, saltar, mortal). Las lecciones van por `id` (`S.hecha`), no por número. Ya no se salta en experto; la ayuda dobla con los dos esquís (`gira`). Si el control se desconecta, sigue con teclado. Con control se salta manteniendo Share.
+- **Avisos:** `TEC` cambia en los carteles las teclas por los botones del control (lista `IDS`; reglas `RULES`). Las líneas ya grabadas que nombran teclas («agáchate con W») siguen diciendo la tecla en la voz y en su subtítulo.
+- **Pausa → Niveles:** «Cómo juegas» y «Que Rafa te enseñe este modo» (`PROL.begin('clase')`: bajada corta, sin historia, vuelves a donde estabas).
+- **Capítulo extra «Modo experto»:** solo le sale a quien se cambió a experto después y nunca lo aprendió con Rafa (`MODO.extra()`).
+- **Control:** Share + cruceta abajo rebobina; las decisiones de la trama (`#trCh`) ya se eligen con el control.
+- **Pruebas:** `?modo=tec|con|exp` se salta la pregunta. Jugado con un control simulado, nunca con uno de verdad.
+
+## Continuidad, tanda 1 (2026-12-27, Willy: «solo al main todo»)
+- Zorro va en esquís en todo el juego: la pista del Recuerdo 4 es su esquí morado (antes una tabla que no usaba nunca).
+- La premiación del capítulo 1 es de la escuela de esquí (la Copa juvenil se abre recién en el capítulo 3). La manga de la Copa Cóndor ya no se llama «Capítulo 6».
+- Tomás responde según lo que ya pasó (menú N). Terminada la historia, los brillos son recuerdos de Rafa y no pedazos de una medalla ya completa.
+- Trajes: cada motivo dice lo suyo; si no lo vas a llevar en la historia, la escena te lo saca y lo dices. El abrigo de Zorro del clímax se carga antes.
+- Prólogo: ya no se nombra a Zorro antes de que Tomás lo cuente.
+- Sin voz grabada (texto nuevo): la frase de la pista del Recuerdo 4, «¡Algo se le cruzó!», el mensaje de Rafa del video y la de la escondida después del final.
+
+## Continuidad, tanda 2 (2026-12-27): diálogos
+- Tomás sabe que Rafa es tu hermana (c0). La pregunta de c1 ya no habla de buscar a alguien perdida: Rafa está en su casa.
+- La apuesta con Zorro es con tu medalla de Can Can (la de Rafa la tiene él). Zorro ya no promete un reto de salto que la historia no tiene.
+- Pisanieves, chocolate, parlante, esquís, Tomás en la mochila, medalla del recuerdo y colores de heredero quedan de acuerdo con lo que pasa en pantalla.
+- Las líneas cambiadas pierden su voz grabada hasta regrabarlas.
+
+## Historia, vueltas 1 y 2 (2026-12-27/28, en main)
+- Módulo `CUADERNO` (justo después de `TRAMA`, `window.__cuaderno`): «La libreta de Tomás», una pista dibujada por misión (`PROG.d.ri.pis`), visible en el Diario.
+- En la tormenta (`cx1u`) puedes mostrarle algo a Zorro (`DEC` 'muestra'). Dato nuevo de la historia (lo puso Claude, Willy puede vetarlo): Rafa escribió «No» en el dorsal de Zorro en la largada; si no se lo muestras a Zorro, ella lo cuenta por radio en `fin_rafa`.
+- Rafa no esquía por la rodilla que se rompió al caer de ese salto (pedido de Willy). Después del prólogo no sale como figura: voz, huellas en El Plomo y una luz dorada en «La bajada de Rafa».
+- Huellas al atardecer ahora va en el paso 9 (entre pruebas del Snow Park).
+- Sin voz grabada: todas las líneas nuevas de arriba. Sin probar: historia de corrido, teclado y control reales.
