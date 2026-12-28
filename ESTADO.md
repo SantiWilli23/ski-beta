@@ -134,3 +134,10 @@ Hasta terminar la historia (STORY pasos 0-13, `ADV_SX = 14`, el epílogo no cuen
 - Rafa no esquía por la rodilla que se rompió al caer de ese salto (pedido de Willy). Después del prólogo no sale como figura: voz, huellas en El Plomo y una luz dorada en «La bajada de Rafa».
 - Huellas al atardecer ahora va en el paso 9 (entre pruebas del Snow Park).
 - Sin voz grabada: todas las líneas nuevas de arriba. Sin probar: historia de corrido, teclado y control reales.
+
+## Continuidad, tanda 3 (2026-12-27)
+- El traje de heredero se nombra al recibirlo («Me los guardo para la Copa») y al ponértelo en la tormenta.
+- Sin nombre en el perfil, la llegada ya no dice «Tú.».
+- Después de sumar Historia (rodilla de Rafa), la pregunta de c1 dice «al cerro», no «a la nieve».
+- El locutor suspende la segunda manga de la Copa; antes la dejaba «para mañana» y nunca se corría.
+- Tomás tenía dos años cuando vio el esquí: ahora dice que se acuerda porque lo dibujó ese día.
