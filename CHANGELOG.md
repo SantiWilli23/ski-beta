@@ -1,5 +1,17 @@
 # Cambios
 
+## 2026-12-28 · Eres Zorro, segunda vuelta (nota 4,7 y pedido de Willy de subirla a 5,5)
+
+- Se habla mientras bajas: casi todo lo que antes escuchabas parado ahora suena con el control en tus manos.
+- «Segundo es último»: las tres bajadas son un solo descenso con slalom. Perder una bandera suma 2 s y frenar suma 1 s; en la tercera el entrenador te baja el tiempo mientras vas, y si igual lo ganas dice que se le paró el reloj.
+- «Hasta que salga»: tres mortales y se va haciendo de noche. Si te caes harto, irte a la casa lo eliges tú, y al otro día te lo cobra.
+- «Ayer no pasó nada»: los del club se defienden. El de verde se carga hacia ti con aviso: te separas, falla y queda abierto.
+- «Ese día»: hay que ir por la huella de Rafa. Si te sales, el recuerdo se corrige («No fue así») y vuelves unos metros. Rafa no se ve, solo su huella. Al final puedes intentar volver con ella.
+- «Otra vez»: el entrenador te bota de verdad y si llega antes a la meta la repites. Si dejaste pasar a Matías, él lo tapa.
+- Zorro va en tabla con el cuerpo de lado, lleva el 7 en «Ese día», y la cámara se le pone de frente cuando importa. El entrenador es un adulto y los del club llevan número.
+- Tu mortal ya no se regala a los dos minutos: ayuda a la tercera caída, y dejarlo para mañana lo eliges tú a la sexta.
+- El dorsal pesa: si te lo guardas, corres la Copa con él puesto y Zorro baja más lento; si lo anota Tomás, averigua de quién era.
+
 ## 2026-12-25 · Eres Zorro: la historia del entrenador (pedido de Willy)
 
 - Cinco partes de la historia principal se juegan como Zorro: «Segundo es último» (tras Huellas), «Hasta que salga» (antes de tu mortal), «Ayer no pasó nada» (antes del dorsal), «Ese día» y «Otra vez» (justo antes de perseguirlo). Salen solas, en orden, con capítulo y título; se pueden saltar.
