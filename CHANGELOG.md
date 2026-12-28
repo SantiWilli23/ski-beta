@@ -1,5 +1,11 @@
 # Cambios
 
+## 2026-12-26 · Eliges cómo juegas y Rafa te enseña solo eso (pedido de Willy)
+- Pantalla «¿Cómo vas a jugar?» antes del prólogo: teclado, control o control experto, cada una con su dificultad.
+- El prólogo con Rafa enseña solo lo elegido, con el dibujo del control cuando toca. En experto antes no había prólogo.
+- Los carteles dicen el botón del control en vez de la tecla. El modo se cambia en Pausa → Niveles, y ahí mismo Rafa te lo enseña si quieres.
+- El capítulo extra «Modo experto» ya no se le pone al frente a quien juega normal ni a quien ya lo aprendió.
+
 ## 2026-12-26 · Que las cosas no se traspasen, segunda pasada (pedido de Willy)
 
 - Trucos y agarres en el aire: las botas, los esquís y las rodillas ya no atraviesan el cuerpo (botas más abajo y rodillas abiertas al encogerse).

@@ -8,7 +8,7 @@ const args = process.argv.slice(2), SOLO = (args.find(a => a.startsWith('--solo=
 const mime = { '.js': 'text/javascript', '.html': 'text/html', '.wasm': 'application/wasm', '.glb': 'model/gltf-binary', '.json': 'application/json' };
 const SCENES = [
   { id: 'suelta', url: '/?guest=1#vn=sol', pts: ['salida', 'tras 8 s'] },
-  { id: 'dominio', url: '/?guest=1', pts: ['base', 'tras 8 s'] },
+  { id: 'dominio', url: '/?guest=1&modo=tec', pts: ['base', 'tras 8 s'] },
   { id: 'dividida', url: '/?guest=1#vn=sol&split', pts: ['salida'] },
 ];
 const STYLES = [['real', 'hiperrealista']], QS = [['2', 'Baja'], ['3', 'Ultra']];
