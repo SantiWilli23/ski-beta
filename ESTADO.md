@@ -110,3 +110,9 @@ Hasta terminar la historia (STORY pasos 0-13, `ADV_SX = 14`, el epílogo no cuen
 - Trajes: cada motivo dice lo suyo; si no lo vas a llevar en la historia, la escena te lo saca y lo dices. El abrigo de Zorro del clímax se carga antes.
 - Prólogo: ya no se nombra a Zorro antes de que Tomás lo cuente.
 - Sin voz grabada (texto nuevo): la frase de la pista del Recuerdo 4, «¡Algo se le cruzó!», el mensaje de Rafa del video y la de la escondida después del final.
+
+## Continuidad, tanda 2 (2026-12-27): diálogos
+- Tomás sabe que Rafa es tu hermana (c0). La pregunta de c1 ya no habla de buscar a alguien perdida: Rafa está en su casa.
+- La apuesta con Zorro es con tu medalla de Can Can (la de Rafa la tiene él). Zorro ya no promete un reto de salto que la historia no tiene.
+- Pisanieves, chocolate, parlante, esquís, Tomás en la mochila, medalla del recuerdo y colores de heredero quedan de acuerdo con lo que pasa en pantalla.
+- Las líneas cambiadas pierden su voz grabada hasta regrabarlas.
