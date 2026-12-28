@@ -103,7 +103,7 @@ Hasta terminar la historia (STORY pasos 0-13, `ADV_SX = 14`, el epílogo no cuen
 - `audio/voces/labios.json` se genera con `python3 tools/labios.py` (ffmpeg + numpy). Correrlo después de grabar voces nuevas; `--todo` si se regrabó un mp3.
 - Protagonista (NICO) y Tomás/Zorro usan morphs; Rafa, Pro, Copa y Cóndor usan morphs sacados de la malla (`BOCA.morfos`) y dientes/fondo (`BOCA.piezas`). Un traje nuevo con cabeza propia se agrega en `CABEZAS`.
 
-## Las grabaciones (2026-12-26, pedido de Willy; en main desde el 2026-12-28 con su sí)
+## Las grabaciones (2026-12-26, pedido de Willy; rama `las-grabaciones`, a main con su sí por escrito)
 
 - Módulo `CINTAS` (`window.__cintas`) en index.html, antes de «MEDALLAS POR PUNTAJE». `PASADO` junta todas las líneas sobre la vida del personaje: para cambiarle el pasado se cambia ahí.
 - Pasos virtuales `CALS` (gk 78, sx 12, antes de «Tu línea») y `MTS` (gk 79, sx 13, después del dorsal). Escenas `ct1` a `ct4` y las tomas de la cinta sin nombre metidas en `pl1`. Banderas: `cs.ct1..4` vistas, `ri.ct2` y `ri.ct4` hechas.
