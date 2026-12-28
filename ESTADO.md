@@ -137,3 +137,4 @@ Hasta terminar la historia (STORY pasos 0-13, `ADV_SX = 14`, el epílogo no cuen
 - Sin nombre en el perfil, la llegada ya no dice «Tú.».
 - Después de sumar Historia (rodilla de Rafa), la pregunta de c1 dice «al cerro», no «a la nieve».
 - El locutor suspende la segunda manga de la Copa; antes la dejaba «para mañana» y nunca se corría.
+- Tomás tenía dos años cuando vio el esquí: ahora dice que se acuerda porque lo dibujó ese día.
