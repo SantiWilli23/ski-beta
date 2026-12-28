@@ -124,3 +124,10 @@ Hasta terminar la historia (STORY pasos 0-13, `ADV_SX = 14`, el epílogo no cuen
 - La apuesta con Zorro es con tu medalla de Can Can (la de Rafa la tiene él). Zorro ya no promete un reto de salto que la historia no tiene.
 - Pisanieves, chocolate, parlante, esquís, Tomás en la mochila, medalla del recuerdo y colores de heredero quedan de acuerdo con lo que pasa en pantalla.
 - Las líneas cambiadas pierden su voz grabada hasta regrabarlas.
+
+## Historia, vueltas 1 y 2 (2026-12-27/28, en main)
+- Módulo `CUADERNO` (justo después de `TRAMA`, `window.__cuaderno`): «La libreta de Tomás», una pista dibujada por misión (`PROG.d.ri.pis`), visible en el Diario.
+- En la tormenta (`cx1u`) puedes mostrarle algo a Zorro (`DEC` 'muestra'). Dato nuevo de la historia (lo puso Claude, Willy puede vetarlo): Rafa escribió «No» en el dorsal de Zorro en la largada; si no se lo muestras a Zorro, ella lo cuenta por radio en `fin_rafa`.
+- Rafa no esquía por la rodilla que se rompió al caer de ese salto (pedido de Willy). Después del prólogo no sale como figura: voz, huellas en El Plomo y una luz dorada en «La bajada de Rafa».
+- Huellas al atardecer ahora va en el paso 9 (entre pruebas del Snow Park).
+- Sin voz grabada: todas las líneas nuevas de arriba. Sin probar: historia de corrido, teclado y control reales.
