@@ -110,3 +110,11 @@ Hasta terminar la historia (STORY pasos 0-13, `ADV_SX = 14`, el epílogo no cuen
 - **Capítulo extra «Modo experto»:** solo le sale a quien se cambió a experto después y nunca lo aprendió con Rafa (`MODO.extra()`).
 - **Control:** Share + cruceta abajo rebobina; las decisiones de la trama (`#trCh`) ya se eligen con el control.
 - **Pruebas:** `?modo=tec|con|exp` se salta la pregunta. Jugado con un control simulado, nunca con uno de verdad.
+
+## Continuidad, tanda 1 (2026-12-27, Willy: «solo al main todo»)
+- Zorro va en esquís en todo el juego: la pista del Recuerdo 4 es su esquí morado (antes una tabla que no usaba nunca).
+- La premiación del capítulo 1 es de la escuela de esquí (la Copa juvenil se abre recién en el capítulo 3). La manga de la Copa Cóndor ya no se llama «Capítulo 6».
+- Tomás responde según lo que ya pasó (menú N). Terminada la historia, los brillos son recuerdos de Rafa y no pedazos de una medalla ya completa.
+- Trajes: cada motivo dice lo suyo; si no lo vas a llevar en la historia, la escena te lo saca y lo dices. El abrigo de Zorro del clímax se carga antes.
+- Prólogo: ya no se nombra a Zorro antes de que Tomás lo cuente.
+- Sin voz grabada (texto nuevo): la frase de la pista del Recuerdo 4, «¡Algo se le cruzó!», el mensaje de Rafa del video y la de la escondida después del final.
