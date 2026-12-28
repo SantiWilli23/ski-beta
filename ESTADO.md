@@ -103,9 +103,31 @@ Hasta terminar la historia (STORY pasos 0-13, `ADV_SX = 14`, el epílogo no cuen
 - `audio/voces/labios.json` se genera con `python3 tools/labios.py` (ffmpeg + numpy). Correrlo después de grabar voces nuevas; `--todo` si se regrabó un mp3.
 - Protagonista (NICO) y Tomás/Zorro usan morphs; Rafa, Pro, Copa y Cóndor usan morphs sacados de la malla (`BOCA.morfos`) y dientes/fondo (`BOCA.piezas`). Un traje nuevo con cabeza propia se agrega en `CABEZAS`.
 
-**Inicio nuevo: prólogo y capítulos 1 y 2 (2026-12-26, rama `inicio-enganche`, espera el sí de Willy para main):** plan en https://claude.ai/artifact/GDwJxe4GFocBFf5Df9Tsin. La medalla se rompe cerca del minuto 5 (antes 12) y los dos capítulos duran ~17 min (antes ~28).
+**Inicio nuevo: prólogo y capítulos 1 y 2 (2026-12-26 y 27, en main por palabra de Willy: «solo al main todo»):** plan en https://claude.ai/artifact/GDwJxe4GFocBFf5Df9Tsin. La medalla se rompe cerca del minuto 5 (antes 12) y los dos capítulos duran ~17 min (antes ~28).
 - **Prólogo (`PROL`)**: es la final de la Copa. Escena `larg` (Rafa le cuelga la medalla a Tomás de dos años; `guagua:1` lo achica, `med.take` = la medalla viaja hacia él), portón `gate()`, ruta `mkRoute('pro')` 450 m más corta, 5.ª lección (frenar, `S.brk`), locutor y cartel `#prolPos` con el siete recortando. `larg` no queda en `cs` (si cierras el juego, el prólogo parte de nuevo).
 - **Capítulo 1**: `intro` de 8 planos con la medalla puesta; la charla de la copa y de Rafa va en la silla (`TRAMA.silla`/`euSilla`, porque en la silla no corre `LGR.tick`); Zorro ya no borra la charla; `c1` (medalla) cierra el paso 1; la carrera 1 parte sola (`CLX.watch`, `E.caza1`); promesa + `MOM.M.yeti` (carrera con nieve, tecla G, `window.__nieve`, `ri.yr`); cierre `c1b` con el octavo pedazo «POR QUIÉN» (`__hoja(6)`), que se paga en la última radio de Rafa.
 - **Capítulo 2**: Polka + pisanieves (paso 3), Can Can + cornisa (paso 4, antes 6), escena `cz0` + persecución `CLX` modo `caza` (paso 5, `ri.cz`) hasta la entrada de El Plomo (`cerrada()` = letrero), y `cz1`: Zorro frena y no entra. El paso 6 pasa solo y deja `c2` abriendo el capítulo 3.
 - Los índices de `STORY` no cambian. Se retiraron `c0`, el salto de 8 m, Candonga/Escondida/Retorno Bajo, los tramos `ZLEG` y la carrera aparte por «Cuando» (`c1Pend` = false). `consejo`, `cinta` y `pelea1` esperan al capítulo 3.
 - `?probar=medalla|yeti|caza` para entrar directo. Probado con piloto automático y tiempo simulado; sin probar con teclado, control ni celular reales. Líneas nuevas sin voz grabada (`window.__vzMiss`).
+
+**Elegir cómo juegas (2026-12-26, en main desde el 27 con el sí de Willy):** antes del prólogo sale «¿Cómo vas a jugar?» con tres opciones: Teclado (normal), Control (normal) y Control experto (difícil). Módulo `MODO` (junto a `PROL`), guardado por perfil en `PROG.d.modo` (`tec|con|exp`); `PROG.d.rl` = modos que Rafa ya te enseñó. Las dos con control se encienden solas al conectar uno. Experto con teclado sigue sin ofrecerse, como antes.
+- **Prólogo:** `PROL.clases(modo)` arma las pausas de cada modo (experto: avanzar, doblar con los dos sticks, cuña, cuerpo, saltar, mortal). Las lecciones van por `id` (`S.hecha`), no por número. Ya no se salta en experto; la ayuda dobla con los dos esquís (`gira`). Si el control se desconecta, sigue con teclado. Con control se salta manteniendo Share.
+- **Avisos:** `TEC` cambia en los carteles las teclas por los botones del control (lista `IDS`; reglas `RULES`). Las líneas ya grabadas que nombran teclas («agáchate con W») siguen diciendo la tecla en la voz y en su subtítulo.
+- **Pausa → Niveles:** «Cómo juegas» y «Que Rafa te enseñe este modo» (`PROL.begin('clase')`: bajada corta, sin historia, vuelves a donde estabas).
+- **Capítulo extra «Modo experto»:** solo le sale a quien se cambió a experto después y nunca lo aprendió con Rafa (`MODO.extra()`).
+- **Control:** Share + cruceta abajo rebobina; las decisiones de la trama (`#trCh`) ya se eligen con el control.
+- **Pruebas:** `?modo=tec|con|exp` se salta la pregunta. Jugado con un control simulado, nunca con uno de verdad.
+
+## Continuidad, tanda 1 (2026-12-27, Willy: «solo al main todo»)
+- Zorro va en esquís en todo el juego: la pista del Recuerdo 4 es su esquí morado (antes una tabla que no usaba nunca).
+- La premiación del capítulo 1 es de la escuela de esquí (la Copa juvenil se abre recién en el capítulo 3). La manga de la Copa Cóndor ya no se llama «Capítulo 6».
+- Tomás responde según lo que ya pasó (menú N). Terminada la historia, los brillos son recuerdos de Rafa y no pedazos de una medalla ya completa.
+- Trajes: cada motivo dice lo suyo; si no lo vas a llevar en la historia, la escena te lo saca y lo dices. El abrigo de Zorro del clímax se carga antes.
+- Prólogo: ya no se nombra a Zorro antes de que Tomás lo cuente.
+- Sin voz grabada (texto nuevo): la frase de la pista del Recuerdo 4, «¡Algo se le cruzó!», el mensaje de Rafa del video y la de la escondida después del final.
+
+## Continuidad, tanda 2 (2026-12-27): diálogos
+- Tomás sabe que Rafa es tu hermana (c0). La pregunta de c1 ya no habla de buscar a alguien perdida: Rafa está en su casa.
+- La apuesta con Zorro es con tu medalla de Can Can (la de Rafa la tiene él). Zorro ya no promete un reto de salto que la historia no tiene.
+- Pisanieves, chocolate, parlante, esquís, Tomás en la mochila, medalla del recuerdo y colores de heredero quedan de acuerdo con lo que pasa en pantalla.
+- Las líneas cambiadas pierden su voz grabada hasta regrabarlas.
