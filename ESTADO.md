@@ -193,3 +193,8 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 - Números: Calcetines pide ir a menos de 9 m de los surcos el 50 % del tiempo. Su mejor tiempo es 0:47 (un piloto automático por el centro hace 0:41). A la tercera falla Tomás ofrece ayuda (14 m y 40 %, o 6 s de ventaja). No se pueden saltar (Willy: «no quiero que regalen nada»).
 - A Rafa no se la ve en ninguna cinta, ni sus esquís: la cámara va en su casco (Willy, 27-12: después del prólogo no la quiere ver esquiando).
 - Sin probar: a mano en un PC, fps y celular.
+
+## Realismo, vuelta 5 (29 dic): superficie del esquiador
+- Solo shader, en el módulo `LUZ` (`?luz=0` lo apaga): chaqueta acolchada con pespunte, grano de tela, pantalón mate, costuras celestes apagadas (antes parecían neón), cuero en guantes, botas y casco usados, poros en la piel, escarcha fina.
+- No toca nieve, sol, exposición ni color. Rafa queda como estaba.
+- Sin probar: su PC (FPS), control, pantalla dividida. Nota propia como foto: 4,4 (antes 4,0).

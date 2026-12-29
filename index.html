@@ -10300,7 +10300,9 @@ if (uLzK > 0.0) {
   reflectedLight.directSpecular += uLzSol * mix(vec3(1.0), diffuseColor.rgb, 0.6) * (pow(1.0 - lzNV, 2.0) * smoothstep(-0.15, 0.75, dot(lzNw, lzLw)) * 0.30 * lzSh * uLzK);
   vec3 lzH = normalize(lzL + lzV); float lzNH = max(0.0, dot(lzN, lzH)), lzLit = max(0.0, lzNL) * lzSh;
   if (uLzT > 0.5 && uLzT < 1.5) {   // tela: brillo suave y ancho, sin aspecto de plástico
-    reflectedLight.directSpecular += uLzSol * (mix(vec3(1.0), diffuseColor.rgb, 0.5) * ((pow(lzNH, 8.0) * 0.040 + pow(lzNH, 36.0) * 0.055) * lzLit * uLzK));
+    reflectedLight.directSpecular *= mix(1.0, 0.55, uLzK); reflectedLight.indirectSpecular *= mix(1.0, lzVivo > 0.5 ? 0.6 : 0.35, uLzK);   // tela mate: con reflejo se veía mojada, como goma
+    reflectedLight.directSpecular += uLzSol * (mix(vec3(1.0), diffuseColor.rgb, 0.5) * (pow(lzNH, 9.0) * 0.022 * lzLit * uLzK));
+    reflectedLight.directDiffuse += diffuseColor.rgb * uLzSol * (pow(1.0 - lzNV, 2.0) * (0.10 + 0.14 * max(0.0, lzNL)) * lzSh * lzA * uLzK);   // pelusa de la tela en los cantos
   } else if (uLzT > 2.5 && uLzT < 3.5) {   // plástico duro (casco, botas): punto de sol y reflejo
     reflectedLight.directSpecular += uLzSol * (pow(lzNH, 80.0) * 0.40 * lzLit * uLzK);
     reflectedLight.indirectSpecular += lzEnv * ((0.04 + 0.50 * pow(1.0 - lzNV, 4.0)) * 0.55 * lzA * uLzK);
@@ -10318,19 +10320,63 @@ if (uLzK > 0.0) {
   }
 }
 #endif`;
+    // ---------- SUPERFICIE (2026-12-29, Willy: «sigue trabajando en los shaders»): la ropa era un color liso como plástico. Tela con grano y manchas, cámaras
+    // acolchadas con su pespunte, costuras apagadas, cuero en los guantes, botas usadas, poros y escarcha. Todo por shader sobre la posición en reposo: no se mueve al esquiar.
+    const SUP = `
+uniform float uLzM; varying vec3 vLzB; varying vec3 vLzBn;
+float lzH3(vec3 p) { p = fract(p * vec3(443.897, 441.423, 437.195)); p += dot(p, p.yzx + 19.19); return fract((p.x + p.y) * p.z); }
+float lzN3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(lzH3(i), lzH3(i + vec3(1,0,0)), f.x), mix(lzH3(i + vec3(0,1,0)), lzH3(i + vec3(1,1,0)), f.x), f.y), mix(mix(lzH3(i + vec3(0,0,1)), lzH3(i + vec3(1,0,1)), f.x), mix(lzH3(i + vec3(0,1,1)), lzH3(i + vec3(1,1,1)), f.x), f.y), f.z); }
+float lzCamara() { float y = vLzB.y + 0.009 * lzN3(vLzB * 9.0); return abs(sin(3.14159 * y / 0.128)); }   // 0 en el pespunte, 1 en lo más inflado
+float lzAlto() {   // relieve en metros
+  if (uLzM < 0.5) return 0.0;
+  if (uLzM < 1.5) return 0.0125 * pow(lzCamara(), 0.42) + 0.0022 * lzN3(vLzB * vec3(16.0, 34.0, 16.0));   // chaqueta acolchada
+  if (uLzM < 3.5) return 0.0028 * lzN3(vLzB * vec3(18.0, 30.0, 18.0)) + 0.0006 * lzN3(vLzB * 160.0);       // pantalón
+  if (uLzM < 4.5) return 0.0011 * lzN3(vLzB * 150.0) + 0.0016 * lzN3(vLzB * 45.0);                          // cuero
+  if (uLzM > 6.5 && uLzM < 7.5) return 0.00035 * lzN3(vLzB * 420.0) + 0.0005 * lzN3(vLzB * 110.0);          // poros
+  if (uLzM > 8.5) return 0.0024 * lzN3(vLzB * vec3(18.0, 30.0, 18.0));
+  return 0.0;
+}
+vec3 lzBulto(vec3 N, float h) { vec3 zSp = -vViewPosition, zSx = dFdx(zSp), zSy = dFdy(zSp), zR1 = cross(zSy, N), zR2 = cross(N, zSx); float zDet = dot(zSx, zR1); vec3 g = sign(zDet) * (dFdx(h) * zR1 + dFdy(h) * zR2); return normalize(abs(zDet) * N - g); }
+`;
+    const PINTA = `
+if (uLzM > 0.5 && uLzK > 0.0) {
+  vec3 zC = diffuseColor.rgb; float zLm = dot(zC, vec3(0.30, 0.59, 0.11)), zFino = 1.0 - smoothstep(0.0012, 0.0045, length(fwidth(vLzB)));
+  float zM1 = lzN3(vLzB * 13.0), zM2 = lzN3(vLzB * 48.0), zTrama = zFino * sin(vLzB.x * 1500.0) * sin((vLzB.y + vLzB.z) * 1500.0);
+  if (uLzM < 1.5) { float zK = lzCamara(), zPes = (1.0 - smoothstep(0.05, 0.16, zK)) * step(0.45, fract((vLzB.x + vLzB.z) / 0.0075)) * zFino;
+    zC = mix(vec3(zLm), zC, 0.90) * (0.84 + 0.26 * zM1) * (0.93 + 0.13 * zM2) * mix(0.44, 1.0, smoothstep(0.0, 0.46, zK)) * mix(0.84, 1.16, smoothstep(0.12, 0.80, fract((vLzB.y + 0.009 * lzN3(vLzB * 9.0)) / 0.128))) * 1.08 * (1.0 + 0.10 * zTrama) + vec3(0.055) * zPes; roughnessFactor = 0.80 + 0.14 * zM2; }
+  else if (uLzM < 2.5) { zC = mix(vec3(zLm), zC, 0.82) * (0.92 + 0.56 * zM1) * (0.88 + 0.24 * zM2) * (1.0 + 0.16 * zTrama); roughnessFactor = 0.84 + 0.12 * zM2; }
+  else if (uLzM < 3.5) { zC = mix(vec3(zLm), zC, 0.30) * 0.34 * (0.85 + 0.30 * zM2); roughnessFactor = 0.82; }           // las costuras celestes: hilo apagado, no luz de neón
+  else if (uLzM < 4.5) { zC = mix(vec3(zLm), zC, 0.80) * 0.82 * (0.82 + 0.36 * zM2); roughnessFactor = 0.62 + 0.22 * zM1; }
+  else if (uLzM < 5.5) { float zRay = smoothstep(0.66, 0.80, lzN3(vLzB * vec3(34.0, 160.0, 34.0))); zC *= 0.80 * (0.90 + 0.18 * zM1) * (1.0 - 0.28 * zRay); roughnessFactor = 0.40 + 0.35 * zRay; }   // botas usadas
+  else if (uLzM < 6.5) { zC *= 0.90 + 0.18 * zM1; roughnessFactor = clamp(roughnessFactor + 0.25 * smoothstep(0.55, 0.85, lzN3(vLzB * vec3(90.0, 14.0, 90.0))) - 0.10, 0.12, 1.0); }   // casco: rayas y vetas
+  else if (uLzM < 7.5) { zC *= (0.90 + 0.18 * lzN3(vLzB * 85.0)) * mix(vec3(1.0), vec3(1.10, 0.88, 0.86), smoothstep(0.48, 0.78, lzN3(vLzB * 26.0))); }   // piel: manchas de frío
+  else if (uLzM < 8.5) { zC = mix(vec3(zLm), zC, 0.74) * 0.86; }
+  else { zC = mix(vec3(zLm), zC, 0.90) * (0.86 + 0.24 * zM1) * (0.93 + 0.13 * zM2) * (1.0 + 0.10 * zTrama); roughnessFactor = max(roughnessFactor, 0.72); }
+  // escarcha: zMotas sobre los hombros, el casco, las rodillas y las botas
+  if (uLzM < 2.5 || (uLzM > 4.5 && uLzM < 6.5)) { float zMotas = smoothstep(0.66, 0.78, lzN3(vLzB * 190.0) * 0.66 + lzN3(vLzB * 47.0) * 0.34) * mix(0.30, 1.0, zFino), zDonde = max(smoothstep(0.55, 0.92, vLzBn.y) * 0.55, smoothstep(0.42, 0.05, vLzB.y) * 0.80);   // granitos finos, no manchones
+    float zE = zMotas * zDonde * 0.65; zC = mix(zC, vec3(0.70, 0.77, 0.90), zE); roughnessFactor = mix(roughnessFactor, 0.95, zE); }
+  diffuseColor.rgb = mix(diffuseColor.rgb, zC, uLzK);
+}
+`;
+    const material = n => /^(Shirt|JacketSeam)$/.test(n) ? 1 : /^(Pants|PantPanel|PantCuff)$/.test(n) ? 2 : n === 'PantSeam' ? 3 : n === 'Collar' ? 9 : /^Glove/.test(n) ? 4 : n === 'Boots' ? 5 : /^(Helmet|HelmetRidge)$/.test(n) ? 6 : /^(Skin|cara4|Nico)$/.test(n) ? 7 : /^(Poles|Grip|SkiOrange|SkiNavy|Binding)$/.test(n) ? 8 : /^(Kit|KitPro)$/.test(n) ? 9 : 0;
     const hechos = new WeakSet();
     // las mallas de Rafa (RF_) quedan como estaban: su traje es la referencia
     const tipo = o => { const rf = /^RF_/.test(o.material.name || ''), n = (o.material.name || '').replace(/^RF?_(R_)?/, '') || o.name; return /Lens/.test(n) ? 2 : !rf && /^(Shirt|JacketSeam|Collar|Pants|PantPanel|PantCuff|PantSeam|Gloves|Kit|KitPro)$/.test(n) ? 1 : /^(Helmet|HelmetRidge|Boots|SkiOrange|SkiNavy|Binding|Metal|Poles|GoggleFrame)$/.test(n) ? 3 : 0; };
     const patch = o => {
       const m = o.material; if (!m || Array.isArray(m) || hechos.has(m) || !m.isMeshStandardMaterial) return; hechos.add(m);
-      const T = { value: tipo(o) }, H = { value: /^RF_/.test(m.name || '') ? 0 : 1 }, prev = m.onBeforeCompile, pk = m.customProgramCacheKey;
+      const rf = /^RF_/.test(m.name || ''), T = { value: tipo(o) }, H = { value: rf ? 0 : 1 }, M = { value: rf ? 0 : material(m.name || o.name) }, prev = m.onBeforeCompile, pk = m.customProgramCacheKey;
+      if (M.value) m.extensions = Object.assign({}, m.extensions, { derivatives: true });
       m.onBeforeCompile = function (sh, r) {
         if (prev) prev.call(this, sh, r);
         if (!sh.fragmentShader.includes('#include <aomap_fragment>')) return;
-        Object.assign(sh.uniforms, U); sh.uniforms.uLzT = T;
+        Object.assign(sh.uniforms, U); sh.uniforms.uLzT = T; sh.uniforms.uLzM = M;
+        if (M.value && sh.fragmentShader.includes('#include <lights_physical_fragment>') && sh.fragmentShader.includes('#include <normal_fragment_maps>')) {
+          sh.vertexShader = 'varying vec3 vLzB; varying vec3 vLzBn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vLzB = position; vLzBn = normal;');
+          sh.fragmentShader = sh.fragmentShader.replace('void main() {', SUP + 'void main() {').replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n if (uLzK > 0.0) normal = lzBulto(normal, lzAlto());').replace('#include <lights_physical_fragment>', PINTA + '#include <lights_physical_fragment>');
+        }
         sh.uniforms.uLzH = H; sh.fragmentShader = 'uniform float uLzH; uniform float uLzK; uniform float uLzQ; uniform float uLzT; uniform vec3 uLzL; uniform vec3 uLzSol; uniform vec3 uLzC;\n' + CAPG + sh.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + FRAG);
       };
-      m.customProgramCacheKey = function () { return (pk ? pk.call(this) : '') + 'lz'; }; m.needsUpdate = true;
+      m.customProgramCacheKey = function () { return (pk ? pk.call(this) : '') + 'lz' + (M.value ? 's' : ''); }; m.needsUpdate = true;
     };
     // ---- sombra de contacto: una rejilla pegada a la nieve bajo el esquiador, que multiplica lo que ya hay
     const N = 18, LADO = 5.0, sg = new THREE.PlaneGeometry(LADO, LADO, N, N).rotateX(-Math.PI / 2);
