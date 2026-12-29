@@ -153,3 +153,11 @@ Hasta terminar la historia (STORY pasos 0-13, `ADV_SX = 14`, el epílogo no cuen
 - Tomás tenía dos años cuando vio el esquí: ahora dice que se acuerda porque lo dibujó ese día.
 
 **Realismo, vuelta 1 (2026-12-27):** módulo `REAL` en `index.html` (`?real=0` lo apaga para comparar). Nieve que queda pegada en la ropa y se vuela o se sacude; cada caída según el piso (polvo, pista, dura, hielo) y según contra qué (roca, casa, torre, poste, riel); vaho; nieve en el lente; cortina al frenar; cara de Tomás y de Nico con frío en cachetes y nariz y brillo en los ojos; reposo nuevo (frotarse las manos, acomodar las antiparras); la pendiente se marca más con nubes. Probado con navegador sin gráfica: sin errores. Sin probar: teclado y control de verdad, fluidez en el PC, sonido.
+
+## Continuidad, vuelta 2 (2026-12-29), sobre el inicio nuevo y Zorro jugable
+- El dorsal 7 corrió la Copa Cóndor: Tomás ya no dice «Copa juvenil».
+- La apuesta con Zorro es con tus antiparras: la «medallita de Can Can» no te la daba nada en la historia nueva.
+- Antes de la escena de la medalla rota, el menú de charla no dice que Rafa es tu hermana.
+- El aviso de brillos ya no habla de «mi medalla» en boca de Tomás.
+- La libreta de Tomás (cierre de capítulos 1 y 2) anota quién tiene cuántos pedazos: son ocho.
+- Sin sumar todavía (otras ramas): las-grabaciones, zorro-persona, jugabilidad. Al entrar, repasar frases.
