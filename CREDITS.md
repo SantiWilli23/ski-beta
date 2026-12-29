@@ -16,6 +16,7 @@ Este repositorio es **público por decisión del titular**. Varios puntos de aba
 | `q_pine`, `q_birch`, `q_dead`, `q_bush`, `q_rock` | El juego los atribuye a Quaternius | CC0 (según el juego) | **Pendiente de verificar:** pack exacto sin identificar |
 | 8 estaciones `st_*` y 4 vehículos `car_*` | Generados con Tripo | Términos según el plan de la cuenta de Tripo | **Pendiente: no verificado** |
 | Cara del esquiador (antes `skier_new`, archivo ya borrado) | Ver sección de riesgo abajo | Posible CC BY-NC 4.0 y/o CC BY 3.0 | **RIESGO, pendiente de verificar** |
+| Ilustraciones de las estaciones (`img/estacion/`) | Generadas con IA: `hero.jpg` con Z-Image-Turbo (Hugging Face); el resto con ChatGPT, cuenta del titular | Z-Image-Turbo: Apache 2.0 (modelo); ChatGPT: según las condiciones de OpenAI | Generadas, no son fotos |
 | Fotos de referencia | Terceros | n/d | No incluidas en el repositorio |
 
 ## Activos NO cubiertos por la licencia del código
