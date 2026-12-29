@@ -7116,7 +7116,7 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
 `;
     // TIPOS: amp pliegue, tam baldosa de la trama (m), canal, hondura de la trama (m), rugosidad, cuánto varía, tono
     const T = {
-      Shirt: [1, 0.055, 0, 0.00008, 0.74, 0.16], Pants: [1.7, 0.065, 0, 0.00014, 0.7, 0.14], Gloves: [0.35, 0.034, 1, 0.00012, 0.7, 0.2], Collar: [0.35, 0.05, 0, 0.0002, 0.88, 0.08], Zipper: [0.6, 0.02, 0, 0.0003, 0.5, 0.1], PantSeam: [1.7, 0.03, 0, 0.0003, 0.7, 0.1] };
+      Shirt: [1.5, 0.055, 0, 0.00008, 0.74, 0.16], Pants: [2.1, 0.065, 0, 0.00014, 0.7, 0.14], Gloves: [0.35, 0.034, 1, 0.00012, 0.7, 0.2], Collar: [0.35, 0.05, 0, 0.0002, 0.88, 0.08], Zipper: [0.6, 0.02, 0, 0.0003, 0.5, 0.1], PantSeam: [1.7, 0.03, 0, 0.0003, 0.7, 0.1] };
     T.JacketSeam = T.Shirt; T.PantPanel = T.PantCuff = T.Pants; T.GloveSeam = T.Gloves; T.Jacket = T.Shirt; T.Gaiter = T.Collar; T.Skin = [0, 0.034, 2, 0.00006, 0.55, 0.16];
     const DESEMP = 'attribute vec4 aCan;\nvec4 canP() { return vec4(aCan.xyz, floor(aCan.w / 262144.0) / 42.0); }\nvec3 canN() { float w = mod(aCan.w, 262144.0), y = floor(w / 512.0); vec3 n = vec3((w - y * 512.0) / 255.5 - 1.0, y / 255.5 - 1.0, 0.0); n.z = 1.0 - abs(n.x) - abs(n.y); if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x < 0.0 ? -1.0 : 1.0, n.y < 0.0 ? -1.0 : 1.0); return normalize(n); }\n';
     // postura estirada + cuánto se arruga cada punto; huesos en reposo desde las inversas del esqueleto del archivo
@@ -10211,6 +10211,137 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
   })();
   window.__real = REAL;
 
+  // ---------- LUZ DE ESQUIADOR (2026-12-29, Willy: «les faltan shaders, efectos, luces. Como que métele shaders y luces. Y sombras»). ?luz=0 lo apaga (para comparar) ----------
+  // Sin modelos, texturas ni atributos nuevos: el cuerpo se aproxima con cápsulas sobre los huesos y con ellas se calcula, por píxel, la sombra que un brazo o una pierna
+  // le hace al resto del cuerpo, los huecos (axilas, entre las piernas, bajo el casco) y la sombra de contacto en la nieve. Lo demás es balance de luz sobre el material que ya existe.
+  const LUZ = (() => {
+    const on = !/[?&]luz=0/.test(location.search), NC = 11, NS = 13;   // 11 cápsulas de cuerpo + 2 de esquís (solo para la nieve)
+    const capA = [], capB = []; for (let i = 0; i < NS; i++) { capA.push(new THREE.Vector4(0, -9999, 0, 0.001)); capB.push(new THREE.Vector4(0, -9999, 0, 0.001)); }
+    const U = { uLzK: { value: 1 }, uLzQ: { value: 1 }, uLzL: { value: new THREE.Vector3(0, 1, 0) }, uLzSol: { value: new THREE.Color() }, uLzC: { value: new THREE.Vector3(0, -9999, 0) }, uCapA: { value: capA }, uCapB: { value: capB } };
+    const CAPG = `
+uniform vec4 uCapA[${NS}]; uniform vec4 uCapB[${NS}];
+// sombra suave de una cápsula en el rayo (ro, rd): 1 libre, 0 tapado
+float lzSombra(vec3 ro, vec3 rd, vec3 a, vec3 b, float r, float k) { vec3 ba = b - a, oa = ro - a; float bb = dot(ba, ba), bd = dot(ba, rd), den = max(bb - bd * bd, 1e-4);
+  float s = clamp((dot(ba, oa) - bd * dot(rd, oa)) / den, 0.0, 1.0); vec3 c = a + ba * s; float t = max(dot(c - ro, rd), 0.0); return clamp(0.5 + k * (length(ro + rd * t - c) - r) / max(t, 0.06), 0.0, 1.0); }
+`;
+    const FRAG = `
+#ifdef STANDARD
+if (uLzK > 0.0) {
+  vec3 lzN = geometry.normal, lzV = geometry.viewDir, lzL = uLzL;
+  vec3 lzNw = inverseTransformDirection(lzN, viewMatrix), lzLw = inverseTransformDirection(lzL, viewMatrix);
+  vec3 lzP = cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz;
+  float lzAo = 0.0, lzSh = 1.0;
+  if (uLzQ > 0.5 && distance(lzP, uLzC) < 2.2) {
+    for (int i = 0; i < ${NC}; i++) {
+      vec3 a = uCapA[i].xyz, ba = uCapB[i].xyz - a; float r = uCapA[i].w;
+      vec3 d = a + ba * clamp(dot(lzP - a, ba) / max(dot(ba, ba), 1e-4), 0.0, 1.0) - lzP; float l = max(length(d), 1e-3);
+      lzAo += max(0.0, dot(lzNw, d / l)) * min(1.0, r * r / (l * l));               // hueco: lo que hay delante de la superficie
+      if (l > r * 1.45) lzSh *= lzSombra(lzP + lzNw * 0.015, lzLw, a, uCapB[i].xyz, r, 5.0);   // sombra del sol: nunca la de la propia parte
+    }
+  }
+  float lzA = 1.0 - clamp(lzAo * 1.35, 0.0, 0.70);
+  float lzS = mix(1.0, 0.22, (1.0 - lzSh) * uLzK);
+  float lzNL = dot(lzN, lzL), lzNV = clamp(dot(lzN, lzV), 0.0, 1.0);
+  // la sombra es azul de cielo y más honda; el sol algo menos quemado, para que se lea el volumen
+  reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.56, 0.68, 0.96) * lzA, uLzK);
+  reflectedLight.indirectSpecular *= mix(1.0, 0.8 * lzA * mix(0.7, 1.0, lzSh), uLzK);
+  reflectedLight.directDiffuse *= mix(1.0, 0.70, uLzK) * lzS * mix(1.0, lzA, 0.5);
+  reflectedLight.directSpecular *= lzS;
+  // rebote de la nieve: luz tibia desde abajo (mentón, mangas, entrepierna)
+  reflectedLight.indirectDiffuse += diffuseColor.rgb * uLzSol * (0.055 * max(0.0, 0.25 - lzNw.y) * lzA * uLzK);
+  // paso de luz a sombra: un filo saturado, como en tela y piel de verdad
+  float lzW = max(0.0, (lzNL + 0.35) / 1.35) - max(0.0, lzNL);
+  reflectedLight.directDiffuse += diffuseColor.rgb * diffuseColor.rgb * uLzSol * (0.11 * lzW * lzA * uLzK);
+  // contraluz: el sol detrás dibuja el borde; con el sol de frente queda un borde frío de cielo
+  float lzF = pow(1.0 - lzNV, 3.0), lzB = max(0.0, dot(-lzV, lzL));
+  reflectedLight.directSpecular += uLzSol * (lzF * (0.012 + 0.30 * lzB * lzB) * lzSh * uLzK) + vec3(0.30, 0.42, 0.70) * (lzF * 0.09 * max(0.0, lzNw.y + 0.5) * lzA * uLzK);
+  vec3 lzH = normalize(lzL + lzV); float lzNH = max(0.0, dot(lzN, lzH)), lzLit = max(0.0, lzNL) * lzSh;
+  if (uLzT > 0.5 && uLzT < 1.5) reflectedLight.directSpecular += uLzSol * (mix(vec3(1.0), diffuseColor.rgb, 0.35) * (pow(lzNH, 14.0) * 0.040 * lzLit * uLzK));        // nylon: brillo ancho que sigue las arrugas
+  else if (uLzT > 2.5 && uLzT < 3.5) reflectedLight.directSpecular += uLzSol * (pow(lzNH, 70.0) * 0.22 * lzLit * uLzK);                                                 // plástico duro: punto de sol
+  if (uLzT > 1.5 && uLzT < 2.5) {   // antiparras espejo: se ven el cielo, los cerros y la nieve, y el sol como un punto
+    vec3 rw = inverseTransformDirection(reflect(-lzV, lzN), viewMatrix);
+    vec3 cielo = mix(vec3(0.55, 0.68, 0.92), vec3(0.05, 0.16, 0.50), smoothstep(0.05, 0.75, rw.y));
+    vec3 refl = mix(vec3(0.62, 0.66, 0.74), cielo, smoothstep(-0.12, 0.06, rw.y));
+    refl = mix(refl, vec3(0.07, 0.09, 0.14), (1.0 - smoothstep(0.0, 0.11, abs(rw.y - 0.05 - 0.022 * sin(atan(rw.z, rw.x) * 5.0) - 0.012 * sin(atan(rw.z, rw.x) * 13.0)))) * 0.6);
+    refl *= mix(vec3(1.5, 0.82, 0.36), vec3(0.55, 0.95, 1.45), smoothstep(-0.35, 0.45, lzNw.y * 1.4 + rw.y * 0.3));
+    float lzR = pow(max(0.0, dot(reflect(-lzV, lzN), lzL)), 90.0);
+    reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular, refl * (0.55 + 0.45 * lzF) * dot(uLzSol, vec3(0.3)), 0.8 * uLzK);
+    reflectedLight.directSpecular += uLzSol * (lzR * 1.6 * lzSh);
+    reflectedLight.directDiffuse *= 0.5; reflectedLight.indirectDiffuse *= 0.5;
+  }
+}
+#endif`;
+    const hechos = new WeakSet();
+    const tipo = o => { const n = (o.material.name || '').replace(/^RF?_/, '') || o.name; return /Lens/.test(n) ? 2 : /^(Shirt|Jacket|JacketSeam|Pants|PantPanel|PantCuff|PantSeam|Side|Kit|KitPro|cara4|Nico)$/.test(n) && !/^(cara4|Nico)$/.test(n) ? 1 : /^(Helmet|HelmetRidge|Boots|SkiOrange|SkiNavy|Binding|Metal|Poles|GoggleFrame)$/.test(n) ? 3 : 0; };
+    const patch = o => {
+      const m = o.material; if (!m || Array.isArray(m) || hechos.has(m) || !m.isMeshStandardMaterial) return; hechos.add(m);
+      const T = { value: tipo(o) }, prev = m.onBeforeCompile, pk = m.customProgramCacheKey;
+      m.onBeforeCompile = function (sh, r) {
+        if (prev) prev.call(this, sh, r);
+        if (!sh.fragmentShader.includes('#include <aomap_fragment>')) return;
+        Object.assign(sh.uniforms, U); sh.uniforms.uLzT = T;
+        sh.fragmentShader = 'uniform float uLzK; uniform float uLzQ; uniform float uLzT; uniform vec3 uLzL; uniform vec3 uLzSol; uniform vec3 uLzC;\n' + CAPG + sh.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + FRAG);
+      };
+      m.customProgramCacheKey = function () { return (pk ? pk.call(this) : '') + 'lz'; }; m.needsUpdate = true;
+    };
+    // ---- sombra de contacto: una rejilla pegada a la nieve bajo el esquiador, que multiplica lo que ya hay
+    const N = 18, LADO = 3.6, sg = new THREE.PlaneGeometry(LADO, LADO, N, N).rotateX(-Math.PI / 2);
+    const SU = { uCapA: U.uCapA, uCapB: U.uCapB, uC: { value: new THREE.Vector3() }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uF: { value: 1 }, uSk: { value: 0.3 } };
+    const sm = new THREE.Mesh(sg, new THREE.ShaderMaterial({ uniforms: SU, transparent: true, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+      blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor,
+      vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+      fragmentShader: CAPG + `varying vec3 vW; uniform vec3 uC; uniform vec3 uSun; uniform float uF; uniform float uSk;
+        void main(){ vec3 p = vW; float borde = 1.0 - smoothstep(${(LADO * 0.32).toFixed(2)}, ${(LADO * 0.49).toFixed(2)}, length(p.xz - uC.xz)); if (borde <= 0.0) discard;
+          float toca = 0.0, cielo = 0.0, sol = 1.0;
+          for (int i = 0; i < ${NS}; i++) { vec3 a = uCapA[i].xyz, ba = uCapB[i].xyz - a; float r = uCapA[i].w;
+            vec3 d = a + ba * clamp(dot(p - a, ba) / max(dot(ba, ba), 1e-4), 0.0, 1.0) - p; float l = max(length(d), 1e-3);
+            toca = max(toca, exp(-max(l - r, 0.0) / (i < ${NC} ? 0.07 : 0.16))); cielo += min(1.0, r * r / (l * l)) * (0.3 + 0.7 * max(0.0, d.y / l));
+            sol *= lzSombra(p + vec3(0.0, 0.01, 0.0), uSun, a, uCapB[i].xyz, r, 4.0); }
+          float k = clamp(toca * 0.85 + cielo * 2.0 + (1.0 - sol) * uSk, 0.0, 0.82) * uF * borde;
+          gl_FragColor = vec4(mix(vec3(1.0), vec3(0.18, 0.27, 0.47), k), 1.0); }` }));
+    sm.frustumCulled = false; sm.renderOrder = 3; sm.visible = false; sm.userData.pasoSkip = true; scene.add(sm);   // en scene y no en world: applyMode pasa a PBR todo lo que hay en world
+    // ---- cápsulas desde los huesos del esquiador que se ve
+    const V = () => new THREE.Vector3(), tmpA = V(), tmpB = V(), loc = V(), sd = V(), eje = V();
+    let huesos = null, de = null, busca = 0, escaneo = 0;
+    const CAPS = [['Pelvis', 'Chest', 0.135], ['Chest', 'Neck', 0.15], ['Head', 'Head', 0.125], ['UpperArmL', 'ForearmL', 0.068], ['ForearmL', 'HandL', 0.055], ['UpperArmR', 'ForearmR', 0.068], ['ForearmR', 'HandR', 0.055], ['ThighL', 'ShinL', 0.092], ['ShinL', 'FootL', 0.075], ['ThighR', 'ShinR', 0.092], ['ShinR', 'FootR', 0.075]];
+    const buscaHuesos = () => { huesos = null; let sk = null; skier.traverseVisible(o => { if (!sk && o.isSkinnedMesh && o.skeleton && o.skeleton.bones.length > 12) sk = o.skeleton; }); if (!sk) return; const h = {}; for (const b of sk.bones) h[b.name] = b; if (CAPS.every(c => h[c[0]] && h[c[1]])) huesos = h; };
+    const cuadro = now => {
+      // en una escena el escaneo es más seguido: los que aparecen toman la luz al tiro
+      if (now > escaneo) { escaneo = now + (document.body.classList.contains('cut') ? 150 : 900); scene.traverse(o => { if (o.isSkinnedMesh) patch(o); }); skier.traverse(o => { if (o.isMesh) patch(o); }); }
+      let visible = skier.visible; for (let n = skier.parent; visible && n; n = n.parent) visible = n.visible;
+      if (now > busca || de !== skier) { busca = now + 500; de = skier; buscaHuesos(); }
+      U.uLzSol.value.copy(sun.color).multiplyScalar(sun.intensity);
+      sd.copy(sun.position).sub(sun.target.position).normalize(); SU.uSun.value.copy(sd); U.uLzL.value.copy(sd).transformDirection(camera.matrixWorldInverse);
+      U.uLzQ.value = quality >= 1 ? 1 : 0;
+      if (!huesos || !visible) { sm.visible = false; U.uLzC.value.set(0, -9999, 0); return; }
+      const s = skier.scale.y || 1;
+      for (let i = 0; i < CAPS.length; i++) { const c = CAPS[i]; huesos[c[0]].getWorldPosition(tmpA); huesos[c[1]].getWorldPosition(tmpB);
+        if (i === 2) { tmpA.y += 0.07 * s; tmpB.y += 0.13 * s; }
+        capA[i].set(tmpA.x, tmpA.y, tmpA.z, c[2] * s); capB[i].set(tmpB.x, tmpB.y, tmpB.z, c[2] * s); }
+      U.uLzC.value.set((capA[0].x + capB[1].x) / 2, (capA[0].y + capB[1].y) / 2, (capA[0].z + capB[1].z) / 2);
+      const hAt = DOM.on ? dS : bank; skier.getWorldQuaternion(tmpQ); eje.set(0, 0, -1).applyQuaternion(tmpQ); eje.y = 0; eje.normalize();
+      let alto = 9;
+      for (let j = 0; j < 2; j++) { huesos[j ? 'FootR' : 'FootL'].getWorldPosition(tmpA); loc.copy(tmpA); world.worldToLocal(loc); const h = tmpA.y - hAt(loc.x, loc.z); if (h < alto) alto = h;
+        const i = CAPS.length + j, y = tmpA.y - Math.max(0, h) + 0.02;   // el esquí va sobre la nieve, bajo el pie
+        capA[i].set(tmpA.x + eje.x * 0.85 * s, y, tmpA.z + eje.z * 0.85 * s, 0.07 * s); capB[i].set(tmpA.x - eje.x * 0.75 * s, y, tmpA.z - eje.z * 0.75 * s, 0.07 * s);
+        if (h > 0.45) { capA[i].y = capB[i].y = -9999; } }
+      const f = 1 - Math.min(1, Math.max(0, (alto - 0.25) / 1.1));
+      sm.visible = U.uLzK.value > 0 && f > 0.01 && isFinite(f) && !DOM.ride; if (!sm.visible) return;
+      SU.uF.value = f * (DOM.p && DOM.p.fallT > 0 ? 0.5 : 1);   // tirado, medio cuerpo queda hundido: la mancha completa se veía como un charco SU.uSk.value = (quality >= 1 ? 0.32 : 0.55) * Math.min(1, sun.intensity / 2.5);
+      loc.copy(U.uLzC.value); SU.uC.value.copy(loc); world.worldToLocal(loc);
+      const cx = Math.round(loc.x / 0.2) * 0.2, cz = Math.round(loc.z / 0.2) * 0.2, P = sg.attributes.position;
+      const h0 = hAt(cx, cz); sm.position.set(cx + world.position.x, h0 + world.position.y, cz + world.position.z);
+      for (let i = 0; i < P.count; i++) P.setY(i, hAt(cx + P.getX(i), cz + P.getZ(i)) - h0 + 0.012);
+      P.needsUpdate = true; sm.updateMatrixWorld();
+      if (vieja === undefined) vieja = skier.children.find(o => o.isMesh && o.geometry.type === 'PlaneGeometry') || null;
+      if (vieja) vieja.visible = false;   // la mancha redonda de antes quedaba bajo la nieve o doblaba la sombra
+    };
+    let vieja; const tmpQ = new THREE.Quaternion();
+    if (on) { const antes = scene.onBeforeRender; scene.onBeforeRender = function (r, sc, cam) { if (cam === camera) { try { cuadro(performance.now()); } catch (e) { if (!this._lzErr) { this._lzErr = 1; console.error('LUZ', e); } } } if (antes) antes.apply(this, arguments); }; }
+    return { on, U, sombra: sm, patch };
+  })();
+  window.__luz = LUZ;
+
   await vnYield("copos cayendo (espacio mundo");
   // ---------- copos cayendo (espacio mundo, alrededor de la cámara) ----------
   const flakePos = FXPOS.subarray(FXO[1] * 3, FXO[2] * 3);
@@ -11183,7 +11314,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
   const isStyleOwned = o => { for (let p = o; p; p = p.parent) if (p === VIS.stylized || p === VIS.real || p === SKYG.stylized || p === SKYG.real || p === skierStyl || p === skierReal) return true; return false; };
   const shared = [], sharedTex = new Set(), realCache = new Map();
   scene.traverse(o => {
-    if (!o.isMesh || isStyleOwned(o) || o === burst || o === trail || (raceSn && o.material === raceSn.styl)) return;
+    if (!o.isMesh || o.userData.pasoSkip || isStyleOwned(o) || o === burst || o === trail || (raceSn && o.material === raceSn.styl)) return;
     shared.push({ o, styl: o.material, real: null, ic: o.instanceColor ? o.instanceColor.array.slice() : null });
     [].concat(o.material).forEach(m => { if (m.map) sharedTex.add(m.map); });
   });
