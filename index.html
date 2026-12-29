@@ -1737,15 +1737,43 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   var root = el('div'); root.id = 'login'; var box = el('div', 'lgIn'); root.appendChild(box); document.body.appendChild(root);
   var go = function (id) { try { ss.setItem('skiWho', id); ss.removeItem('skiPick'); } catch (e) {} set('skiLast', id); location.reload(); };
   var last = get('skiLast');
+  // 2026-12-29 (Willy): al abrir se elige el modo. Historia = tu perfil (con candados); Libre = todo abierto, nivel máximo y las casitas en la montaña.
+  var historia = function () {
+    var ps = profiles();
+    if (!ps.length) { create('Invitado', '', true); return; }
+    if (ps.length === 1 && !ps[0].pin) { go(ps[0].id); return; }
+    render();
+  };
+  function modos() {
+    box.textContent = ''; box.classList.add('lgModos');
+    box.appendChild(el('div', 'lgK', 'Valle Nevado · Chile')); box.appendChild(el('h1', '', 'Ski Beta'));
+    var row = el('div', 'lgM'), lm = get('skiModoUlt') || (last === 'guest' ? 'libre' : 'historia');
+    var card = function (id, t, sub, txt, fn) {
+      var b = el('button', 'lgModo ' + id); b.type = 'button'; b.dataset.modoj = id;
+      b.appendChild(el('b', '', t)); b.appendChild(el('em', '', sub)); b.appendChild(el('span', '', txt));
+      b.onclick = function () { set('skiModoUlt', id); fn(); }; row.appendChild(b); return b;
+    };
+    card('historia', 'Historia', 'Con Tomás, Rafa y Zorro', 'Aprendes desde cero y vas abriendo la montaña.', historia);
+    card('libre', 'Libre', 'Nivel máximo, todo abierto', 'Carreras con bots, escapes y récords en las casitas de la montaña.', function () { go('guest'); });
+    box.appendChild(row);
+    if (profiles().length > 1) { var o = el('button', 'lgBtn ghost', 'Cambiar de perfil'); o.type = 'button'; o.onclick = function () { render(); }; box.appendChild(o); }
+    var foco = row.querySelector('.' + lm) || row.firstChild; setTimeout(function () { try { foco.focus(); } catch (e) {} }, 0);
+    root.onkeydown = function (ev) { if (/^Arrow(Left|Right|Up|Down)$/.test(ev.key) && row.isConnected) { ev.preventDefault(); var a = row.children; (document.activeElement === a[0] ? a[1] : a[0]).focus(); } };
+    // control: cruceta o stick elige, ✕ / A entra (el juego aún no está cargado)
+    var prev = {}, t = setInterval(function () {
+      if (!row.isConnected) { clearInterval(t); return; }
+      var l = (navigator.getGamepads && navigator.getGamepads()) || [], g = null; for (var i = 0; i < l.length; i++) if (l[i] && l[i].connected) { g = l[i]; break; }
+      if (!g) return;
+      var on = function (i) { return !!(g.buttons[i] && g.buttons[i].pressed); }, x = g.axes[0] || 0;
+      var lr = on(14) || on(15) || Math.abs(x) > 0.5, ok = on(0);
+      if (lr && !prev.lr) { var a = row.children; (document.activeElement === a[0] ? a[1] : a[0]).focus(); }
+      if (ok && prev.ok === false && row.contains(document.activeElement)) document.activeElement.click();
+      prev.lr = lr; prev.ok = ok;
+    }, 90);
+  }
   // 2026-12-21: entrar a esquiar sin pantallas. Visitante nuevo = perfil «Invitado» temporal (historia con candados, progreso guardado); el nombre se pide tras la primera bajada.
   // Quien eligió «Jugar libre» antes sigue en libre; con un único perfil sin PIN se entra directo; con varios o con PIN se muestra el selector.
-  var forcePick = false; try { forcePick = ss.getItem('skiPick') === '1'; } catch (e) {}
-  if (!forcePick && !/[?&](login|perfiles)=1/.test(location.search)) {
-    var ps0 = profiles();
-    if (!ps0.length && last === 'guest') { go('guest'); return; }
-    if (!ps0.length) { create('Invitado', '', true); return; }
-    if (ps0.length === 1 && !ps0[0].pin) { go(ps0[0].id); return; }
-  }
+  var pedirPerfil = /[?&](login|perfiles)=1/.test(location.search);
   var label = function (id) {
     try { var j = JSON.parse(get('p:' + id + ':skiProg') || 'null'), sx = j && j.sx | 0;
       if (!j) return get('p:' + id + ':skiAuto') === '1' ? 'Nuevo · empieza con el tutorial' : 'Sin progreso aún';
@@ -1797,11 +1825,12 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
       if (profiles().some(function (z) { return z.name.toLowerCase() === nm.toLowerCase(); })) { er.textContent = 'Ya existe un perfil con ese nombre.'; return; }
       if (pin && !/^[0-9]{4,8}$/.test(pin)) { er.textContent = 'El PIN son 4 a 8 números (o déjalo vacío).'; return; }
       create(nm, pin); };
-    var g = el('button', 'lgBtn ghost', 'Jugar libre · sin perfil'); g.type = 'button'; g.onclick = function () { go('guest'); }; box.appendChild(g);
-    box.appendChild(el('p', 'lgNote', 'Jugar libre abre todo, sin historia. Los perfiles se guardan solo en este navegador.'));
+    var g = el('button', 'lgBtn ghost', '‹ Volver'); g.type = 'button'; g.onclick = function () { modos(); }; box.appendChild(g);
+    box.appendChild(el('p', 'lgNote', 'Los perfiles se guardan solo en este navegador.'));
     var fc = box.querySelector('.lgCard.last') || (ps.length ? box.querySelector('.lgCard') : n); if (fc) setTimeout(function () { try { fc.focus(); } catch (e) {} }, 0);
   }
-  render();
+  var css = el('style'); css.textContent = '#login .lgIn.lgModos{width:min(760px,94vw)}#login .lgM{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0 10px}#login .lgModo{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-height:190px;padding:20px;text-align:left;cursor:pointer;color:#fff;border:2px solid rgba(255,255,255,.2);border-top:6px solid #ff5a36;background:rgba(255,90,54,.12);font:500 15px/1.4 system-ui,sans-serif}#login .lgModo.libre{border-top-color:#3fd17f;background:rgba(63,209,127,.12)}#login .lgModo b{font:900 34px/1 system-ui,sans-serif;text-transform:uppercase}#login .lgModo em{font-style:normal;font-weight:800;color:#ffc13d}#login .lgModo:hover,#login .lgModo:focus-visible{outline:3px solid #66d4ff;outline-offset:2px}@media (max-width:640px){#login .lgM{grid-template-columns:1fr}#login .lgModo{min-height:0}}'; document.head.appendChild(css);
+  if (pedirPerfil) render(); else modos();
   try { window.stop(); } catch (e) {}   // no cargar el juego hasta elegir (al elegir se recarga)
 })();
 </script>
@@ -5524,7 +5553,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
       for (const g of ['menu', 'pause']) document.querySelectorAll('[data-tabs="' + g + '"] [data-tab]').forEach(b => { const k = LOCK.kind(g, b.dataset.tab); b.classList.toggle('lk', k > 0); b.title = k === 1 ? 'Bloqueado: se abre al terminar el tutorial' : k === 2 ? 'Bloqueado: se abre al terminar la historia' : ''; });
       document.querySelectorAll('[data-lock]').forEach(e => { e.innerHTML = on ? LOCK.html() : ADV.on() ? ADV.html() : ''; });
       ADV.sync();
-      const w = document.getElementById('mWho'); if (w) { w.style.display = WHO.guest ? 'none' : 'flex'; document.getElementById('mWhoT').textContent = 'Perfil: ' + WHO.name + (on ? ' · tutorial en curso' : ''); }
+      const w = document.getElementById('mWho'); if (w) { w.style.display = 'flex'; document.getElementById('mWhoT').textContent = WHO.guest ? 'Modo Libre · nivel máximo' : 'Modo Historia · ' + WHO.name + (on ? ' · tutorial en curso' : ''); document.getElementById('mWhoB').textContent = 'Cambiar de modo'; }
       try { for (const g of ['menu', 'pause']) tabGo(g, TABS[g]); } catch (e) {}
     },
   };
@@ -11439,6 +11468,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
   let enterBusy = false;
   function domEnter() {   // Iniciar/Continuar: el panel se va, el juego entra
     if (enterBusy) return; const m = $('msg'); if (!m || m.classList.contains('hide')) { startDomain(); return; }
+    if (window.__libre && window.__libre.on && !PROG.d.modo) { window.__modo.open(domEnter); return; }
     enterBusy = true; m.classList.add('leaving');
     setTimeout(() => { try { startDomain(); } finally { m.classList.remove('leaving'); const c = renderer.domElement; c.classList.add('enterR'); setTimeout(() => c.classList.remove('enterR'), 800); enterBusy = false; } }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 200 : 450);
   }
@@ -11496,7 +11526,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
   const bestKey = () => 'skiBest_vn_' + CFG.id + '_' + DIFF;
   function loadBest() { best = null; try { const b = JSON.parse(localStorage.getItem(bestKey()) || 'null'); if (b && typeof b.time === 'number') best = b; } catch (e) {} }
   const showBest = () => { $('vBest').textContent = best ? 'MEJOR ' + fmtTime(best.time) : '';
-    if ($('mBest')) $('mBest').textContent = !VN_HASH ? 'MODO LIBRE · ' + (DIFF === 'real' ? 'EXPERTA' : 'NORMAL') : best ? 'TU MEJOR TIEMPO · ' + fmtTime(best.time) + (DIFF === 'real' ? ' · EXPERTA' : ' · NORMAL') : 'SIN TIEMPO TODAVÍA · ' + (DIFF === 'real' ? 'EXPERTA' : 'NORMAL'); domProgUI(); };
+    if ($('mBest')) $('mBest').textContent = !VN_HASH ? 'MONTAÑA · ' + (DIFF === 'real' ? 'EXPERTA' : 'NORMAL') : best ? 'TU MEJOR TIEMPO · ' + fmtTime(best.time) + (DIFF === 'real' ? ' · EXPERTA' : ' · NORMAL') : 'SIN TIEMPO TODAVÍA · ' + (DIFF === 'real' ? 'EXPERTA' : 'NORMAL'); domProgUI(); };
   loadBest(); showBest();
 
   // ---------- fantasma: tu mejor intento de cada pista, grabado a 10 muestras/s (t·100, x·10, z·10, h·1000, f·1000) ----------
@@ -13514,6 +13544,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
   await vnYield("pausa, selector de estilo y");
   // ---------- pausa, selector de estilo y preferencia guardada ----------
   function setPause(on) {
+    if (on && window.__libre && window.__libre.open) return;   // Esc cierra el menú de la casita, no pausa debajo
     paused = on;
     $('pause').classList.toggle('hide', !on);
     setPlaying(!on && (state === 'playing' || state === 'count'));
@@ -15970,7 +16001,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     return { a: `PISTAS ${DOM.done ? DOM.done.size : 0}/${domImpNames().length} · ANDARIVELES ${DOM.cp ? DOM.cp.size : 0}/${DOM.lifts.length}`, b: `TRUCOS ${fm(tr)} · SALTO ${rec.jump} m · VEL. MÁX. ${rec.vmax} km/h` };
   }
   function domProgUI() { try { if (!DOMAIN || !DOM.runs.length || !$('mBest')) return; const t = domProgText(); $('mBest').insertAdjacentHTML('beforeend', '<br>' + t.a.split(' · ')[0]); } catch (e) {} }   // el resto del progreso está en Retos
-  function domMenuUI() { try { if (!DOMAIN || !DOM.runs.length) return; const has = !!(DOM.sv && DOM.sv.resume); $('mBtn').textContent = 'Jugar'; { const q = $('mStory'); if (q) q.textContent = has ? 'Modo historia · sigues donde lo dejaste' : 'Modo historia con Tomás'; } $('mNew').classList.toggle('hide', !has); showBest(); } catch (e) {} }
+  function domMenuUI() { try { if (!DOMAIN || !DOM.runs.length) return; const has = !!(DOM.sv && DOM.sv.resume); $('mBtn').textContent = 'Jugar'; { const q = $('mStory'); if (q) q.textContent = window.__libre && window.__libre.on ? (has ? 'Modo Libre · sigues donde lo dejaste' : 'Modo Libre') : has ? 'Modo historia · sigues donde lo dejaste' : 'Modo historia con Tomás'; } $('mNew').classList.toggle('hide', !has); showBest(); } catch (e) {} }
   function domProgPause() {
     const box = $('pProgBox'); if (!box) return; box.classList.toggle('hide', !DOM.on); if (!DOM.on) return;
     const rec = domRec(), fm = n => n.toLocaleString('es-CL'), tr = Math.max(rec.trick, (DOM.p && DOM.p.trickScore) || 0);
@@ -16160,7 +16191,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         if (sk) { (d.wq || (d.wq = [])).push(sk.id); if (DOM.on && !(sk.id === 'glaciar' && r1Pend()) && !(sk.id === 'reforzado' && (PROG.d.ri || {}).r1)) { CUT.queue('tj_' + sk.id); if (sk.id === 'reforzado') CUT.queue('bruno1'); } }   // primero su escena (si tiene); wearPump te lo pone después
       }
       let say = '', cutQ = false;
-      while (d.sx < STORY.length && !ENDG.c1Pend() && !ENDG.plPend() && !ENDG.ytPend() && !ENDG.clbPend() && !(window.__trama && window.__trama.block()) && STORY[d.sx].f(stepView(S))) { if (cutQ) break; const q = STORY[d.sx]; if (q.cut) { const cc = typeof q.cut === 'function' ? q.cut(S) : q.cut; for (const c1 of [].concat(cc)) CUT.queue(c1); cutQ = true; } else say = q.say; d.sx++; ch = true; }   // una sola escena por revisión: si dos pasos se cumplen a la vez (p. ej. «Cuando» y el salto de 8 m), el segundo espera a que termine la escena del primero
+      while (!(window.__libre && window.__libre.on) && d.sx < STORY.length && !ENDG.c1Pend() && !ENDG.plPend() && !ENDG.ytPend() && !ENDG.clbPend() && !(window.__trama && window.__trama.block()) && STORY[d.sx].f(stepView(S))) { if (cutQ) break; const q = STORY[d.sx]; if (q.cut) { const cc = typeof q.cut === 'function' ? q.cut(S) : q.cut; for (const c1 of [].concat(cc)) CUT.queue(c1); cutQ = true; } else say = q.say; d.sx++; ch = true; }   // una sola escena por revisión: si dos pasos se cumplen a la vez (p. ej. «Cuando» y el salto de 8 m), el segundo espera a que termine la escena del primero
       if (say) toast('Tomás', say);
       { const f = ENDG.adv(stepView(S)); if (f.msg) toast('Tomás', f.msg); if (f.ch) ch = true; }
       if (d.sx >= ADV_SX && window.__modo.extra()) { let xs = ''; while (d.xi < XPS.length && XPS[d.xi].f(stepView(S))) { xs = XPS[d.xi].say; d.xi++; ch = true; } if (xs) toast('Tomás', xs); }
@@ -16357,6 +16388,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     function goalShort(t, n) { t = String(t).replace(/<[^>]*>/g, '').replace(/\s*\(.*?\)/g, ''); { const j = t.indexOf(', '); if (j > 8) t = t.slice(0, j); } const i = t.indexOf(': '); if (i > 8) t = t.slice(0, i); n = n || 58; return t.length > n ? t.slice(0, n - 1).replace(/[ ,·-]+$/, '') + '…' : t; }
     function goal(p) {
       const k = PROG.d.sx, st = curStep(), fn = ENDG.is(st), xp = XPS.includes(st) || fn, fr = PROG.d.ri || {}, fE = fn ? ENDG.END[fr.fin] : null;
+      if (window.__libre && window.__libre.on) { goalEl.style.display = 'none'; goalH = ''; markEl.style.display = 'none'; return; }   // modo Libre: sin objetivo ni ruta de la historia
       if (!st) { const sl0 = window.__side ? window.__side.line() : ''; if (!sl0 || !DOM.on) { goalEl.style.display = 'none'; goalH = ''; return; } if (sl0 !== goalH) { goalH = sl0; goalEl.innerHTML = sl0; } goalEl.style.display = 'block'; return; }
       p = p || DOM.p; const S = stepView(stats()); const sl = window.__side ? window.__side.line() : ''; const g = st.nav ? guide(st, S, p) : null, ps = g ? pasoRuta() : null; let h = '<small><span>' + (fn ? (st.c || fE.c) : xp ? 'Modo experto' : st.c.replace('Capítulo ', 'Cap. ')) + '</span><em>' + (fn ? (st.zf ? '★' : ((fr.fi | 0) + 1) + '/' + fE.steps.length) : xp ? PROG.d.xi + 1 + '/' + XPS.length : (k + 1) + '/' + STORY.length) + '</em></small>' + (fn ? '<span class="cb"><i class="c"><u style="width:' + (st.zf ? 0 : Math.round(100 * (fr.fi | 0) / fE.steps.length)) + '%"></u></i></span>' : xp ? '<span class="cb"><i class="c"><u style="width:' + Math.round(100 * PROG.d.xi / XPS.length) + '%"></u></i></span>' : chapBar(k)) + '<div class="gt"' + (st.why ? ' title="' + st.why.replace(/"/g, '&quot;') + '"' : '') + '>' + (ps ? goalShort(ps.now, 60) : goalShort(g ? st.tg(g) : st.t)) + '</div>';
       if (window.__coachLine) h += window.__coachLine();
@@ -18151,7 +18183,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     skip.onclick = () => { if (!S.on) return; const L = S.sc.shots; for (let i = S.si; i < L.length; i++) { const h = L[i]; if (i > S.si && h.when) { try { if (!h.when()) continue; } catch (e) { continue; } } (h.ev || []).forEach((q, j) => { if ((i > S.si || j >= S.fired) && /^(os:|linea:|wear:|viste:|mano$|sacar$|casco$)/.test(q[1])) ev(h, q[1]); }); } finish(); };
     return {
       get on() { return S.on; }, atrFrame, atrAdd: T => { ATRL.push(T); }, VOX, S, tick, begin, finish, GEST, mkTomas, TOMS, applyPose, P0, zorroEtapa: (T, e) => { if (T && T.zor) T.zauto = 0; ZAD.etapa(T, e); }, ZAD, tension, say: say_, face: face_, FACES, faceFor,
-      queue(id) { if (id && !S.pend.includes(id)) S.pend.push(id); },
+      queue(id) { if (window.__libre && window.__libre.on && !/[?&]escenas=1/.test(location.search)) return; if (id && !S.pend.includes(id)) S.pend.push(id); },   // modo Libre: sin escenas de la historia
       poll(p, dt) {   // cada fotograma desde LGR.tick: espera a que sea seguro (en el aire, caído o con el cronómetro corriendo no)
         if (S.dip) { S.dip.t += dt; if (S.dip.t >= 0.38) { const id = S.dip.id; S.dip = null; if (!begin(id)) { fade.style.transition = 'opacity .4s'; fade.style.opacity = 0; } } return; }   // 2026-12-23 (Willy: «que sea más fluido»): la escena entra con un fundido corto a negro mientras sigues esquiando, no de golpe
         if (!S.pend.length) { S.wait = 0; return; }
@@ -23924,7 +23956,7 @@ if (puestos.length) L[0] = Object.assign({}, L[0], { ev: puestos.map(id => [0, '
         arr = `<div class="navRow"><div class="navArr" style="transform:rotate(${deg}deg)">▲</div><div><em>Destino: ${nodeName(NAV.dest)}</em><small>${NAV.route && NAV.route[1] ? 'primero «' + nodeName(NAV.route[1].node) + '», a ' : 'a '}${dist > 1000 ? (dist / 1000).toFixed(1) + ' km' : Math.round(dist / 10) * 10 + ' m'}</small></div></div>`; }
       else arr = `<em>Destino: ${nodeName(NAV.dest)}</em>`;
       h += arr + `<small>${(NAV.note && now < NAV.noteT ? NAV.note + ' · ' : '') + (NAV.text || '')}</small>`;
-    } else { let ob = null; try { ob = LGR.objective(); } catch (e) {}
+    } else { let ob = null; try { if (!(window.__libre && window.__libre.on)) ob = LGR.objective(); } catch (e) {}
       h += '<small>' + (ob ? '★ Objetivo: ' + ob.lab : domNextTxt(p)) + '</small><small>Pulsa M: elige un destino en el mapa</small>'; }
     if (h !== NAV.html) { NAV.html = h; $('navTxt').innerHTML = h; }
     if (FLAT) flatHud(p, run, now);
@@ -24776,6 +24808,201 @@ if (puestos.length) L[0] = Object.assign({}, L[0], { ev: puestos.map(id => [0, '
       if (Math.hypot(E.goal.x - p.x, E.goal.z - p.z) < 40) { E.stop(); const k = XPL.std ? 'escE' : 'esc', rc = domRec(), nb = !rc[k] || E.t < rc[k]; if (nb) rc[k] = Math.round(E.t); XPL.add(150, 'run', 'Escape'); trickRes('¡ESCAPASTE!', Math.round(E.t) + ' s' + (nb ? ' · ¡MEJOR ESCAPE!' : '') + (E.lost ? ' · lo despistaste ' + E.lost + (E.lost === 1 ? ' vez' : ' veces') : ''), '', { pts: Math.max(0, Math.round(3000 - E.t * 5 + E.lost * 200)), chips: [['TIEMPO', Math.round(E.t) + ' s'], ['DISTANCIA AL FINAL', Math.round(E.gap) + ' m'], ['ESCONDITES', String(E.lost)]] }); domSave(); document.body.classList.remove('psOn'); } };
     window.__esc = E; return E;
   })();
+  // ---------- MODO LIBRE: CASITAS (2026-12-29, Willy: «que las carreras, escapes te metas desde ese mundo… subes a una pista y hay una casita») ----------
+  // Solo en Libre (sin perfil). Cada casita está junto a la salida de una pista: te paras en la puerta (o aprietas Enter cerca) y eliges.
+  // Lo que sería online va con bots mientras no haya servidor. Récords propios en skiLibre1.
+  const LIBRE = (() => {
+    const F = { on: !!(WHO.guest && !window.__probarCap), huts: null, grp: null, open: false, near: null, stopT: 0, armed: true, race: null, lvl: 1, q: 0 };
+    window.__libre = F;
+    if (!F.on) return Object.assign(F, { tick() {}, frame() {} });
+    document.body.classList.add('libre');
+    try { localStorage.setItem('skiGM', 'libre'); } catch (e) {}
+    PSN.setGm('libre');
+    // en Libre los modos se eligen en el mundo, no en el menú
+    { const c = document.createElement('style'); c.textContent = 'body.libre .mTabs button[data-tab="online"]{display:none!important}body.libre .mCard:has(.gmodes){display:none}body.libreRace #runT,body.libreRace #psHud{display:none!important}body.libre #lgGoal,body.libre #lgMark,body.libre #encSay,body.libre #budSay{display:none!important}'
+        + '#libreInfo{margin:0 0 10px}#libreP{position:fixed;inset:0;z-index:46;display:flex;align-items:center;justify-content:center;background:rgba(6,12,26,.6);font:600 14px/1.4 var(--ui,system-ui);color:#fff}#libreP.hide{display:none}'
+        + '#libreP .lbx{width:min(640px,95vw);max-height:92vh;overflow:auto;box-sizing:border-box;padding:18px 20px;background:#101a30;border:1.5px solid rgba(255,255,255,.25);border-top:5px solid #3fd17f;border-radius:14px}'
+        + '#libreP h2{margin:0 0 2px;font:800 26px/1.1 var(--num,system-ui)}#libreP h3{margin:12px 0 4px;font:800 15px/1.2 var(--num,system-ui);color:#ffb070;text-transform:uppercase}#libreP p{margin:2px 0 8px;color:#a9bad8}'
+        + '#libreP .lg2{display:grid;grid-template-columns:1fr 1fr;gap:8px}#libreP button{cursor:pointer;color:#fff;font:inherit;text-align:left;padding:9px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.07)}'
+        + '#libreP button b{display:block;font-size:15px}#libreP button small{display:block;color:#a9bad8;font-weight:600}#libreP button:hover,#libreP button:focus-visible{background:rgba(63,209,127,.25);border-color:#3fd17f;outline:none}#libreP button.on{background:#3fd17f;color:#06210f;border-color:#3fd17f}'
+        + '#libreP .seg3{display:flex;gap:6px;margin:4px 0 8px}#libreP table{width:100%;border-collapse:collapse;margin:6px 0 10px}#libreP td{padding:4px 6px;border-bottom:1px solid rgba(255,255,255,.1)}#libreP tr.me td{background:rgba(63,209,127,.22);font-weight:800}'
+        + '#libreHud{position:fixed;left:50%;top:84px;transform:translateX(-50%);z-index:8;display:none;text-align:center;padding:8px 18px;border-radius:12px;background:rgba(8,18,40,.84);border:1.5px solid rgba(255,255,255,.3);color:#fff;font:700 14px/1.35 var(--ui,system-ui);pointer-events:none;white-space:nowrap}#libreHud b{font-size:26px;display:block;line-height:1.1}'
+        + '#libreTip{position:fixed;left:50%;bottom:104px;transform:translateX(-50%);z-index:8;display:none;padding:7px 16px;border-radius:30px;background:rgba(8,18,40,.84);border:1.5px solid #3fd17f;color:#fff;font:700 14px/1.3 var(--ui,system-ui);white-space:nowrap;pointer-events:none}@media(max-width:620px){#libreP .lg2{grid-template-columns:1fr}}';
+      document.head.appendChild(c);
+      const info = document.createElement('section'); info.className = 'mCard'; info.id = 'libreInfo'; info.innerHTML = '<div class="mLbl">Modo Libre</div><p style="margin:0">Sales con nivel máximo. Las carreras con bots, el escape, la Copa y tus récords están en las <b>casitas</b> de la montaña: hay una al lado tuyo al empezar y otra en la salida de cada pista principal.</p>';
+      const pane = document.querySelector('[data-pane-of="menu"][data-pane="jugar"]'); if (pane) pane.prepend(info); }
+    const box = document.createElement('div'); box.id = 'libreP'; box.className = 'hide'; document.body.appendChild(box);
+    const hudE = document.createElement('div'); hudE.id = 'libreHud'; document.body.appendChild(hudE);
+    const tipE = document.createElement('div'); tipE.id = 'libreTip'; document.body.appendChild(tipE);
+    const hud = h => { if (hudE._h === h) return; hudE._h = h; hudE.innerHTML = h; hudE.style.display = h ? 'block' : 'none'; };
+    const tip = h => { if (tipE._h === h) return; tipE._h = h; tipE.textContent = h; tipE.style.display = h ? 'block' : 'none'; };
+    const fm = t => fmtTime(t), recs = () => lsJson('skiLibre1'), BOTS = [['Zorro', 0x2e1f52, 0x14121c, 0xc15bff], ['Martina', 0xd8334a, 0x23262d, 0xf4f1ea], ['Isidora', 0x12a5a5, 0x1c2a48, 0xffd23a], ['Pancho', 0xf0822d, 0x232a38, 0x3f8a3a], ['Benja', 0x3fae5a, 0x2b2f38, 0xffd23a]];
+    const LVLS = [['Fácil', 1.16], ['Normal', 1.04], ['Difícil', 0.93]], PACE = [0.95, 1.0, 1.04, 1.09, 1.15];
+    const PISTAS = ['Eclipse', 'Polka', 'Cascada', 'Tango 1', 'Adrenalina', 'Twist', 'Pirca', 'La Oficina'];
+    const park = () => huntRuns().find(r => r.n === 'Snow Park');
+    const refOf = ru => { const k = runKey(ru), all = runTimes(), pb = (all[k + '|E'] || all[k] || {}).t, ref = refT(ru); return pb > 0 ? Math.max(ref * 0.75, Math.min(ref * 1.35, pb)) : ref; };
+    // ---- la casita en el mundo ----
+    function sign(txt, sub) { const cv = document.createElement('canvas'); cv.width = 512; cv.height = 160; const x = cv.getContext('2d'); x.fillStyle = 'rgba(11,27,51,.94)'; x.fillRect(0, 0, 512, 160); x.fillStyle = '#3fd17f'; x.fillRect(0, 0, 512, 10); x.textAlign = 'center'; x.fillStyle = '#fff'; x.font = '800 60px system-ui'; x.fillText(txt, 256, 84, 490); x.fillStyle = '#ffd27d'; x.font = '700 34px system-ui'; x.fillText(sub, 256, 134, 490);
+      const t = new THREE.CanvasTexture(cv); if (renderer.outputEncoding === THREE.sRGBEncoding) t.encoding = THREE.sRGBEncoding; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, toneMapped: false })); s.scale.set(9, 2.8, 1); return s; }
+    function hutMesh(h) {
+      const g = new THREE.Group(), lin = renderer.outputEncoding === THREE.sRGBEncoding, m = hex => { const M = new THREE.MeshLambertMaterial({ color: hex }); if (lin) M.color.convertSRGBToLinear(); return M; };
+      const add = (geo, mat, x, y, z, ry, rz) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); o.rotation.set(0, ry || 0, rz || 0); o.castShadow = true; g.add(o); return o; };
+      const wood = m(0x8a5a34), dark = m(0x4a2e1a), snow = m(0xf4f8ff), red = m(0xc9362b), glass = new THREE.MeshBasicMaterial({ color: 0xffd27d });
+      add(new THREE.BoxGeometry(6, 5.4, 5), wood, 0, 0.7, 0);                       // cuerpo (baja 2 m bajo la nieve por la pendiente)
+      for (let i = 0; i < 5; i++) add(new THREE.BoxGeometry(6.06, 0.08, 5.06), dark, 0, 0.5 + i * 0.6, 0);
+      for (const sd of [-1, 1]) { add(new THREE.BoxGeometry(4.0, 0.3, 6), red, sd * 1.72, 4.4, 0, 0, -sd * 0.62); add(new THREE.BoxGeometry(3.9, 0.24, 6.1), snow, sd * 1.7, 4.68, 0, 0, -sd * 0.62); }
+      for (const z of [-2.5, 2.5]) { const sh = new THREE.Shape(); sh.moveTo(-3, 0); sh.lineTo(3, 0); sh.lineTo(0, 2.1); const gg = new THREE.ShapeGeometry(sh), mt = m(0x8a5a34); mt.side = THREE.DoubleSide; add(gg, mt, 0, 3.4, z); }
+      add(new THREE.BoxGeometry(1.5, 2.5, 0.12), dark, 0, 1.25, 2.55); add(new THREE.BoxGeometry(0.16, 0.16, 0.1), glass, 0.5, 1.3, 2.64);
+      for (const x of [-2, 2]) add(new THREE.BoxGeometry(1.1, 0.9, 0.12), glass, x, 1.9, 2.55);
+      add(new THREE.CylinderGeometry(0.07, 0.07, 9, 6), dark, 3.6, 3.5, 2.6); add(new THREE.BoxGeometry(2, 1.2, 0.06), m(h.central ? 0xffd23a : 0x3fd17f), 4.65, 7.3, 2.6);   // bandera alta: se ve de lejos
+      const s = sign('CASITA', h.central ? 'Todo: carreras, escape, récords' : h.run.n + ' · carreras y récords'); s.position.set(0, 7.1, 1); g.add(s);
+      g.position.set(h.x, dH(h.x, h.z), h.z); g.rotation.y = h.ry; return g;
+    }
+    function build() {
+      if (F.huts) return F.huts; if (!DOM.on || !DOM.p || !DOM.spawn) return null;
+      const huts = [], rocks = (x, z) => { const l = DOM.rocks; if (!l) return false; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const q of l.get((Math.floor(z / 20) + a) * 10000 + Math.floor(x / 20) + b) || []) if (Math.hypot(q.x - x, q.z - z) < (q.s || 0.5) + 4) return true; return false; };
+      const libre = (x, z, lejos = 34) => dCell(x, z) >= 0 && !rocks(x, z) && Math.abs(dH(x + 3, z) - dH(x - 3, z)) < 3 && Math.abs(dH(x, z + 3) - dH(x, z - 3)) < 3 && huts.every(h => Math.hypot(h.x - x, h.z - z) > 60)
+        && DOM.lifts.every(L => Math.hypot(L.A0.x - x, L.A0.z - z) > lejos && Math.hypot(L.B0.x - x, L.B0.z - z) > lejos);   // lejos de las estaciones: si no, la casita queda metida dentro del andarivel
+      // la casita central, a un costado de donde partes
+      { const s = DOM.spawn, fx = Math.sin(s.h), fz = -Math.cos(s.h); let ok = null; for (const [a, b] of [[26, 13], [26, -13], [20, 16], [20, -16], [34, 14], [34, -14], [8, 20], [8, -20], [-14, 14], [-14, -14], [2, 30], [2, -30], [44, 22], [44, -22], [-28, 18], [-28, -18]]) { const x = s.x + fx * a - fz * b, z = s.z + fz * a + fx * b; if (libre(x, z, 24)) { ok = [x, z]; break; } }
+        const [x, z] = ok || [s.x + fx * 14 - fz * 12, s.z + fz * 14 + fx * 12]; huts.push({ central: true, x, z, ry: Math.atan2(s.x - x, s.z - z) }); }
+      for (const n of PISTAS) { const ru = huntRuns().find(r => r.n === n); if (!ru) continue; runKey(ru);
+        let put = null; for (let d = 14; d < 170 && !put; d += 8) { let i = 0; while (i < ru.N - 2 && ru.cum[i] < d) i++; const hw = Math.max(8, ru.hws ? ru.hws[i] : 12); for (const sd of [1, -1]) { const x = ru.xs[i] + ru.tz[i] * (hw + 4) * sd, z = ru.zs[i] - ru.tx[i] * (hw + 4) * sd; if (libre(x, z)) { put = { run: ru, x, z, ry: Math.atan2(ru.xs[i] - x, ru.zs[i] - z) }; break; } } }
+        if (put) huts.push(put); }
+      for (const h of huts) { h.dx = h.x + Math.sin(h.ry) * 6; h.dz = h.z + Math.cos(h.ry) * 6; }
+      const g = F.grp = new THREE.Group(); g.name = 'casitas'; for (const h of huts) g.add(hutMesh(h)); DOM.group.add(g); g.traverse(o => o.updateMatrix()); g.updateMatrixWorld(true);
+      return (F.huts = huts);
+    }
+    // ---- paneles ----
+    let acts = [];
+    function panel(html) { box.innerHTML = '<div class="lbx">' + html + '</div>'; box.classList.remove('hide'); document.body.classList.add('cpOpen'); F.open = true; for (const k in keys) keys[k] = false; hud(''); tip(''); const p = DOM.p; if (p) p.v = 0; F.hold = p ? { x: p.x, z: p.z } : null;
+      const b = box.querySelector('button'); if (b) setTimeout(() => { try { b.focus(); } catch (e) {} }, 30); }
+    function close() { box.classList.add('hide'); document.body.classList.remove('cpOpen'); F.open = false; F.hold = null; F.armed = false; }
+    const bt = (id, t, s) => '<button type="button" data-l="' + id + '"><b>' + t + '</b>' + (s ? '<small>' + s + '</small>' : '') + '</button>';
+    const seg = () => '<div class="seg3">' + LVLS.map((l, i) => '<button type="button" data-l="lvl:' + i + '" class="' + (i === F.lvl ? 'on' : '') + '">Bots ' + l[0].toLowerCase() + '</button>').join('') + '</div>';
+    function menu(h) {
+      F.hut = h; const ru = h.run, r = ru && recs()[ru.n];
+      const race = ru ? '<h3>Con bots en ' + ru.n + '</h3>' + seg() + '<div class="lg2">' + bt('race:' + ru.n, 'Carrera rápida', 'Tú contra 3 bots' + (r && r.best ? ' · tu récord ' + fm(r.best) : ''))
+          + bt('sala:' + ru.n, 'Sala online (con bots)', 'Se juntan 5 y bajan todos') + bt('rank:' + ru.n, 'Ranking de la pista', 'Tu tiempo contra los bots') + bt('duelo', 'Duelo de trucos', 'En el Snow Park, contra bots') + '</div>'
+        : '<h3>Carreras con bots</h3>' + seg() + '<div class="lg2">' + PISTAS.map(n => huntRuns().find(q => q.n === n)).filter(Boolean).slice(0, 6).map(q => bt('sala:' + q.n, q.n, 'Sala de 5 bots' + ((recs()[q.n] || {}).best ? ' · récord ' + fm(recs()[q.n].best) : ''))).join('') + '</div>';
+      panel('<h2>' + (h.central ? 'Casita central' : 'Casita de ' + ru.n) + '</h2><p>Mientras no haya online de verdad, los rivales son bots.</p>' + race
+        + '<h3>Desafíos</h3><div class="lg2">' + bt('copa', 'Copa Cóndor de hoy', '3 pruebas contra 5 bots') + bt('escape', 'Escape', 'Desde la cima, con un perseguidor') + (h.central ? bt('duelo', 'Duelo de trucos', 'En el Snow Park, contra bots') + bt('gm:candonga', 'Sesión de parque', '5 bajadas por Candonga') + bt('gm:slalom', 'Slalom', 'Baja la pista que quieras') + bt('gm:freeride', 'Freeride', '3 líneas fuera de pista') + bt('gm:patrulla', 'Patrulla de rescate', 'Baja al herido en trineo') + bt('gm:ciclo', 'Contrarreloj de andarivel', 'Sube y elige tu ruta') : '') + '</div>'
+        + '<h3>Lo tuyo</h3><div class="lg2">' + bt('recs', 'Tus récords', 'Pistas, carreras y saltos') + (h.central ? bt('viajar', 'Ir a otra casita', (F.huts.length - 1) + ' en las salidas de pista') : bt('ir:0', 'Volver a la casita central')) + bt('x', 'Salir', 'Esc') + '</div>');
+    }
+    const table = rows => '<table>' + rows.map((r, i) => '<tr class="' + (r.me ? 'me' : '') + '"><td>' + (i + 1) + 'º</td><td>' + r.n + '</td><td style="text-align:right">' + r.v + '</td></tr>').join('') + '</table>';
+    function rank(ru) {
+      const ref = refT(ru), mine = (recs()[ru.n] || {}).best, pbAll = (runTimes()[runKey(ru)] || {}).t, my = Math.min(mine || 1e9, pbAll || 1e9);
+      const rows = BOTS.map((b, i) => ({ n: b[0] + ' (bot)', t: ref * PACE[i] })); if (my < 1e9) rows.push({ n: 'Tú', t: my, me: true }); rows.sort((a, b) => a.t - b.t);
+      panel('<h2>Ranking · ' + ru.n + '</h2><p>' + (my < 1e9 ? 'Tu mejor tiempo contra los tiempos de los bots.' : 'Aún no tienes tiempo aquí: corre una carrera para entrar al ranking.') + '</p>' + table(rows.map(r => ({ n: r.n, v: fm(r.t), me: r.me }))) + '<div class="lg2">' + bt('race:' + ru.n, 'Correr ahora') + bt('back', 'Volver') + bt('x', 'Salir') + '</div>');
+    }
+    function showRecs() {
+      const all = runTimes(), r = recs(), dr = domRec(), pist = Object.keys(all).filter(k => all[k] && all[k].n && all[k].t).map(k => ({ n: all[k].n + (/\|E$/.test(k) ? ' (estándar)' : ''), t: all[k].t })).sort((a, b) => a.n.localeCompare(b.n, 'es'));
+      const car = Object.keys(r).filter(k => k !== 'duelo' && r[k] && r[k].races), row = (a, b) => '<tr><td>' + a + '</td><td style="text-align:right">' + b + '</td></tr>';
+      panel('<h2>Tus récords</h2><h3>Carreras con bots</h3>' + (car.length ? '<table>' + car.map(k => row(k, (r[k].best ? fm(r[k].best) : 'sin terminar') + ' · ' + r[k].wins + ' de ' + r[k].races + ' ganadas')).join('') + '</table>' : '<p>Todavía no corres ninguna.</p>')
+        + '<h3>Mejor bajada por pista</h3>' + (pist.length ? '<table>' + pist.map(q => row(q.n, fm(q.t))).join('') + '</table>' : '<p>Baja una pista entera y queda aquí.</p>')
+        + '<h3>Otros</h3><table>' + row('Duelo de trucos', (r.duelo ? r.duelo.toLocaleString('es-CL') + ' pts' : '—')) + row('Puntaje de trucos', dr.trick ? dr.trick.toLocaleString('es-CL') : '—') + row('Salto más largo', dr.jump ? Math.round(dr.jump) + ' m' : '—') + row('Velocidad máxima', dr.vmax ? Math.round(dr.vmax) + ' km/h' : '—') + row('Escape más rápido', dr.esc || dr.escE ? (dr.esc || dr.escE) + ' s' : '—') + '</table>'
+        + '<div class="lg2">' + bt('back', 'Volver') + bt('x', 'Salir') + '</div>');
+    }
+    function viajar() { panel('<h2>Ir a otra casita</h2><div class="lg2">' + F.huts.map((h, i) => bt('ir:' + i, h.central ? 'Casita central' : h.run.n, h.central ? '' : 'salida de la pista')).join('') + bt('back', 'Volver') + '</div>'); }
+    const place = (x, z, h) => { Object.assign(DOM.p, { x, z, h, v: 0, lean: 0, pivot: 0, wedge: 0, skid: 0, tuck: 0, fallT: 0, cam: null, air: false, vy: 0, yy: dH(x, z), spin: 0, jumpReq: 0 }); DOM.trk = null; snapCam = true; };
+    // ---- sala y carrera ----
+    function actor(i) { const A = F.act || (F.act = []); if (!A[i]) { const b = BOTS[i], T = CUT.mkTomas(i === 0 ? { j: b[1], p: b[2], h: 0x1c1c26, gl: b[3], sc: b[3], ears: 1 } : { j: b[1], p: b[2], gl: b[3], sc: b[3] }, true, 1); T.g.rotation.order = 'YXZ'; DOM.group.add(T.g);
+        const tag = sign(b[0], 'BOT'); tag.scale.set(1.7, 0.53, 1); DOM.group.add(tag); A[i] = { T, tag, cur: Object.assign({}, CUT.P0) }; } return A[i]; }
+    const hideBots = () => { for (const a of F.act || []) if (a) { a.T.g.visible = false; if (a.T.bl) a.T.bl.visible = false; a.tag.visible = false; } };
+    function posAt(ru, s, lane, o) { const c = ru.cum; s = Math.max(0, Math.min(c[ru.N], s)); let lo = 0, hi = ru.N; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (c[m] <= s) lo = m; else hi = m; }
+      const f = (s - c[lo]) / Math.max(0.01, c[hi] - c[lo]), x = ru.xs[lo] + (ru.xs[hi] - ru.xs[lo]) * f, z = ru.zs[lo] + (ru.zs[hi] - ru.zs[lo]) * f, hw = ru.hws ? ru.hws[lo] : 12;
+      const off = Math.max(-hw * 0.8, Math.min(hw * 0.8, lane * 2.4 + Math.sin(s * 0.05 + lane * 2) * 2.2 * Math.min(1, s / 40))); o.x = x + ru.tz[lo] * off; o.z = z - ru.tx[lo] * off; return o; }
+    function sala(ru, n) {   // la «sala»: los bots van entrando y la carrera parte sola
+      let k = 0; const names = BOTS.slice(0, n).map(b => b[0]);
+      const draw = () => panel('<h2>Sala · ' + ru.n + '</h2><p>Sala online de prueba: los rivales son bots.</p>' + table([{ n: 'Tú', v: 'listo', me: true }].concat(names.map((nm, i) => ({ n: nm + ' (bot)', v: i < k ? 'listo' : 'entrando…' })))) + '<div class="lg2">' + bt('back', 'Salir de la sala') + '</div>');
+      draw(); clearInterval(F.salaT); F.salaT = setInterval(() => { if (!F.open) { clearInterval(F.salaT); return; } if (++k > n) { clearInterval(F.salaT); start(ru, n, 'sala'); return; } draw(); }, 450);
+    }
+    function quiet() { for (const f of [() => PACER.hide(), () => RAFA.hide(), () => ENC.hide(), () => AVAL.hide(), () => BUD.hide(), () => RAFAC.hide(), () => COACH.hide(), () => CHAT.close()]) { try { f(); } catch (e) {} } }
+    function start(ru, n, kind) {
+      clearInterval(F.salaT); close(); quit(); if (!ru || DOM.ride || DOM.big || DOM.shop) return;
+      try { PAT.stop(); } catch (e) {} PSN.setGm('libre'); quiet(); runKey(ru);
+      if (!goRunStart(ru)) return; DOM.md = null; DOM.runRes = null; runHud('');
+      const L = ru.cum[ru.N], p = DOM.p, mult = LVLS[F.lvl][1];
+      const bots = BOTS.slice(0, n).map((b, i) => ({ i, n: b[0], t: kind === 'duelo' ? 75 : refOf(ru) * mult * PACE[(i + (F.rot | 0)) % PACE.length] * (0.985 + Math.random() * 0.03), lane: (i % 2 ? -1 : 1) * (1 + (i >> 1)), s: 0, pts: Math.round((900 + 450 * i + Math.random() * 500) * [0.6, 1, 1.5][F.lvl] / 10) * 10 })); F.rot = (F.rot | 0) + 1;
+      document.body.classList.add('libreRace');
+      F.race = { ru, L, kind, bots, cd: 3.2, t: 0, x: p.x, z: p.z, h: p.h, i: 0, off: 0, pts0: p.trickScore || 0, done: false };
+      for (const b of bots) { const a = actor(b.i); a.T.sk = null; }
+    }
+    function quit(msg) { if (!F.race) return; F.race = null; document.body.classList.remove('libreRace'); hideBots(); hud(''); if (msg) domHint(msg, 5); }
+    function finish(timeUp) {
+      const R = F.race; if (!R) return; const ru = R.ru, r = recs(); R.done = true;
+      if (R.kind === 'duelo') { const mine = Math.round(Math.max(0, (DOM.p.trickScore || 0) - R.pts0)), rows = R.bots.map(b => ({ n: b.n + ' (bot)', s: b.pts })).concat({ n: 'Tú', s: mine, me: true }).sort((a, b) => b.s - a.s), pos = rows.findIndex(q => q.me) + 1;
+        if (mine > (r.duelo || 0)) r.duelo = mine; lsSet('skiLibre1', r); quit();
+        panel('<h2>Duelo de trucos: ' + pos + 'º</h2>' + table(rows.map(q => ({ n: q.n, v: q.s.toLocaleString('es-CL') + ' pts', me: q.me }))) + '<div class="lg2">' + bt('duelo', 'Revancha') + bt('x', 'Seguir esquiando') + '</div>'); return; }
+      const t = R.t, rows = R.bots.map(b => ({ n: b.n + ' (bot)', t: b.t })); if (!timeUp) rows.push({ n: 'Tú', t, me: true }); rows.sort((a, b) => a.t - b.t); if (timeUp) rows.push({ n: 'Tú', t: null, me: true });
+      const pos = rows.findIndex(q => q.me) + 1, e = r[ru.n] || (r[ru.n] = { best: 0, wins: 0, races: 0 }); e.races++; const nb = !timeUp && (!e.best || t < e.best); if (nb) e.best = +t.toFixed(2); if (!timeUp && pos === 1) e.wins++; lsSet('skiLibre1', r);
+      const kind = R.kind, n = R.bots.length; quit();
+      panel('<h2>' + (timeUp ? 'No llegaste' : pos === 1 ? '¡Ganaste!' : 'Llegaste ' + pos + 'º') + '</h2><p>' + ru.n + (nb ? ' · ¡récord tuyo!' : e.best ? ' · tu récord ' + fm(e.best) : '') + '</p>' + table(rows.map(q => ({ n: q.n, v: q.t == null ? '—' : fm(q.t), me: q.me }))) + '<div class="lg2">' + bt((kind === 'sala' ? 'sala:' : 'race:') + ru.n, 'Revancha', 'Desde arriba') + bt('x', 'Seguir esquiando') + '</div>');
+    }
+    box.addEventListener('click', e => { const b = e.target.closest('button[data-l]'); if (!b) return; e.stopPropagation(); const [a, v] = b.dataset.l.split(':'), run = v && huntRuns().find(q => q.n === v); try { SND.ui('cp'); } catch (_) {}
+      if (a === 'x') { clearInterval(F.salaT); close(); }
+      else if (a === 'back') { clearInterval(F.salaT); menu(F.hut); }
+      else if (a === 'lvl') { F.lvl = +v; menu(F.hut); }
+      else if (a === 'race') start(run, 3, 'race');
+      else if (a === 'sala') sala(run, 5);
+      else if (a === 'duelo') { const pk = park(); if (pk) start(pk, 3, 'duelo'); }
+      else if (a === 'rank') rank(run);
+      else if (a === 'recs') showRecs();
+      else if (a === 'viajar') viajar();
+      else if (a === 'ir') { const h = F.huts[+v]; close(); place(h.dx, h.dz, h.run ? Math.atan2(h.run.xs[4] - h.dx, -(h.run.zs[4] - h.dz)) : DOM.spawn.h); SND.ui('tp'); }
+      else if (a === 'copa') { close(); window.__copa.start(); }
+      else if (a === 'escape') { close(); PSN.setGm('escape'); ESC.start(); PSN.setGm('libre'); }
+      else if (a === 'gm') { close(); PSN.setGm(v);
+        if (v === 'candonga') { const Lc = DOM.lifts.find(q => /Candonga/.test(q.l.n)); if (Lc) { domPlaceAtTop(Lc, 0); snapCam = true; } }
+        else if (v === 'freeride') FRL.go(); else if (v === 'patrulla') PAT.start();
+        domHint(v === 'slalom' ? 'Slalom: entra a cualquier pista desde arriba y aparecen las puertas' : v === 'ciclo' ? 'Contrarreloj: súbete a un andarivel; el reloj parte arriba' : 'Para dejar este desafío, entra a una casita y corre otra cosa', 7); }
+    });
+    addEventListener('keydown', e => {
+      if (paused) return;
+      if (F.open) { if (e.code === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) { clearInterval(F.salaT); close(); } return; }
+        if (e.code === 'Tab' || e.code.startsWith('F')) return; e.stopImmediatePropagation();
+        const bs = [...box.querySelectorAll('button')], i = bs.indexOf(document.activeElement), d = ['ArrowRight', 'ArrowDown', 'KeyD', 'KeyS'].includes(e.code) ? 1 : ['ArrowLeft', 'ArrowUp', 'KeyA', 'KeyW'].includes(e.code) ? -1 : 0;
+        if (d && bs.length) { e.preventDefault(); bs[(Math.max(0, i) + d + bs.length) % bs.length].focus(); } else if (['Enter', 'NumpadEnter', 'Space'].includes(e.code)) { e.preventDefault(); if (!e.repeat && i >= 0) bs[i].click(); } return; }
+      if (F.near && !F.race && (e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); menu(F.near); return; }
+      if (F.race) { if (e.code === 'Escape') return; if (['Enter', 'NumpadEnter', 'Backspace'].includes(e.code)) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) domHint('En carrera no se repite ni se rebobina · Esc pausa', 3); } }
+    }, true);
+    F.tick = p => {   // casitas: aparecen, se anuncian y se abren al parar en la puerta
+      if (--F.q > 0) return; F.q = 4; if (!build()) return;
+      const off = F.race || F.open || window.__copaOn || (window.__esc && window.__esc.on) || DOM.ride || DOM.big || DOM.shop || (CUT && CUT.on);
+      let best = null, bd = 1e9; for (const h of F.huts) { const d = Math.hypot(h.dx - p.x, h.dz - p.z); if (d < bd) { bd = d; best = h; } }
+      F.near = !off && bd < 10 ? best : null; if (bd > 15) F.armed = true;
+      if (off) { F.stopT = 0; tip(''); return; }
+      if (F.near && p.v < 6 && F.armed) { F.stopT += 1; if (F.stopT > 2) { F.stopT = 0; menu(F.near); return; } } else F.stopT = 0;
+      tip(F.near ? 'Casita · acércate despacio a la puerta o aprieta Enter' : bd < 400 ? 'Casita ' + (best.central ? 'central' : best.run.n) + ' a ' + Math.round(bd) + ' m' : '');
+    };
+    F.frame = (dt, p) => {
+      if (F.open) { if (F.hold) { p.x = F.hold.x; p.z = F.hold.z; p.v = 0; } return; }
+      const R = F.race; if (!R) return;
+      if (window.__copaOn || DOM.ride || (window.__esc && window.__esc.on)) { quit('Carrera abandonada'); return; }
+      const ru = R.ru, L = R.L; tip(''); try { FANT.hide(); } catch (e) {}
+      if (R.cd > 0) { R.cd -= dt; p.x = R.x; p.z = R.z; p.h = R.h; p.v = 0; p.air = false; }
+      else R.t += dt;
+      // tu avance sobre la pista (solo busca cerca de donde ibas: cortar camino no cuenta)
+      let md = 1e9, mi = R.i; for (let i = Math.max(0, R.i - 6); i <= Math.min(ru.N, R.i + 30); i++) { const d = Math.hypot(ru.xs[i] - p.x, ru.zs[i] - p.z); if (d < md) { md = d; mi = i; } }
+      if (md < 70) R.i = mi; R.off = md > 70 ? R.off + dt : 0; const mine = ru.cum[R.i];
+      if (R.off > 6) { quit('Te saliste de la pista: carrera abandonada'); return; }
+      let ahead = 0; const o = {}, a2 = {};
+      for (const b of R.bots) {
+        const T = R.kind === 'duelo' ? refT(ru) * PACE[b.i] * 1.15 : b.t, v = L / Math.max(5, T - 1.6), tt = R.cd > 0 ? 0 : R.t; b.s = Math.min(L, v * (tt - 1.6 * (1 - Math.exp(-tt / 1.6))));
+        if (R.kind !== 'duelo') { if (tt >= b.t) b.s = L; if (b.s > mine || tt >= b.t) ahead++; }
+        posAt(ru, b.s, b.lane, o); posAt(ru, b.s + 3, b.lane, a2); const A = actor(b.i), moving = R.cd <= 0 && b.s < L, yaw = Math.atan2(-(a2.x - o.x), -(a2.z - o.z));
+        const K = skiActor(dt, A.T, A.cur, o.x, o.z, { yaw: moving || !A.T.sk ? yaw : A.T.sk.hd, turns: moving ? 1 : 0, deep: false, directo: true });
+        const cam = camera.position, dc = Math.hypot(cam.x - K.px, cam.z - K.pz), see = dc > 1.2 && dc < 420; A.T.g.visible = see; if (A.T.bl) A.T.bl.visible = see; A.tag.visible = see && dc > 10 && dc < 130; A.tag.position.set(K.px, K.py + 2.6, K.pz); A.tag.updateMatrix(); A.tag.updateMatrixWorld(true);
+      }
+      if (R.kind === 'duelo') { const got = Math.max(0, Math.round((p.trickScore || 0) - R.pts0)), f = Math.min(1, R.t / 45), top = Math.max(...R.bots.map(b => Math.round(b.pts * Math.floor(f * 6) / 6)));
+        if (R.cd > 0) hud('<b>' + Math.ceil(R.cd) + '</b>Duelo de trucos'); else { hud('<b>' + got.toLocaleString('es-CL') + ' pts</b>El mejor bot va en ' + top.toLocaleString('es-CL') + ' · quedan ' + Math.max(0, Math.ceil(75 - R.t)) + ' s'); if (R.t >= 75 || (mine >= L * 0.95 && !p.air)) finish(false); } return; }
+      if (R.cd > 0) { hud('<b>' + Math.ceil(R.cd) + '</b>' + ru.n + ' · contra ' + R.bots.length + ' bots'); return; }
+      hud('<b>' + (ahead + 1) + 'º de ' + (R.bots.length + 1) + '</b>' + (R.t < 0.8 ? '¡Ya!' : fm(R.t) + ' · faltan ' + Math.max(0, Math.round(L - mine)) + ' m'));
+      if (mine >= L * 0.96) finish(false); else if (R.t > refT(ru) * 3 + 40) finish(true);
+    };
+    F.menu = menu; F.start = (n, k, kind) => start(huntRuns().find(q => q.n === n), k || 3, kind || 'race'); F.quit = quit; F.build = build;
+    return F;
+  })();
   const SIG = (() => {
     const S = { told: new Set(), q: 0 };
     S.tick = p => { S.q -= 1; if (S.q > 0 || p.air || DOM.ride) return; S.q = 20; const dx = Math.sin(p.h), dz = -Math.cos(p.h), seen = (id, txt) => { if (S.told.has(id)) return; S.told.add(id); setTimeout(() => S.told.delete(id), 60000); domHint(txt, 5); };
@@ -25151,6 +25378,9 @@ if (puestos.length) L[0] = Object.assign({}, L[0], { ev: puestos.map(id => [0, '
     document.querySelectorAll('#pAsst button').forEach(b => { const f = () => document.querySelectorAll('#pAsst button').forEach(c => c.classList.toggle('on', (c.dataset.as === '1') === !!PH.asst)); f(); b.onclick = () => { PH.asst = b.dataset.as === '1'; try { localStorage.setItem('skiAsst', PH.asst ? '1' : '0'); } catch (e) {} f(); }; });
     document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-xp]'); if (!b || b.disabled) return; const k = b.dataset.xp; if (k === 'reset') X.reset(); else X.buy(k, +b.dataset.d); try { domProgPause(); } catch (_) {} try { SND.ui('cp'); } catch (_) {} });
     X.calc(); addEventListener('pagehide', X.save); document.addEventListener('visibilitychange', () => { if (document.hidden) X.save(); });
+    // 2026-12-29 (Willy): en modo Libre sales con nivel máximo. No se guarda nada encima de tu experiencia.
+    X.max = () => { X.save(); X.xp = cum(MAXL); X.rk = { v: RMAX, t: RMAX, a: RMAX, m: RMAX }; X.add = () => {}; X.save = () => {}; X.calc(); X.dirty = 1; };
+    if (WHO.guest && !window.__probarCap) setTimeout(() => X.max(), 0);
     let bk = null;   // 2026-12-21: el prólogo de Rafa juega al nivel máximo sin tocar tu avance
     X.boost = on => { if (on) { if (bk) return; bk = { xp: X.xp, rk: Object.assign({}, X.rk), add: X.add, save: X.save, sv: X.sv }; X.xp = cum(MAXL); X.rk = { v: RMAX, t: RMAX, a: RMAX, m: RMAX }; X.add = () => {}; X.save = () => {}; X.calc(); } else if (bk) { X.xp = bk.xp; X.rk = bk.rk; X.add = bk.add; X.save = bk.save; X.sv = bk.sv; bk = null; X.calc(); X.dirty = 1; } };
     return X;
@@ -25991,7 +26221,7 @@ body.photoOn #photoUI{display:block}
       if (S.el) { S.cb = cb; return; }
       S.cb = cb; S.pad = null; try { __fun.mark('gate_modo'); } catch (e) {}
       const e = S.el = document.createElement('div'); e.id = 'modo'; e.setAttribute('role', 'dialog'); e.setAttribute('aria-modal', 'true'); e.setAttribute('aria-labelledby', 'moT');
-      e.innerHTML = '<div class="moIn"><h1 id="moT">¿Cómo vas a jugar?</h1><p class="moP">Rafa te va a enseñar solo la que elijas.</p><div class="moC"></div><p class="moN"></p></div>';
+      e.innerHTML = '<div class="moIn"><h1 id="moT">¿Cómo vas a jugar?</h1><p class="moP">' + (WHO.guest ? 'Elige tu control para el modo Libre.' : 'Rafa te va a enseñar solo la que elijas.') + '</p><div class="moC"></div><p class="moN"></p></div>';
       document.body.appendChild(e); document.body.classList.add('eligiendo'); for (const k in keys) keys[k] = false;
       addEventListener('keydown', key, true); draw(); S.tm = setInterval(draw, 300);
     }
@@ -26346,7 +26576,7 @@ body.photoOn #photoUI{display:block}
         p.air = true; p.airT = 0; p.vy = 11; p.yy = dH(p.x, p.z) + 0.15; p.v = 20; p.h = S.fin.h; p.spin = p.flip = 0; try { SND.ui('cp'); } catch (_) {} document.body.classList.add('prolfin'); arrows(false);   /* sin flechas naranjas en el final */ finTick(0, p); return true; }
       pushKeys(); return true;
     }
-    return { S, pre, begin, end, ok, mkRoute, arrows, vals, maybe(restored) { S.wait = false; if (restored || window.__probar) return; const cs = PROG.d.cs || {}; if (/[?&]prol=0/.test(location.search) || PROG.d.sx !== 0 || cs.prol || cs.intro) return; S.wait = true;   /* mientras carga, la escena de Tomás no se adelanta al prólogo */ fade.style.transition = 'none'; fade.style.background = ''; fade.style.opacity = '1'; fade.innerHTML = 'ERES RAFA<small>FINAL DE LA COPA · HACE TRES AÑOS</small>'; let n = 0; const elige = () => { if (window.__loading) { setTimeout(elige, 200); return; } MODO.open(() => setTimeout(go, 300)); };   /* 2026-12-26: primero eliges cómo juegas */ const go = () => { if (S.on) { S.wait = false; return; } if (DOM.on && vals() && !CUT.on && !window.__loading && (RAFAM.ready() || n > 20)) { S.wait = false; if (!ok() || !begin()) fade.style.opacity = '0'; return; } if (++n < 120) setTimeout(go, 500); else { S.wait = false; fade.style.opacity = '0'; } }; setTimeout(elige, 600); }, camFx,
+    return { S, pre, begin, end, ok, mkRoute, arrows, vals, maybe(restored) { S.wait = false; if (restored || window.__probar) return; const cs = PROG.d.cs || {}; if ((window.__libre && window.__libre.on && !/[?&]prol=1/.test(location.search)) || /[?&]prol=0/.test(location.search) || PROG.d.sx !== 0 || cs.prol || cs.intro) return; S.wait = true;   /* mientras carga, la escena de Tomás no se adelanta al prólogo */ fade.style.transition = 'none'; fade.style.background = ''; fade.style.opacity = '1'; fade.innerHTML = 'ERES RAFA<small>FINAL DE LA COPA · HACE TRES AÑOS</small>'; let n = 0; const elige = () => { if (window.__loading) { setTimeout(elige, 200); return; } MODO.open(() => setTimeout(go, 300)); };   /* 2026-12-26: primero eliges cómo juegas */ const go = () => { if (S.on) { S.wait = false; return; } if (DOM.on && vals() && !CUT.on && !window.__loading && (RAFAM.ready() || n > 20)) { S.wait = false; if (!ok() || !begin()) fade.style.opacity = '0'; return; } if (++n < 120) setTimeout(go, 500); else { S.wait = false; fade.style.opacity = '0'; } }; setTimeout(elige, 600); }, camFx,
       puedeClase: () => { try { return !!(DOM.on && !S.on && !S.wait && !PROG.all && PROG.d.cs && PROG.d.cs.intro && vals() && DOM.p && !DOM.ride && !(DOM.p.fallT > 0) && !DOM.p.air && !CUT.on && !window.__duel && !window.__copaOn && !PAT.busy() && !EVX.S.ev && !RBAJ.E.on && !document.body.classList.contains('trOn') && !document.body.classList.contains('clx')); } catch (e) { return false; } } };
   })();
   // ---- RBAJ (2026-12-21): «La bajada de Rafa», la ruta del prólogo como desafío: sin ayudas, con cronómetro, puntos y el fantasma de Rafa (su marca: 17 m/s de media)
@@ -28222,7 +28452,7 @@ body.photoOn #photoUI{display:block}
     const fsf = sf.kind === 'powder' ? sf : (nr && nr.on && nr.run && nr.run.free && !DB.surf ? domSurface(p, false, kc) : null); p.pow = fsf && fsf.kind === 'powder' && !inPark && kk0 <= 0.04 && !(nr && nr.conn && nr.on) ? fsf.depth : 0;
     if (window.__prolOn) { runHud(''); const th = document.getElementById('trHud'); if (th && th.style.display !== 'none') th.style.display = 'none'; try { TRAMA.hideAll(); } catch (_) {} if (!window.__prolHid) { window.__prolHid = 1; for (const f of [() => PACER.hide(), () => ENC.hide(), () => BUD.hide()]) { try { f(); } catch (_) {} } } } else window.__prolHid = 0;   // y nadie de la historia queda congelado a lo lejos (en El Plomo se veía una figura quieta que parecía Rafa)
        // 2026-12-25 (recorrido): en un recuerdo no quedan pegados el cronómetro de la pista ni el aviso de la misión (se montaban con el título «Recuerdo 3»)
-    if (PAT.busy()) { DOM.trk = null; runHud(''); BUD.hide(); } else if (!window.__prolOn) { domTrack(dt, p, nr); domGhostFrame(); COPA.frame(dt, p); LGR.tick(dt, p); if (!window.__copaOn) { if (window.__sigilo) { PACER.hide(); BUD.hide(); ENC.hide(); } else PACER.tick(dt, p); RAFA.tick(dt, p); ENC.tick(dt, p); AVAL.tick(dt, p); if (!window.__sigilo) { BUD.tick(dt, p); COACH.tick(dt, p); CHAT.tick(dt, p); } EVX.tick(dt, p); ZLEG.tick(dt, p); DUEL.tick(dt, p); try { CLUB.tick(dt, p); } catch (e) { if (!window.__clubErr) { window.__clubErr = 1; console.warn('CLUB', e); } } try { TRAMA.tick(dt, p); } catch (e) { if (!window.__tramaErr) { window.__tramaErr = 1; console.warn('TRAMA', e); } } try { FRIO.tick(dt, p); } catch (e) {} ZREACT.tick(dt, p); ESTELA.tick(dt, p); } if (RBAJ.E.on) BUD.hide(); } RAFAC.tick(dt, p); MOCHI.tick(dt, p); uiAvoid();
+    if (PAT.busy()) { DOM.trk = null; runHud(''); BUD.hide(); } else if (!window.__prolOn) { domTrack(dt, p, nr); domGhostFrame(); COPA.frame(dt, p); LIBRE.frame(dt, p); LGR.tick(dt, p); if (!window.__copaOn) { if (window.__sigilo) { PACER.hide(); BUD.hide(); ENC.hide(); } else PACER.tick(dt, p); RAFA.tick(dt, p); ENC.tick(dt, p); AVAL.tick(dt, p); if (!window.__sigilo && !LIBRE.on) { BUD.tick(dt, p); COACH.tick(dt, p); CHAT.tick(dt, p); } EVX.tick(dt, p); ZLEG.tick(dt, p); DUEL.tick(dt, p); try { CLUB.tick(dt, p); } catch (e) { if (!window.__clubErr) { window.__clubErr = 1; console.warn('CLUB', e); } } try { TRAMA.tick(dt, p); } catch (e) { if (!window.__tramaErr) { window.__tramaErr = 1; console.warn('TRAMA', e); } } try { FRIO.tick(dt, p); } catch (e) {} ZREACT.tick(dt, p); ESTELA.tick(dt, p); } if (RBAJ.E.on) BUD.hide(); } RAFAC.tick(dt, p); MOCHI.tick(dt, p); uiAvoid();
     if (ctl && p.v > 2.5 && (p.edgeT || 0) < 0.05) { const R = DOM.sring || (DOM.sring = []); if (!R.length || DOM.rc - R[R.length - 1].t >= 0.5) { R.push({ x: p.x, z: p.z, h: p.h, t: DOM.rc, on: !!(nr && nr.on) }); if (R.length > 24) R.shift(); } }
     if (p.fallT > 0.3 && (K('KeyW') || K('Space') || K('KeyA') || K('KeyD') || K('ArrowUp')) && 2.8 - p.fallT > 0.9) p.fallT -= dt * 0.8;   // levantarse más rápido: con cualquier tecla de avance la caída dura ~la mitad
     if (ctl && !p.air && p.v < 0.4 && p.fallT <= 0 && !DOM.ride && (K('KeyS') || K('ArrowDown') && DIFF !== 'real')) { const bk = 1.6 * dt; p.x -= Math.sin(p.h) * bk; p.z += Math.cos(p.h) * bk; }   // parado (por ejemplo contra la estación): S da marcha atrás lenta para salir
@@ -28546,7 +28776,7 @@ body.photoOn #photoUI{display:block}
     domAnim(dt, { rest: PS.rest, restT: PS.restT, fest: PS.fest, hdg: p.h, up: [-gx, 1, -gz], gy: dS, ikL: IKS.L, ikR: IKS.R, turn, speedK, v: p.v, brake: p.skid > 0.3 || p.wedge > 0.3, fall: downK, hrel: p.skid * 0.9, vsk: p.air || p.fallT > 0 ? 0 : p.vsk || 0, fl: p.air || p.fallT > 0 || Math.hypot(gx, gz) < 0.05 ? 0 : clamp(wrapA(Math.atan2(-gx, gz) - p.h), -1.2, 1.2) * smr(2, 6, p.v), squat, fallPhase, phase: p.fallT > 0 ? (fallPhase === 'getup' ? 'getup' : 'fall') : PS.cel ? 'finish' : 'ski', gu: p.fs && fallPhase === 'getup' ? { sd: p.fs.sd, lost: p.fs.lost } : null, react: p.react && p.fallT <= 0 && p.react.k > 0 ? p.react.k : p.react && p.fallT <= 0 ? 0 : null, reactT: p.react ? p.react.t : 0,
       pt: p.fallT > 0 ? fallPt : PS.cel ? PS.pt : 2.8 - p.fallT, fallStyle: fallSty === 'split' ? 'split' : p.fallT > 0 ? 'side' : '', bal: p.bal, skiL: DIFF === 'real' ? p.aL : PH.WEDGE_ANG * p.wedge, skiR: DIFF === 'real' ? p.aR : -PH.WEDGE_ANG * p.wedge, lean: window.__prolOn ? p.lean * 0.22 : p.lean, om: window.__prolOn ? om * 0.25 : om, body: DIFF === 'real' ? p.body : 0, dL: DIFF === 'real' ? p.dL : 0, dR: DIFF === 'real' ? p.dR : 0, wedgeK: p.wedge, vy: p.vy, real: DIFF === 'real', tuck: p.air ? 0.4 * p.tuck : p.tuck * (1 - (p.poleK || 0)), slope: along, ramp: p.ramp || 0, pop: p.popT > 0 ? p.popT / 0.3 : 0, landHit: p.landHit || 0, tLand: p.air && !p.grind ? p.tLand : 9, airT: p.air && !p.grind ? p.airT : 0,
       spinV: p.air ? (p.spinV || 0) / 8.4 : 0, flipV: p.air ? (p.flipV || 0) / 7.4 : 0, airErr: p.air ? Math.min(Math.abs(p.spin - Math.round(p.spin / Math.PI) * Math.PI), 2) : 0, skate: p.poling ? 1 + 0.5 * p.effort : 0, effort: p.effort, deep: pw, bump: chat * Math.sin(time * 38) * 0.35, air: p.air && !p.grind ? 1 : 0, grab: p.air ? (p.grab || 0) : 0, grabK: p.grabK || '', pose: p.air ? (p.pose || 0) : 0, poseK: p.poseK || '', ...HAB.anim(p) });
-    p.landHit = 0; domLine(p); SLM.tick(p); CIC.tick(p); FRE.tick(p); FRL.tick(p); ZONAS.tick(p); PARTE.tick(p); XPL.sync(DOM.trk && DOM.trk.run); ESC.tick(p, Math.min(0.1, (performance.now() - (ESC.l || performance.now())) / 1000)); ESC.l = performance.now(); SIG.tick(p); PAT.tick(p, dt); trickLive(p);
+    p.landHit = 0; domLine(p); SLM.tick(p); LIBRE.tick(p); CIC.tick(p); FRE.tick(p); FRL.tick(p); ZONAS.tick(p); PARTE.tick(p); XPL.sync(DOM.trk && DOM.trk.run); ESC.tick(p, Math.min(0.1, (performance.now() - (ESC.l || performance.now())) / 1000)); ESC.l = performance.now(); SIG.tick(p); PAT.tick(p, dt); trickLive(p);
     // nada del cuerpo bajo la nieve: se mide cada hueso con la pose de este fotograma y, si hace falta, se sube el esquiador
     CLK = p.fallT > 0 ? 1.5 : 1; clDig = p.fallT > 0 ? (p.fs && p.fs.piso === 'polvo' && !p.fs.golpe ? 0.17 : 0.01) : p.dig + 0.02;   // 2026-12-19: caído el cuerpo apoya SOBRE la nieve (antes se hundía 0,28 m)
     clNoLeg = fallPhase === 'getup';
@@ -28936,7 +29166,7 @@ body.photoOn #photoUI{display:block}
     const hys = (id, v) => (pv[id] = Math.abs(v) > (pv[id] ? OFF : ON));
     const dz = (x, y) => { const m = Math.hypot(x, y); if (m < DZ) return [0, 0]; const k = (m - DZ) / (1 - DZ) / m; return [x * k, y * k]; };
     const visible = el => !!el && !el.classList.contains('hide') && el.getClientRects().length > 0;
-    const OVER = ['#modo', '#trCh', '#advBox', '#copaP', '#splitRes', '#shopBox', '#bigmap', '#vnMap', '#results', '#pause', '#msg'];
+    const OVER = ['#modo', '#trCh', '#advBox', '#libreP', '#copaP', '#splitRes', '#shopBox', '#bigmap', '#vnMap', '#results', '#pause', '#msg'];
     const overlay = () => { for (const s of OVER) { const e = document.querySelector(s); if (visible(e)) return e; } return null; };
     const FOC = 'button,[role=button],a[href],input,select,summary,[tabindex]:not([tabindex="-1"])';
     const cands = ov => [...ov.querySelectorAll(FOC)].filter(e => !e.disabled && !e.closest('.hide') && e.getClientRects().length && e.getBoundingClientRect().width > 4);
