@@ -168,4 +168,5 @@ Probar: `?probar=hielonegro`, `?probar=tormenta`, `?probar=decision` (directo al
 - Antes de la escena de la medalla rota, el menú de charla no dice que Rafa es tu hermana.
 - El aviso de brillos ya no habla de «mi medalla» en boca de Tomás.
 - La libreta de Tomás (cierre de capítulos 1 y 2) anota quién tiene cuántos pedazos: son ocho.
-- Sin sumar todavía (otras ramas): las-grabaciones, zorro-persona, jugabilidad. Al entrar, repasar frases.
+- Ya sumados pelea final, Jugabilidad y Zorro persona: ninguna frase habla ya de su cola ni de «un zorro», ni de un traje que se saca.
+- Sin sumar todavía: las-grabaciones. Al entrar, repasar frases.
