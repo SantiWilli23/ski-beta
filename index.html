@@ -7559,16 +7559,20 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
     return ud.fino = g;
   }
   // traje de carrera de Zorro: violeta con lados negros, V blanca en pecho y espalda, franjas en mangas y piernas. Se pinta con la posición en reposo sobre la tela de siempre (conserva costuras y arrugas)
+  const ZROTO = { value: 0 };   // roturas del traje en la pelea final (0 entero, 1 y 2): cortes pintados en la tela, con el forro oscuro y el borde deshilachado
   function zTraje(m, at) {   // at: atributo con la posición de reposo (el cuerpo del jugador viene en otra pose)
         if (m.userData.carrera) return m; m.userData.carrera = 1; at = at || 'position';
-        m.onBeforeCompile = s => { s.vertexShader = (at === 'position' ? '' : 'attribute vec3 ' + at + ';\n') + 'varying vec3 vB; varying vec3 vCo;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vB = ' + at + '; vCo = color.rgb;');
-          s.fragmentShader = 'varying vec3 vB; varying vec3 vCo;\n' + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        m.onBeforeCompile = s => { s.uniforms.uRoto = ZROTO; s.vertexShader = (at === 'position' ? '' : 'attribute vec3 ' + at + ';\n') + 'varying vec3 vB; varying vec3 vCo;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vB = ' + at + '; vCo = color.rgb;');
+          s.fragmentShader = 'uniform float uRoto; varying vec3 vB; varying vec3 vCo;\nfloat zTj(vec2 p, vec2 a, vec2 b, float w){ vec2 d = b - a, q = p - a; float t = clamp(dot(q, d) / dot(d, d), 0.0, 1.0), j = sin(p.x * 310.0 + p.y * 190.0) * 0.0022 + sin(p.y * 520.0 - p.x * 90.0) * 0.0014; return length(q - d * t) + j - w * sin(3.1416 * clamp(t, 0.04, 0.96)); }\n' + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
           if (vCo.x > 0.9) { vec3 b = vB; if (b.y > 1.668 + 0.25 * max(0.0, b.z + 0.02) && length(b.xz) < 0.128 && b.y < 1.9) discard;   // el cuello alto de antes no pasa por encima del cuello de tela
             float l = dot(diffuseColor.rgb, vec3(0.33)), s_ = diffuseColor.b > diffuseColor.r * 1.9 && diffuseColor.b > 0.05 ? 0.9 : clamp(l / 0.020, 0.78, 1.35), lado = smoothstep(0.0, 0.006, abs(b.x) - (0.112 + 0.05 * smoothstep(1.2, 1.5, b.y)));
             vec3 vio = vec3(0.042, 0.011, 0.125), neg = vec3(0.012, 0.011, 0.017), cla = vec3(0.62, 0.60, 0.70), c = vio; float br = step(0.245, abs(b.x)) * step(1.0, b.y), dg = b.y - 1.265 - abs(b.x) * 0.62;
             if (br < 0.5 && b.y > 1.0) c = mix(vio, neg, lado); if (b.y <= 1.16) c = mix(neg, cla, (1.0 - smoothstep(0.010, 0.013, abs(abs(b.x) - 0.165 - 0.03 * (1.0 - b.y)))) * step(b.y, 1.0) * step(0.40, b.y));
             if (b.y > 1.12) c = mix(c, cla, clamp((1.0 - smoothstep(0.016, 0.019, abs(dg))) + (1.0 - smoothstep(0.005, 0.008, abs(dg + 0.045))), 0.0, 1.0));
             if (br > 0.5) { c = mix(c, cla, 1.0 - smoothstep(0.010, 0.013, abs(b.y - 1.335))); c = mix(c, neg, step(b.y, 1.20)); }
+            if (uRoto > 0.5) { vec2 q = b.xy; float d = min(zTj(q, vec2(-0.03, 1.47), vec2(0.105, 1.31), 0.013), zTj(q, vec2(0.02, 1.50), vec2(0.13, 1.38), 0.007));
+              if (uRoto > 1.5) d = min(d, min(zTj(q, vec2(-0.15, 1.36), vec2(-0.045, 1.19), 0.014), min(zTj(q, vec2(0.075, 0.70), vec2(0.165, 0.57), 0.013), min(zTj(q, vec2(-0.40, 1.40), vec2(-0.32, 1.30), 0.009), zTj(q, vec2(0.30, 1.42), vec2(0.40, 1.36), 0.008)))));
+              c = mix(c, vec3(0.42, 0.38, 0.50), 1.0 - smoothstep(0.0025, 0.0045, abs(d))); if (d < 0.0) { c = vec3(0.010, 0.008, 0.014); s_ = 1.0; } }
             diffuseColor.rgb = c * s_; }`); };
         m.customProgramCacheKey = () => 'zorrocarrera' + at; m.needsUpdate = true; return m;
       }
@@ -7632,7 +7636,7 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       S.hg.scale.setScalar(1 / (S.hb.scale.x || 1)); for (const m of S.pieces) m.visible = true;
     }
     S.hd = { x: 0, y: 0, z: 0 };
-    function wear(f) { if (!ZPER) return false; if (f) { if (!S.on) { S.on = true; S.prev = SKIN.id; } applySkin('zorro', false, true); return true; } if (S.on) { S.on = false; applySkin(S.prev || 'clasico', false, true); } return false; }
+    function wear(f) { if (!ZPER) return false; if (f) { ZROTO.value = 0; if (!S.on) { S.on = true; S.prev = SKIN.id; } applySkin('zorro', false, true); return true; } if (S.on) { S.on = false; applySkin(S.prev || 'clasico', false, true); } return false; }
     return window.__zorroM = { wear, paint, S };
   })();
   // ---------- RAFA, MODELO PROPIO (2026-12-21): hecho en blender/personajes4/rafa.py (MakeHuman + Blender) sobre el mismo esqueleto del esquiador.
@@ -26420,12 +26424,13 @@ body.photoOn #photoUI{display:block}
     boss.innerHTML = '<div>ZORRO</div><div style="height:14px;margin-top:3px;background:#000a;border:2px solid #fff;border-radius:8px;overflow:hidden"><i style="display:block;height:100%;width:100%;background:#c15bff;transition:width .25s"></i></div><div style="height:7px;margin:5px 22% 0;background:#0008;border-radius:5px;overflow:hidden"><i style="display:block;height:100%;width:0;background:#8fe3ff"></i></div><small style="letter-spacing:.06em"></small>';
     const bHp = boss.children[1].firstChild, bCh = boss.children[2].firstChild, bTx = boss.children[3];
     function herir(T, lvl) {
-      if (!T || !T.bS) return; if (T.hr) { for (const o of T.hr) if (o.parent) o.parent.remove(o); T.hr = null; } T.hrL = lvl; if (!lvl) return;
+      if (!T || !T.bS) return; if (T.hr) { for (const o of T.hr) if (o.parent) o.parent.remove(o); T.hr = null; } T.hrL = lvl; if (T.zor && !lvl) ZROTO.value = 0; if (!lvl) return;
       const L = (c, e) => new THREE.MeshLambertMaterial({ color: c, emissive: e || 0 }), tajo = L(0x07060a), forro = L(0xff6a2a, 0x6a2406), nieve = L(0xffffff, 0x6a7488), ico = new THREE.IcosahedronGeometry(1, 0), bola = new THREE.IcosahedronGeometry(1, 1); T.hr = [];
       const pon = (par, m, x, y, z, sx, sy, sz, rz) => { if (!par) return; const n = m === nieve, o = new THREE.Mesh(n ? bola : ico, m); o.position.set(x * 1.25, y, z * 1.3); o.scale.set(sx * (n ? 1.1 : 1.25), sy * (n ? 1.1 : 1.3), sz * (n ? 1.1 : 1.5)); o.rotation.z = rz || 0; par.add(o); T.hr.push(o); };
-      for (const z of [0.05, -0.15]) { pon(T.bS, forro, 0.06, 0.14, z, 0.035, 0.11, 0.022, 0.75); pon(T.bS, tajo, 0.064, 0.14, z * 1.08, 0.014, 0.095, 0.022, 0.75); if (lvl > 1) { pon(T.bS, forro, -0.08, -0.04, z, 0.035, 0.1, 0.02, -0.6); pon(T.bS, tajo, -0.078, -0.04, z * 1.08, 0.016, 0.085, 0.02, -0.6); } }
+      const tela = !!T.zor && ZPER; if (tela) ZROTO.value = lvl;   // Zorro persona: los cortes van pintados en su traje
+      if (!tela) for (const z of [0.05, -0.15]) { pon(T.bS, forro, 0.06, 0.14, z, 0.035, 0.11, 0.022, 0.75); pon(T.bS, tajo, 0.064, 0.14, z * 1.08, 0.014, 0.095, 0.022, 0.75); if (lvl > 1) { pon(T.bS, forro, -0.08, -0.04, z, 0.035, 0.1, 0.02, -0.6); pon(T.bS, tajo, -0.078, -0.04, z * 1.08, 0.016, 0.085, 0.02, -0.6); } }
       pon(T.shR, nieve, 0.03, -0.02, 0, 0.09, 0.055, 0.1); pon(T.bS, nieve, -0.14, 0.2, 0, 0.11, 0.05, 0.12);
-      if (lvl > 1) { pon(T.knR, forro, 0, 0.0, 0.08, 0.05, 0.08, 0.025, 0.4); pon(T.knR, tajo, 0, 0.0, 0.095, 0.022, 0.065, 0.02, 0.4); pon(T.elR, tajo, 0.04, -0.06, 0.03, 0.02, 0.08, 0.03, 0.3); pon(T.hd, nieve, 0.01, 0.3, -0.03, 0.07, 0.03, 0.07); }
+      if (lvl > 1 && tela) pon(T.hd, nieve, 0.01, 0.3, -0.03, 0.07, 0.03, 0.07); else if (lvl > 1) { pon(T.knR, forro, 0, 0.0, 0.08, 0.05, 0.08, 0.025, 0.4); pon(T.knR, tajo, 0, 0.0, 0.095, 0.022, 0.065, 0.02, 0.4); pon(T.elR, tajo, 0.04, -0.06, 0.03, 0.02, 0.08, 0.03, 0.3); pon(T.hd, nieve, 0.01, 0.3, -0.03, 0.07, 0.03, 0.07); }
     }
     window.__herir = herir; setTimeout(() => { if (window.__clx) Object.assign(window.__clx, { cerrada, negro: blkF }); }, 0);
     // 2026-12-25 (Willy: «sin tu golpe de nieve sea imposible ganarle»): entero, Zorro esquiva todo lo que no sea nieve. Saltarle encima, derrapar contra él o empujarlo solo cuenta mientras está desarmado por un bolazo
