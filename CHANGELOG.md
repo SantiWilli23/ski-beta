@@ -7,6 +7,35 @@
 - Mientras sigues una cinta no aparecen preguntas sueltas de Tomás, el aviso de fuera de pista ni el recuerdo de Tomás en Momia (sale después).
 - Voces nuevas sin grabar (solo subtítulo).
 
+## 2026-12-28 · Eres Zorro, segunda vuelta (nota 4,7 y pedido de Willy de subirla a 5,5)
+
+- Se habla mientras bajas: casi todo lo que antes escuchabas parado ahora suena con el control en tus manos.
+- «Segundo es último»: las tres bajadas son un solo descenso con slalom. Perder una bandera suma 2 s y frenar suma 1 s; en la tercera el entrenador te baja el tiempo mientras vas, y si igual lo ganas dice que se le paró el reloj.
+- «Hasta que salga»: tres mortales y se va haciendo de noche. Si te caes harto, irte a la casa lo eliges tú, y al otro día te lo cobra.
+- «Ayer no pasó nada»: los del club se defienden. El de verde se carga hacia ti con aviso: te separas, falla y queda abierto.
+- «Ese día»: hay que ir por la huella de Rafa. Si te sales, el recuerdo se corrige («No fue así») y vuelves unos metros. Rafa no se ve, solo su huella. Al final puedes intentar volver con ella.
+- «Otra vez»: el entrenador te bota de verdad y si llega antes a la meta la repites. Si dejaste pasar a Matías, él lo tapa.
+- Zorro lleva el 7 en «Ese día», y la cámara se le pone de frente cuando importa. El entrenador es un adulto y los del club llevan número.
+- Tu mortal ya no se regala a los dos minutos: ayuda a la tercera caída, y dejarlo para mañana lo eliges tú a la sexta. Tomás te dice si te faltó o te sobró vuelta, y una vuelta cerrada justa vale aunque el salto sea grande (con poca experiencia la rampa más cercana era imposible).
+- Mientras eres Zorro no hay gente de paseo en la pista, y al entrenador y a los del club se les ve la cara a contraluz.
+- El dorsal pesa: si te lo guardas, corres la Copa con él puesto y Zorro baja más lento; si lo anota Tomás, averigua de quién era.
+
+## 2026-12-25 · Eres Zorro: la historia del entrenador (pedido de Willy)
+
+- Cinco partes de la historia principal se juegan como Zorro: «Segundo es último» (tras Huellas), «Hasta que salga» (antes de tu mortal), «Ayer no pasó nada» (antes del dorsal), «Ese día» y «Otra vez» (justo antes de perseguirlo). Salen solas, en orden, con capítulo y título; se pueden saltar.
+- Zorro ya no te enseña el mortal ni baja contigo al glaciar: pasa, se burla y sigue. El consejo y el glaciar son con Tomás.
+- Lo que haces como Zorro no toca tus récords, logros, nivel ni traje.
+- Partidas guardadas a mitad de la subtrama: lo que falta sale en el siguiente momento de Zorro; con la persecución empezada no sale nada.
+- Voces nuevas sin grabar (solo subtítulo).
+- Huellas empieza con la bajada ya partida (duraba más de tres minutos) y nadie comenta mientras lo sigues. En tu mortal hay ayuda tras la primera caída y a los dos minutos Tomás la da por buena.
+- El dorsal 7 vuelve en El Plomo: es lo que delata que Zorro corrió esa Copa.
+
+## 2026-12-26 · Eliges cómo juegas y Rafa te enseña solo eso (pedido de Willy)
+- Pantalla «¿Cómo vas a jugar?» antes del prólogo: teclado, control o control experto, cada una con su dificultad.
+- El prólogo con Rafa enseña solo lo elegido, con el dibujo del control cuando toca. En experto antes no había prólogo.
+- Los carteles dicen el botón del control en vez de la tecla. El modo se cambia en Pausa → Niveles, y ahí mismo Rafa te lo enseña si quieres.
+- El capítulo extra «Modo experto» ya no se le pone al frente a quien juega normal ni a quien ya lo aprendió.
+
 ## 2026-12-26 · Que las cosas no se traspasen, segunda pasada (pedido de Willy)
 
 - Trucos y agarres en el aire: las botas, los esquís y las rodillas ya no atraviesan el cuerpo (botas más abajo y rodillas abiertas al encogerse).

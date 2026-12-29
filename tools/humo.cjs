@@ -34,7 +34,7 @@ async function andariveles(pg) {
 }
 (async () => {
   const b = await chromium.launch();
-  for (const [nombre, url] of [['pista suelta', '/?guest=1#vn=sol'], ['dominio', '/?guest=1']]) {
+  for (const [nombre, url] of [['pista suelta', '/?guest=1#vn=sol'], ['dominio', '/?guest=1&modo=tec']]) {
     const errs = []; console.log(nombre);
     const pg = await abrir(b, url, errs);
     await pg.waitForTimeout(2500);

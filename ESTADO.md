@@ -103,6 +103,27 @@ Hasta terminar la historia (STORY pasos 0-13, `ADV_SX = 14`, el epílogo no cuen
 - `audio/voces/labios.json` se genera con `python3 tools/labios.py` (ffmpeg + numpy). Correrlo después de grabar voces nuevas; `--todo` si se regrabó un mp3.
 - Protagonista (NICO) y Tomás/Zorro usan morphs; Rafa, Pro, Copa y Cóndor usan morphs sacados de la malla (`BOCA.morfos`) y dientes/fondo (`BOCA.piezas`). Un traje nuevo con cabeza propia se agrega en `CABEZAS`.
 
+**Zorro jugable (2026-12-25, en main desde el 28 de diciembre):** módulo `ZOR` (justo después de `TRAMA`, `window.__zor`). Pasos virtuales `ZOR.ZS` 1 a 5 que `TRAMA.cur()` consulta; vistas en `PROG.d.ri.z1..z5`. Usa `__prolOn` para que nada del juego normal corra mientras eres él. **Su cuerpo se cambia solo en `ZOR.ROPA`**: si existe `window.__zorroM.wear(true|false)` lo usa (mismo esqueleto que rafa_v1), si no `applySkin('zorro')`. El entrenador, los del club y Tomás son `CUT.mkTomas` con otros colores (`COL`). Pruebas: `?probar=zorro1..zorro5`; sin navegador, `node tools/zorro-sim/sim.cjs`, `mias.cjs` y `bordes.cjs` (montaña y física de mentira: sirven para la lógica, no para ver si se ve bien). Jugado el 27 de diciembre en el juego real con piloto automático: 65 % del tiempo como Zorro jugando bien, 55 % jugando lento. `ZOR.M` cuenta los segundos como Zorro y como tú.
+**Zorro jugable, segunda vuelta (2026-12-28):** `ROPA.cara/bib` esconden la barba y cuelgan el dorsal del hueso del pecho. Cámara de frente: `ZOR.CM` y `P[n].cam(st)` devuelve 'cara', 'lejos', 'grieta' o el nombre de un actor. Rivales que empujan: opción `contra` de `rivTick` (devuelve 'empujon' o 'esquiva'). Decisiones guardadas en `ri`: `mat` (fuera/sigue), `z2q` (te fuiste), `z1w` (le ganaste al reloj), `z4v` (diste un paso hacia Rafa), `mzp` (dejaste tu mortal para mañana). Pruebas: `tools/zorro-sim`.
+
+**Inicio nuevo: prólogo y capítulos 1 y 2 (2026-12-26 y 27, en main por palabra de Willy: «solo al main todo»):** plan en https://claude.ai/artifact/GDwJxe4GFocBFf5Df9Tsin. La medalla se rompe cerca del minuto 5 (antes 12) y los dos capítulos duran ~17 min (antes ~28).
+- **Prólogo (`PROL`)**: es la final de la Copa. Escena `larg` (Rafa le cuelga la medalla a Tomás de dos años; `guagua:1` lo achica, `med.take` = la medalla viaja hacia él), portón `gate()`, ruta `mkRoute('pro')` 450 m más corta, 5.ª lección (frenar, `S.brk`), locutor y cartel `#prolPos` con el siete recortando. `larg` no queda en `cs` (si cierras el juego, el prólogo parte de nuevo).
+- **Capítulo 1**: `intro` de 8 planos con la medalla puesta; la charla de la copa y de Rafa va en la silla (`TRAMA.silla`/`euSilla`, porque en la silla no corre `LGR.tick`); Zorro ya no borra la charla; `c1` (medalla) cierra el paso 1; la carrera 1 parte sola (`CLX.watch`, `E.caza1`); promesa + `MOM.M.yeti` (carrera con nieve, tecla G, `window.__nieve`, `ri.yr`); cierre `c1b` con el octavo pedazo «POR QUIÉN» (`__hoja(6)`), que se paga en la última radio de Rafa.
+- **Capítulo 2**: Polka + pisanieves (paso 3), Can Can + cornisa (paso 4, antes 6), escena `cz0` + persecución `CLX` modo `caza` (paso 5, `ri.cz`) hasta la entrada de El Plomo (`cerrada()` = letrero), y `cz1`: Zorro frena y no entra. El paso 6 pasa solo y deja `c2` abriendo el capítulo 3.
+- Los índices de `STORY` no cambian. Se retiraron `c0`, el salto de 8 m, Candonga/Escondida/Retorno Bajo, los tramos `ZLEG` y la carrera aparte por «Cuando» (`c1Pend` = false). `consejo`, `cinta` y `pelea1` esperan al capítulo 3.
+- **Vueltas de revisión 1 a 6 (27 y 28-dic; nota propia 4,6 al partir, 11 puntos):** en la historia el HUD va limpio (`body.hist` hasta `sx` 6: sin tarjetas repetidas, logros en espera durante misiones); la copa va en tu espalda y pierde pedazos; los niños del jardín cruzan (`TN`); el prólogo cierra con tu cámara y el chocolate; nieve a Zorro desde la 2.ª silla; trenza de huellas con Tomás (`MOM` `TR`), que se ve desde la 3.ª silla y el pisanieves borra; página de la libreta con lo que hiciste y nota (`__pagina`, `ri.est`; distinta de la libreta de pistas `CUADERNO`, que espera a que no haya silla ni charla).
+- **Persecución del cap. 2 (`tickCaza`):** la línea de Rafa (`ri.lin`, grabada en el prólogo) es lo único que te acerca. Zorro esquiva las bolas, salvo la primera, cuando salta la línea (`cruza`) o si lo tienes a menos de 5 m. Meta: 3 bolazos y suelta un pedazo; si no, no. Lo que respondes en `c1b` (`DEC` `why`) cambia la persecución: por Rafa te acercas más rápido, por ganar partes encima pero te tira más, por diversión recargas al doble.
+- Zorro lleva el traje blanco en `c1`, la primera carrera y `tj_glaciar`; después, el oscuro (`ZAD.de`).
+- `?probar=medalla|yeti|caza` para entrar directo. Probado con piloto automático y tiempo simulado; sin probar con teclado, control ni celular reales. Líneas nuevas sin voz grabada (`window.__vzMiss`).
+
+**Elegir cómo juegas (2026-12-26, en main desde el 27 con el sí de Willy):** antes del prólogo sale «¿Cómo vas a jugar?» con tres opciones: Teclado (normal), Control (normal) y Control experto (difícil). Módulo `MODO` (junto a `PROL`), guardado por perfil en `PROG.d.modo` (`tec|con|exp`); `PROG.d.rl` = modos que Rafa ya te enseñó. Las dos con control se encienden solas al conectar uno. Experto con teclado sigue sin ofrecerse, como antes.
+- **Prólogo:** `PROL.clases(modo)` arma las pausas de cada modo (experto: avanzar, doblar con los dos sticks, cuña, cuerpo, saltar, mortal). Las lecciones van por `id` (`S.hecha`), no por número. Ya no se salta en experto; la ayuda dobla con los dos esquís (`gira`). Si el control se desconecta, sigue con teclado. Con control se salta manteniendo Share.
+- **Avisos:** `TEC` cambia en los carteles las teclas por los botones del control (lista `IDS`; reglas `RULES`). Las líneas ya grabadas que nombran teclas («agáchate con W») siguen diciendo la tecla en la voz y en su subtítulo.
+- **Pausa → Niveles:** «Cómo juegas» y «Que Rafa te enseñe este modo» (`PROL.begin('clase')`: bajada corta, sin historia, vuelves a donde estabas).
+- **Capítulo extra «Modo experto»:** solo le sale a quien se cambió a experto después y nunca lo aprendió con Rafa (`MODO.extra()`).
+- **Control:** Share + cruceta abajo rebobina; las decisiones de la trama (`#trCh`) ya se eligen con el control.
+- **Pruebas:** `?modo=tec|con|exp` se salta la pregunta. Jugado con un control simulado, nunca con uno de verdad.
+
 ## Continuidad, tanda 1 (2026-12-27, Willy: «solo al main todo»)
 - Zorro va en esquís en todo el juego: la pista del Recuerdo 4 es su esquí morado (antes una tabla que no usaba nunca).
 - La premiación del capítulo 1 es de la escuela de esquí (la Copa juvenil se abre recién en el capítulo 3). La manga de la Copa Cóndor ya no se llama «Capítulo 6».
@@ -117,13 +138,27 @@ Hasta terminar la historia (STORY pasos 0-13, `ADV_SX = 14`, el epílogo no cuen
 - Pisanieves, chocolate, parlante, esquís, Tomás en la mochila, medalla del recuerdo y colores de heredero quedan de acuerdo con lo que pasa en pantalla.
 - Las líneas cambiadas pierden su voz grabada hasta regrabarlas.
 
-## Las grabaciones (2026-12-26, pedido de Willy; rama `las-grabaciones`, a main con su sí por escrito)
+## Historia, vueltas 1 y 2 (2026-12-27/28, en main)
+- Módulo `CUADERNO` (justo después de `TRAMA`, `window.__cuaderno`): «La libreta de Tomás», una pista dibujada por misión (`PROG.d.ri.pis`), visible en el Diario.
+- En la tormenta (`cx1u`) puedes mostrarle algo a Zorro (`DEC` 'muestra'). Dato nuevo de la historia (lo puso Claude, Willy puede vetarlo): Rafa escribió «No» en el dorsal de Zorro en la largada; si no se lo muestras a Zorro, ella lo cuenta por radio en `fin_rafa`.
+- Rafa no esquía por la rodilla que se rompió al caer de ese salto (pedido de Willy). Después del prólogo no sale como figura: voz, huellas en El Plomo y una luz dorada en «La bajada de Rafa».
+- Huellas al atardecer ahora va en el paso 9 (entre pruebas del Snow Park).
+- Sin voz grabada: todas las líneas nuevas de arriba. Sin probar: historia de corrido, teclado y control reales.
+
+## Continuidad, tanda 3 (2026-12-27)
+- El traje de heredero se nombra al recibirlo («Me los guardo para la Copa») y al ponértelo en la tormenta.
+- Sin nombre en el perfil, la llegada ya no dice «Tú.».
+- Después de sumar Historia (rodilla de Rafa), la pregunta de c1 dice «al cerro», no «a la nieve».
+- El locutor suspende la segunda manga de la Copa; antes la dejaba «para mañana» y nunca se corría.
+- Tomás tenía dos años cuando vio el esquí: ahora dice que se acuerda porque lo dibujó ese día.
+
+## Las grabaciones (2026-12-26, pedido de Willy; rama `las-grabaciones`, en main: su sí por escrito el 28-12, «sube todo al Main»)
 
 - Módulo `CINTAS` (`window.__cintas`) en index.html, antes de «MEDALLAS POR PUNTAJE». `PASADO` junta todas las líneas sobre la vida del personaje: para cambiarle el pasado se cambia ahí.
 - Pasos virtuales `CALS` (gk 78, sx 12, antes de «Tu línea») y `MTS` (gk 79, sx 13, después del dorsal). Escenas `ct1` a `ct4` y las tomas de la cinta sin nombre metidas en `pl1`. Banderas: `cs.ct1..4` vistas, `ri.ct2` y `ri.ct4` hechas.
 - Una toma con `cin: 'vals' | 'calc' | 'puesto' | 'cerro' | 'pausa' | 'yo'` usa la cámara de la cinta, `vhs: [símbolo, título]` pone el marco y `util: 'caja' | 'camara'` pone eso en las manos de Tomás.
 - Fuera de pista el suelo que se ve es `dS`, no `dH` (hay 0,4 m de nieve encima): lo que se apoya en la nieve va con `dS`.
 - Probar: `?probar=caja`, `calcetines`, `mejortiempo`, `tucinta`, `sinnombre`.
-- Números: Calcetines pide ir a menos de 9 m de los surcos el 50 % del tiempo. Su mejor tiempo es 0:47 (un piloto automático por el centro hace 0:41). A la tercera falla Tomás ofrece ayuda (14 m y 40 %, o 6 s de ventaja) y a la sexta puedes saltarla (`ri.tsk`), igual que las otras misiones.
+- Números: Calcetines pide ir a menos de 9 m de los surcos el 50 % del tiempo. Su mejor tiempo es 0:47 (un piloto automático por el centro hace 0:41). A la tercera falla Tomás ofrece ayuda (14 m y 40 %, o 6 s de ventaja). No se pueden saltar (Willy: «no quiero que regalen nada»).
 - A Rafa no se la ve en ninguna cinta, ni sus esquís: la cámara va en su casco (Willy, 27-12: después del prólogo no la quiere ver esquiando).
-- Sin probar: a mano en un PC, fps y celular. Al unir `inicio-enganche` y `zorro-jugable` chocan solo las listas de capítulos y de modo prueba: `ct1` va en las escenas vistas del cap. 4 y `ct2 ct3 ct4` en las del cap. 5.
+- Sin probar: a mano en un PC, fps y celular.
