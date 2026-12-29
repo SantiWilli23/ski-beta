@@ -158,3 +158,5 @@ Probar: `?probar=hielonegro`, `?probar=tormenta`, `?probar=decision` (directo al
 - Después de sumar Historia (rodilla de Rafa), la pregunta de c1 dice «al cerro», no «a la nieve».
 - El locutor suspende la segunda manga de la Copa; antes la dejaba «para mañana» y nunca se corría.
 - Tomás tenía dos años cuando vio el esquí: ahora dice que se acuerda porque lo dibujó ese día.
+
+**Realismo, vuelta 1 (2026-12-27):** módulo `REAL` en `index.html` (`?real=0` lo apaga para comparar). Nieve que queda pegada en la ropa y se vuela o se sacude; cada caída según el piso (polvo, pista, dura, hielo) y según contra qué (roca, casa, torre, poste, riel); vaho; nieve en el lente; cortina al frenar; cara de Tomás y de Nico con frío en cachetes y nariz y brillo en los ojos; reposo nuevo (frotarse las manos, acomodar las antiparras); la pendiente se marca más con nubes. Probado con navegador sin gráfica: sin errores. Sin probar: teclado y control de verdad, fluidez en el PC, sonido.
