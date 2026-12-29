@@ -170,4 +170,23 @@ Probar: `?probar=hielonegro`, `?probar=tormenta`, `?probar=decision` (directo al
 - El aviso de brillos ya no habla de «mi medalla» en boca de Tomás.
 - La libreta de Tomás (cierre de capítulos 1 y 2) anota quién tiene cuántos pedazos: son ocho.
 - Ya sumados pelea final, Jugabilidad y Zorro persona: ninguna frase habla ya de su cola ni de «un zorro», ni de un traje que se saca.
-- Sin sumar todavía: las-grabaciones. Al entrar, repasar frases.
+- Las grabaciones entraron después de esta vuelta; sus frases ya no chocan con la Copa Cóndor, los ocho pedazos ni con Zorro persona.
+
+## Historia, pasada 3 (2026-12-29, Willy: «buena historia pero muy recortada», «seguir órdenes nomás», cosas fuera de escena)
+- Módulo `MOTIVO` (antes de `CUADERNO`, `window.__motivo`): antes de cada prueba del parque (pasos 7 a 10), de Momia contra reloj (13) y de la guarida de Bruno, una conversación corta dice para qué se hace. Una vez por partida (`ri.mv`).
+- `c4`: Zorro saca la medalla, explica por qué y la tira a la nieve a la vista. La cuenta es la de Zorro (7, o 6 si le botaste uno), ya no los secretos (decía 0/8).
+- `epi`: Tomás sale a gritarlo por la base; antes solo lo contaba Zorro en la escena siguiente.
+- `c3`: el recuerdo de Momia ahora se anuncia. La libreta de pistas ya no tapa las escenas.
+- Pendiente: cómo cae Zorro en la tormenta sigue sin verse (lo trae la rama de la pelea final, `zorro-solo-con-nieve`).
+- Probado en la nube (`c4`, `epi`, las líneas de los pasos 8 y 13). Sin voz grabada ni jugado de corrido.
+
+## Las grabaciones (2026-12-26, pedido de Willy; rama `las-grabaciones`, en main: su sí por escrito el 28-12, «sube todo al Main»)
+
+- Módulo `CINTAS` (`window.__cintas`) en index.html, antes de «MEDALLAS POR PUNTAJE». `PASADO` junta todas las líneas sobre la vida del personaje: para cambiarle el pasado se cambia ahí.
+- Pasos virtuales `CALS` (gk 78, sx 12, antes de «Tu línea») y `MTS` (gk 79, sx 13, después del dorsal). Escenas `ct1` a `ct4` y las tomas de la cinta sin nombre metidas en `pl1`. Banderas: `cs.ct1..4` vistas, `ri.ct2` y `ri.ct4` hechas.
+- Una toma con `cin: 'vals' | 'calc' | 'puesto' | 'cerro' | 'pausa' | 'yo'` usa la cámara de la cinta, `vhs: [símbolo, título]` pone el marco y `util: 'caja' | 'camara'` pone eso en las manos de Tomás.
+- Fuera de pista el suelo que se ve es `dS`, no `dH` (hay 0,4 m de nieve encima): lo que se apoya en la nieve va con `dS`.
+- Probar: `?probar=caja`, `calcetines`, `mejortiempo`, `tucinta`, `sinnombre`.
+- Números: Calcetines pide ir a menos de 9 m de los surcos el 50 % del tiempo. Su mejor tiempo es 0:47 (un piloto automático por el centro hace 0:41). A la tercera falla Tomás ofrece ayuda (14 m y 40 %, o 6 s de ventaja). No se pueden saltar (Willy: «no quiero que regalen nada»).
+- A Rafa no se la ve en ninguna cinta, ni sus esquís: la cámara va en su casco (Willy, 27-12: después del prólogo no la quiere ver esquiando).
+- Sin probar: a mano en un PC, fps y celular.
