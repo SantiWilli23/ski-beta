@@ -204,3 +204,10 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 - Nieve, sol, exposición y color sin tocar. Rafa queda como estaba.
 - Del modelo (no se arregla con shader): forma de las manos, cejas y pestañas de la cara.
 - Sin probar: su PC (FPS), control, pantalla dividida. Nota propia como foto: 4,7 (antes 4,4).
+
+## Realismo, vuelta 7 (29 dic): materiales del protagonista
+- Fuera el acolchado de la vuelta 5: sus ranuras se veían como 2 líneas de sombra en la espalda.
+- Chaqueta: nylon antidesgarro con brillo suave, hombreras de cordura mate, puños y pretina. Pantalón: sarga, refuerzos en rodillas y asiento, goma en los tobillos.
+- Cejas con pelos, pestañas más finas, logos iluminados por la escena (antes brillaban), dedos marcados, casco en dos acabados, bastones anodizados.
+- La nieve que se pega va encima de la tela. Nieve de la montaña, sol y exposición sin tocar. Modelo sin tocar.
+- Sin probar: su PC (FPS), control, pantalla dividida. Las dos franjas azules bajo el logo son del diseño del traje (preguntado si se sacan).
