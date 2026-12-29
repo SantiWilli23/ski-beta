@@ -198,3 +198,9 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 - Solo shader, en el módulo `LUZ` (`?luz=0` lo apaga): chaqueta acolchada con pespunte, grano de tela, pantalón mate, costuras celestes apagadas (antes parecían neón), cuero en guantes, botas y casco usados, poros en la piel, escarcha fina.
 - No toca nieve, sol, exposición ni color. Rafa queda como estaba.
 - Sin probar: su PC (FPS), control, pantalla dividida. Nota propia como foto: 4,4 (antes 4,0).
+
+## Realismo, vuelta 6 (29 dic): cara, guantes y botas del protagonista
+- Solo shader, módulo `LUZ`: piel mate con sombras en cuencas, bajo nariz, labios y visera, mejillas frías y ojos con brillo; barba sin borde canoso; guantes con palma oscura, refuerzo y puño; botas con caña oscura, puntera, talón y franja.
+- Nieve, sol, exposición y color sin tocar. Rafa queda como estaba.
+- Del modelo (no se arregla con shader): forma de las manos, cejas y pestañas de la cara.
+- Sin probar: su PC (FPS), control, pantalla dividida. Nota propia como foto: 4,7 (antes 4,4).

@@ -10307,6 +10307,10 @@ if (uLzK > 0.0) {
     reflectedLight.directSpecular += uLzSol * (pow(lzNH, 80.0) * 0.40 * lzLit * uLzK);
     reflectedLight.indirectSpecular += lzEnv * ((0.04 + 0.50 * pow(1.0 - lzNV, 4.0)) * 0.55 * lzA * uLzK);
   }
+  if (uLzH > 1.5) { float zP = 1.0 - 0.62 * uLzK; reflectedLight.directSpecular *= zP; reflectedLight.indirectSpecular *= zP; }   // barba: con la envoltura blanca parecía canosa en el borde
+#ifdef LZ_SUP
+  if (uLzM > 6.5 && uLzM < 7.5) reflectedLight.directDiffuse += diffuseColor.rgb * uLzSol * (vec3(0.20, 0.045, 0.02) * ((1.0 - smoothstep(0.0, 0.60, abs(lzNL - 0.04))) * uLzK));   // la piel deja pasar luz roja donde empieza la sombra
+#endif
   if (uLzT > 1.5 && uLzT < 2.5) {   // antiparras espejo: se ven el cielo, los cerros y la nieve, y el sol como un punto
     vec3 rw = inverseTransformDirection(reflect(-lzV, lzN), viewMatrix);
     vec3 cielo = mix(vec3(0.55, 0.68, 0.92), vec3(0.05, 0.16, 0.50), smoothstep(0.05, 0.75, rw.y));
@@ -10323,7 +10327,10 @@ if (uLzK > 0.0) {
     // ---------- SUPERFICIE (2026-12-29, Willy: «sigue trabajando en los shaders»): la ropa era un color liso como plástico. Tela con grano y manchas, cámaras
     // acolchadas con su pespunte, costuras apagadas, cuero en los guantes, botas usadas, poros y escarcha. Todo por shader sobre la posición en reposo: no se mueve al esquiar.
     const SUP = `
-uniform float uLzM; varying vec3 vLzB; varying vec3 vLzBn;
+#define LZ_SUP 1
+uniform float uLzM; uniform vec3 uLzG; varying vec3 vLzB; varying vec3 vLzBn;
+float lzMancha(vec2 p, vec2 c, vec2 r) { return 1.0 - smoothstep(0.35, 1.0, length((p - c) / r)); }
+float lzNudillo() { return smoothstep(0.45, 0.70, vLzBn.y) * smoothstep(0.010, 0.0, abs(vLzB.z + 0.222) - 0.014); }
 float lzH3(vec3 p) { p = fract(p * vec3(443.897, 441.423, 437.195)); p += dot(p, p.yzx + 19.19); return fract((p.x + p.y) * p.z); }
 float lzN3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(lzH3(i), lzH3(i + vec3(1,0,0)), f.x), mix(lzH3(i + vec3(0,1,0)), lzH3(i + vec3(1,1,0)), f.x), f.y), mix(mix(lzH3(i + vec3(0,0,1)), lzH3(i + vec3(1,0,1)), f.x), mix(lzH3(i + vec3(0,1,1)), lzH3(i + vec3(1,1,1)), f.x), f.y), f.z); }
 float lzCamara() { float y = vLzB.y + 0.009 * lzN3(vLzB * 9.0); return abs(sin(3.14159 * y / 0.128)); }   // 0 en el pespunte, 1 en lo más inflado
@@ -10331,7 +10338,7 @@ float lzAlto() {   // relieve en metros
   if (uLzM < 0.5) return 0.0;
   if (uLzM < 1.5) return 0.0125 * pow(lzCamara(), 0.42) + 0.0022 * lzN3(vLzB * vec3(16.0, 34.0, 16.0));   // chaqueta acolchada
   if (uLzM < 3.5) return 0.0028 * lzN3(vLzB * vec3(18.0, 30.0, 18.0)) + 0.0006 * lzN3(vLzB * 160.0);       // pantalón
-  if (uLzM < 4.5) return 0.0011 * lzN3(vLzB * 150.0) + 0.0016 * lzN3(vLzB * 45.0);                          // cuero
+  if (uLzM < 4.5) return 0.0011 * lzN3(vLzB * 150.0) + 0.0016 * lzN3(vLzB * 45.0) + 0.0028 * lzNudillo() + 0.0012 * smoothstep(-0.166, -0.156, vLzB.z) * abs(sin(vLzB.z * 460.0));   // cuero, refuerzo de nudillos y puño acanalado
   if (uLzM > 6.5 && uLzM < 7.5) return 0.00035 * lzN3(vLzB * 420.0) + 0.0005 * lzN3(vLzB * 110.0);          // poros
   if (uLzM > 8.5) return 0.0024 * lzN3(vLzB * vec3(18.0, 30.0, 18.0));
   return 0.0;
@@ -10346,10 +10353,35 @@ if (uLzM > 0.5 && uLzK > 0.0) {
     zC = mix(vec3(zLm), zC, 0.90) * (0.84 + 0.26 * zM1) * (0.93 + 0.13 * zM2) * mix(0.44, 1.0, smoothstep(0.0, 0.46, zK)) * mix(0.84, 1.16, smoothstep(0.12, 0.80, fract((vLzB.y + 0.009 * lzN3(vLzB * 9.0)) / 0.128))) * 1.08 * (1.0 + 0.10 * zTrama) + vec3(0.055) * zPes; roughnessFactor = 0.80 + 0.14 * zM2; }
   else if (uLzM < 2.5) { zC = mix(vec3(zLm), zC, 0.82) * (0.92 + 0.56 * zM1) * (0.88 + 0.24 * zM2) * (1.0 + 0.16 * zTrama); roughnessFactor = 0.84 + 0.12 * zM2; }
   else if (uLzM < 3.5) { zC = mix(vec3(zLm), zC, 0.30) * 0.34 * (0.85 + 0.30 * zM2); roughnessFactor = 0.82; }           // las costuras celestes: hilo apagado, no luz de neón
-  else if (uLzM < 4.5) { zC = mix(vec3(zLm), zC, 0.80) * 0.82 * (0.82 + 0.36 * zM2); roughnessFactor = 0.62 + 0.22 * zM1; }
-  else if (uLzM < 5.5) { float zRay = smoothstep(0.66, 0.80, lzN3(vLzB * vec3(34.0, 160.0, 34.0))); zC *= 0.80 * (0.90 + 0.18 * zM1) * (1.0 - 0.28 * zRay); roughnessFactor = 0.40 + 0.35 * zRay; }   // botas usadas
+  else if (uLzM < 3.9) { zC = uLzG * 0.22 * (0.8 + 0.4 * zM2) * (1.0 + 0.4 * step(0.55, fract((vLzB.y + vLzB.z) / 0.006)) * zFino); zC = mix(zC, vec3(0.012, 0.012, 0.015), smoothstep(-0.180, -0.165, vLzB.z)); roughnessFactor = 0.8; }   // costuras del guante: hilo del mismo tono, eran tajos negros
+  else if (uLzM < 4.5) { zC = mix(vec3(zLm), zC, 0.80) * 0.82 * (0.80 + 0.40 * zM2) * (0.85 + 0.30 * zM1); roughnessFactor = 0.72 + 0.20 * zM1;
+    float zPalma = max(smoothstep(0.35, 0.70, -vLzBn.x * sign(vLzB.x)), smoothstep(0.45, 0.80, -vLzBn.y)), zNud = lzNudillo(), zPuno = smoothstep(-0.166, -0.156, vLzB.z);
+    zC = mix(zC, vec3(0.018, 0.016, 0.015) * (0.7 + 0.7 * zM2), zPalma);                       // palma de cuero oscuro
+    zC = mix(zC, zC * 0.30, zNud); roughnessFactor = mix(roughnessFactor, 0.42, zNud);      // refuerzo en los nudillos
+    zC = mix(zC, vec3(0.010, 0.011, 0.014) * (0.8 + 0.6 * abs(sin(vLzB.z * 460.0))), zPuno); roughnessFactor = mix(roughnessFactor, 0.92, zPuno); }   // puño de neopreno
+  else if (uLzM < 5.5) { float zNieve = smoothstep(0.55, 0.90, roughnessFactor), zRr = roughnessFactor; vec3 zBl = zC; float zRay = smoothstep(0.66, 0.80, lzN3(vLzB * vec3(34.0, 160.0, 34.0))), zCana = smoothstep(0.168, 0.176, vLzB.y);
+    zC *= 0.76 * (0.88 + 0.22 * zM1) * (1.0 - 0.28 * zRay); zC = mix(zC, zC * vec3(0.055, 0.065, 0.095), zCana); roughnessFactor = mix(0.30, 0.66, zCana) + 0.30 * zRay;   // botas usadas: caña gris mate, pie de plástico claro
+    float zGoma = max(smoothstep(-0.176, -0.186, vLzB.z), smoothstep(0.026, 0.038, vLzB.z)) * smoothstep(0.116, 0.106, vLzB.y);
+    float zFranja = smoothstep(0.0055, 0.0030, abs(vLzB.y - 0.122 - 0.22 * (vLzB.z + 0.08))) * smoothstep(0.35, 0.65, abs(vLzBn.x));
+    zC = mix(zC, vec3(0.030, 0.034, 0.042) * (0.7 + 0.6 * zM2), max(zGoma, zFranja)); roughnessFactor = mix(roughnessFactor, 0.80, zGoma);          // puntera, talón y franja
+    zC *= mix(1.0, 0.50, smoothstep(0.285, 0.345, vLzB.y)) * mix(0.62, 1.0, smoothstep(0.042, 0.090, vLzB.y));
+    zC = mix(zC, zBl, zNieve); roughnessFactor = mix(roughnessFactor, zRr, zNieve); }        // sombra bajo el pantalón y mugre abajo
   else if (uLzM < 6.5) { zC *= 0.90 + 0.18 * zM1; roughnessFactor = clamp(roughnessFactor + 0.25 * smoothstep(0.55, 0.85, lzN3(vLzB * vec3(90.0, 14.0, 90.0))) - 0.10, 0.12, 1.0); }   // casco: rayas y vetas
-  else if (uLzM < 7.5) { zC *= (0.90 + 0.18 * lzN3(vLzB * 85.0)) * mix(vec3(1.0), vec3(1.10, 0.88, 0.86), smoothstep(0.48, 0.78, lzN3(vLzB * 26.0))); }   // piel: manchas de frío
+  else if (uLzM < 7.5) { bool zEsOjo = false;
+#ifdef USE_UV
+    zEsOjo = uLzM > 7.1 && vUv.x > 0.128 && vUv.x < 0.274 && vUv.y > 0.852 && vUv.y < 0.998;
+#endif
+    if (zEsOjo) { zC *= 0.80; roughnessFactor = 0.08; }   // ojo húmedo: atrapa un punto de luz
+    else { zC = mix(vec3(zLm), zC, 0.84);                // piel menos naranja y menos cerosa
+      zC *= (0.90 + 0.19 * lzN3(vLzB * 85.0)) * mix(vec3(1.0), vec3(1.08, 0.90, 0.88), smoothstep(0.50, 0.80, lzN3(vLzB * 26.0)));
+      roughnessFactor = 0.68 + 0.16 * lzN3(vLzB * 130.0);
+      if (uLzM > 7.1) { vec2 zQ = vec2(abs(vLzB.x), vLzB.y); float zFr = smoothstep(-0.11, -0.17, vLzB.z);   // solo su cara: cuencas, nariz, labios, mejillas y la sombra del casco
+        float zRojo = max(lzMancha(zQ, vec2(0.0, 1.318), vec2(0.024, 0.020)), lzMancha(zQ, vec2(0.052, 1.336), vec2(0.034, 0.026))) * zFr, zLab = lzMancha(zQ, vec2(0.0, 1.287), vec2(0.036, 0.015)) * zFr;
+        zC *= mix(vec3(1.0), vec3(1.10, 0.76, 0.76), zRojo * 0.48);
+        zC *= mix(vec3(1.0), vec3(1.02, 0.80, 0.84), zLab); roughnessFactor = mix(roughnessFactor, 0.45, max(zLab, 0.6 * lzMancha(zQ, vec2(0.0, 1.318), vec2(0.016, 0.014)) * zFr));
+        zC *= 1.0 - zFr * (0.24 * lzMancha(zQ, vec2(0.038, 1.384), vec2(0.034, 0.024)) + 0.30 * lzMancha(zQ, vec2(0.0, 1.303), vec2(0.024, 0.009)) + 0.24 * lzMancha(zQ, vec2(0.0, 1.268), vec2(0.028, 0.009)));
+        zC *= (1.0 - 0.40 * smoothstep(1.392, 1.452, vLzB.y) * zFr) * (1.0 - 0.35 * smoothstep(1.245, 1.195, vLzB.y));   // bajo la visera y bajo la mandíbula
+      } } }
   else if (uLzM < 8.5) { zC = mix(vec3(zLm), zC, 0.74) * 0.86; }
   else { zC = mix(vec3(zLm), zC, 0.90) * (0.86 + 0.24 * zM1) * (0.93 + 0.13 * zM2) * (1.0 + 0.10 * zTrama); roughnessFactor = max(roughnessFactor, 0.72); }
   // escarcha: zMotas sobre los hombros, el casco, las rodillas y las botas
@@ -10358,18 +10390,20 @@ if (uLzM > 0.5 && uLzK > 0.0) {
   diffuseColor.rgb = mix(diffuseColor.rgb, zC, uLzK);
 }
 `;
-    const material = n => /^(Shirt|JacketSeam)$/.test(n) ? 1 : /^(Pants|PantPanel|PantCuff)$/.test(n) ? 2 : n === 'PantSeam' ? 3 : n === 'Collar' ? 9 : /^Glove/.test(n) ? 4 : n === 'Boots' ? 5 : /^(Helmet|HelmetRidge)$/.test(n) ? 6 : /^(Skin|cara4|Nico)$/.test(n) ? 7 : /^(Poles|Grip|SkiOrange|SkiNavy|Binding)$/.test(n) ? 8 : /^(Kit|KitPro)$/.test(n) ? 9 : 0;
+    const G = { value: new THREE.Color(0x555555) };
+    const material = n => /^(Shirt|JacketSeam)$/.test(n) ? 1 : /^(Pants|PantPanel|PantCuff)$/.test(n) ? 2 : n === 'PantSeam' ? 3 : n === 'Collar' ? 9 : n === 'GloveSeam' ? 3.75 : /^Glove/.test(n) ? 4 : n === 'Boots' ? 5 : /^(Helmet|HelmetRidge)$/.test(n) ? 6 : n === 'Nico' ? 7.25 : /^(Skin|cara4)$/.test(n) ? 7 : /^(Poles|Grip|SkiOrange|SkiNavy|Binding)$/.test(n) ? 8 : /^(Kit|KitPro)$/.test(n) ? 9 : 0;
     const hechos = new WeakSet();
     // las mallas de Rafa (RF_) quedan como estaban: su traje es la referencia
     const tipo = o => { const rf = /^RF_/.test(o.material.name || ''), n = (o.material.name || '').replace(/^RF?_(R_)?/, '') || o.name; return /Lens/.test(n) ? 2 : !rf && /^(Shirt|JacketSeam|Collar|Pants|PantPanel|PantCuff|PantSeam|Gloves|Kit|KitPro)$/.test(n) ? 1 : /^(Helmet|HelmetRidge|Boots|SkiOrange|SkiNavy|Binding|Metal|Poles|GoggleFrame)$/.test(n) ? 3 : 0; };
     const patch = o => {
       const m = o.material; if (!m || Array.isArray(m) || hechos.has(m) || !m.isMeshStandardMaterial) return; hechos.add(m);
-      const rf = /^RF_/.test(m.name || ''), T = { value: tipo(o) }, H = { value: rf ? 0 : 1 }, M = { value: rf ? 0 : material(m.name || o.name) }, prev = m.onBeforeCompile, pk = m.customProgramCacheKey;
+      const rf = /^RF_/.test(m.name || ''), T = { value: tipo(o) }, H = { value: rf ? 0 : m.name === 'NicoBarba' ? 2 : 1 }, M = { value: rf ? 0 : material(m.name || o.name) }, prev = m.onBeforeCompile, pk = m.customProgramCacheKey;
+      if (!rf && m.name === 'Gloves' && m.color) G.value = m.color;   // las costuras toman el tono del guante, también al cambiar de traje
       if (M.value) m.extensions = Object.assign({}, m.extensions, { derivatives: true });
       m.onBeforeCompile = function (sh, r) {
         if (prev) prev.call(this, sh, r);
         if (!sh.fragmentShader.includes('#include <aomap_fragment>')) return;
-        Object.assign(sh.uniforms, U); sh.uniforms.uLzT = T; sh.uniforms.uLzM = M;
+        Object.assign(sh.uniforms, U); sh.uniforms.uLzT = T; sh.uniforms.uLzM = M; sh.uniforms.uLzG = G;
         if (M.value && sh.fragmentShader.includes('#include <lights_physical_fragment>') && sh.fragmentShader.includes('#include <normal_fragment_maps>')) {
           sh.vertexShader = 'varying vec3 vLzB; varying vec3 vLzBn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vLzB = position; vLzBn = normal;');
           sh.fragmentShader = sh.fragmentShader.replace('void main() {', SUP + 'void main() {').replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n if (uLzK > 0.0) normal = lzBulto(normal, lzAlto());').replace('#include <lights_physical_fragment>', PINTA + '#include <lights_physical_fragment>');
