@@ -162,6 +162,23 @@ Probar: `?probar=hielonegro`, `?probar=tormenta`, `?probar=decision` (directo al
 
 **Realismo, vuelta 1 (2026-12-27):** módulo `REAL` en `index.html` (`?real=0` lo apaga para comparar). Nieve que queda pegada en la ropa y se vuela o se sacude; cada caída según el piso (polvo, pista, dura, hielo) y según contra qué (roca, casa, torre, poste, riel); vaho; nieve en el lente; cortina al frenar; cara de Tomás y de Nico con frío en cachetes y nariz y brillo en los ojos; reposo nuevo (frotarse las manos, acomodar las antiparras); la pendiente se marca más con nubes. Probado con navegador sin gráfica: sin errores. Sin probar: teclado y control de verdad, fluidez en el PC, sonido.
 
+## Continuidad, vuelta 2 (2026-12-29), sobre el inicio nuevo y Zorro jugable
+- El dorsal 7 corrió la Copa Cóndor: Tomás ya no dice «Copa juvenil».
+- La apuesta con Zorro es con tus antiparras: la «medallita de Can Can» no te la daba nada en la historia nueva.
+- Antes de la escena de la medalla rota, el menú de charla no dice que Rafa es tu hermana.
+- El aviso de brillos ya no habla de «mi medalla» en boca de Tomás.
+- La libreta de Tomás (cierre de capítulos 1 y 2) anota quién tiene cuántos pedazos: son ocho.
+- Ya sumados pelea final, Jugabilidad y Zorro persona: ninguna frase habla ya de su cola ni de «un zorro», ni de un traje que se saca.
+- Las grabaciones entraron después de esta vuelta; sus frases ya no chocan con la Copa Cóndor, los ocho pedazos ni con Zorro persona.
+
+## Historia, pasada 3 (2026-12-29, Willy: «buena historia pero muy recortada», «seguir órdenes nomás», cosas fuera de escena)
+- Módulo `MOTIVO` (antes de `CUADERNO`, `window.__motivo`): antes de cada prueba del parque (pasos 7 a 10), de Momia contra reloj (13) y de la guarida de Bruno, una conversación corta dice para qué se hace. Una vez por partida (`ri.mv`).
+- `c4`: Zorro saca la medalla, explica por qué y la tira a la nieve a la vista. La cuenta es la de Zorro (7, o 6 si le botaste uno), ya no los secretos (decía 0/8).
+- `epi`: Tomás sale a gritarlo por la base; antes solo lo contaba Zorro en la escena siguiente.
+- `c3`: el recuerdo de Momia ahora se anuncia. La libreta de pistas ya no tapa las escenas.
+- Pendiente: cómo cae Zorro en la tormenta sigue sin verse (lo trae la rama de la pelea final, `zorro-solo-con-nieve`).
+- Probado en la nube (`c4`, `epi`, las líneas de los pasos 8 y 13). Sin voz grabada ni jugado de corrido.
+
 ## Las grabaciones (2026-12-26, pedido de Willy; rama `las-grabaciones`, en main: su sí por escrito el 28-12, «sube todo al Main»)
 
 - Módulo `CINTAS` (`window.__cintas`) en index.html, antes de «MEDALLAS POR PUNTAJE». `PASADO` junta todas las líneas sobre la vida del personaje: para cambiarle el pasado se cambia ahí.
