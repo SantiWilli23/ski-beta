@@ -2670,7 +2670,9 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   // Luz: sol de media mañana por delante a la izquierda (el mismo que se ve en el cielo),
   // relleno azulado del cielo y rebote frío del suelo -> sombras azules, nieve iluminada cálida.
   // sol de invierno a mediodía en Valle Nevado: desde el norte (~31° de altura, algo hacia el oeste); en el dominio entero el norte es -z
-  const SUN_DIR = (VN_HASH ? new THREE.Vector3(-0.826, 0.545, -0.146) : new THREE.Vector3(-0.3, 0.52, -0.8)).normalize();   // sol bajo y de lado: modela el relieve y al esquiador
+  // 2026-12-29 (Willy: «que parezca que está metido en eso», como una foto): de frente o de espaldas al sol no se veía la sombra del esquiador; ahora el sol de media mañana entra de lado (noreste). ?sol=0 lo de antes
+  const FOTO = !/[?&]sol=0/.test(location.search);
+  const SUN_DIR = (VN_HASH ? new THREE.Vector3(-0.826, 0.545, -0.146) : FOTO ? new THREE.Vector3(0.80, 0.48, -0.36) : new THREE.Vector3(-0.3, 0.52, -0.8)).normalize();   // sol bajo y de lado: modela el relieve y al esquiador
   // GUÍA DE ESTILO DEL MODO ESTILIZADO (docs/guia-estilo-estilizado.md): una sola paleta, un solo contorno y una sola regla de luz.
   // Todo lo que se dibuje en estilizado toma sus colores de aquí; el hiperrealista no la usa.
   const ESTI = {
@@ -10156,7 +10158,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         if (!sh.fragmentShader.includes('#include <normal_fragment_maps>')) return;
         sh.uniforms.uNvK = NV;
         sh.vertexShader = 'varying vec3 vNvP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vNvP = position;');
-        sh.fragmentShader = NVG + sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n if (uNvK > 0.01) { vec3 nW = inverseTransformDirection(normal, viewMatrix); float n = nvN(vNvP * 11.0) * 0.62 + nvN(vNvP * 47.0) * 0.38; float c = 0.92 * smoothstep(0.0, 0.12, n + 0.3 * clamp(nW.y, -0.5, 1.0) - (1.16 - uNvK * 0.52)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.70, 0.76, 0.86) * (0.86 + 0.28 * nvN(vNvP * 160.0)), c); roughnessFactor = mix(roughnessFactor, 0.96, c); metalnessFactor *= 1.0 - c; }');
+        sh.fragmentShader = NVG + sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n float nvK = max(uNvK, 0.66 * smoothstep(0.50, 0.06, vNvP.y)); if (nvK > 0.01) { vec3 nW = inverseTransformDirection(normal, viewMatrix); float n = nvN(vNvP * 11.0) * 0.62 + nvN(vNvP * 47.0) * 0.38; float c = 0.92 * smoothstep(0.0, 0.12, n + 0.3 * clamp(nW.y, -0.5, 1.0) - (1.16 - nvK * 0.52)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.70, 0.76, 0.86) * (0.86 + 0.28 * nvN(vNvP * 160.0)), c); roughnessFactor = mix(roughnessFactor, 0.96, c); metalnessFactor *= 1.0 - c; }');
       };
       m.customProgramCacheKey = function () { return (pk ? pk.call(this) : '') + 'nv'; }; m.needsUpdate = true;
     };
@@ -10270,41 +10272,38 @@ if (uLzK > 0.0) {
       if (l > r * 1.45) lzSh *= lzSombra(lzP + lzNw * 0.015, lzLw, a, uCapB[i].xyz, r, 5.0);   // sombra del sol: nunca la de la propia parte
     }
   }
-  float lzA = 1.0 - clamp(lzAo * 1.35, 0.0, 0.70);
+  float lzA = 1.0 - clamp(lzAo * 1.75, 0.0, 0.76);
   float lzS = mix(1.0, 0.22, (1.0 - lzSh) * uLzK);
   float lzNL = dot(lzN, lzL), lzNV = clamp(dot(lzN, lzV), 0.0, 1.0);
-  // la sombra es azul de cielo y más honda; el sol algo menos quemado, para que se lea el volumen
-  reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.56, 0.68, 0.96) * lzA, uLzK);
-  reflectedLight.indirectSpecular *= mix(1.0, 0.8 * lzA * mix(0.7, 1.0, lzSh), uLzK);
-  reflectedLight.directDiffuse *= mix(1.0, 0.70, uLzK) * lzS * mix(1.0, lzA, 0.5);
+  // 2026-12-29 (Willy: «era la nieve»: la nieve se ve real y el esquiador no): el esquiador recibe la MISMA luz que la nieve (snowReal) y la luz que ella le devuelve.
+  // Sin luces inventadas: sol, cielo azul en la sombra, rebote blanco desde el suelo, paso suave a la sombra y el borde envuelto por el blanco que lo rodea.
+  float lzSolL = dot(uLzSol, vec3(0.333)), lzFuera = 1.0 - smoothstep(0.10, 0.75, max(0.0, lzNL) * lzSh);   // 1 en sombra
+  float lzVivo = smoothstep(0.10, 0.55, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)));
+  float lzAlb = mix(1.0, 0.56, lzVivo * uLzK * step(0.5, uLzT) * step(uLzT, 1.5));   // los colores vivos se quemaban y no dejaban ver la forma
+  reflectedLight.directDiffuse *= lzAlb * lzS * mix(1.0, 0.86, uLzK) * mix(1.0, lzA, 0.45);
   reflectedLight.directSpecular *= lzS;
-  // rebote de la nieve: luz tibia desde abajo (mentón, mangas, entrepierna)
-  reflectedLight.indirectDiffuse += diffuseColor.rgb * uLzSol * (0.055 * max(0.0, 0.25 - lzNw.y) * lzA * uLzK);
-  // paso de luz a sombra: un filo saturado, como en tela y piel de verdad
-  float lzW = max(0.0, (lzNL + 0.35) / 1.35) - max(0.0, lzNL);
-  reflectedLight.directDiffuse += diffuseColor.rgb * diffuseColor.rgb * uLzSol * (0.11 * lzW * lzA * uLzK);
-  // contraluz: el sol detrás dibuja el borde; con el sol de frente queda un borde frío de cielo
-  float lzF = pow(1.0 - lzNV, 3.0), lzB = max(0.0, dot(-lzV, lzL));
-  reflectedLight.directSpecular += uLzSol * (lzF * (0.012 + 0.30 * lzB * lzB) * lzSh * uLzK) + vec3(0.30, 0.42, 0.70) * (lzF * 0.09 * max(0.0, lzNw.y + 0.5) * lzA * uLzK);
+  reflectedLight.indirectSpecular *= mix(1.0, 0.7 * lzA * mix(0.7, 1.0, lzSh), uLzK);
+  reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.74, 0.86, 1.14) * lzA, uLzK);   // el mismo azul de cielo que la sombra de la nieve
+  reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.30, 0.55, 1.0) * (0.10 * lzSolL * lzFuera * lzA * uLzK);
+  // rebote de la nieve: casi todo lo que la toca el sol vuelve hacia arriba. Es la señal de que está parado ahí
+  reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.90, 0.95, 1.04) * (lzSolL * 0.20 * pow(0.5 - 0.5 * lzNw.y, 1.3) * mix(1.0, lzA, 0.6) * uLzK);
+  // paso de luz a sombra ancho y suave, como en la nieve
+  float lzW = max(0.0, (lzNL + 0.55) / 1.55) - max(0.0, lzNL);
+  reflectedLight.directDiffuse += diffuseColor.rgb * uLzSol * vec3(1.0, 0.86, 0.74) * (0.20 * lzW * lzA * uLzK);
+  // lo que se refleja: cielo arriba, nieve abajo
+  vec3 lzRw = inverseTransformDirection(reflect(-lzV, lzN), viewMatrix);
+  vec3 lzEnv = mix(vec3(0.86, 0.89, 0.95), vec3(0.34, 0.52, 0.90), smoothstep(0.0, 0.65, lzRw.y)) * dot(uLzSol, vec3(0.33));
+  float lzF = pow(1.0 - lzNV, 3.0);
+  // envoltura: en los cantos se mete el blanco de la nieve (abajo) y el azul del cielo (arriba); así deja de verse recortado y pegado encima
+  reflectedLight.indirectSpecular += lzEnv * (lzF * mix(0.30, 0.17, smoothstep(-0.2, 0.6, lzNw.y)) * lzA * uLzK);
+  // el sol de verdad en los cantos que miran hacia él
+  reflectedLight.directSpecular += uLzSol * mix(vec3(1.0), diffuseColor.rgb, 0.6) * (pow(1.0 - lzNV, 2.0) * smoothstep(-0.15, 0.75, dot(lzNw, lzLw)) * 0.30 * lzSh * uLzK);
   vec3 lzH = normalize(lzL + lzV); float lzNH = max(0.0, dot(lzN, lzH)), lzLit = max(0.0, lzNL) * lzSh;
-  // filo de sol en el canto que da hacia él: desde la cámara de juego (atrás) es lo que despega al esquiador del fondo
-  if ((uLzT > 0.5 && uLzT < 1.5) || (uLzT > 2.5 && uLzT < 3.5)) reflectedLight.directSpecular += uLzSol * mix(vec3(1.0), diffuseColor.rgb, 0.70) * (pow(1.0 - lzNV, 1.7) * smoothstep(-0.25, 0.70, dot(lzNw, lzLw)) * 0.34 * lzSh * uLzK);
-  vec3 lzRw = inverseTransformDirection(reflect(-lzV, lzN), viewMatrix);   // lo que se refleja: cielo arriba, nieve abajo
-  vec3 lzEnv = mix(vec3(0.80, 0.83, 0.90), vec3(0.28, 0.46, 0.88), smoothstep(-0.02, 0.65, lzRw.y)) * mix(0.65, 1.0, smoothstep(-0.5, 0.05, lzRw.y)) * dot(uLzSol, vec3(0.33));
-  float lzFr = pow(1.0 - lzNV, 4.0);
-  if (uLzT > 0.5 && uLzT < 1.5) {   // la tela del traje del jugador
-    // 2026-12-29 (Willy: «entre la niña y el personaje hay mucha diferencia»): los colores vivos se quemaban al sol y el volumen se perdía; la tela era mate del todo
-    float lzVivo = smoothstep(0.10, 0.55, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)));
-    float lzAlb = mix(1.0, 0.76, lzVivo * uLzK);
-    reflectedLight.directDiffuse *= lzAlb * mix(1.0, 0.62 + 0.46 * smoothstep(-0.10, 0.90, lzNL), uLzK);
-    reflectedLight.indirectDiffuse *= mix(1.0, lzAlb, 0.25) * mix(1.0, 0.62 + 0.85 * smoothstep(-0.25, 0.75, lzNw.y), uLzK);   // hombros claros de cielo, cintura y lados hondos
-    reflectedLight.indirectDiffuse += diffuseColor.rgb * lzEnv * (0.10 * lzVivo * lzA * uLzK);   // por la espalda, a la sombra, el color no se vuelve café
-    reflectedLight.directSpecular += uLzSol * (mix(vec3(1.0), diffuseColor.rgb, 0.45) * ((pow(lzNH, 10.0) * 0.045 + pow(lzNH, 48.0) * 0.12) * lzLit * uLzK));   // nylon: brillos que siguen las arrugas
-    reflectedLight.indirectSpecular += lzEnv * ((0.040 + 0.45 * lzFr + 0.07 * smoothstep(0.15, 0.85, lzNw.y)) * 0.42 * lzA * uLzK);
-  }
-  else if (uLzT > 2.5 && uLzT < 3.5) {   // plástico duro (casco, botas): punto de sol y reflejo nítido
-    reflectedLight.directSpecular += uLzSol * ((pow(lzNH, 90.0) * 0.55 + pow(lzNH, 24.0) * 0.06) * lzLit * uLzK);
-    reflectedLight.indirectSpecular += lzEnv * ((0.06 + 0.70 * lzFr) * 0.60 * lzA * uLzK);
+  if (uLzT > 0.5 && uLzT < 1.5) {   // tela: brillo suave y ancho, sin aspecto de plástico
+    reflectedLight.directSpecular += uLzSol * (mix(vec3(1.0), diffuseColor.rgb, 0.5) * ((pow(lzNH, 8.0) * 0.040 + pow(lzNH, 36.0) * 0.055) * lzLit * uLzK));
+  } else if (uLzT > 2.5 && uLzT < 3.5) {   // plástico duro (casco, botas): punto de sol y reflejo
+    reflectedLight.directSpecular += uLzSol * (pow(lzNH, 80.0) * 0.40 * lzLit * uLzK);
+    reflectedLight.indirectSpecular += lzEnv * ((0.04 + 0.50 * pow(1.0 - lzNV, 4.0)) * 0.55 * lzA * uLzK);
   }
   if (uLzT > 1.5 && uLzT < 2.5) {   // antiparras espejo: se ven el cielo, los cerros y la nieve, y el sol como un punto
     vec3 rw = inverseTransformDirection(reflect(-lzV, lzN), viewMatrix);
@@ -10324,17 +10323,17 @@ if (uLzK > 0.0) {
     const tipo = o => { const rf = /^RF_/.test(o.material.name || ''), n = (o.material.name || '').replace(/^RF?_(R_)?/, '') || o.name; return /Lens/.test(n) ? 2 : !rf && /^(Shirt|JacketSeam|Collar|Pants|PantPanel|PantCuff|PantSeam|Gloves|Kit|KitPro)$/.test(n) ? 1 : /^(Helmet|HelmetRidge|Boots|SkiOrange|SkiNavy|Binding|Metal|Poles|GoggleFrame)$/.test(n) ? 3 : 0; };
     const patch = o => {
       const m = o.material; if (!m || Array.isArray(m) || hechos.has(m) || !m.isMeshStandardMaterial) return; hechos.add(m);
-      const T = { value: tipo(o) }, prev = m.onBeforeCompile, pk = m.customProgramCacheKey;
+      const T = { value: tipo(o) }, H = { value: /^RF_/.test(m.name || '') ? 0 : 1 }, prev = m.onBeforeCompile, pk = m.customProgramCacheKey;
       m.onBeforeCompile = function (sh, r) {
         if (prev) prev.call(this, sh, r);
         if (!sh.fragmentShader.includes('#include <aomap_fragment>')) return;
         Object.assign(sh.uniforms, U); sh.uniforms.uLzT = T;
-        sh.fragmentShader = 'uniform float uLzK; uniform float uLzQ; uniform float uLzT; uniform vec3 uLzL; uniform vec3 uLzSol; uniform vec3 uLzC;\n' + CAPG + sh.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + FRAG);
+        sh.uniforms.uLzH = H; sh.fragmentShader = 'uniform float uLzH; uniform float uLzK; uniform float uLzQ; uniform float uLzT; uniform vec3 uLzL; uniform vec3 uLzSol; uniform vec3 uLzC;\n' + CAPG + sh.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + FRAG);
       };
       m.customProgramCacheKey = function () { return (pk ? pk.call(this) : '') + 'lz'; }; m.needsUpdate = true;
     };
     // ---- sombra de contacto: una rejilla pegada a la nieve bajo el esquiador, que multiplica lo que ya hay
-    const N = 14, LADO = 3.6, sg = new THREE.PlaneGeometry(LADO, LADO, N, N).rotateX(-Math.PI / 2);
+    const N = 18, LADO = 5.0, sg = new THREE.PlaneGeometry(LADO, LADO, N, N).rotateX(-Math.PI / 2);
     const SU = { uCapA: U.uCapA, uCapB: U.uCapB, uC: { value: new THREE.Vector3() }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uF: { value: 1 }, uSk: { value: 0.3 } };
     const sm = new THREE.Mesh(sg, new THREE.ShaderMaterial({ uniforms: SU, transparent: true, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
       blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor,
@@ -10345,7 +10344,7 @@ if (uLzK > 0.0) {
           for (int i = 0; i < ${NS}; i++) { vec3 a = uCapA[i].xyz, ba = uCapB[i].xyz - a; float r = uCapA[i].w;
             vec3 d = a + ba * clamp(dot(p - a, ba) / max(dot(ba, ba), 1e-4), 0.0, 1.0) - p; float l = max(length(d), 1e-3);
             toca = max(toca, exp(-max(l - r, 0.0) / (i < ${NC} ? 0.07 : 0.16))); cielo += min(1.0, r * r / (l * l)) * (0.3 + 0.7 * max(0.0, d.y / l));
-            sol *= lzSombra(p + vec3(0.0, 0.01, 0.0), uSun, a, uCapB[i].xyz, r, 4.0); }
+            sol *= lzSombra(p + vec3(0.0, 0.01, 0.0), uSun, a, uCapB[i].xyz, r, 9.0); }
           float k = clamp(toca * 0.85 + cielo * 2.0 + (1.0 - sol) * uSk, 0.0, 0.82) * uF * borde;
           gl_FragColor = vec4(mix(vec3(1.0), vec3(0.18, 0.27, 0.47), k), 1.0); }` }));
     sm.frustumCulled = false; sm.renderOrder = 3; sm.visible = false; sm.userData.pasoSkip = true; scene.add(sm);   // en scene y no en world: applyMode pasa a PBR todo lo que hay en world
@@ -10360,6 +10359,7 @@ if (uLzK > 0.0) {
       let visible = skier.visible; for (let n = skier.parent; visible && n; n = n.parent) visible = n.visible;
       if (now > busca || de !== skier) { busca = now + 500; de = skier; buscaHuesos(); }
       U.uLzSol.value.copy(sun.color).multiplyScalar(sun.intensity);
+      try { if (grade) grade.uniforms.gt.value = Math.floor(now / 42) % 97; } catch (e) {}   // el grano cambia como en una cámara
       sd.copy(sun.position).sub(sun.target.position).normalize(); SU.uSun.value.copy(sd); U.uLzL.value.copy(sd).transformDirection(camera.matrixWorldInverse);
       U.uLzQ.value = quality >= 1 ? 1 : 0;
       if (!huesos || !visible) { sm.visible = false; U.uLzC.value.set(0, -9999, 0); return; }
@@ -10376,9 +10376,9 @@ if (uLzK > 0.0) {
         if (h > 0.45) { capA[i].y = capB[i].y = -9999; } }
       const f = 1 - Math.min(1, Math.max(0, (alto - 0.25) / 1.1));
       sm.visible = U.uLzK.value > 0 && f > 0.01 && isFinite(f) && !DOM.ride; if (!sm.visible) return;
-      SU.uF.value = f * (DOM.p && DOM.p.fallT > 0 ? 0.5 : 1);   // tirado, medio cuerpo queda hundido: la mancha completa se veía como un charco SU.uSk.value = (quality >= 1 ? 0.32 : 0.55) * Math.min(1, sun.intensity / 2.5);
-      loc.copy(U.uLzC.value); SU.uC.value.copy(loc); world.worldToLocal(loc);
-      const cx = Math.round(loc.x / 0.2) * 0.2, cz = Math.round(loc.z / 0.2) * 0.2, P = sg.attributes.position;
+      SU.uF.value = f * (DOM.p && DOM.p.fallT > 0 ? 0.5 : 1);   // tirado, medio cuerpo queda hundido: la mancha completa se veía como un charco SU.uSk.value = (quality >= 1 ? 0.62 : 0.72) * Math.min(1, sun.intensity / 2.5);
+      loc.copy(U.uLzC.value); SU.uC.value.copy(loc); SU.uC.value.x -= sd.x / (Math.hypot(sd.x, sd.z) || 1) * 0.9; SU.uC.value.z -= sd.z / (Math.hypot(sd.x, sd.z) || 1) * 0.9; world.worldToLocal(loc);
+      const lh = Math.hypot(sd.x, sd.z) || 1, cx = Math.round((loc.x - sd.x / lh * 0.9) / 0.2) * 0.2, cz = Math.round((loc.z - sd.z / lh * 0.9) / 0.2) * 0.2, P = sg.attributes.position;   // corrida hacia donde cae la sombra
       const h0 = hAt(cx, cz); sm.position.set(cx + world.position.x, h0 + world.position.y, cz + world.position.z);
       if (cx === lx && cz === lz && now - lt < 250) { sm.updateMatrixWorld(); return tapaVieja(); }   // quieto no hace falta volver a medir la nieve (FPS)
       lx = cx; lz = cz; lt = now;
@@ -11460,7 +11460,7 @@ if (uLzK > 0.0) {
     fill.intensity = (real ? 0.34 : 0.1) * t.fillK; rim.intensity = (real ? 0.9 : 0.18) * t.rimK;
     rim.color.setHex(0xfff1dc).lerp(t.rim, t.rimMix);
     SHLOW.value = dom ? smr(24 * Math.PI / 180, 11 * Math.PI / 180, t.el) * smr(0.36, 0.85, t.sunK) : 0;
-    if (real) renderer.toneMappingExposure = REAL_EXP * t.exp;
+    if (real) renderer.toneMappingExposure = REAL_EXP * t.exp * (FOTO ? 1 - 0.35 * Math.max(0, Math.min(1, (t.sunK - 0.5) / 0.45)) : 1);   // con sol, menos exposición: la nieve salía quemada, sin textura (nublado y de noche como antes)
     nightU.value = Math.max(0, Math.min(1.6, (1 / t.exp - 1.05) * 2.2));
     try { if (grade) { grade.uniforms.hiT.value.fromArray(t.hi); grade.uniforms.loT.value.fromArray(t.lo); grade.uniforms.sat.value = lookOf()[1] * t.sat; } } catch (e) {}   // grade se crea más abajo
     try { for (const pm of [spray.material, flakes.material, dustMat, wdMat, drift.material]) pm.color.setScalar((real ? 1.7 : 1) * t.part); } catch (e) {}   // de noche los copos no brillan como de día
@@ -12734,9 +12734,9 @@ if (uLzK > 0.0) {
       for (const t of [bloom.renderTargetBright].concat(bloom.renderTargetsHorizontal, bloom.renderTargetsVertical)) t.texture.type = THREE.HalfFloatType;
     }
     grade = new THREE.ShaderPass({
-      uniforms: { tDiffuse: { value: null }, px: { value: new THREE.Vector2() }, exposure: { value: 1 }, tone: { value: 0 }, srgb: { value: 0 }, contrast: { value: 1 }, sat: { value: 1 }, bright: { value: 1 }, vig: { value: 0.07 }, sharp: { value: 0.3 }, tint: { value: 1 }, aa: { value: 0 }, hiT: { value: new THREE.Vector3(0.014, 0.005, -0.012) }, loT: { value: new THREE.Vector3(-0.012, 0, 0.022) }, dof: { value: 0 }, focus: { value: new THREE.Vector2(0.5, 0.45) } },
+      uniforms: { tDiffuse: { value: null }, px: { value: new THREE.Vector2() }, exposure: { value: 1 }, tone: { value: 0 }, srgb: { value: 0 }, contrast: { value: 1 }, sat: { value: 1 }, bright: { value: 1 }, vig: { value: FOTO ? 0.18 : 0.07 }, sharp: { value: FOTO ? 0.16 : 0.3 }, grano: { value: FOTO ? 0.022 : 0 }, gt: { value: 0 }, tint: { value: 1 }, aa: { value: 0 }, hiT: { value: new THREE.Vector3(0.014, 0.005, -0.012) }, loT: { value: new THREE.Vector3(-0.012, 0, 0.022) }, dof: { value: 0 }, focus: { value: new THREE.Vector2(0.5, 0.45) } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `varying vec2 vUv; uniform sampler2D tDiffuse; uniform vec2 px; uniform float exposure, tone, srgb, contrast, sat, bright, vig, sharp, tint, aa, dof; uniform vec3 hiT, loT; uniform vec2 focus;
+      fragmentShader: `varying vec2 vUv; uniform sampler2D tDiffuse; uniform vec2 px; uniform float exposure, tone, srgb, contrast, sat, bright, vig, sharp, tint, aa, dof, grano, gt; uniform vec3 hiT, loT; uniform vec2 focus;
         vec3 T(vec2 u) { return texture2D(tDiffuse, u).rgb; } float Y(vec3 c) { float l = dot(c, vec3(0.299, 0.587, 0.114)); return l / (1.0 + l); }
         const mat3 AIn = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
         const mat3 AOut = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
@@ -12765,6 +12765,7 @@ if (uLzK > 0.0) {
           c = ((c - 0.5) * contrast + 0.5) * bright;
           vec2 d = vUv - 0.5; c *= 1.0 - vig * dot(d, d) * 2.0;
           c += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+          if (grano > 0.0) { float gn = fract(sin(dot(floor(gl_FragCoord.xy * 0.75) + gt, vec2(12.9898, 78.233))) * 43758.5453) - 0.5; c += gn * grano * (1.0 - 0.6 * l * l); }   // grano de foto: une al esquiador y la nieve
           gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
         }`
     }); composer.addPass(grade);
@@ -12846,7 +12847,7 @@ if (uLzK > 0.0) {
   }
   // contraste / saturación / brillo de la salida (en el dominio, algo más fuertes que en la carrera)
   const domOn = () => { try { return DOM.on; } catch (e) { return false; } };   // DOM se declara más abajo
-  const lookOf = () => domOn() ? (MODE === 'real' ? [1.05, 1.1, 1] : [1.06, 1.15, 0.97]) : (MODE === 'real' ? [1.08, 1.12, 1.0] : [1.03, 1.06, 1]);
+  const lookOf = () => domOn() ? (MODE === 'real' ? (FOTO ? [1.10, 1.06, 1] : [1.05, 1.1, 1]) : [1.06, 1.15, 0.97]) : (MODE === 'real' ? [1.08, 1.12, 1.0] : [1.03, 1.06, 1]);
   // salida: con composer el renderer no hace tone mapping (lo hace el pase final); sin él (Baja) lo hace el renderer y el contraste va en un filtro CSS
   function syncOut() {
     const real = MODE === 'real', c = useComp(), tm = real && !c ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
