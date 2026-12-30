@@ -12454,7 +12454,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     volS: (() => { try { const v = parseFloat(localStorage.getItem('skiVolS')); return isNaN(v) ? 1 : Math.max(0, Math.min(1, v)); } catch (e) { return 1; } })(),
     volM: (() => { try { const v = parseFloat(localStorage.getItem('skiVolM')); return isNaN(v) ? 0.5 : Math.max(0, Math.min(1, v)); } catch (e) { return 0.5; } })(),
     musicOn: (() => { try { return localStorage.getItem('skiMus') !== '0'; } catch (e) { return true; } })(),
-    ambK() { return 0.012 + 0.07 * (WX.snd); },
+    ambK() { return this.esqui || WX.snd > 0.3 ? 0.012 + 0.07 * (WX.snd) : 0; },   // con buen tiempo y sin esquiar, silencio: ese soplido de fondo se confundía con la nieve
     muted: (() => { try { return localStorage.getItem('skiMute') === '1'; } catch (e) { return false; } })(),
     init() {
       try {
@@ -12481,6 +12481,11 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     update(k) { if (this.g && !this.q) this.g.gain.setTargetAtTime(0.16 * k, this.ctx.currentTime, 0.05); },
     // silencia el bucle de nieve (pausa, mapa, taller, andarivel, pestaña oculta); los avisos cortos no se tocan
     quiet(on) { this.q = !!on; if (on && this.g && this.ctx) this.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03); if (on && this.wg && this.ctx) this.wg.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03); if (on && this.hg && this.ctx) this.hg.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1); },
+    // 2026-12-30 (Willy: «que no esté el sonido de la nieve si no estás esquiando»): se llama cada cuadro. Los esquís suenan solo al deslizarse sobre la nieve; parado, en el aire, caído, en andarivel, menú, pausa o escena, nada
+    esqui: false,
+    desliza(on, libre) { if (!this.ctx || !this.g) return; const t = this.ctx.currentTime;
+      if (!on && (this.esqui || this.g.gain.value > 0.002)) this.g.gain.setTargetAtTime(0, t, 0.05); if (!libre && this.wg && this.wg.gain.value > 0.002) this.wg.gain.setTargetAtTime(0, t, 0.15);
+      if (on !== this.esqui) { this.esqui = on; if (this.ag) this.ag.gain.setTargetAtTime(this.ambK(), t, on ? 1 : 0.4); } },
     howl(k) { if (this.hg && this.ctx) this.hg.gain.setTargetAtTime(this.q ? 0 : k, this.ctx.currentTime, 1.2); },
     muffle(on) { if (this.muf && this.ctx) this.muf.frequency.setTargetAtTime(on ? 1300 : 20000, this.ctx.currentTime, 1.5); },   // helada negra: todo suena lejano
     // efectos de tensión (bus de efectos): trueno, avalancha lejana y golpe cuando la historia se oscurece
@@ -14209,7 +14214,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     return S;
   })();
   // pantalla de carga, último tramo: dibuja detrás de ella (sin mover el juego) hasta que estén los shaders de lo que se ve. Con tope: si se demora, entra igual con materiales simples y los demás van llegando jugando
-  const CAL = { f: 0, ok: 0, t0: 0, fin: 0, TOPE: 25000 };
+  const CAL = { f: 0, ok: 0, t0: 0, fin: 0, TOPE: +(/[?&]tope=(\d+)/.exec(location.search) || [])[1] || 25000 }; window.__cal = CAL;
   function calienta(now) {   // true = sigue el cuadro normal (los dos primeros, para que todo quede en su lugar)
     if (!CAL.t0) CAL.t0 = now; if (++CAL.f <= 2) return true;
     const el = now - CAL.t0;
@@ -14239,6 +14244,8 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
       if (!paused && !window.__skiFreeze) { if (ms <= 250 && !document.hidden) adapt(ms); if (RP.on) RP.tick(dt); else { const nSub = Math.max(1, Math.ceil(dt / 0.05)), dts = dt / nSub; if (DOM.on) { PRES.pre(); if (CUT.on) CUT.tick(dt); else for (let i = 0; i < nSub; i++) { if (DOM.hold) { const q = DOM.p, sv = { x: q.x, z: q.z, h: q.h, yy: q.yy }; domainStep(dts); Object.assign(q, sv, { v: 0, vy: 0, air: false, fallT: 0 }); if (DOM.menuCam) DOM.menuCam(dts); } else domainStep(dts); } PRES.post(dt); } else if (state === 'ride') rideStep(dt); else for (let i = 0; i < nSub; i++) step(dts); RP.rec(dt); } }   // pasos de física de <=50 ms: bajo 20 fps ya no hay cámara lenta   // __skiFreeze: congela la imagen para pruebas desde la consola
       { const sp = DOM.on ? DOM.p : P; if (SNOWC.on && sp && Number.isFinite(sp.x) && Number.isFinite(sp.z)) { const rd = DOM.on && DOM.ride, nm = DOM.on ? 'dom' : 'race', x = rd ? skier.position.x : sp.x, z = rd ? skier.position.z : sp.z; SNOWC.update(nm, x, z); SNOWP.update(nm, x, z, rd ? -skier.rotation.y : sp.h || 0); } }   // mapa de compresión: solo se redibuja con trazos nuevos o desplazamiento
       if (!paused) speedProps(dt);
+      if (SND.ctx) { const q = DOM.on ? DOM.p : P, libre = !paused && !document.hidden && !window.__skiFreeze && !RP.on && !CUT.on && $('msg').classList.contains('hide') && (DOM.on ? !DOM.ride && !DOM.hold && !DOM.big && !DOM.shop : state === 'playing');   // libre: estás esquiando tú, no en menú ni escena
+        SND.desliza(libre && !!q && !q.air && (q.v || 0) > 0.6 && !((DOM.on ? q.fallT : FALL.dur) > 0), libre); }
       if (!paused) try { CUT.atrFrame(); } catch (e) { if (!window.__atrErr) { window.__atrErr = 1; console.warn('ATR', e); } }   // anti-traspaso de los muñecos
       if (DOM.on && !paused && window.__atr !== false) { const c = camera.position, g = dS(c.x, c.z) + 0.3; if (c.y < g && g - c.y < 3) { c.y = g; camera.updateMatrixWorld(); } }   // la cámara no se mete en la nieve (más de 3 m abajo es a propósito: interiores)
       pasoApply(); twTick(); freezeTick(now);
@@ -30136,7 +30143,7 @@ body.photoOn #photoUI{display:block}
       if (nn > 0) { p.sprayAcc -= nn; const side = (turn || p.skid) ? -(Math.sign(turn) || 1) * 3 : 0; emitSpray(p.x - dx * 0.4, p.z - dz * 0.4, cxh * side - dx * p.v * 0.15, czh * side - dz * p.v * 0.15, MODE === 'real' ? nn * 2 : nn, sf.kind === 'powder' ? 1.7 : 0.9); } }
     if (REAL.on && !air && p.v > 7 && p.fallT <= 0 && Math.max(p.skid || 0, (p.wedge || 0) * 0.6) > 0.45) REAL.cortina(p, dt, dx, dz, sf.kind);
     if (REAL.on && !air && p.fallT <= 0) REAL.estela(p, dt, dx, dz, sf.kind);   // 2026-12-27 (realismo): al frenar fuerte los esquís tiran una cortina de nieve hacia donde ibas
-    if (SND.ctx) { if (air) SND.surf('powder', Math.min(1, p.v / 25) * 0.55); else SND.surf(!DOM.on && sf.kind === 'groomed' && LVS[LVI].ice > 0 && iceAt(p.x, p.z) > 0.5 ? 'ice' : sf.kind, surfK); SND.lift(false); }
+    if (SND.ctx) { if (air) SND.surf('powder', 0); else SND.surf(!DOM.on && sf.kind === 'groomed' && LVS[LVI].ice > 0 && iceAt(p.x, p.z) > 0.5 ? 'ice' : sf.kind, surfK); SND.lift(false); }
     // velocidad percibida (solo efectos; la velocidad real y el velocímetro no cambian): la pendiente hace que la misma velocidad se sienta más rápida
     if (!p.air) { const sl_ = 0.8 * Math.max(0, along) + 0.2 * Math.hypot(gx, gz); p.slF = (p.slF || 0) + (sl_ - (p.slF || 0)) * (1 - Math.exp(-dt * 1.5)); }
     const steepK = smr(0.10, 0.50, p.slF || 0), vP = p.v * (p.tsc == null ? 1 : p.tsc) * 3.6 * (1 + 0.35 * steepK) + 14 * smr(70, 100, p.v * 3.6) * (1 + 0.5 * smr(95, 125, p.v * 3.6));
@@ -30312,7 +30319,7 @@ body.photoOn #photoUI{display:block}
   else if (DOMAIN) { showMenu(); try { domMenuBg(); } catch (e) { console.warn('fondo del menú', e); } }   // el dominio entero: menú y "Empezar", con el esquiador arriba del último andarivel de fondo
   else vnOpen();                                           // carrera sin pista elegida: el mapa
 
-  window.__dbg = () => ({ DOM, LGR, NAV, PROG, STORY, ENDG, CUT, keys, CLX, TRAMA, RIV, PROL, AVAL, rampPick, rampGoal, domTeleport, domBoard, get paused() { return paused; } });   // solo para pruebas automáticas (recorrido de la historia)
+  window.__dbg = () => ({ DOM, SND, LGR, NAV, PROG, STORY, ENDG, CUT, keys, CLX, TRAMA, RIV, PROL, AVAL, rampPick, rampGoal, domTeleport, domBoard, get paused() { return paused; } });   // solo para pruebas automáticas (recorrido de la historia)
   window.__ski = { get skier() { return skier; }, get anim() { return skierAnimReal; }, IKS, XPL, domRunFinish, domRepeat, domRetry, domainStep, setLvl: i => setLvl(i), speedProps, SPD, emitSpray, demH, SKI, CULL, SLIM, FRZ, DYN, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderFull: () => { const ac = activeComp(); if (ac) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; ac.render(); } else renderer.render(scene, camera); }, renderer, scene, world, sun, camera,
                    applyMode, get mode() { return MODE; }, setPause };
   // dificultad (jugabilidad): se recuerda la última elegida
