@@ -257,5 +257,5 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 - La guarida de Bruno: se iba por algo de la Copa y no se decía qué había. Tomás lo cuenta al final.
 - La Copa quedaba sin segunda manga: el LOCUTOR la anuncia en `fin_rafa`.
 - La respuesta a Zorro en El Plomo (`zend`) ahora vuelve en `cxb`.
-- Pendiente de Willy: nada explica por qué Rafa no acusó a Zorro en tres años.
+- Por qué Rafa no acusó a Zorro (Willy: «dijo que no era igual que él y lo entiendes al sacarte el hielo»): mensaje de voz al final de `pl1`, vuelve en `hfin`; `fin_rafa` dice «los dejé decir que me caí sola».
 - Visto y no tocado: en el recuerdo 2 Tomás sabe lo que le dijeron a Rafa en la largada aunque él estaba en la curva.
