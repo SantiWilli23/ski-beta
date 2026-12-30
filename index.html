@@ -10639,6 +10639,7 @@ if (uLzK > 0.0) {
   reflectedLight.directSpecular += uLzSol * mix(vec3(1.0), diffuseColor.rgb, 0.6) * (pow(1.0 - lzNV, 2.0) * smoothstep(-0.15, 0.75, dot(lzNw, lzLw)) * 0.30 * lzSh * uLzK);
   vec3 lzH = normalize(lzL + lzV); float lzNH = max(0.0, dot(lzN, lzH)), lzLit = max(0.0, lzNL) * lzSh;
   if (uLzT > 0.5 && uLzT < 1.5) {   // tela: brillo suave y ancho, sin aspecto de plástico
+    reflectedLight.indirectDiffuse *= mix(1.0, mix(0.66, 1.08, smoothstep(-0.55, 0.75, lzNw.y)), uLzK); reflectedLight.directDiffuse *= mix(1.0, 1.16, uLzK);   // con volumen: menos relleno por abajo, más sol
     reflectedLight.directSpecular *= mix(1.0, 0.55, uLzK); reflectedLight.indirectSpecular *= mix(1.0, lzVivo > 0.5 ? 0.3 : 0.25, uLzK);   // tela mate: con reflejo se veía mojada, como goma
     reflectedLight.directSpecular += uLzSol * (mix(vec3(1.0), diffuseColor.rgb, 0.5) * (pow(lzNH, 9.0) * 0.022 * lzLit * uLzK));
     reflectedLight.directDiffuse += diffuseColor.rgb * uLzSol * (pow(1.0 - lzNV, 2.0) * (0.10 + 0.14 * max(0.0, lzNL)) * lzSh * lzA * uLzK);   // pelusa de la tela en los cantos
@@ -10675,10 +10676,23 @@ float lzSurco() { return (1.0 - smoothstep(0.0, 0.42, abs(sin(3.14159 * (vLzB.y 
 float lzNudillo() { return smoothstep(0.45, 0.70, vLzBn.y) * smoothstep(0.010, 0.0, abs(vLzB.z + 0.222) - 0.014); }
 float lzH3(vec3 p) { p = fract(p * vec3(443.897, 441.423, 437.195)); p += dot(p, p.yzx + 19.19); return fract((p.x + p.y) * p.z); }
 float lzN3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(lzH3(i), lzH3(i + vec3(1,0,0)), f.x), mix(lzH3(i + vec3(0,1,0)), lzH3(i + vec3(1,1,0)), f.x), f.y), mix(mix(lzH3(i + vec3(0,0,1)), lzH3(i + vec3(1,0,1)), f.x), mix(lzH3(i + vec3(0,1,1)), lzH3(i + vec3(1,1,1)), f.x), f.y), f.z); }
+// (2026-12-30) pliegues GRANDES, de 4 a 6 cm: a distancia de juego el detalle fino no se ve y la ropa parecía lisa. -1 = fondo del pliegue, 1 = lomo
+float lzPlieg() {
+  vec3 p = vLzB; float x = abs(p.x), q = 0.017 * sin(p.x * 31.0 + p.z * 17.0) + 0.011 * sin(p.x * 67.0 + p.z * 43.0);
+  if (uLzM < 1.5) return sin((p.y + q) * 112.0) * smoothstep(0.82, 0.87, p.y) * (1.0 - smoothstep(0.95, 1.04, p.y)) * (1.0 - smoothstep(0.16, 0.20, x))   // cintura: la tela se junta al agacharse
+    + sin((p.y + 0.55 * x + q) * 138.0) * smoothstep(0.16, 0.20, x) * smoothstep(0.91, 0.96, p.y) * (1.0 - smoothstep(1.05, 1.12, p.y))            // codos
+    + 0.8 * sin((p.y - 0.95 * x + q) * 104.0) * smoothstep(0.07, 0.11, x) * (1.0 - smoothstep(0.17, 0.21, x)) * smoothstep(0.99, 1.04, p.y) * (1.0 - smoothstep(1.12, 1.19, p.y));   // de la axila hacia la espalda
+  if (uLzM < 2.5) return sin((p.y + q) * 135.0) * smoothstep(0.44, 0.48, p.y) * (1.0 - smoothstep(0.55, 0.60, p.y))                                  // corvas
+    + sin((p.y + q) * 180.0) * smoothstep(0.28, 0.31, p.y) * (1.0 - smoothstep(0.37, 0.42, p.y))                                                    // tela amontonada sobre la bota
+    + 0.8 * sin((p.y - 0.8 * x + q) * 110.0) * smoothstep(0.66, 0.70, p.y) * (1.0 - smoothstep(0.77, 0.83, p.y));                                    // cadera
+  return 0.0;
+}
+float lzPg = 0.0;
 float lzAlto() {   // relieve en metros
   if (uLzM < 0.5) return 0.0;
-  if (uLzM < 1.5) return 0.0085 * lzN3(vLzB * vec3(15.0, 23.0, 15.0)) + 0.0028 * lzN3(vLzB * vec3(38.0, 58.0, 38.0));    // nylon arrugado
-  if (uLzM < 2.5) return 0.0048 * lzN3(vLzB * vec3(16.0, 28.0, 16.0)) + 0.0008 * lzN3(vLzB * 150.0);                          // pantalón
+  if (uLzM < 2.5) lzPg = lzPlieg();
+  if (uLzM < 1.5) return 0.0090 * lzPg + 0.0085 * lzN3(vLzB * vec3(15.0, 23.0, 15.0)) + 0.0028 * lzN3(vLzB * vec3(38.0, 58.0, 38.0));    // nylon arrugado
+  if (uLzM < 2.5) return 0.0055 * lzPg + 0.0048 * lzN3(vLzB * vec3(16.0, 28.0, 16.0)) + 0.0008 * lzN3(vLzB * 150.0);                          // pantalón
   if (uLzM < 3.5) return 0.0006 * lzN3(vLzB * 160.0);
   if (uLzM < 4.5) return 0.0011 * lzN3(vLzB * 150.0) + 0.0016 * lzN3(vLzB * 45.0) + 0.0028 * lzNudillo() - 0.0032 * lzSurco() + 0.0012 * smoothstep(-0.166, -0.156, vLzB.z) * abs(sin(vLzB.z * 460.0));   // cuero, refuerzo de nudillos y puño acanalado
   if (uLzM > 6.5 && uLzM < 7.5) return 0.00035 * lzN3(vLzB * 420.0) + 0.0005 * lzN3(vLzB * 110.0);          // poros
@@ -10698,6 +10712,7 @@ if (uLzM > 0.5 && uLzK > 0.0) {
     vec2 zRj = abs(fract(vec2(vLzB.x + vLzB.z, vLzB.y) / 0.017) - 0.5); float zRip = smoothstep(0.38, 0.49, max(zRj.x, zRj.y)) * zFino;
     float zPli = lzN3(vLzB * vec3(8.0, 27.0, 8.0) + 3.0);   // pliegues cruzados: en la foto se leen por sombra, no por brillo
     zC = mix(vec3(zLm), zC, 0.84) * (0.80 + 0.30 * zM1) * (0.90 + 0.19 * zM2) * (1.0 + 0.05 * zTrama + 0.10 * zRip) * (0.74 + 0.36 * smoothstep(0.22, 0.62, zPli)); roughnessFactor = 0.66 + 0.18 * zM2;
+    float zXa = abs(vLzB.x); zC *= (1.0 + 0.32 * lzPg) * (1.0 - smoothstep(0.15, 0.55, vLzBn.z) * (0.20 * (1.0 - smoothstep(0.006, 0.040, abs(vLzB.x))) * smoothstep(0.88, 0.95, vLzB.y) - 0.16 * (1.0 - smoothstep(0.02, 0.07, abs(abs(vLzB.x) - 0.085))) * smoothstep(1.02, 1.09, vLzB.y) * (1.0 - smoothstep(1.13, 1.20, vLzB.y)))) * (1.0 - 0.30 * (1.0 - smoothstep(0.81, 0.90, vLzB.y))) * (1.0 - 0.26 * smoothstep(0.09, 0.15, zXa) * (1.0 - smoothstep(0.16, 0.20, zXa)) * (1.0 - smoothstep(0.96, 1.14, vLzB.y))) * mix(0.90, 1.12, smoothstep(0.92, 1.16, vLzB.y));   // bajo de la chaqueta y costados más oscuros, canal de la columna y omóplatos: la espalda, que es lo que mira la cámara, toma volumen
     float zHo = smoothstep(-0.003, 0.003, vLzB.y - 1.150 + 0.115 * abs(vLzB.x));
     float zPu = smoothstep(-0.138, -0.150, vLzB.z) * smoothstep(0.975, 0.960, vLzB.y) * step(0.15, abs(vLzB.x)), zPr = smoothstep(0.838, 0.829, vLzB.y);
     float zPan = max(zHo, max(zPu, zPr * 0.6));
@@ -10710,7 +10725,7 @@ if (uLzM > 0.5 && uLzK > 0.0) {
     zC = mix(zC, vec3(0.028, 0.032, 0.042) * (0.78 + 0.44 * zM2) * (1.0 + 0.30 * zTe), zRf); roughnessFactor = mix(roughnessFactor, 0.95, zRf);
     float zTob = smoothstep(0.425, 0.414, vLzB.y) * smoothstep(0.112, 0.096, abs(vLzB.x));
     zC = mix(zC, vec3(0.016, 0.017, 0.020) * (0.8 + 0.4 * zM2), zTob); roughnessFactor = mix(roughnessFactor, 0.55, zTob);
-    zC *= mix(1.0, 0.55, smoothstep(0.750, 0.835, vLzB.y)); }
+    zC *= mix(1.0, 0.55, smoothstep(0.750, 0.835, vLzB.y)) * (1.0 + 0.30 * lzPg); }
   else if (uLzM < 3.5) { zC = mix(vec3(zLm), zC, 0.30) * 0.34 * (0.85 + 0.30 * zM2); roughnessFactor = 0.82; }           // las costuras celestes: hilo apagado, no luz de neón
   else if (uLzM < 3.9) { zC = uLzG * 0.12 * (0.8 + 0.4 * zM2) * (1.0 + 0.4 * step(0.55, fract((vLzB.y + vLzB.z) / 0.006)) * zFino); zC = mix(zC, vec3(0.012, 0.012, 0.015), smoothstep(-0.180, -0.165, vLzB.z)); roughnessFactor = 0.8; }   // costuras del guante: hilo del mismo tono, eran tajos negros
   else if (uLzM < 4.5) { zC = mix(vec3(zLm), zC, 0.80) * 0.82 * (0.80 + 0.40 * zM2) * (0.85 + 0.30 * zM1); roughnessFactor = 0.72 + 0.20 * zM1;
@@ -10723,7 +10738,10 @@ if (uLzM > 0.5 && uLzK > 0.0) {
     zC *= 0.76 * (0.88 + 0.22 * zM1) * (1.0 - 0.28 * zRay); zC = mix(zC, zC * vec3(0.11, 0.13, 0.17), zCana); roughnessFactor = mix(0.30, 0.66, zCana) + 0.30 * zRay;   // botas usadas: caña gris mate, pie de plástico claro
     float zGoma = max(smoothstep(-0.176, -0.186, vLzB.z), smoothstep(0.026, 0.038, vLzB.z)) * smoothstep(0.116, 0.106, vLzB.y);
     float zFranja = smoothstep(0.0055, 0.0030, abs(vLzB.y - 0.122 - 0.22 * (vLzB.z + 0.08))) * smoothstep(0.35, 0.65, abs(vLzBn.x));
-    zC = mix(zC, vec3(0.030, 0.034, 0.042) * (0.7 + 0.6 * zM2), max(zGoma, zFranja)); roughnessFactor = mix(roughnessFactor, 0.80, zGoma);          // puntera, talón y franja
+    zC = mix(zC, vec3(0.030, 0.034, 0.042) * (0.7 + 0.6 * zM2), max(zGoma, zFranja)); roughnessFactor = mix(roughnessFactor, 0.80, zGoma);
+    float zAtr = smoothstep(0.15, 0.55, vLzBn.z) * smoothstep(0.150, 0.165, vLzB.y), zHeb = smoothstep(0.45, 0.70, abs(vLzBn.x)) * step(0.0, vLzBn.x * vLzB.x) * smoothstep(-0.180, -0.165, vLzB.z) * (1.0 - smoothstep(-0.050, -0.035, vLzB.z)) * (1.0 - smoothstep(0.005, 0.008, min(abs(vLzB.y - 0.105), min(abs(vLzB.y - 0.170), abs(vLzB.y - 0.235)))));
+    zC = mix(zC, vec3(0.012, 0.013, 0.017), zAtr); roughnessFactor = mix(roughnessFactor, 0.85, zAtr);            // de atrás se veían como de vidrio: espaldar negro
+    zC = mix(zC, vec3(0.45, 0.47, 0.52) * (0.8 + 0.4 * zM2), zHeb); roughnessFactor = mix(roughnessFactor, 0.34, zHeb);   // tres hebillas de aluminio por fuera          // puntera, talón y franja
     zC *= mix(1.0, 0.50, smoothstep(0.285, 0.345, vLzB.y)) * mix(0.62, 1.0, smoothstep(0.042, 0.090, vLzB.y));
     zC = mix(zC, zBl, zNieve); roughnessFactor = mix(roughnessFactor, zRr, zNieve); }        // sombra bajo el pantalón y mugre abajo
   else if (uLzM < 6.5) { zC *= 0.90 + 0.18 * zM1; roughnessFactor = clamp(roughnessFactor + 0.25 * smoothstep(0.55, 0.85, lzN3(vLzB * vec3(90.0, 14.0, 90.0))) - 0.10, 0.12, 1.0);
@@ -10842,7 +10860,8 @@ if (uLzM > 0.5 && uLzK > 0.0) {
         if (h > 0.45) { capA[i].y = capB[i].y = -9999; } }
       const f = 1 - Math.min(1, Math.max(0, (alto - 0.25) / 1.1));
       sm.visible = U.uLzK.value > 0 && f > 0.01 && isFinite(f) && !DOM.ride; if (!sm.visible) return;
-      SU.uF.value = f * (DOM.p && DOM.p.fallT > 0 ? 0.5 : 1);   // tirado, medio cuerpo queda hundido: la mancha completa se veía como un charco SU.uSk.value = (quality >= 1 ? 0.62 : 0.72) * Math.min(1, sun.intensity / 2.5);
+      SU.uF.value = f * (DOM.p && DOM.p.fallT > 0 ? 0.5 : 1);   // tirado, medio cuerpo queda hundido: la mancha completa se veía como un charco
+      SU.uSk.value = (quality >= 1 ? 0.62 : 0.72) * Math.min(1, sun.intensity / 2.5);
       loc.copy(U.uLzC.value); SU.uC.value.copy(loc); SU.uC.value.x -= sd.x / (Math.hypot(sd.x, sd.z) || 1) * 0.9; SU.uC.value.z -= sd.z / (Math.hypot(sd.x, sd.z) || 1) * 0.9; world.worldToLocal(loc);
       const lh = Math.hypot(sd.x, sd.z) || 1, cx = Math.round((loc.x - sd.x / lh * 0.9) / 0.2) * 0.2, cz = Math.round((loc.z - sd.z / lh * 0.9) / 0.2) * 0.2, P = sg.attributes.position;   // corrida hacia donde cae la sombra
       const h0 = hAt(cx, cz); sm.position.set(cx + world.position.x, h0 + world.position.y, cz + world.position.z);
