@@ -240,3 +240,12 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 - Nieve pisada: huellas de otros esquiadores (srTrk). Sol, exposición y tono sin tocar.
 - Medido en el navegador de prueba contra la vuelta 1: tiempos iguales (740 vs 759 ms sin tarjeta gráfica), triángulos +1 %.
 - Flojo: estaciones de andarivel casi igual (faltan modelos nuevos), caras de personajes, cerros lejanos. Sin probar: su PC, control, pantalla dividida, Zorro de cerca.
+
+## Realismo visual, vuelta 3 (30 dic, «Haz los modelos nuevos» y «También mejora los efectos del aire»)
+- Estaciones: modelos nuevos hechos en el código (nuevaDesembragable, nuevaGondola, nuevaCabezaFija). La de arrastre no cambió.
+- Caras: no son modelos nuevos. Es la misma malla con ojos más chicos, iris, piel con poros y cejas de pelos (ajustaCara, pielNico).
+- Gente de fondo: ya no reaparece arriba a la vista (para abajo hasta que no mires).
+- Aire: nieve que vuela desde las cumbres (cumbresQueVuelan), estela al ir rápido (REAL.estela), viento al ras solo en lomas. La neblina de distancia ya existía.
+- Medido en el navegador de prueba contra la versión anterior: tiempos iguales (diferencia de 1,5 %, dentro del ruido), triángulos +1 %.
+- Sin probar: su PC (FPS), control, pantalla dividida, sonido. La estela en nieve polvo no quedó fotografiada.
+- Flojo: una cara que pase por foto necesita una cabeza hecha de nuevo.
