@@ -1,4 +1,5 @@
 <!-- estado-proyecto -->
+**Realismo, cerros y nieve (2026-12-30):** cerros lejanos con estratos y canales desde una textura chica (`mtRuido`, 66 ms al partir), grano y destellos de la nieve de cerca horneados (`srGrano`, 39 ms, una lectura por píxel) y chaqueta mate. Medido en la nube (sin gráfica): partir pasó de 44 s (antes de los shaders del personaje, 0ae7626) a 53 s; unos 5,6 s son de `LUZ` (`?luz=0` compara). Llamadas de dibujo y triángulos sin subir.
 **Estaciones (2026-12-29, pedido: «su estación propia, su modelo 3D, diseño de página web 2D»):** las casitas del modo Libre ahora son estaciones: modelo propio en código (`kit()`/`hutMesh` en `LIBRE`, piezas fundidas por material; banderas, humo y faroles animados) y pantalla completa tipo sitio web (`panel()`), con imágenes en `img/estacion/` (ver CREDITS.md). Probado en Chromium sin tarjeta gráfica; sin probar fluidez, control ni celular.
 **Modos Historia y Libre (2026-12-29):** al abrir se elige Historia (perfil, como siempre) o Libre (invitado: nivel máximo, sin escenas ni objetivos de la historia). En Libre hay casitas en la montaña (módulo `LIBRE`, `window.__libre`): una central junto a la salida y una por pista principal; parándote en la puerta o con Enter se abre el menú: carrera y «sala online» con bots visibles, duelo de trucos, ranking, Copa, escape, los otros desafíos, récords (`skiLibre1`) y viaje entre casitas. El online real quedó pendiente para otro día. `?guest=1` sigue entrando directo a Libre; `?escenas=1` permite escenas en Libre. Probado con simulación en Chromium sin tarjeta gráfica; sin probar a mano, con control, en celular ni la fluidez con 5 bots.
 **Pedido:** que el juego se vea mucho mejor: modelos 3D (nieve, estaciones, esquiador con 5 versiones nuevas) y gráficos.
@@ -267,3 +268,10 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 - Bitácora de la carga (`window.__ldLog`, guardada en `skiCarga`) y botón «Copiar detalle» en la pantalla de carga si pasan 45 s o hay error.
 - Quien agregue shaders: nada especial, pasan solos por `COMPILA`. No llamar a `renderer.compile`.
 - Sonido: `SND.desliza` calla los esquís parado, en el aire, caído, en andarivel, menú, pausa y escenas; el soplido de fondo solo queda esquiando o con mal tiempo.
+
+## El hielo se va en el salto (30 dic, Willy: «que se saque el hielo ahí y ahí lo diga», «quede ese hielo como el recuerdo de que puede volver la maldad a alguien»)
+- `cxko`: rabia, Tomás pide sacarlo, voz de Rafa, te lo arrancas con Zorro colgando, «No soy igual que él», «¡Eres tú!» y plano del cristal en el borde. El cristal queda guardado (`ri.cris`) y se ve si vuelves.
+- `hfin` (última curva) queda solo con el perdón; `cx1u` ya no dice «no siento la mano»; Tomás ya no habla del hielo en la última bajada.
+- Partidas viejas que ya pasaron el salto quedan descongeladas; cerrada a media escena, el hielo vuelve. «Ver escenas» suma «El hielo».
+- Probado en navegador sin gráfica: del salto a la foto final sin errores, repetir y saltar. Sin probar: PC real, voces, control.
+- Cristal del borde (mismo día): clavado en un montón de nieve con escarcha y brillo celeste que se apaga, sobre lo que haya en la rampa (la pintura queda por encima del terreno). Sin luces ni sombras. Para capturas en navegador sin gráfica usar `?compila=0`.
