@@ -274,3 +274,4 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 - `hfin` (última curva) queda solo con el perdón; `cx1u` ya no dice «no siento la mano»; Tomás ya no habla del hielo en la última bajada.
 - Partidas viejas que ya pasaron el salto quedan descongeladas; cerrada a media escena, el hielo vuelve. «Ver escenas» suma «El hielo».
 - Probado en navegador sin gráfica: del salto a la foto final sin errores, repetir y saltar. Sin probar: PC real, voces, control.
+- Cristal del borde (mismo día): clavado en un montón de nieve con escarcha y brillo celeste que se apaga, sobre lo que haya en la rampa (la pintura queda por encima del terreno). Sin luces ni sombras. Para capturas en navegador sin gráfica usar `?compila=0`.
