@@ -211,3 +211,10 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 - Cejas con pelos, pestañas más finas, logos iluminados por la escena (antes brillaban), dedos marcados, casco en dos acabados, bastones anodizados.
 - La nieve que se pega va encima de la tela. Nieve de la montaña, sol y exposición sin tocar. Modelo sin tocar.
 - Sin probar: su PC (FPS), control, pantalla dividida. Las dos franjas azules bajo el logo son del diseño del traje (preguntado si se sacan).
+
+## Realismo visual de todo el juego (30 dic)
+- Los esquiadores de pistas, villa y sillas eran cajas: ahora son cuerpos redondeados (window.__gente), con dos posturas, ropa de dos tonos, casco y antiparras. Lejos (>110 m) siguen las cajas.
+- Redes de las bases: malla naranja con recorte, antes una cinta roja lisa. Cartel de estación: con postes junto a la base, antes flotaba a 11 m.
+- Ropa de Tomás y Zorro (traje_tomas, traje_carrera) con trama y arrugas por shader. La cara de Tomás queda fuera (su malla no está en metros).
+- Medido en el navegador de prueba: mismos triángulos y tiempos. Nieve, sol y exposición sin tocar.
+- Flojo: estaciones y casitas lisas, nieve pareja a media distancia, la gente de fondo no se mueve. Sin probar: su PC, control, pantalla dividida.
