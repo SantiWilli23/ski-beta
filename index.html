@@ -2672,7 +2672,12 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
     ed('fog_vertex', 'fogDepth = - mvPosition.z;', 'fogDepth = - mvPosition.z; vFogY = cameraPosition.y + dot( mvPosition.xyz, viewMatrix[ 1 ].xyz );');
     ed('fog_pars_fragment', 'varying float fogDepth;', 'varying float fogDepth;\n\tvarying float vFogY;');
     ed('fog_fragment', 'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );',
-      '{ float fdy = clamp( vFogY - cameraPosition.y, -150.0, 150.0 ) * 0.006 + 0.001; fogFactor = 1.0 - pow( max( 1.0 - fogFactor, 0.0001 ), ( 1.0 - exp( - fdy ) ) / fdy );\n\t\tgl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor * mix( vec3( 1.0 ), vec3( 0.93, 0.97, 1.04 ), fogFactor ), fogFactor ); }'); }
+      '{ float fdy = clamp( vFogY - cameraPosition.y, -150.0, 150.0 ) * 0.006 + 0.001; fogFactor = 1.0 - pow( max( 1.0 - fogFactor, 0.0001 ), ( 1.0 - exp( - fdy ) ) / fdy );\n\t\tgl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor * mix( vec3( 1.0 ), vec3( 0.93, 0.97, 1.04 ), fogFactor ), fogFactor ); }');
+    // 2026-12-30: los cuatro niveles de calidad usan los MISMOS shaders. Antes, al subir o bajar solo de nivel (sombras sí o no, una luz o tres) se compilaban otra vez los ~80 de la montaña, justo al empezar a jugar.
+    // Ahora las sombras se apagan con radio 0 y las luces de más con intensidad 0: la gráfica se salta ese cálculo, no cuesta
+    ed('lights_fragment_begin', 'directLight.color *= all( bvec2( directLight.visible, receiveShadow ) ) ? getShadow( directionalShadowMap[ i ]', 'directLight.color *= ( receiveShadow && directionalLightShadow.shadowRadius > 0.0 ) ? getShadow( directionalShadowMap[ i ]');
+    { const k = 'lights_fragment_begin', a = C[k].indexOf('getDirectionalDirectLightIrradiance( directionalLight'), re = 'RE_Direct( directLight, geometry, material, reflectedLight );', b = C[k].indexOf(re, a); if (a < 0 || b < 0) throw new Error('chunk luces'); C[k] = C[k].slice(0, b) + 'if ( dot( directionalLight.color, vec3( 1.0 ) ) > 0.0 ) { ' + re + ' }' + C[k].slice(b + re.length); }
+    ed('shadowmask_pars_fragment', 'receiveShadow ? getShadow( directionalShadowMap[ i ]', '( receiveShadow && directionalLight.shadowRadius > 0.0 ) ? getShadow( directionalShadowMap[ i ]'); }
   const renderer = new THREE.WebGLRenderer({ antialias: false });   // Baja y Ultra dibujan con composer (FXAA en el pase final): el MSAA de la pantalla solo gastaba
   // ---------- shaders por partes (2026-12-30, Willy: «se queda pegado en el 94 porciento de carga») ----------
   // Antes la gráfica compilaba TODOS los shaders (unos 65, varios de 100 mil letras) en el primer cuadro y la página quedaba muerta hasta el último: en un PC con gráfica integrada eran minutos con la barra pegada en 94-98 %.
@@ -2744,7 +2749,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
     return C;
   })();
   { const rbd = COMPILA.draw || renderer.renderBufferDirect.bind(renderer);   // rendimiento: un grupo de instancias vacío (count 0) no hace nada visible pero igual costaba una llamada de dibujo completa (unas 66 por fotograma en el dominio)
-    renderer.renderBufferDirect = function (cam, sc, g, m, obj, grp) { if (obj.isInstancedMesh && obj.count === 0) return; rbd(cam, sc, g, m, obj, grp); }; }
+    renderer.renderBufferDirect = function (cam, sc, g, m, obj, grp) { if (obj.isInstancedMesh && obj.count === 0) return; if (sc && window.__partes && !obj.isSkinnedMesh && obj.material === m) window.__partes.marca(obj); rbd(cam, sc, g, m, obj, grp); }; }
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25));
   renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = true;
@@ -2779,6 +2784,10 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   sun.shadow.radius = 3;
   Object.assign(sun.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 160 });
   scene.add(sun, sun.target);
+  // interruptores de calidad (los pone applyQuality): el juego sigue escribiendo radio e intensidad como siempre y aquí se leen 0 cuando el nivel no los usa
+  const LUZQ = { sombra: true, extra: true };
+  const conLlave = (o, k, f) => { let v = o[k]; Object.defineProperty(o, k, { configurable: true, enumerable: true, get: () => LUZQ[f] ? v : 0, set: x => { v = x; } }); };
+  conLlave(sun.shadow, 'radius', 'sombra');
   sun.shadow.normalBias = 0.025;   // sin "acné" de sombra en el casco, la chaqueta y los esquís
   // pone el sol (y su cámara de sombra) sobre (x, y, z) a distancia d, con el centro ajustado a la rejilla de texeles del mapa: las sombras no parpadean al moverse
   const _sr = new THREE.Vector3(), _su = new THREE.Vector3(), _sp = new THREE.Vector3(), _UP = new THREE.Vector3(0, 1, 0);
@@ -2840,7 +2849,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
       CULL.drawn = CULL.total = 0;
       frCam.setFromProjectionMatrix(pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); camP.setFromMatrixPosition(cam.matrixWorld);
       let frSh = null;
-      if (r.shadowMap.enabled && sun.castShadow) { sun.shadow.updateMatrices(sun); frSh = sun.shadow.getFrustum(); }
+      if (r.shadowMap.enabled && r.shadowMap.autoUpdate && sun.castShadow) { sun.shadow.updateMatrices(sun); frSh = sun.shadow.getFrustum(); }
       list.length = 0; sc.traverseVisible(o => { if (o.isInstancedMesh && !o.frustumCulled) list.push(o); });
       for (const o of list) cull(o, frSh);
     };
@@ -2853,6 +2862,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   const fill = new THREE.DirectionalLight(0xbcd2ff, 0); fill.position.copy(SUN_DIR).multiplyScalar(-1).setY(0.35); scene.add(fill);
   // luz de recorte detrás del esquiador (la pone cada fotograma junto a la cámara): separa la silueta del fondo
   const rim = new THREE.DirectionalLight(0xfff1dc, 0); scene.add(rim, rim.target);
+  conLlave(fill, 'intensity', 'extra'); conLlave(rim, 'intensity', 'extra');
 
   // ruido de valores 2D (para montañas, nieve y variaciones): determinista, sin texturas externas
   const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -10569,7 +10579,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       // al quedar de pie te sacudes: se cae de a manotazos
       if (!caido && NV.value > 0.12 && p.v < 3 && (p.react || (window.__pose && window.__pose.sac))) { NV.value = Math.max(0.12, NV.value - dt * 0.2); if ((sacT -= dt) <= 0) { sacT = 0.22; const y = dS(p.x, p.z) + 1.25; if (MODE === 'real') cascada(p.x + Math.sin(p.h) * 0.2, y, p.z - Math.cos(p.h) * 0.2, 26, 0.22); } }
       FRIO.value = 0.75 + 0.25 * NV.value; };
-    return { on, tick, caida, golpe, cortina, estela, lente, trozos, cascada, nieve: NV, frio: FRIO, patch };
+    return { on, tick, scan, caida, golpe, cortina, estela, lente, trozos, cascada, nieve: NV, frio: FRIO, patch };
   })();
   window.__real = REAL;
 
@@ -12146,7 +12156,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
       const OFS = [[-3.8, -1.6], [-3.8, 1.6], [-2.6, -1.1], [-2.6, 1.1], [-1.8, -0.7]], oW = new THREE.Vector3(1e9, 0, 0), C = new THREE.Vector3(), H = new THREE.Vector3(), D = new THREE.Vector3(), RC = new THREE.Raycaster(); let oK = 0;
       // ¿hay algo entre a y b? El suelo se mira por altura y de los lotes (árboles, sillas) solo las copias cercanas. Antes se probaba contra todos los triángulos de la montaña: 2 a 4 segundos con la barra quieta
       const tP = new THREE.Vector3(), tM = new THREE.Matrix4(), tS = new THREE.Sphere(), tH = [], tO = new THREE.Mesh();
-      const tapado = (a, b, RC) => { const g = DOM.group, suelo = new Set(DOM.terrainChunks || []); for (const c of DOM.terrainLod || []) for (const m of c.lv) suelo.add(m); if (DG.sn && DG.sn.patch) suelo.add(DG.sn.patch);
+      const tapado = (a, b, RC) => { const g = DOM.group, suelo = new Set(DOM.terrainChunks || []); if (DG.sn && DG.sn.patch) suelo.add(DG.sn.patch);
         for (let i = 1; i <= 8; i++) { tP.lerpVectors(a, b, i / 8); if (g) g.worldToLocal(tP); if (tP.y < dS(tP.x, tP.z) + 0.1) return true; }
         RC.camera = camera; let hit = false;
         const ve = o => { if (hit || !o.visible || o === skier) return; if (o.isMesh && !suelo.has(o) && o.geometry && o.geometry.attributes.position) { const G = o.geometry; if (!G.boundingSphere) G.computeBoundingSphere(); tH.length = 0;
@@ -13221,9 +13231,9 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     const ms = DOM.on ? [1024, 2048, 2048, 4096][q] : q === 3 ? 4096 : 1024;   // Baja: sombras de 1024 (carrera) / 2048 (dominio)
     if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
     const sh = q > 0;
-    if (renderer.shadowMap.enabled !== sh) { renderer.shadowMap.enabled = sh; scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); }); }
+    LUZQ.sombra = sh; renderer.shadowMap.autoUpdate = sh;   // sin sombras no se dibuja el mapa ni se lee; los shaders son los mismos (antes se compilaban todos de nuevo)
     if (DOM.rockCells) for (const c of DOM.rockCells) c.im.castShadow = q >= 2;
-    fill.visible = rim.visible = q >= 2;   // Baja y Media: solo sol y cielo (dos luces menos que calcular en cada píxel)
+    LUZQ.extra = q >= 2;   // Baja y Media: solo sol y cielo (dos luces menos que calcular en cada píxel)
     if (REALX.dust) REALX.dust.visible = q >= 1;   // Baja: sin polvo de nieve en el aire (hiperrealista)
     CULL.crowdD = q === 0 ? 90 : q === 1 ? 160 : 250;   // público: Baja solo el cercano
     syncOutlines();
@@ -13239,6 +13249,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     let r = '';
     try { const g = renderer.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'); r = String(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER)); } catch (e) {}
     AQ.gpu = r;
+    try { const v = JSON.parse(localStorage.getItem('skiAQ') || 'null'); if (v && v.g === r && v.q >= 0 && v.q <= 3) { AQ.r0 = Math.min(0.75, Math.max(0.5, v.r || 0.75)); return v.q; } } catch (e) {}   // parte en el nivel que le acomodó la última vez
     if (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)) return 0;                     // celular
     if (/Apple/i.test(r) || /Iris|Arc|Radeon.*Graphics|Radeon\(TM\)|Vega/i.test(r) && !/RX|Pro W/i.test(r)) return 2;   // Iris, Apple, Radeon integrada
     if (/Intel|UHD|HD Graphics|Mali|Adreno|PowerVR|SwiftShader|llvmpipe/i.test(r)) return 1;    // Intel UHD y similares
@@ -13257,6 +13268,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     if (to === quality) return;
     AQ.log.push({ t: Math.round(performance.now()), from: quality, to, why }); if (AQ.log.length > 30) AQ.log.shift();
     DYN.s = 1; applyQuality(to); AQ.hist.length = 0; AQ.good = 0;
+    try { localStorage.setItem('skiAQ', JSON.stringify({ g: AQ.gpu, q: to, r: AQ.r0 })); } catch (e) {}
   }
   function adapt(frameMs) {
     if (qMode !== 'auto' || AQ.lock) return;
@@ -13396,8 +13408,8 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     composerU.addPass(ultraPass); if (bloom) composerU.addPass(bloom); composerU.addPass(grade);
     compSize();
   }
-  const activeComp = () => !composer || quality < 1 || PASO ? null : quality >= 2 && composerU ? composerU : composer;
-  const useComp = () => !!composer && quality > 0 && !PASO;
+  const activeComp = () => !composer || PASO ? null : quality >= 2 && composerU ? composerU : composer;
+  const useComp = () => !!composer && !PASO;   // 2026-12-30: también en la calidad mínima (sin suavizado ni nitidez): mismos colores en todos los niveles y mismos shaders
   // el composer sigue al renderer (tamaño CSS y proporción de píxeles)
   function compSize() {
     if (!composer) return;
@@ -13413,7 +13425,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     const real = MODE === 'real', c = useComp(), tm = real && !c ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
     if (renderer.toneMapping !== tm) { renderer.toneMapping = tm; scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); }); }
     const L = lookOf();
-    if (grade) { const U = grade.uniforms; U.aa.value = 1; U.tone.value = U.srgb.value = real ? 1 : 0; U.contrast.value = L[0]; U.sat.value = L[1]; U.bright.value = L[2]; if (bloom) { bloom.enabled = quality >= 2; bloom.threshold = real ? 4.5 : 1.4; bloom.strength = real ? 0.3 : 0.15; } }
+    if (grade) { const U = grade.uniforms; U.aa.value = quality > 0 ? 1 : 0; U.sharp.value = quality > 0 ? (FOTO ? 0.16 : 0.3) : 0; U.tone.value = U.srgb.value = real ? 1 : 0; U.contrast.value = L[0]; U.sat.value = L[1]; U.bright.value = L[2]; if (bloom) { bloom.enabled = quality >= 2; bloom.threshold = real ? 4.5 : 1.4; bloom.strength = real ? 0.3 : 0.15; } }
     renderer.domElement.style.filter = c ? '' : domOn() ? 'contrast(' + L[0] + ') saturate(' + L[1] + ') brightness(' + L[2] + ')' : '';
   }
   // ---------- SUBIDA EN ANDARIVEL (animación en 3D) ----------
@@ -14231,7 +14243,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
   // pantalla de carga, último tramo: dibuja detrás de ella (sin mover el juego) hasta que estén los shaders de lo que se ve. Con tope: si se demora, entra igual con materiales simples y los demás van llegando jugando
   const CAL = { f: 0, ok: 0, t0: 0, fin: 0, TOPE: +(/[?&]tope=(\d+)/.exec(location.search) || [])[1] || 25000 }; window.__cal = CAL;
   function calienta(now) {   // true = sigue el cuadro normal (los dos primeros, para que todo quede en su lugar)
-    if (!CAL.t0) CAL.t0 = now; if (++CAL.f <= 2) return true;
+    if (!CAL.t0) { CAL.t0 = now; try { REAL.scan(); } catch (e) {} } if (++CAL.f <= 2) return true;   // la nieve pegada en la ropa entra al shader ahora: antes llegaba al medio segundo de jugar y se compilaba otra vez toda la ropa
     const el = now - CAL.t0;
     const nuevos = COMPILA.poll();
     if (nuevos || CAL.f === 3 || now - (CAL.nd || 0) > 1000) try { CAL.nd = now;   // en una imagen chica (mismo formato que la del juego): solo importa pedir y estrenar los shaders
@@ -14593,7 +14605,10 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
   let savedSkin = null;
   try { savedSkin = localStorage.getItem('skiSkin'); } catch (e) {}
   applySkin(savedSkin || 'clasico', false); skinLocks();
-  if (!storyDone()) for (const id of LINEA) { const s = SKINS.find(k => k.id === id); if (s && s.pl && !(skierReal && (skierReal.userData.kit || {})[s.pl])) { await vnYield('trajes de la historia'); prepTraje(id); } }
+  // los trajes de la historia ya no se arman antes de entrar (1 a 2 s): se dejan listos de a uno mientras miras el menú o la pausa. Si falta alguno, igual se arma al partir su carrera
+  if (!storyDone()) { const cola = LINEA.slice(), h = setInterval(() => { if (window.__loading !== false || document.hidden || $('msg').classList.contains('hide')) return;
+    while (cola.length) { const id = cola.shift(), s = SKINS.find(k => k.id === id); if (s && s.pl && !(skierReal && (skierReal.userData.kit || {})[s.pl])) { prepTraje(id); return; } }
+    clearInterval(h); }, 1200); }
   await vnYield("MAPA DE VALLE NEVADO -------");
   // ===================== VALLE NEVADO REAL: relieve, pistas y andariveles con datos reales =====================
   // Relieve: SRTM (32 m) recortado alrededor del resort (window.VN_REAL.dem) con detalle fino añadido; pistas y andariveles:
@@ -16696,18 +16711,13 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       // ---- terreno en trozos de 128x128 celdas (1024 m): la cámara descarta los que no ve. Cada trozo copia sus vértices de la malla maestra (con altura, color y normales ya definitivos): los bordes coinciden exactamente
       {
         const CK = Math.min(192, Math.max(16, +new URLSearchParams(location.search).get("ck") || 128)), PA = P.array, CA = C.array, NA = g.attributes.normal.array, UA = g.attributes.uv.array, mm = DOM.terrainMat, ms = []; DOM.terrainChunks = []; DOM.terrainLod = [];
+        // 2026-12-30 (Willy: «que solo se carguen las partes que ves»): al partir cada zona nace en su versión de lejos; el detalle lo arma PARTES según lo cerca que está y hacia dónde miras
+        const mat = [PA, CA, NA, UA];
         for (let j0 = 0; j0 < nz - 1; j0 += CK) for (let i0 = 0; i0 < nx - 1; i0 += CK) {
-          const i1 = Math.min(nx - 1, i0 + CK), j1 = Math.min(nz - 1, j0 + CK), w = i1 - i0 + 1, h = j1 - j0 + 1, cp = new Float32Array(w * h * 3), cc = new Float32Array(w * h * 3), cn = new Float32Array(w * h * 3), cu = new Float32Array(w * h * 2), ci = new Uint16Array((w - 1) * (h - 1) * 6);
-          for (let jj = 0; jj < h; jj++) for (let ii = 0; ii < w; ii++) { const k = (j0 + jj) * nx + i0 + ii, t = jj * w + ii;
-            for (let e = 0; e < 3; e++) { cp[t * 3 + e] = PA[k * 3 + e]; cc[t * 3 + e] = CA[k * 3 + e]; cn[t * 3 + e] = NA[k * 3 + e]; } cu[t * 2] = UA[k * 2]; cu[t * 2 + 1] = UA[k * 2 + 1]; }
-          let t = 0; for (let jj = 0; jj < h - 1; jj++) for (let ii = 0; ii < w - 1; ii++) { const a = jj * w + ii, b = a + w; ci[t++] = a; ci[t++] = b; ci[t++] = a + 1; ci[t++] = b; ci[t++] = b + 1; ci[t++] = a + 1; }
-          const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.BufferAttribute(cp, 3)); cg.setAttribute('color', new THREE.BufferAttribute(cc, 3)); cg.setAttribute('normal', new THREE.BufferAttribute(cn, 3)); cg.setAttribute('uv', new THREE.BufferAttribute(cu, 2)); cg.setIndex(new THREE.BufferAttribute(ci, 1));
-          cg.computeBoundingSphere(); cg.boundingSphere.radius += 4;
-          const cm = new THREE.Mesh(cg, mm); cm.receiveShadow = true; DOM.group.add(cm); ms.push(cm); DOM.terrainChunks.push(cm);
-          // niveles de detalle del trozo: cada 2, 4 y 8 vértices (16, 32 y 64 m) para lo lejano; con faldón que cuelga del borde y tapa las rendijas entre niveles
-          const bb = new THREE.Box3().setFromBufferAttribute(cg.attributes.position), lv = [cm];
-          for (const st of [2, 4, 8]) { const lg = coarseChunk(cg, w, h, st), lm = new THREE.Mesh(lg, mm); lm.receiveShadow = true; lm.visible = false; DOM.group.add(lm); ms.push(lm); lv.push(lm); }
-          DOM.terrainLod.push({ bb, lv, cur: 0 });
+          const w = Math.min(nx - 1, i0 + CK) - i0 + 1, h = Math.min(nz - 1, j0 + CK) - j0 + 1, lv = [null, null, null], bb = new THREE.Box3(), v = new THREE.Vector3();
+          for (let jj = 0; jj < h; jj++) for (let ii = 0; ii < w; ii++) { const k = ((j0 + jj) * nx + i0 + ii) * 3; bb.expandByPoint(v.set(PA[k], PA[k + 1], PA[k + 2])); }
+          const c = { bb, lv, cur: 2, arma(k) { if (lv[k]) return lv[k]; const o = lv[k] = new THREE.Mesh(trozoSuelo(mat, nx, i0, j0, w, h, [1, 2, 4][k]), ms.length ? ms[0].material : mm); o.receiveShadow = true; o.visible = false; DOM.group.add(o); ms.push(o); DOM.terrainChunks.push(o); if (DOM.group.matrixWorldNeedsUpdate === false) o.updateMatrixWorld(true); return o; } };
+          c.arma(2).visible = true; DOM.terrainLod.push(c);
         }
         DOM.mats.push({ o: { set material(v) { for (const c of ms) c.material = v; }, get material() { return ms[0].material; } }, styl: mm, snow: 1.05 });
       }
@@ -16716,30 +16726,68 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     }
   }
 
-  // trozo de terreno con un vértice de cada 'st' (el último de cada fila y columna siempre queda: los bordes coinciden con los vecinos) y un faldón
-  // de 6 m x st que baja desde el borde: entre un trozo detallado y uno simple no se ven rendijas. Copia todos los atributos (color, normal, uv) de la malla original.
-  function coarseChunk(cg, w, h, st) {
+  // trozo de terreno sacado de la malla maestra (con altura, color y normales ya definitivos: los bordes de los vecinos coinciden), con un vértice de cada 'st' (el último de cada fila y columna siempre queda)
+  // Los simples (st > 1) llevan un faldón de 6 m x st que cuelga del borde: entre un trozo detallado y uno simple no se ven rendijas.
+  function trozoSuelo(mat, nx, i0, j0, w, h, st) {
     const xs = [], ys = []; for (let i = 0; i < w - 1; i += st) xs.push(i); xs.push(w - 1); for (let j = 0; j < h - 1; j += st) ys.push(j); ys.push(h - 1);
-    const W = xs.length, H = ys.length, border = []; for (let i = 0; i < W; i++) border.push([i, 0]); for (let j = 1; j < H; j++) border.push([W - 1, j]); for (let i = W - 2; i >= 0; i--) border.push([i, H - 1]); for (let j = H - 2; j > 0; j--) border.push([0, j]);
-    const nv = W * H + border.length, g = new THREE.BufferGeometry(), src = [];
-    for (const n in cg.attributes) { const a = cg.attributes[n], arr = new a.array.constructor(nv * a.itemSize); src.push([a, arr]); g.setAttribute(n, new THREE.BufferAttribute(arr, a.itemSize)); }
-    const cp = (dst, from) => { for (const [a, arr] of src) for (let e = 0; e < a.itemSize; e++) arr[dst * a.itemSize + e] = a.array[from * a.itemSize + e]; };
-    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) cp(j * W + i, ys[j] * w + xs[i]);
-    const P = g.attributes.position.array, drop = 6 * st;
-    border.forEach(([i, j], k) => { const v = W * H + k; cp(v, ys[j] * w + xs[i]); P[v * 3 + 1] -= drop; });
-    const idx = [];
-    for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) { const a = j * W + i, b = a + W; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+    const W = xs.length, H = ys.length, border = []; if (st > 1) { for (let i = 0; i < W; i++) border.push([i, 0]); for (let j = 1; j < H; j++) border.push([W - 1, j]); for (let i = W - 2; i >= 0; i--) border.push([i, H - 1]); for (let j = H - 2; j > 0; j--) border.push([0, j]); }
+    const nv = W * H + border.length, g = new THREE.BufferGeometry(), [PA, CA, NA, UA] = mat, P = new Float32Array(nv * 3), C = new Float32Array(nv * 3), N = new Float32Array(nv * 3), U = new Float32Array(nv * 2);
+    const cp = (d, i, j) => { const k = (j0 + ys[j]) * nx + i0 + xs[i]; for (let e = 0; e < 3; e++) { P[d * 3 + e] = PA[k * 3 + e]; C[d * 3 + e] = CA[k * 3 + e]; N[d * 3 + e] = NA[k * 3 + e]; } U[d * 2] = UA[k * 2]; U[d * 2 + 1] = UA[k * 2 + 1]; };
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) cp(j * W + i, i, j);
+    border.forEach(([i, j], k) => { cp(W * H + k, i, j); P[(W * H + k) * 3 + 1] -= 6 * st; });
+    const idx = new Uint16Array((W - 1) * (H - 1) * 6 + border.length * 12); let t = 0;
+    for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) { const a = j * W + i, b = a + W; idx[t++] = a; idx[t++] = b; idx[t++] = a + 1; idx[t++] = b; idx[t++] = b + 1; idx[t++] = a + 1; }
     for (let k = 0; k < border.length; k++) { const k2 = (k + 1) % border.length, t0 = border[k][1] * W + border[k][0], t1 = border[k2][1] * W + border[k2][0], s0 = W * H + k, s1 = W * H + k2;
-      idx.push(t0, t1, s0, t1, s1, s0, t0, s0, t1, t1, s0, s1); }   // las dos caras: el faldón se ve desde cualquier lado
-    g.setIndex(idx); g.computeBoundingSphere(); g.boundingSphere.radius += 4; return g;
+      for (const v of [t0, t1, s0, t1, s1, s0, t0, s0, t1, t1, s0, s1]) idx[t++] = v; }   // las dos caras: el faldón se ve desde cualquier lado
+    g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('color', new THREE.BufferAttribute(C, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+    g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeBoundingSphere(); g.boundingSphere.radius += 4; return g;
   }
-  // elige el nivel de cada trozo según su distancia a la cámara (desde el punto más cercano de su caja): < 900 m completo, < 2 km cada 2, < 4 km cada 4, más lejos cada 8
-  const _tlP = new THREE.Vector3();
+  // ---------- zonas de la montaña (2026-12-30, Willy: «que separes la montaña cosa que solo se carguen las partes que ves y las que no se van cargando cuando mires para ese lado») ----------
+  // Suelo: cada zona (1024 m) tiene detalle completo a menos de 1500 m, medio hasta 4000 y simple más lejos. El detalle se arma recién cuando hace falta: primero lo cercano y lo que está hacia donde miras,
+  // una zona por cuadro y con 400 m de adelanto, así cuando llegas ya está. Lo que está a menos de 600 m se arma siempre en el momento (al aparecer en otra parte de la montaña no falta nada).
+  // Objetos (estaciones, casas, árboles de cerca, señales): lo que tienes cerca y todavía no has visto se deja listo en la gráfica de a uno, por cercanía y dirección; así no aparece de golpe ni pega un tirón al girar.
+  // Los choques y las alturas usan los datos del relieve, no estas mallas: da lo mismo qué esté cargado. ?partes=0 arma todo el suelo de una y no adelanta nada (para comparar).
+  const PARTES = window.__partes = { on: !/[?&]partes=0/.test(location.search), suelo: 0, ya: 0, listos: 0, cola: 0, ms: 0 };
+  const _tlP = new THREE.Vector3(), _tlD = new THREE.Vector3(), _tlC = new THREE.Vector3();
   function terrainLodUpdate() {
     const T = DOM.terrainLod; if (!T || !T.length) return;
-    _tlP.setFromMatrixPosition(camera.matrixWorld); DOM.group.worldToLocal(_tlP);
-    for (const c of T) { const d = c.bb.distanceToPoint(_tlP), k = d < 1500 ? 0 : d < 4000 ? 1 : 2;   // sin el nivel de 1 de cada 8: las montañas del fondo se veían toscas
-      if (k !== c.cur) { c.lv[c.cur].visible = false; c.lv[k].visible = true; c.cur = k; } }
+    _tlP.setFromMatrixPosition(camera.matrixWorld); DOM.group.worldToLocal(_tlP); camera.getWorldDirection(_tlD);
+    const nivel = d => d < 1500 ? 0 : d < 4000 ? 1 : 2;   // sin un nivel más simple: las montañas del fondo se veían toscas
+    let best = null, bk = 0, bp = Infinity;
+    for (const c of T) {
+      const d = c.bb.distanceToPoint(_tlP), k = nivel(d), ad = nivel(Math.max(0, d - 400));
+      if (!c.lv[k] && (d < 600 || !PARTES.on)) { c.arma(k); PARTES.suelo++; PARTES.ya++; }
+      const falta = !c.lv[k] ? k : !c.lv[ad] ? ad : -1;
+      if (falta >= 0) { c.bb.getCenter(_tlC).sub(_tlP); const fr = _tlC.dot(_tlD) / (_tlC.length() || 1), p = d * (1.6 - fr) + (c.lv[k] ? 3000 : 0); if (p < bp) { bp = p; best = c; bk = falta; } }
+      let m = k; if (!c.lv[m]) m = c.lv[1] && k === 0 ? 1 : c.lv[0] ? 0 : 2;   // mientras llega el detalle se ve el mejor que haya
+      if (m !== c.cur || !c.lv[m].visible) { c.lv[c.cur].visible = false; c.lv[m].visible = true; c.cur = m; }
+    }
+    if (best) { best.arma(bk); PARTES.suelo++; }
+    else if (PARTES.on) PARTES.adelanta();
+  }
+  {
+    // adelanto de objetos: una copia de paso, escondida detrás de la cámara, estrena en la gráfica la forma y el material de lo que está por verse. El objeto de verdad no se toca
+    const hecho = new WeakMap(), P = renderer.properties, v = new THREE.Vector3(), off = new THREE.Matrix4(); let lista = [], tL = -1e9, paso = 0, px = null;
+    const clave = o => (o.isInstancedMesh ? 2 : 1) | (o.instanceColor ? 4 : 0);
+    const visto = o => { const h = hecho.get(o.geometry); return h && h.get(o.material) === clave(o); };
+    const marca = o => { let h = hecho.get(o.geometry); if (!h) hecho.set(o.geometry, h = new WeakMap()); h.set(o.material, clave(o)); };
+    PARTES.marca = marca;
+    PARTES.adelanta = () => {
+      if (px) { DOM.group.remove(px); if (px.isInstancedMesh && px.dispose) px.dispose(); px = null; }
+      if (COMPILA.on && COMPILA.left()) COMPILA.poll();
+      if (COMPILA.warm || ++paso % 3 || (COMPILA.on && COMPILA.left() > 2) || (COMPILA.on && !COMPILA.ext && $('msg').classList.contains('hide'))) return;   // sin compilación en segundo plano, solo en el menú: ahí un tirón no se nota
+      const now = performance.now(), t0 = now;
+      if (now - tL > 15000) { tL = now; lista = []; DOM.group.traverse(o => { if (!o.isMesh || o.isSkinnedMesh || !o.geometry || !o.geometry.attributes.position || !o.material || Array.isArray(o.material) || o.material.visible === false || o.morphTargetInfluences || visto(o)) return; if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); lista.push(o); }); }
+      let b = null, bp = 1200, n = 0;
+      for (let i = 0; i < lista.length; i++) { const o = lista[i]; if (!o) continue; if (visto(o)) { lista[i] = null; continue; } n++;
+        v.copy(o.geometry.boundingSphere.center).applyMatrix4(o.matrixWorld); const d = o.isInstancedMesh ? 400 : Math.max(0, v.distanceTo(camera.position) - o.geometry.boundingSphere.radius); v.sub(camera.position); const p = d * (1.6 - (o.isInstancedMesh ? 0.6 : v.dot(_tlD) / (v.length() || 1))); if (p < bp) { bp = p; b = i; } }
+      PARTES.cola = n; if (b === null) return;
+      const o = lista[b]; lista[b] = null; marca(o); PARTES.listos++;
+      if (o.isInstancedMesh) { px = new THREE.InstancedMesh(o.geometry, o.material, 1); px.setMatrixAt(0, off.identity()); if (o.instanceColor) px.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(3).fill(1), 3); }
+      else px = new THREE.Mesh(o.geometry, o.material);
+      px.frustumCulled = false; px.receiveShadow = o.receiveShadow; px.position.copy(camera.position).addScaledVector(_tlD, -60 - o.geometry.boundingSphere.radius * 2).sub(DOM.group.position); px.userData.zona = 1; DOM.group.add(px); px.updateMatrixWorld(true);
+      PARTES.ms = Math.max(PARTES.ms, performance.now() - t0);
+    };
   }
   // ---------- jugar el dominio ----------
   const dv = { a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3() };
@@ -30334,7 +30382,7 @@ body.photoOn #photoUI{display:block}
   else if (DOMAIN) { showMenu(); try { domMenuBg(); } catch (e) { console.warn('fondo del menú', e); } }   // el dominio entero: menú y "Empezar", con el esquiador arriba del último andarivel de fondo
   else vnOpen();                                           // carrera sin pista elegida: el mapa
 
-  window.__dbg = () => ({ DOM, SND, LGR, NAV, PROG, STORY, ENDG, CUT, keys, CLX, TRAMA, RIV, PROL, AVAL, rampPick, rampGoal, domTeleport, domBoard, get paused() { return paused; } });   // solo para pruebas automáticas (recorrido de la historia)
+  window.__dbg = () => ({ applyQuality, DOM, SND, LGR, NAV, PROG, STORY, ENDG, CUT, keys, CLX, TRAMA, RIV, PROL, AVAL, rampPick, rampGoal, domTeleport, domBoard, get paused() { return paused; } });   // solo para pruebas automáticas (recorrido de la historia)
   window.__ski = { get skier() { return skier; }, get anim() { return skierAnimReal; }, IKS, XPL, domRunFinish, domRepeat, domRetry, domainStep, setLvl: i => setLvl(i), speedProps, SPD, emitSpray, demH, SKI, CULL, SLIM, FRZ, DYN, step, P, keys, reset, startFall, applySkin, get state() { return state; }, render: () => renderer.render(scene, camera), renderFull: () => { const ac = activeComp(); if (ac) { grade.uniforms.exposure.value = MODE === 'real' ? renderer.toneMappingExposure : 1; ac.render(); } else renderer.render(scene, camera); }, renderer, scene, world, sun, camera,
                    applyMode, get mode() { return MODE; }, setPause };
   // dificultad (jugabilidad): se recuerda la última elegida
