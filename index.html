@@ -139,6 +139,7 @@
   .ldBox { width: min(86vw, 520px); } .ldKick { font: 700 14px var(--ui); letter-spacing: .28em; color: #ffb03a; } #loading h1 { margin: 6px 0 22px; font: 800 clamp(44px, 9vw, 76px)/1 var(--num); letter-spacing: .02em; }
   .ldBar { height: 10px; border-radius: 99px; background: rgba(255,255,255,.14); overflow: hidden; } #ldFill { display: block; height: 100%; width: 0; border-radius: 99px; background: linear-gradient(90deg, #ffb03a, #ff6a2b); transition: width .3s; }
   #ldTxt { margin-top: 12px; font: 700 17px var(--ui); } #ldTip { margin-top: 20px; min-height: 40px; font: 600 14px var(--ui); color: rgba(240,246,255,.7); }
+  #ldRetry, #ldCopy { margin: 14px 6px 0; } #ldCopy { padding: 10px 18px; border-radius: 12px; border: 1px solid rgba(255,255,255,.4); background: rgba(255,255,255,.12); color: #fff; font: 700 15px var(--ui); cursor: pointer; }
   #ldRetry { margin-top: 14px; padding: 10px 22px; border-radius: 12px; border: 0; background: #ff6a2b; color: #fff; font: 800 16px var(--ui); cursor: pointer; }
   #mini { pointer-events: auto; cursor: pointer; } #bigTabs { display: flex; gap: 6px; margin: 0 0 8px; } #bigTabs button { flex: 1; padding: 8px; border-radius: 10px; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.07); color: #fff; font: 800 14px Barlow Condensed, Arial; cursor: pointer; } #bigTabs button.on { background: #ffb02e; color: #3a2300; border-color: #fff; }
   #nav { position: fixed; left: 14px; bottom: 14px; z-index: 6; display: none; align-items: flex-end; gap: 10px; pointer-events: none; }
@@ -1930,11 +1931,26 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   addEventListener('keydown', function (e) { if (e.code === 'Space' && window.__loading) { if (SPR) { sprJump(); return; } var j = $('ldSkJ'); if (j && !j.classList.contains('jump')) { j.classList.add('jump'); setTimeout(function () { j.classList.remove('jump'); }, 400); } } });
   root.addEventListener('pointerdown', function () { if (window.__loading) sprJump(); });
   window.__ld = {
-    step: function (l) { n++; var p = Math.min(98, Math.round(n / total * 100)); $('ldFill').style.width = p + '%'; ski(p); $('ldTxt').textContent = msg(l) + '… ' + p + '%'; },
-    note: function (t, f) { if (!window.__loading) return; if (f != null) { $('ldFill').style.width = Math.min(98, Math.round((n + f) / total * 100)) + '%'; ski(Math.min(98, (n + f) / total * 100)); } $('ldTxt').textContent = t; },
-    done: function () { window.__loading = false; clearInterval(tm); $('ldTxt').textContent = 'Listo · 100%'; $('ldFill').style.width = '100%'; ski(100); root.style.opacity = '0'; setTimeout(function () { root.style.display = 'none'; }, 700); },
-    fail: function (m) { if (!window.__loading) return; clearInterval(tm); $('ldTxt').textContent = 'No se pudo cargar el juego. ' + (m || ''); $('ldTxt').style.color = '#ff8a7a'; $('ldRetry').style.display = 'inline-block'; }
+    step: function (l) { n++; if (window.__ldLog) window.__ldLog.nota(l); var p = Math.min(82, Math.round(n / total * 82)); $('ldFill').style.width = p + '%'; ski(p); $('ldTxt').textContent = msg(l) + '… ' + p + '%'; },
+    luz: function (a, b) { var p = Math.round(82 + 17 * (b ? Math.min(1, a / b) : 0)); $('ldFill').style.width = p + '%'; ski(p); $('ldTxt').textContent = 'Encendiendo la luz y la nieve · ' + a + ' de ' + b + '… ' + p + '%'; },   // shaders por partes (COMPILA)
+    note: function (t, f) { if (!window.__loading) return; if (f != null) { $('ldFill').style.width = Math.min(82, Math.round((n + f) / total * 82)) + '%'; ski(Math.min(82, (n + f) / total * 82)); } $('ldTxt').textContent = t; },
+    done: function () { window.__loading = false; if (window.__ldLog) window.__ldLog.fin(); clearInterval(tm); $('ldTxt').textContent = 'Listo · 100%'; $('ldFill').style.width = '100%'; ski(100); root.style.opacity = '0'; setTimeout(function () { root.style.display = 'none'; }, 700); },
+    fail: function (m) { if (!window.__loading) return; clearInterval(tm); $('ldTxt').textContent = 'No se pudo cargar el juego. ' + (m || ''); $('ldTxt').style.color = '#ff8a7a'; $('ldRetry').style.display = 'inline-block'; if (window.__ld.detalle) window.__ld.detalle(); }
   };
+  // ---- bitácora de la carga: si algo se demora o falla, queda en pantalla qué paso fue y se puede copiar ----
+  var LOG = window.__ldLog = { t0: performance.now(), paso: 'inicio', pasos: [], err: [] };
+  function secs() { return Math.round((performance.now() - LOG.t0) / 1000); }
+  LOG.nota = function (l) { LOG.paso = l; LOG.pasos.push(secs() + 's ' + l); try { localStorage.setItem('skiCarga', JSON.stringify({ p: l, s: secs(), t: Date.now() })); } catch (e) {} };
+  LOG.fin = function () { try { localStorage.setItem('skiCarga', JSON.stringify({ ok: 1, s: secs(), t: Date.now() })); } catch (e) {} };
+  try { LOG.antes = JSON.parse(localStorage.getItem('skiCarga') || 'null'); } catch (e) {}
+  LOG.texto = function () { var c = window.__compila || {}, a = window.__aq || {}, g = a.gpu || '';
+    return ['Ski Beta: carga', 'paso: ' + LOG.paso + ' (' + secs() + ' s)', 'antes: ' + JSON.stringify(LOG.antes), 'grafica: ' + g, 'efectos: ' + (c.ready || 0) + ' de ' + (c.asked || 0) + ', en segundo plano: ' + (c.ext ? 'si' : 'no'), 'demorados: ' + JSON.stringify((c.slow || []).slice().sort(function (x, y) { return y[0] - x[0]; }).slice(0, 6)),
+      'malos: ' + JSON.stringify(c.bad || []), 'errores: ' + JSON.stringify(LOG.err.slice(0, 5)), 'pasos: ' + LOG.pasos.slice(-12).join(' | '), 'memoria: ' + (navigator.deviceMemory || '?') + ' GB, nucleos: ' + (navigator.hardwareConcurrency || '?'), 'pantalla: ' + innerWidth + 'x' + innerHeight + ' x' + devicePixelRatio, navigator.userAgent].join('\n'); };
+  function detalle() { var r = $('ldRetry'); if (!r || $('ldCopy')) return; var b = document.createElement('button'); b.id = 'ldCopy'; b.textContent = 'Copiar detalle'; b.onclick = function (e) { e.stopPropagation(); var t = LOG.texto(), ok = function () { b.textContent = 'Copiado'; }, ta = document.createElement('textarea');
+      ta.value = t; ta.style.cssText = 'display:block;margin:12px auto 0;width:min(560px,86vw);height:120px;font:12px monospace'; r.parentNode.appendChild(ta); ta.onclick = function (e) { e.stopPropagation(); }; ta.select(); try { document.execCommand('copy'); ok(); } catch (x) {} try { navigator.clipboard.writeText(t).then(ok, function () {}); } catch (x) {} }; r.parentNode.appendChild(b); }
+  window.__ld.detalle = detalle; setTimeout(function () { if (window.__loading) detalle(); }, 45000);
+  addEventListener('error', function (e) { LOG.err.push(String(e && e.message) + ' @' + (e && e.lineno)); });
+  addEventListener('unhandledrejection', function (e) { LOG.err.push(String(e && e.reason && (e.reason.stack || e.reason.message) || e.reason).slice(0, 300)); });
   addEventListener('error', function (e) { window.__ld.fail(e && e.message); });
   addEventListener('unhandledrejection', function (e) { window.__ld.fail(e && e.reason && e.reason.message); });
 })();
@@ -2658,7 +2674,76 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
     ed('fog_fragment', 'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );',
       '{ float fdy = clamp( vFogY - cameraPosition.y, -150.0, 150.0 ) * 0.006 + 0.001; fogFactor = 1.0 - pow( max( 1.0 - fogFactor, 0.0001 ), ( 1.0 - exp( - fdy ) ) / fdy );\n\t\tgl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor * mix( vec3( 1.0 ), vec3( 0.93, 0.97, 1.04 ), fogFactor ), fogFactor ); }'); }
   const renderer = new THREE.WebGLRenderer({ antialias: false });   // Baja y Ultra dibujan con composer (FXAA en el pase final): el MSAA de la pantalla solo gastaba
-  { const rbd = renderer.renderBufferDirect.bind(renderer);   // rendimiento: un grupo de instancias vacío (count 0) no hace nada visible pero igual costaba una llamada de dibujo completa (unas 66 por fotograma en el dominio)
+  // ---------- shaders por partes (2026-12-30, Willy: «se queda pegado en el 94 porciento de carga») ----------
+  // Antes la gráfica compilaba TODOS los shaders (unos 65, varios de 100 mil letras) en el primer cuadro y la página quedaba muerta hasta el último: en un PC con gráfica integrada eran minutos con la barra pegada en 94-98 %.
+  // Ahora se piden de a pocos y en segundo plano (KHR_parallel_shader_compile). Mientras uno no está listo, su material se dibuja con el shader que ya tenía o con uno simple del mismo color; nunca se espera de golpe.
+  // ?compila=0 vuelve a lo de antes; ?ligera=1 no compila los pesados (solo los simples).
+  const COMPILA = (() => {
+    const gl = renderer.getContext(), ext = gl.getExtension('KHR_parallel_shader_compile'), DONE = 0x91B1, qs = location.search;
+    const C = { on: !/[?&]compila=0/.test(qs), lite: /[?&]ligera=1/.test(qs) || (() => { try { return +sessionStorage.getItem('skiGL') > 0; } catch (e) { return false; } })(), ext: !!ext, warm: false, started: 0, ready: 0, asked: 0, missing: 0, slow: [], bad: [], fall: 0, perFrame: ext ? 4 : 1, maxFly: ext ? 8 : 1 };
+    window.__compila = C; if (!C.on) return C;
+    renderer.debug.checkShaderErrors = false;   // esa revisión espera a la gráfica; la hace fin(), cuando el shader ya terminó
+    const NOT = { pendiente: 1 }, BAD = { malo: 1 }, g0 = {}; for (const k of ['compileShader', 'linkProgram', 'deleteShader', 'attachShader', 'getProgramParameter', 'getActiveUniform', 'deleteProgram']) g0[k] = gl[k].bind(gl);
+    const jobs = new Map(), shJob = new Map(), queue = []; let async_ = false, fly = 0, syncLeft = 1;
+    // guarda la compilación y el enlace para pump(); si alguien necesita el programa ya mismo (posproceso, vistas previas), flush() lo hace en el momento
+    gl.compileShader = s => { shJob.set(s, { go: false, del: false, p: null }); };
+    gl.attachShader = (p, s) => { const j = shJob.get(s); if (j) j.p = p; g0.attachShader(p, s); };
+    gl.linkProgram = p => { const j = { p, st: 0, sh: [], t: 0, ms: 0 }; for (const [s, q] of shJob) if (q.p === p) j.sh.push([s, q]); jobs.set(p, j); queue.push(j); C.asked++; };
+    gl.deleteShader = s => { const j = shJob.get(s); if (j && !j.go) { j.del = true; return; } shJob.delete(s); g0.deleteShader(s); };
+    gl.deleteProgram = p => { const j = jobs.get(p); if (j) { if (j.st === 0) { const i = queue.indexOf(j); if (i >= 0) queue.splice(i, 1); for (const [s] of j.sh) { shJob.delete(s); g0.deleteShader(s); } C.asked--; } else if (j.st === 1) { fly--; C.asked--; C.started--; } else { C.asked--; C.started--; C.ready--; } j.st = 2; jobs.delete(p); } g0.deleteProgram(p); };
+    const start = j => { if (j.st) return; j.st = 1; j.t = performance.now(); fly++; C.started++; for (const [s, q] of j.sh) { g0.compileShader(s); q.go = true; } g0.linkProgram(j.p); for (const [s, q] of j.sh) if (q.del) { shJob.delete(s); g0.deleteShader(s); } };
+    const fin = j => { if (j.st >= 2) return; if (!j.st) { const i = queue.indexOf(j); if (i >= 0) queue.splice(i, 1); start(j); }
+      const ok = g0.getProgramParameter(j.p, gl.LINK_STATUS); j.st = ok === false ? 3 : 2; fly--; C.ready++; j.ms = performance.now() - j.t; const nm = j.name || '?'; C.slow.push([Math.round(j.ms), nm]); if (C.slow.length > 200) C.slow.shift();
+      if (ok === false) { let lg = ''; try { lg = String(gl.getProgramInfoLog(j.p) || '').slice(0, 300); for (const [s] of j.sh) lg += ' ' + String(gl.getShaderInfoLog(s) || '').slice(0, 300); } catch (e) {} C.bad.push([nm, lg]); console.error('shader con error, se usa el simple:', nm, lg); } j.sh = []; };
+    const listo = j => { if (j.st >= 2) return true; if (!j.st) return false; if (ext ? !g0.getProgramParameter(j.p, DONE) : syncLeft <= 0) return false; if (!ext) syncLeft--; fin(j); return true; };
+    gl.getProgramParameter = (p, n) => { const j = jobs.get(p); if (j && n !== DONE) { if (j.st < 2 && !(async_ && !listo(j))) fin(j); if (j.st < 2) throw NOT; if (j.st === 3 && async_) throw BAD; } return g0.getProgramParameter(p, n); };
+    // una vez por cuadro: parte unos pocos y mira cuáles terminaron
+    C.pump = () => { syncLeft = 1; C.missing = 0; let k = C.perFrame; while (queue.length && k-- > 0 && fly < C.maxFly) { let b = 0; for (let i = 1; i < queue.length; i++) if ((queue[i].pri == null ? 1 : queue[i].pri) < (queue[b].pri == null ? 1 : queue[b].pri)) b = i; start(queue.splice(b, 1)[0]); } };   // primero lo grande (nieve, montañas, cielo), después las personas, al final los detalles
+    C.poll = () => { let k = 0; for (const j of jobs.values()) if (j.st === 1 && listo(j)) k++; return k; };
+    C.left = () => C.asked - C.ready; C.leftBig = () => { let n = 0; for (const j of jobs.values()) if (j.st < 2 && j.pri === 0) n++; return n; }; C.fly = () => fly;
+    // material simple de reemplazo: mismo color, textura y huesos, con un shader chico
+    const sub = new WeakMap(), bad = new WeakSet(), pend = new WeakMap();
+    const simple = m => { let s = sub.get(m); if (s !== undefined) return s; s = null;
+      if ((m.isMeshStandardMaterial || m.isMeshPhongMaterial || m.isMeshLambertMaterial || m.isMeshToonMaterial) && !(m.transparent && m.opacity < 0.98)) { s = new THREE.MeshLambertMaterial({ color: m.color, map: m.map || null, side: m.side, vertexColors: m.vertexColors, skinning: !!m.skinning, morphTargets: !!m.morphTargets, alphaTest: m.alphaTest, transparent: m.transparent, opacity: m.opacity, depthWrite: m.depthWrite, polygonOffset: m.polygonOffset, polygonOffsetFactor: m.polygonOffsetFactor, polygonOffsetUnits: m.polygonOffsetUnits, fog: m.fog }); s.name = m.name; s.userData.simple = true; }
+      sub.set(m, s); return s; };
+    const NEGRO = new THREE.Color(0, 0, 0), ARR = new THREE.Vector3(0, 1, 0), V2 = new THREE.Vector2(1, 1), M4 = new THREE.Matrix4(); let blanco = null;
+    // el shader anterior puede esperar más luces o sombras de las que hay ahora (cambió la calidad): se completan con luces apagadas y una sombra vacía
+    const largo = [0, 0, 0, 0], unpad = u => { u.directionalLights.value.length = largo[0]; u.directionalLightShadows.value.length = largo[1]; u.directionalShadowMap.value.length = largo[2]; u.directionalShadowMatrix.value.length = largo[3]; };
+    const pad = (u, mp) => { if (!u || !u.directionalLights) return false; const n = mp.nDir || 0, k = mp.nSh || 0, d = u.directionalLights.value, ds = u.directionalLightShadows.value, dm = u.directionalShadowMap.value, dx = u.directionalShadowMatrix.value;
+      if (!d || !ds || !dm || !dx) return false; largo[0] = d.length; largo[1] = ds.length; largo[2] = dm.length; largo[3] = dx.length; while (d.length < n) d.push({ direction: ARR, color: NEGRO }); while (ds.length < k) ds.push({ shadowBias: 0, shadowNormalBias: 0, shadowRadius: 1, shadowMapSize: V2 });
+      if (dm.length < k) { if (!blanco) { blanco = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat); blanco.needsUpdate = true; } while (dm.length < k) dm.push(blanco); } while (dx.length < k) dx.push(M4); return true; };
+    const rbd = renderer.renderBufferDirect.bind(renderer), P = renderer.properties;
+    const intenta = (cam, sc, g, m, obj, grp) => {   // true = dibujado con el shader de verdad (o con el que ya tenía)
+      const mp = P.get(m); let q = pend.get(m);
+      if (q && listo(q)) { pend.delete(m); mp.__version = -1; q = null; }
+      const viejo = mp.currentProgram;
+      if (q && !viejo) return false;
+      let pu = q && pad(mp.uniforms, mp) ? mp.uniforms : null;
+      async_ = true;
+      try { rbd(cam, sc, g, m, obj, grp); }
+      catch (e) {
+        if (e !== NOT && e !== BAD) throw e;
+        async_ = false; if (pu) { unpad(pu); pu = null; } if (e === BAD) { bad.add(m); return false; }
+        const ps = mp.programs, last = ps && [...ps.values()].filter(x => { const j = jobs.get(x.program); return j && j.st < 2; }).pop(), j = last && jobs.get(last.program); if (j) { pend.set(m, j); if (j.pri == null) { const b = g && (g.boundingSphere || (g.attributes && g.attributes.position && (g.computeBoundingSphere(), g.boundingSphere))), R = b ? b.radius * obj.matrixWorld.getMaxScaleOnAxis() : 1; j.pri = obj.isInstancedMesh || obj.isSkinnedMesh ? 1 : R > 60 ? 0 : R > 3 ? 1 : 2; } if (!j.name) j.name = (m.name || m.type) + ' ' + m.type.replace('Mesh', '').replace('Material', ''); }
+        if (!viejo) { mp.__version = -1; return false; }
+        pu = pad(mp.uniforms, mp) ? mp.uniforms : null; async_ = true; try { rbd(cam, sc, g, m, obj, grp); } catch (e2) { if (e2 !== NOT && e2 !== BAD) throw e2; mp.__version = -1; return false; } finally { async_ = false; } return true;
+      } finally { async_ = false; if (pu) unpad(pu); }
+      if (!q && mp.nVer !== mp.lightsStateVersion && mp.uniforms && mp.uniforms.directionalLights) { mp.nVer = mp.lightsStateVersion; mp.nDir = (mp.uniforms.directionalLights.value || []).length; mp.nSh = (mp.uniforms.directionalShadowMap.value || []).length; }
+      return true;
+    };
+    const visto = new WeakSet();   // en la pantalla de carga cada material se dibuja una sola vez: basta para dejarlo listo en la gráfica
+    C.draw = (cam, sc, g, m, obj, grp) => {
+      if (C.warm && (sc === scene || sc === null) && visto.has(m)) return;
+      if (sc !== scene && sc !== null) { rbd(cam, sc, g, m, obj, grp); return; }
+      if (!bad.has(m) && !(C.lite && (m.isMeshStandardMaterial || m.isMeshPhongMaterial)) && intenta(cam, sc, g, m, obj, grp)) { if (C.warm) visto.add(m); return; }
+      if (sc) C.missing++;
+      if (C.warm && !C.usaSimple && !C.lite) return;   // en la pantalla de carga se esperan los de verdad; los simples solo si se demora
+      const s = simple(m); if (!s) return; if (m.color && s.color !== m.color) s.color = m.color; s.map = m.map || null; if (s.visible !== m.visible) s.visible = m.visible; C.fall++;
+      if (obj.isSkinnedMesh && !s.skinning) { s.skinning = true; s.needsUpdate = true; } intenta(cam, sc, g, s, obj, grp);
+    };
+    return C;
+  })();
+  { const rbd = COMPILA.draw || renderer.renderBufferDirect.bind(renderer);   // rendimiento: un grupo de instancias vacío (count 0) no hace nada visible pero igual costaba una llamada de dibujo completa (unas 66 por fotograma en el dominio)
     renderer.renderBufferDirect = function (cam, sc, g, m, obj, grp) { if (obj.isInstancedMesh && obj.count === 0) return; rbd(cam, sc, g, m, obj, grp); }; }
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25));
   renderer.setSize(innerWidth, innerHeight);
@@ -13393,7 +13478,9 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
   let errN = 0, okN = 0, ctxLost = false;
   function showCrash(t) { let e = $('crash'); if (!e) { e = document.createElement('div'); e.id = 'crash'; e.innerHTML = '<span></span><button>Recargar</button>'; e.querySelector('button').onclick = () => location.reload(); document.body.appendChild(e); } e.firstChild.textContent = t + ' · '; e.style.display = 'block'; }
   function hideCrash() { const e = $('crash'); if (e) e.style.display = 'none'; }
-  renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); ctxLost = true; showCrash('Se perdió la gráfica (WebGL)'); }, false);
+  renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); ctxLost = true;
+    if (window.__loading) { window.__ldLog.err.push('la gráfica se reinició'); let ya = 0; try { ya = +sessionStorage.getItem('skiGL') || 0; sessionStorage.setItem('skiGL', ya + 1); } catch (x) {} if (!ya) { location.reload(); return; } window.__ld.fail('La gráfica del PC se reinició al preparar el juego.'); return; }   // la primera vez reintenta sola, en calidad liviana
+    showCrash('Se perdió la gráfica (WebGL)'); }, false);
   renderer.domElement.addEventListener('webglcontextrestored', () => { showCrash('La gráfica se recuperó, conviene recargar'); }, false);
   // ?paso=N (solo pruebas de diseño). 1 arcilla gris sin mapas, 2 colores planos, 3 con texturas, 4 material completo,
   // 5 luces de relleno, 6 sombras, 7 niebla y partículas; 8 (sin parámetro) = juego completo con posproceso. Pasos 1-4: sin sombras, niebla, partículas ni posproceso.
@@ -14096,9 +14183,30 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     $('srExit').onclick = () => { S.end(); showMenu(); };
     return S;
   })();
+  // pantalla de carga, último tramo: dibuja detrás de ella (sin mover el juego) hasta que estén los shaders de lo que se ve. Con tope: si se demora, entra igual con materiales simples y los demás van llegando jugando
+  const CAL = { f: 0, ok: 0, t0: 0, fin: 0, TOPE: 25000 };
+  function calienta(now) {   // true = sigue el cuadro normal (los dos primeros, para que todo quede en su lugar)
+    if (!CAL.t0) CAL.t0 = now; if (++CAL.f <= 2) return true;
+    const el = now - CAL.t0;
+    const nuevos = COMPILA.poll();
+    if (nuevos || CAL.f === 3 || now - (CAL.nd || 0) > 1000) try { CAL.nd = now;   // en una imagen chica (mismo formato que la del juego): solo importa pedir y estrenar los shaders
+      if (activeComp()) { if (!CAL.rt) CAL.rt = new THREE.WebGLRenderTarget(96, 54, { type: THREE.HalfFloatType, format: THREE.RGBAFormat }); renderer.setRenderTarget(CAL.rt); renderer.render(scene, camera); renderer.setRenderTarget(null); } else renderer.render(scene, camera); }
+    catch (e) { window.__ldLog.err.push('dibujo: ' + (e && e.message)); CAL.err = (CAL.err || 0) + 1; }
+    if (window.__ld) window.__ld.luz(COMPILA.ready, COMPILA.asked);
+    if (now - (CAL.nt || 0) > 2000) { CAL.nt = now; window.__ldLog.nota('efectos ' + COMPILA.ready + ' de ' + COMPILA.asked); }
+    CAL.ok = CAL.nd !== now ? CAL.ok : COMPILA.missing || COMPILA.left() ? 0 : CAL.ok + 1;
+    if (el > CAL.TOPE * 0.5) COMPILA.usaSimple = true;   // va lento: que los simples queden listos por si hay que entrar con ellos
+    if (CAL.ok >= 1 || CAL.err > 5 || el > CAL.TOPE && (!COMPILA.leftBig() || el > CAL.TOPE * 3)) listoParaJugar(el);
+    last = now; return false;
+  }
+  function listoParaJugar(el) {
+    COMPILA.warm = false; COMPILA.perFrame = 1; COMPILA.maxFly = COMPILA.ext ? 3 : 1; CAL.fin = Math.round(el); if (CAL.rt) { CAL.rt.dispose(); CAL.rt = null; } CAL.tras = 2;
+  }
   function loop(now) {
     requestAnimationFrame(loop);
     if (ctxLost) return;
+    if (COMPILA.on) { COMPILA.pump(); if (COMPILA.warm && !calienta(now)) return;
+      if (CAL.tras && --CAL.tras === 0) { last = now; slowAcc = slowN = 0; AQ.hist.length = 0; AQ.acc = AQ.n = 0; if (window.__ld) window.__ld.done(); } }   // un cuadro completo detrás de la pantalla de carga y recién ahí se abre
     try {
       const ms = now - last, dt = Math.min(0.2, ms / 1000); last = now; perfFrame(ms); slimTick(); MOCHI.frame(); MEDP.frame();
       if (window.__split && window.__split.on) { window.__split.frame(dt); errN = 0; if (++okN > 90) { okN = 90; hideCrash(); } return; }   // pantalla dividida: dos mundos de cámara, un solo bucle
@@ -14621,17 +14729,27 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     const r0 = grp.rotation.y; grp.rotation.y = 0; grp.updateMatrixWorld(true);
     let f = key && FOOT[key];
     if (!f) {
-      const tris = [], v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], gp = grp.position; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
-      const eat = m => { if (!m.isMesh) return; const P = m.geometry.attributes.position, ix = m.geometry.index, n = ix ? ix.count : P.count;
-        for (let i = 0; i < n; i += 3) { let lo = 1e9; for (let k = 0; k < 3; k++) { v[k].fromBufferAttribute(P, ix ? ix.getX(i + k) : i + k).applyMatrix4(m.matrixWorld); lo = Math.min(lo, v[k].y - gp.y); }
-          if (lo > 4) continue; const t = v.map(q => [q.x - gp.x, q.z - gp.z]); tris.push(t); for (const q of t) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); } } };
+      // 2026-12-30: la huella se pinta a mano en una rejilla. Antes eran dos trazos de canvas por triángulo (unos 400 mil entre todas las estaciones),
+      // en la cola de la gráfica justo antes del primer cuadro: parte de la espera con la barra pegada en 94-98 %.
+      const T3 = [], gp = grp.position, vv = new THREE.Vector3(); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, nT = 0;
+      const eat = m => { if (!m.isMesh) return; const P = m.geometry.attributes.position, ix = m.geometry.index, n = ix ? ix.count : P.count, W = new Float32Array(P.count * 3), I = ix && ix.array, out = new Float32Array(n * 2); let k = 0;
+        for (let i = 0; i < P.count; i++) { vv.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld); W[i * 3] = vv.x - gp.x; W[i * 3 + 1] = vv.y - gp.y; W[i * 3 + 2] = vv.z - gp.z; }
+        for (let i = 0; i + 2 < n; i += 3) { const a = (I ? I[i] : i) * 3, b = (I ? I[i + 1] : i + 1) * 3, c = (I ? I[i + 2] : i + 2) * 3; if (W[a + 1] > 4 && W[b + 1] > 4 && W[c + 1] > 4) continue;
+          for (const q of [a, b, c]) { const x = W[q], z = W[q + 2]; out[k++] = x; out[k++] = z; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; } }
+        if (k) { T3.push(out.subarray(0, k)); nT += k / 6; } };
       grp.traverse(eat); if (grp.userData.foot) { const fm = grp.userData.foot; grp.add(fm); grp.updateMatrixWorld(true); eat(fm); grp.remove(fm); }   // estación v2 con instancias: su cuerpo no cuelga del grupo
-      if (!tris.length) { x0 = z0 = -3; x1 = z1 = 3; }
-      const bw = x1 - x0, bh = z1 - z0, s = 112 / Math.max(bw, bh, 1), M = 14, cw = Math.ceil(bw * s) + 2 * M, ch = Math.ceil(bh * s) + 2 * M;
-      const c0 = document.createElement('canvas'); c0.width = cw; c0.height = ch; const cx = c0.getContext('2d');
-      cx.fillStyle = cx.strokeStyle = 'rgba(28,38,60,0.34)'; cx.lineWidth = 2;
-      for (const t of tris) { cx.beginPath(); t.forEach((q, i) => cx[i ? 'lineTo' : 'moveTo'](M + (q[0] - x0) * s, M + (q[1] - z0) * s)); cx.closePath(); cx.fill(); cx.stroke(); }
-      const c = document.createElement('canvas'); c.width = cw; c.height = ch; const cb = c.getContext('2d'); cb.filter = 'blur(5px)'; cb.drawImage(c0, 0, 0);   // difuminado una sola vez
+      if (!nT) { x0 = z0 = -3; x1 = z1 = 3; }
+      const bw = x1 - x0, bh = z1 - z0, s = 112 / Math.max(bw, bh, 1), M = 14, cw = Math.ceil(bw * s) + 2 * M, ch = Math.ceil(bh * s) + 2 * M, mk = new Float32Array(cw * ch);
+      for (const t of T3) for (let i = 0; i < t.length; i += 6) { const ax = M + (t[i] - x0) * s, ay = M + (t[i + 1] - z0) * s, bx = M + (t[i + 2] - x0) * s, by = M + (t[i + 3] - z0) * s, cx = M + (t[i + 4] - x0) * s, cy = M + (t[i + 5] - z0) * s;
+        const e = 1, L = (px, py, qx, qy) => Math.hypot(qx - px, qy - py) || 1e-6, ar = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax), sg = ar < 0 ? -1 : 1, l1 = L(ax, ay, bx, by), l2 = L(bx, by, cx, cy), l3 = L(cx, cy, ax, ay);   // e: el borde de 1 px que daba el trazo
+        const X0 = Math.max(0, Math.floor(Math.min(ax, bx, cx) - e)), X1 = Math.min(cw - 1, Math.ceil(Math.max(ax, bx, cx) + e)), Y0 = Math.max(0, Math.floor(Math.min(ay, by, cy) - e)), Y1 = Math.min(ch - 1, Math.ceil(Math.max(ay, by, cy) + e));
+        for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) { const o = y * cw + x; if (mk[o]) continue; const px = x + 0.5, py = y + 0.5; if (px < Math.min(ax, bx, cx) - e || px > Math.max(ax, bx, cx) + e || py < Math.min(ay, by, cy) - e || py > Math.max(ay, by, cy) + e) continue;
+          if (sg * ((bx - ax) * (py - ay) - (by - ay) * (px - ax)) / l1 >= -e && sg * ((cx - bx) * (py - by) - (cy - by) * (px - bx)) / l2 >= -e && sg * ((ax - cx) * (py - cy) - (ay - cy) * (px - cx)) / l3 >= -e) mk[o] = 1; } }
+      const gk = []; { let t = 0; for (let i = -12; i <= 12; i++) { const w = Math.exp(-i * i / 50); gk.push(w); t += w; } for (let i = 0; i < 25; i++) gk[i] /= t; }   // difuminado de 5 px, una sola vez
+      const tmp = new Float32Array(cw * ch); for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { let a = 0; for (let i = -12; i <= 12; i++) { const q = x + i; if (q >= 0 && q < cw) a += mk[y * cw + q] * gk[i + 12]; } tmp[y * cw + x] = a; }
+      const c = document.createElement('canvas'); c.width = cw; c.height = ch; const cb = c.getContext('2d', { willReadFrequently: true }), im = cb.createImageData(cw, ch);
+      for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { let a = 0; for (let i = -12; i <= 12; i++) { const q = y + i; if (q >= 0 && q < ch) a += tmp[q * cw + x] * gk[i + 12]; } const o = (y * cw + x) * 4; im.data[o] = 28; im.data[o + 1] = 38; im.data[o + 2] = 60; im.data[o + 3] = a * 255; }
+      cb.putImageData(im, 0, 0);
       const tex = new THREE.CanvasTexture(c); f = { tex, w: cw / s, h: ch / s, x: (x0 + x1) / 2, z: (z0 + z1) / 2, mat: new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.3, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }) };
       if (key) FOOT[key] = f;
     }
@@ -30483,8 +30601,9 @@ body.photoOn #photoUI{display:block}
     return window.__pad;
   })();
   last = performance.now(); slowAcc = slowN = 0;
+  if (COMPILA.on) { COMPILA.warm = true; window.__ldLog.nota('efectos'); setTimeout(() => { if (COMPILA.warm && CAL.f < 3) listoParaJugar(0); }, 60000); }
   requestAnimationFrame(loop);
-  if (window.__ld) window.__ld.done();
+  if (!COMPILA.on && window.__ld) window.__ld.done();
 })();
 
 </script>
