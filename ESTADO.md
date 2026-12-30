@@ -259,3 +259,11 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 - La respuesta a Zorro en El Plomo (`zend`) ahora vuelve en `cxb`.
 - Por qué Rafa no acusó a Zorro (Willy: «dijo que no era igual que él y lo entiendes al sacarte el hielo»): mensaje de voz al final de `pl1`, vuelve en `hfin`; `fin_rafa` dice «los dejé decir que me caí sola».
 - Visto y no tocado: en el recuerdo 2 Tomás sabe lo que le dijeron a Rafa en la largada aunque él estaba en la curva.
+
+## Carga pegada en 94-98 % y sonido de la nieve (30 dic, Willy)
+- Último paso antes de entrar: unos 400 mil trazos de canvas (huella de las estaciones, `contactShadow`) y unos 80 shaders compilados de golpe en el primer cuadro. La barra quedaba en el último número pintado (94 con la historia terminada, 98 en Libre).
+- `COMPILA` (junto al renderer): los shaders se piden de a pocos y en segundo plano; mientras uno no está, se usa el anterior o uno simple del mismo color. `calienta()` los espera detrás de la pantalla de carga con tope (25 s; hasta 75 s si falta la nieve o el cielo). `?compila=0` lo de antes, `?ligera=1` solo simples, `?tope=ms`.
+- Un shader con error ya no deja la carga colgada ni la pieza invisible. Si la gráfica se reinicia cargando, recarga sola una vez en versión liviana.
+- Bitácora de la carga (`window.__ldLog`, guardada en `skiCarga`) y botón «Copiar detalle» en la pantalla de carga si pasan 45 s o hay error.
+- Quien agregue shaders: nada especial, pasan solos por `COMPILA`. No llamar a `renderer.compile`.
+- Sonido: `SND.desliza` calla los esquís parado, en el aire, caído, en andarivel, menú, pausa y escenas; el soplido de fondo solo queda esquiando o con mal tiempo.
