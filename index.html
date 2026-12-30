@@ -2856,10 +2856,13 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
 
   // ruido de valores 2D (para montañas, nieve y variaciones): determinista, sin texturas externas
   const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+  // el mismo número que hash2, guardado: al armar la montaña se pide millones de veces en los mismos puntos de la rejilla
+  const HK = new Float64Array(65536).fill(NaN), HV = new Float64Array(65536);
+  const hashI = (x, y) => { const i = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) & 65535, k = x * 4194304 + y; if (HK[i] === k) return HV[i]; HK[i] = k; return HV[i] = hash2(x, y); };
   function noise2(x, y) {
     const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
     const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-    const a = hash2(xi, yi), b = hash2(xi + 1, yi), c = hash2(xi, yi + 1), d = hash2(xi + 1, yi + 1);
+    const a = hashI(xi, yi), b = hashI(xi + 1, yi), c = hashI(xi, yi + 1), d = hashI(xi + 1, yi + 1);
     return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
   }
   const fbm = (x, y, o = 4) => { let s = 0, a = 0.5, f = 1; for (let i = 0; i < o; i++) { s += a * noise2(x * f, y * f); f *= 2.03; a *= 0.5; } return s / (1 - Math.pow(0.5, o)); };
@@ -3009,7 +3012,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
       { r0: 330, r1: 390, peak: 105, base: 34, freq: 3.1, seed: 37, haze: 0.28, rock: 0x86705f, forest: 0 },
       { r0: 225, r1: 325, peak: 82, base: 0, freq: 1.6, seed: 73, haze: 0.3, rock: 0x8c7260, forest: 0, snowBoost: 0.12 },
     ];
-    for (const [li, L] of layers.entries()) {
+    for (const [li, L] of (VN_HASH ? layers : []).entries()) {   // solo en pista suelta: en la montaña completa estos cerros de fondo nunca se ven (los de verdad salen del relieve real)
       await vnTick();
       const A = 1200, R = 40, NV = (A + 1) * (R + 1), pos = new Float32Array(NV * 3), idx = new Uint16Array(A * R * 6);
       const H = new Float64Array(NV);
@@ -3842,6 +3845,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   }
   const W2 = HALF_W + 420, L2 = LENGTH + 1100;
   const rockGround = new THREE.Color(0x8a7462), rockGround2 = new THREE.Color(0x6f655f);   // roca volcánica (Formación Farellones): pardos, ocres, grises
+  const GND = VN_HASH ? [260, 820] : [13, 41];   // suelo de la pista suelta: en la montaña completa queda escondido, así que se arma mínimo (antes eran 426 mil triángulos que nadie veía)
   let groundGeo = null, groundReal = null;   // la usa también el modo hiperrealista (mismo relieve, otros materiales)
 
   // Texturas de nieve generadas en canvas: color (albedo) + mapa de normales para el relieve.
@@ -3890,7 +3894,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   looseSnow.map.repeat.set(W2 * 2 / 16, L2 / 16); looseSnow.normalMap.repeat.copy(looseSnow.map.repeat);
 
   {
-    const geo = new THREE.PlaneGeometry(W2 * 2, L2, 260, 820);
+    const geo = new THREE.PlaneGeometry(W2 * 2, L2, GND[0], GND[1]);
     geo.rotateX(-Math.PI / 2);
     geo.translate(0, 0, -LENGTH / 2 - 250);
     const pos = geo.attributes.position, col = new Float32Array(pos.count * 3);
@@ -3938,7 +3942,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   }, 2.4);
   pisteMaps.map.repeat.set(HALF_W * 2 / 9, L2 / 9); pisteMaps.normalMap.repeat.copy(pisteMaps.map.repeat);
 
-  const pisteGeo = new THREE.PlaneGeometry(HALF_W * 2, L2, 16, 900);
+  const pisteGeo = new THREE.PlaneGeometry(HALF_W * 2, L2, 16, VN_HASH ? 900 : 45);
   pisteGeo.rotateX(-Math.PI / 2);
   pisteGeo.translate(0, 0.02, -LENGTH / 2 - 250);
   {
@@ -4574,7 +4578,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
     m.position.copy(mesh.position); m.quaternion.copy(mesh.quaternion); m.scale.copy(mesh.scale); mesh.parent.add(m);
     mesh.parent.remove(mesh);
   }
-  if (groundGeo) { splitRows(VIS.stylized.children.find(o => o.geometry === groundGeo), 260, 820, 82); splitRows(groundReal, 260, 820, 82); }   // 10 trozos (antes 20): menos llamadas de dibujo
+  if (groundGeo) { splitRows(VIS.stylized.children.find(o => o.geometry === groundGeo), GND[0], GND[1], 82); splitRows(groundReal, GND[0], GND[1], 82); }   // 10 trozos (antes 20): menos llamadas de dibujo
   await vnYield("realx");
   // ENTORNO HIPERREALISTA CARGADO DE DETALLE (solo en este estilo, todo instanciado):
   // rocas con nieve encima, matorrales y abetos jóvenes asomando, ramitas y hierba seca saliendo de la nieve, tocones y
@@ -4713,7 +4717,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
     ];
     const snowC = new THREE.Color(0xeef2f7).convertSRGBToLinear(), rockA = new THREE.Color(0x5d4b3f).convertSRGBToLinear(),
           rockB = new THREE.Color(0x8c6c52).convertSRGBToLinear(), forest = new THREE.Color(0x26332b).convertSRGBToLinear(), hazeR = new THREE.Color(0xb9c6d6).convertSRGBToLinear(), c = new THREE.Color();
-    for (const [li, L] of layers.entries()) {
+    for (const [li, L] of (VN_HASH ? layers : []).entries()) {   // solo en pista suelta: en la montaña completa estos cerros de fondo nunca se ven (los de verdad salen del relieve real)
       await vnTick();
       const A = 1500, R = 52, NV = (A + 1) * (R + 1), pos = new Float32Array(NV * 3), idx = new Uint32Array(A * R * 6), H = new Float64Array(NV), Dp = new Float32Array(NV);
       for (let i = 0; i <= A; i++) {
@@ -5025,13 +5029,13 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   function rimLight(m, color, power, k) {
     const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;   // encadena lo que ya hubiera (tela ondeante, viento)
     m.onBeforeCompile = function (sh, r) {
-      if (prev) prev.call(this, sh, r);
-      sh.fragmentShader = sh.fragmentShader.replace('#include <output_fragment>', `
-        { vec3 nV = normalize(normal); float rim = pow(1.0 - clamp(dot(nV, normalize(vViewPosition)), 0.0, 1.0), ${power.toFixed(1)});
-          outgoingLight += vec3(${color.map(c => c.toFixed(3)).join(',')}) * rim * ${k.toFixed(2)}; }
+      if (prev) prev.call(this, sh, r); sh.uniforms.uRimL = { value: new THREE.Vector4(color[0] * k, color[1] * k, color[2] * k, power) };   // color y fuerza aparte: un solo shader para todos los bordes
+      sh.fragmentShader = 'uniform vec4 uRimL;\n' + sh.fragmentShader.replace('#include <output_fragment>', `
+        { vec3 nV = normalize(normal); float rim = pow(1.0 - clamp(dot(nV, normalize(vViewPosition)), 0.0, 1.0), uRimL.w);
+          outgoingLight += uRimL.rgb * rim; }
         #include <output_fragment>`);
     };
-    m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + 'rim' + power + k + color.join(','); };
+    m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + 'rim'; };
     m.needsUpdate = true;
     nightLift(m);
   }
@@ -7371,26 +7375,27 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       geo.setAttribute('aCan', new THREE.BufferAttribute(C, 4)); return true;
     }
     function tela(m, nm, geo, malla) {
-      const t = T[nm]; if (!t || !estira(geo, malla)) return; const [amp, tam, can, hon, rug, vari] = t, c = 'rgb'[can];
+      const t = T[nm]; if (!t || !estira(geo, malla)) return; const [amp, tam, can, hon, rug, vari] = t;
       if (nm !== 'Zipper') { m.roughnessMap = null; if (m.sheen) m.sheen = null; }   // con «sheen» three r128 apaga todo el brillo de la tela: quedaba un color plano
       m.roughness = rug; m.reflectivity = /^Pant/.test(nm) ? 0.42 : nm === 'Skin' ? 0.5 : 0.3; m.userData.mt = 1;
       const prev = m.onBeforeCompile, pk = m.customProgramCacheKey;
       m.onBeforeCompile = function (sh, r) {
-        if (prev) prev.call(this, sh, r); Object.assign(sh.uniforms, U);
+        // los números de cada tela van aparte del shader: así polera, pantalón, cuello y guantes comparten uno solo (antes eran ocho iguales de 100 mil letras, compilados uno por uno al partir)
+        if (prev) prev.call(this, sh, r); Object.assign(sh.uniforms, U, { uMtV: { value: new THREE.Vector4(amp, tam, hon, vari) }, uMtB: { value: can ? new THREE.Vector2(0.90, 0.13) : new THREE.Vector2(0.97, 0.05) }, uMtC: { value: new THREE.Vector3(can === 0 ? 1 : 0, can === 1 ? 1 : 0, can === 2 ? 1 : 0) } });
         sh.vertexShader = DESEMP + 'varying vec4 vCan; varying vec3 vCn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vCan = canP(); vCn = canN();');
-        sh.fragmentShader = sh.fragmentShader.replace('void main() {', GLSL + 'void main() {')
+        sh.fragmentShader = sh.fragmentShader.replace('void main() {', GLSL + 'uniform vec4 uMtV; uniform vec2 uMtB; uniform vec3 uMtC;\nvoid main() {')
           .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
-          mtPliegue(vCan.w * ${amp.toFixed(3)} * uMtK); mtU = mtPlano(vCan.xyz, vCn) / ${tam.toFixed(4)};
-          float mtT = texture2D(uMtM, mtU).${c}, mtS = texture2D(uMtP, vCan.xy * 0.83 + vCan.zy * 0.47 + 0.3).b;   // trama y uso
-          diffuseColor.rgb *= mix(1.0, 0.90 * clamp(1.0 + 0.45 * (mtH - 0.25) * min(mtA, 1.0) - 0.85 * mtG.y, 0.64, 1.3) * (${can ? '0.90 + 0.13' : '0.97 + 0.05'} * mtT) * (0.93 + 0.14 * mtS), uMtK);`)
+          mtPliegue(vCan.w * uMtV.x * uMtK); mtU = mtPlano(vCan.xyz, vCn) / uMtV.y;
+          float mtT = dot(texture2D(uMtM, mtU).rgb, uMtC), mtS = texture2D(uMtP, vCan.xy * 0.83 + vCan.zy * 0.47 + 0.3).b;   // trama y uso
+          diffuseColor.rgb *= mix(1.0, 0.90 * clamp(1.0 + 0.45 * (mtH - 0.25) * min(mtA, 1.0) - 0.85 * mtG.y, 0.64, 1.3) * (uMtB.x + uMtB.y * mtT) * (0.93 + 0.14 * mtS), uMtK);`)
           .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-          roughnessFactor = clamp(roughnessFactor + uMtK * ${vari.toFixed(3)} * ((0.5 - mtT) * 0.7 + (mtS - 0.4)), 0.2, 1.0);`)
+          roughnessFactor = clamp(roughnessFactor + uMtK * uMtV.w * ((0.5 - mtT) * 0.7 + (mtS - 0.4)), 0.2, 1.0);`)
           .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           if (uMtK > 0.0) { vec2 mx = dFdx(mtU), my = dFdy(mtU), dh = vec2(dot(mtG, dFdx(vCan.xyz)), dot(mtG, dFdy(vCan.xyz)));
-            if (max(dot(mx, mx), dot(my, my)) < 0.01) dh += (vec2(texture2D(uMtM, mtU + mx).${c}, texture2D(uMtM, mtU + my).${c}) - mtT) * ${hon.toFixed(6)};
+            if (max(dot(mx, mx), dot(my, my)) < 0.01) dh += (vec2(dot(texture2D(uMtM, mtU + mx).rgb, uMtC), dot(texture2D(uMtM, mtU + my).rgb, uMtC)) - mtT) * uMtV.z;
             normal = mtNormal(normal, dh, gl_FrontFacing ? 1.0 : -1.0); }`);
       };
-      m.customProgramCacheKey = function () { return (pk ? pk.call(this) : '') + 'mt' + nm; }; m.needsUpdate = true;
+      m.customProgramCacheKey = function () { return (pk ? pk.call(this) : '') + 'mtTela'; }; m.needsUpdate = true;
     }
     // PIEL (cara de Nico): poros, manchas suaves de rojo por el frío y luz que entra y sale por debajo (la sombra de una cara es rojiza, no gris). mtK2 = 0 en ojos, dientes, boca y pelo.
     const PIEL = [['#include <alphatest_fragment>', `#include <alphatest_fragment>
@@ -12139,6 +12144,16 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     const p = DOM.p;
     if (p && isFinite(p.x) && isFinite(p.z)) { let t = 0; const W = new THREE.Vector3(), F = new THREE.Vector3(), R = new THREE.Vector3(), U = new THREE.Vector3(), T = new THREE.Vector3();
       const OFS = [[-3.8, -1.6], [-3.8, 1.6], [-2.6, -1.1], [-2.6, 1.1], [-1.8, -0.7]], oW = new THREE.Vector3(1e9, 0, 0), C = new THREE.Vector3(), H = new THREE.Vector3(), D = new THREE.Vector3(), RC = new THREE.Raycaster(); let oK = 0;
+      // ¿hay algo entre a y b? El suelo se mira por altura y de los lotes (árboles, sillas) solo las copias cercanas. Antes se probaba contra todos los triángulos de la montaña: 2 a 4 segundos con la barra quieta
+      const tP = new THREE.Vector3(), tM = new THREE.Matrix4(), tS = new THREE.Sphere(), tH = [], tO = new THREE.Mesh();
+      const tapado = (a, b, RC) => { const g = DOM.group, suelo = new Set(DOM.terrainChunks || []); for (const c of DOM.terrainLod || []) for (const m of c.lv) suelo.add(m); if (DG.sn && DG.sn.patch) suelo.add(DG.sn.patch);
+        for (let i = 1; i <= 8; i++) { tP.lerpVectors(a, b, i / 8); if (g) g.worldToLocal(tP); if (tP.y < dS(tP.x, tP.z) + 0.1) return true; }
+        RC.camera = camera; let hit = false;
+        const ve = o => { if (hit || !o.visible || o === skier) return; if (o.isMesh && !suelo.has(o) && o.geometry && o.geometry.attributes.position) { const G = o.geometry; if (!G.boundingSphere) G.computeBoundingSphere(); tH.length = 0;
+            if (o.isInstancedMesh) { for (let i = 0; i < o.count && !hit; i++) { o.getMatrixAt(i, tM); tM.premultiply(o.matrixWorld); tS.copy(G.boundingSphere).applyMatrix4(tM); if (!RC.ray.intersectsSphere(tS) || tS.center.distanceTo(a) > tS.radius + RC.far) continue; tO.geometry = G; tO.material = o.material; tO.matrixWorld.copy(tM); tO.raycast(RC, tH); if (tH.length) hit = true; } }
+            else { o.raycast(RC, tH); if (tH.length) hit = true; } }
+          for (const c of o.children) ve(c); };
+        ve(scene); return hit; };
       const isIn = (o, a) => { for (let q = o; q; q = q.parent) if (q === a) return true; return false; };
       // parte de la cámara de juego que domainStep acaba de poner detrás del esquiador (ya sabe de la pendiente y del grupo del dominio, que va inclinado) y se acerca a la altura de los ojos,
       // un poco a la izquierda: el esquiador queda grande a la derecha del panel, de pie y mirando la pista que va a bajar
@@ -12149,7 +12164,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
         skier.rotation.order = 'YXZ'; skier.rotation.y = -p.h;   // en el menú quedaba mirando hacia arriba de la pista: se gira como en el juego (de frente a la bajada)
         skier.updateMatrixWorld(true); skier.getWorldPosition(W); const sw = Math.sin(t * 0.11) * 0.25;
         // si entre la cámara y el esquiador hay una estación, un árbol o la ladera (pasa al partir junto a un edificio), se prueba otro lado o más cerca; se decide una vez por lugar
-        if (!(W.distanceToSquared(oW) < 1)) { oW.copy(W); oK = 0; try { for (let i = 0; i < OFS.length; i++) { const o = OFS[i]; C.copy(W).addScaledVector(F, o[0]).addScaledVector(R, o[1]).addScaledVector(U, 1.55); H.copy(W).addScaledVector(U, 1.2); D.subVectors(C, H); const d = D.length(); RC.set(H, D.normalize()); RC.far = d + 0.4; if (!(RC.camera = camera, RC.intersectObjects(scene.children, true)).some(q => q.object.visible && !q.object.isSprite && !q.object.isPoints && !q.object.isLine && !isIn(q.object, skier))) { oK = i; break; } } } catch (e) {} }
+        if (!(W.distanceToSquared(oW) < 1)) { oW.copy(W); oK = 0; try { for (let i = 0; i < OFS.length; i++) { const o = OFS[i]; C.copy(W).addScaledVector(F, o[0]).addScaledVector(R, o[1]).addScaledVector(U, 1.55); H.copy(W).addScaledVector(U, 1.2); D.subVectors(C, H); const d = D.length(); RC.set(H, D.normalize()); RC.far = d + 0.4; if (!tapado(H, C, RC)) { oK = i; break; } } } catch (e) {} }
         const o = OFS[oK]; camera.position.copy(W).addScaledVector(F, o[0]).addScaledVector(R, o[1] - sw * Math.sign(o[1])).addScaledVector(U, 1.55);
         T.copy(W).addScaledVector(F, 9).addScaledVector(R, OFS[oK][1] > 0 ? -12 : -1.9).addScaledVector(U, 0.35); camera.up.copy(U); camera.lookAt(T); camera.fov = 48; camera.updateProjectionMatrix(); camera.updateMatrixWorld(true); };
     }
