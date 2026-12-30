@@ -211,3 +211,15 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 - Cejas con pelos, pestañas más finas, logos iluminados por la escena (antes brillaban), dedos marcados, casco en dos acabados, bastones anodizados.
 - La nieve que se pega va encima de la tela. Nieve de la montaña, sol y exposición sin tocar. Modelo sin tocar.
 - Sin probar: su PC (FPS), control, pantalla dividida. Las dos franjas azules bajo el logo son del diseño del traje (preguntado si se sacan).
+
+## Revisión final de guion y subtramas (29 dic, Willy: «busque agujeros de guion o cosas recortadas en la historia y que revise las subtramas»)
+- `hel0`: ya sabías lo de El Plomo y preguntabas «¿a ella también?»; ahora lo afirmas.
+- Recuerdo 4: Tomás esperaba «en la curva» (como en el prólogo), no «aquí abajo».
+- `cx1u`: quién le dio la mano a Zorro (su entrenador); la grabas desde abajo (calza con las cintas).
+- Cap. 3: ya no dices que dejaste de competir (nunca habías esquiado). `ct3`: tu personaje no sabe que el dorsal era de Zorro.
+- Zorro 5 es «esta mañana, antes de la primera manga» (se juega después de correrla).
+- `epi`: Tomás entrega lo que guardaba y se dice que abren las inscripciones de la Copa.
+- Diario: «Ver escenas» mostraba el final viejo (Rafa en la terraza, el hielo se sacaba antes); ahora «En el borde».
+- El botón de habilidad ya no tapa los carteles de abajo.
+- Probado con piloto automático en Chromium sin tarjeta gráfica y con perfil de prueba. El piloto no pasó la persecución final (bosque, hielo negro, tormenta, salto). Sin voces, control físico ni fluidez.
+- Visto y sin tocar: `?probar=X` (no `capN`) sin perfil cae en la pantalla Historia/Libre; al entrenador de Zorro no le pasa nada en la historia principal.
