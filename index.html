@@ -14682,7 +14682,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
       g.applyMatrix4(m); const p = g.attributes.position, c = new Float32Array(p.count * 3);
       for (let i = 0; i < p.count; i++) { const v = 1 - j * hs(Math.round(p.getX(i) * 2), Math.round(p.getY(i) * 2), Math.round(p.getZ(i) * 2)); c[i * 3] = c[i * 3 + 1] = c[i * 3 + 2] = v; }
       g.setAttribute('color', new THREE.BufferAttribute(c, 3)); (P[k] = P[k] || []).push(g); };
-    const o = { put,
+    const o = { put, P,
       B: (k, w, h, d, x, y, z, ry = 0, b = 0.04, rx = 0, rz = 0) => put(k, rbox(w, h, d, b), x, y, z, rx, ry, rz),
       C: (k, r0, r1, h, x, y, z, sg = 12, rx = 0, rz = 0, ry = 0) => put(k, new THREE.CylinderGeometry(r0, r1, h, sg), x, y, z, rx, ry, rz),
       T: (k, R, r, y, sg = 32, rt = 6) => put(k, new THREE.TorusGeometry(R, r, rt, sg).rotateX(Math.PI / 2), 0, y, 0),
@@ -14772,6 +14772,106 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     const S = { last: new THREE.Vector3(1e9, 0, 0), tick() { const q = camera.position; if (S.last.distanceToSquared(q) < 4) return; S.last.copy(q); upd(); } };
     upd(); S.last.copy(camera.position); TW_SETS.push(S);
   }
+  // ---------- ESTACIONES NUEVAS (30 dic, Willy: «haz los modelos nuevos») ----------
+  // Se arman aquí y entran como un módulo v2 más (mismas instancias, niveles de detalle y materiales que el resto de la estación).
+  // Perfil barrido a lo largo de z: pts = [[x, y]...]; cortes = [{ z, s (escala del perfil), y (desplazamiento) }]; cerrado une el último punto con el primero.
+  function barrido(pts, cortes, cerrado, yc = 0) {
+    const n = pts.length, m = cortes.length, P = [], U = [], I = [];
+    for (let j = 0; j < m; j++) { const c = cortes[j]; let largo = 0; for (let i = 0; i < n; i++) { const [x, y] = pts[i]; if (i) largo += Math.hypot(x - pts[i - 1][0], y - pts[i - 1][1]); P.push(x * c.s, yc + (y - yc) * c.s + (c.y || 0), c.z); U.push(largo, c.z); } }
+    const q = cerrado ? n : n - 1;
+    for (let j = 0; j < m - 1; j++) for (let i = 0; i < q; i++) { const a = j * n + i, b = j * n + (i + 1) % n, c = a + n, d = b + n; I.push(a, b, d, a, d, c); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals(); return g;
+  }
+  // puntas redondeadas: los cortes de los extremos se achican como una cápsula
+  const capsula = (z0, z1, punta, pasos = 10) => { const l = []; for (let i = 0; i <= pasos; i++) { const t = i / pasos; l.push({ z: z0 + punta * t, s: Math.max(0.04, Math.sqrt(1 - Math.pow(1 - t, 2.2))) }); } for (let i = 0; i <= pasos; i++) { const t = i / pasos; l.push({ z: z1 - punta * (1 - t), s: Math.max(0.04, Math.sqrt(1 - Math.pow(t, 2.2))) }); } return l; };
+  // lo armado con el juego de piezas se convierte en un módulo v2: mismos atributos que los módulos de Blender para poder fundirse con ellos
+  function comoModulo(K) {
+    const V2 = v2Index(), ref = Object.values(V2)[0][0].geo, l = [];
+    for (const kind in K.P) { const g = THREE.BufferGeometryUtils.mergeBufferGeometries(K.P[kind]); if (!g) continue; const n = g.attributes.position.count;
+      for (const a in ref.attributes) { const r = ref.attributes[a]; let at = g.attributes[a];
+        if (!at || at.itemSize !== r.itemSize) { const f = new Float32Array(n * r.itemSize).fill(a === 'color' ? 1 : 0); if (at) for (let i = 0; i < n; i++) for (let k = 0; k < Math.min(at.itemSize, r.itemSize); k++) f[i * r.itemSize + k] = at.array[i * at.itemSize + k]; g.setAttribute(a, new THREE.BufferAttribute(f, r.itemSize)); } }
+      for (const a of Object.keys(g.attributes)) if (!ref.attributes[a]) g.deleteAttribute(a);
+      if (ref.index) { const I = new (n > 65535 ? Uint32Array : Uint16Array)(n); for (let i = 0; i < n; i++) I[i] = i; g.setIndex(new THREE.BufferAttribute(I, 1)); }
+      l.push({ kind, geo: g }); }
+    return l;
+  }
+  const soloPos = g => (g.index ? g.toNonIndexed() : g);
+  // terminal desembragable: carcasa cerrada de punta redonda, franja de color, ventanas, juntas de paneles, nieve encima y las ruedas de goma que frenan las sillas
+  function nuevaDesembragable(gap, H) {
+    const K = kit(), { B, C, put } = K, y0 = H + 0.62, Xc = gap + 1.55, Wm = Xc + 0.45, alto = 2.35, z0 = -4.6, z1 = 13.2;
+    const perfil = []; for (let i = 0; i <= 28; i++) { const a = Math.PI * (i / 28), c = Math.cos(a), sn = Math.sin(a); perfil.push([Math.sign(c) * Math.pow(Math.abs(c), 0.42) * Wm, y0 + 0.5 + Math.pow(sn, 0.62) * (alto - 0.5)]); }
+    perfil.push([-Wm * 0.96, y0 + 0.08], [-Wm * 0.82, y0], [Wm * 0.82, y0], [Wm * 0.96, y0 + 0.08]);
+    const cortes = capsula(z0, z1, 3.4), yc = y0 + 0.9;
+    put('wh', soloPos(barrido(perfil, cortes, true, yc)), 0, 0, 0, 0, 0, 0, 1, 1, 1, 0.03);
+    // franja de color abajo y banda de ventanas oscuras
+    for (const sx of [-1, 1]) {
+      put('ac', soloPos(barrido(sx > 0 ? [[Wm * 1.012, y0 + 0.28], [Wm * 1.012, y0 + 0.62]] : [[-Wm * 1.012, y0 + 0.62], [-Wm * 1.012, y0 + 0.28]], cortes, false, yc)), 0, 0, 0, 0, 0, 0, 1, 1, 1, 0.02);
+      put('gl', soloPos(barrido(sx > 0 ? [[Wm * 1.014, y0 + 0.82], [Wm * 0.985, y0 + 1.42]] : [[-Wm * 0.985, y0 + 1.42], [-Wm * 1.014, y0 + 0.82]], cortes.slice(3, -3), false, yc)), 0, 0, 0, 0, 0, 0, 1, 1, 1, 0.02);
+      for (let z = z0 + 4; z < z1 - 3.5; z += 1.45) B('gr', 0.035, 0.66, 0.07, sx * Wm * 1.008, y0 + 1.12, z, 0, 0.008);
+      // puerta de servicio y rejillas de ventilación
+      for (let i = 0; i < 6; i++) B('gr', 0.03, 0.045, 1.0, sx * Wm * 1.01, y0 + 1.62 + i * 0.09, z1 - 4.6, 0, 0.006);
+    }
+    // juntas entre paneles
+    for (let z = z0 + 3.6; z < z1 - 3.3; z += 2.4) put('gr', soloPos(barrido(perfil, [{ z: z - 0.014, s: 1.006 }, { z: z + 0.014, s: 1.006 }], true, yc)), 0, 0, 0, 0, 0, 0, 1, 1, 1, 0);
+    // nieve acumulada arriba, de grosor desparejo
+    { const arco = []; for (let i = 7; i <= 21; i++) { const q = perfil[i], borde = 1 - Math.pow(Math.abs(i - 14) / 7, 2); arco.push([q[0] * 1.005, q[1] + 0.02 + 0.17 * borde]); }
+      const cn = []; for (let j = 0; j <= 26; j++) { const t = j / 26, z = z0 + 1.6 + t * (z1 - z0 - 3.2); cn.push({ z, s: Math.min(1, 0.55 + 2.2 * Math.min(t, 1 - t)), y: Math.sin(j * 2.3) * 0.02 + Math.sin(j * 0.9) * 0.025 }); }
+      put('sn', soloPos(barrido(arco, cn, false, yc)), 0, 0, 0, 0, 0, 0, 1, 1, 1, 0.04);
+      for (let i = 0; i < 22; i++) { const sx = i % 2 ? 1 : -1, z = z0 + 3 + ((i * 7919) % 100) / 100 * (z1 - z0 - 6), lg = 0.12 + ((i * 37) % 11) / 30; put('sn', new THREE.ConeGeometry(0.035, lg, 5).rotateX(Math.PI), sx * Wm * 1.0, y0 + 0.5 - lg / 2, z); } }
+    // columnas de hormigón, vigas, tren de ruedas de goma y luces bajo el techo
+    for (const sx of [-1, 1]) { B('st', 0.14, 0.2, z1 - z0 - 3, sx * gap, y0 - 0.1, (z0 + z1) / 2, 0, 0.02);
+      for (let z = -1.0; z <= 10.4; z += 0.52) { C('rb', 0.2, 0.2, 0.16, sx * (gap - 0.02), y0 - 0.3, z, 12, 0, Math.PI / 2); C('st', 0.06, 0.06, 0.22, sx * (gap - 0.02), y0 - 0.3, z, 8, 0, Math.PI / 2); }
+      for (const z of [-1.6, 6.5]) { C('cn', 0.27, 0.34, y0, sx * Xc, y0 / 2, z, 16); C('st', 0.4, 0.4, 0.06, sx * Xc, 0.34, z, 16); B('gr', 0.75, 0.16, 0.75, sx * Xc, 0.2, z, 0, 0.03); B('ac', 0.6, 0.16, 0.6, sx * Xc, 1.15, z, 0, 0.03); }
+      for (const z of [1.5, 9]) B('lit', 0.3, 0.04, 0.5, sx * (Xc - 0.7), y0 - 0.02, z, 0, 0.01); }
+    for (const z of [-1.6, 6.5]) B('gr', 2 * Xc, 0.24, 0.3, 0, y0 - 0.12, z, 0, 0.04);
+    // escalera de servicio pegada a una columna
+    for (const e of [-0.2, 0.2]) B('st', 0.035, y0, 0.035, Xc + 0.36, y0 / 2, 6.5 + e, 0, 0.008); for (let y = 0.4; y < y0; y += 0.3) B('st', 0.03, 0.03, 0.4, Xc + 0.36, y, 6.5, 0, 0.006);
+    return comoModulo(K);
+  }
+  // terminal de góndola: losa, antepecho de hormigón, muro cortina de vidrio con su estructura, techo curvo con nervios, alero de color y nieve
+  function nuevaGondola() {
+    const K = kit(), { B, C, put } = K, Wb = 5.5, z0 = -6.5, z1 = 8.5, Eh = 5.0, Rh = 7.5, ex = Wb + 0.7, L = z1 - z0, zc = (z0 + z1) / 2;
+    B('cn', 2 * Wb + 0.6, 3.0, L + 0.6, 0, 0.14 - 1.5, zc, 0, 0.04);
+    for (const sx of [-1, 1]) {
+      B('sto', 0.34, 1.0, L, sx * Wb, 0.64, zc, 0, 0.04); B('cn', 0.44, 0.09, L + 0.1, sx * Wb, 1.18, zc, 0, 0.02);
+      for (let z = z0; z < z1 - 0.1; z += 1.25) { B('gl', 0.035, 2.45, 1.19, sx * Wb, 2.47, z + 0.625, 0, 0.004); B('gl', 0.035, 1.14, 1.19, sx * Wb, 4.33, z + 0.625, 0, 0.004); B('st', 0.09, Eh - 1.2, 0.07, sx * Wb, 1.2 + (Eh - 1.2) / 2, z, 0, 0.01); }
+      B('st', 0.12, 0.1, L, sx * Wb, 3.73, zc, 0, 0.01); B('gr', 0.26, 0.3, L + 0.4, sx * Wb, Eh - 0.05, zc, 0, 0.03);
+      for (let z = z0; z <= z1 + 0.1; z += 5) { B('gr', 0.3, Eh, 0.34, sx * (Wb + 0.12), Eh / 2, z, 0, 0.04); C('st', 0.2, 0.2, 0.08, sx * (Wb + 0.12), 0.18, z, 10); B('gr', 0.12, 0.12, 1.1, sx * (Wb + 0.45), Eh - 0.25, z, sx * Math.PI / 2, 0.02); }
+    }
+    const arco = (g, dy) => { const l = []; for (let i = 0; i <= 24; i++) { const x = -(ex + g) + 2 * (ex + g) * i / 24, t = x / (ex + g); l.push([x, Eh + 0.12 + (Rh - Eh) * (1 - t * t) + dy]); } return l; };
+    const za = z0 - 0.7, zb = z1 + 1.1, tramo = (a, b, n) => { const l = []; for (let i = 0; i <= n; i++) l.push({ z: a + (b - a) * i / n, s: 1 }); return l; };
+    const losa = (dy0, dy1) => arco(0, dy1).concat(arco(0, dy0).reverse());
+    put('wh', soloPos(barrido(losa(0, 0.2), tramo(za, zb, 1), true, Eh)), 0, 0, 0, 0, 0, 0, 1, 1, 1, 0.03);
+    for (const z of [za, zb]) put('ac', soloPos(barrido(losa(-0.14, 0.27), [{ z: z - 0.08, s: 1.004 }, { z: z + 0.08, s: 1.004 }], true, Eh)), 0, 0, 0, 0, 0, 0, 1, 1, 1, 0.02);
+    for (let z = za + 1.9; z < zb - 1; z += 1.9) put('gr', soloPos(barrido(losa(0.19, 0.235), [{ z: z - 0.03, s: 1 }, { z: z + 0.03, s: 1 }], true, Eh)), 0, 0, 0, 0, 0, 0, 1, 1, 1, 0);
+    for (const z of [z0, zc, z1]) { put('gr', soloPos(barrido(losa(-0.3, -0.04), [{ z: z - 0.1, s: 0.985 }, { z: z + 0.1, s: 0.985 }], true, Eh)), 0, 0, 0, 0, 0, 0, 1, 1, 1, 0.02); B('st', 2 * Wb, 0.1, 0.1, 0, Eh - 0.05, z, 0, 0.01); }
+    { const n = arco(-0.9, 0.3).map(([x, y], i) => [x, y + 0.14 * (1 - Math.pow(Math.abs(i - 12) / 12, 3))]); const cn = []; for (let j = 0; j <= 20; j++) { const t = j / 20; cn.push({ z: za + 0.5 + t * (zb - za - 1), s: 1, y: Math.sin(j * 1.7) * 0.03 - 0.12 * Math.max(0, 1 - 8 * Math.min(t, 1 - t)) }); }
+      put('sn', soloPos(barrido(n, cn, false, Eh)), 0, 0, 0, 0, 0, 0, 1, 1, 1, 0.04);
+      for (let i = 0; i < 26; i++) { const sx = i % 2 ? 1 : -1, z = za + 0.3 + ((i * 6101) % 100) / 100 * (zb - za - 0.6), lg = 0.15 + ((i * 53) % 13) / 28; put('sn', new THREE.ConeGeometry(0.04, lg, 5).rotateX(Math.PI), sx * (ex - 0.04), Eh + 0.12 - lg / 2, z); } }
+    // fondo: vidrio completo con puertas; frente: abierto para las cabinas, con cabecera y vidrio arriba
+    for (let x = -Wb; x < Wb - 0.1; x += 1.375) { if (Math.abs(x + 0.69) > 1.5) B('gl', 1.31, Eh - 0.3, 0.035, x + 0.6875, (Eh - 0.3) / 2 + 0.15, z0, 0, 0.004); B('st', 0.07, Eh, 0.1, x, Eh / 2, z0, 0, 0.01); }
+    B('gr', 2 * Wb, 0.18, 0.16, 0, 3.05, z0, 0, 0.02); B('gl', 3.0, Eh - 3.3, 0.035, 0, 3.15 + (Eh - 3.3) / 2, z0, 0, 0.004); B('lit', 1.4, 0.07, 0.09, 0, 2.9, z0 + 0.12, 0, 0.01);
+    for (const z of [z0, z1]) { const sh = new THREE.Shape(), a = arco(-0.55, -0.12); sh.moveTo(a[0][0], Eh); for (const q of a) sh.lineTo(q[0], Math.max(Eh, q[1])); sh.lineTo(a[a.length - 1][0], Eh); put('gl', new THREE.ExtrudeGeometry(sh, { depth: 0.03, bevelEnabled: false }), 0, 0, z, 0, 0, 0, 1, 1, 1, 0);
+      for (let x = -4; x <= 4.1; x += 2) B('st', 0.06, (Rh - Eh) * (1 - x * x / (ex * ex)) - 0.05, 0.08, x, Eh + ((Rh - Eh) * (1 - x * x / (ex * ex)) - 0.05) / 2, z + 0.02, 0, 0.008); }
+    B('gr', 2 * Wb + 0.5, 0.36, 0.3, 0, Eh - 0.05, z1, 0, 0.04); for (const sx of [-1, 1]) B('lit', 0.34, 0.1, 0.12, sx * 3.6, Eh - 0.3, z1 + 0.14, 0, 0.01);
+    for (let z = z0 + 2.5; z < z1; z += 3.75) for (const sx of [-1, 1]) B('lit', 0.2, 0.05, 1.0, sx * 2.6, Eh - 0.18, z, 0, 0.01);
+    return comoModulo(K);
+  }
+  // sala de máquinas sobre la rueda de las sillas fijas y vallas de la fila
+  function nuevaCabezaFija(gap, H, W) {
+    const K = kit(), { B, C, put } = K, y = H + 0.62;
+    const perfil = []; for (let i = 0; i <= 16; i++) { const a = Math.PI * i / 16, c = Math.cos(a), sn = Math.sin(a); perfil.push([Math.sign(c) * Math.pow(Math.abs(c), 0.4) * 1.15, y + 0.55 + Math.pow(sn, 0.6) * 0.75]); }
+    perfil.push([-1.1, y], [1.1, y]);
+    const cortes = capsula(-2.5, 1.3, 1.0, 6);
+    put('wh', soloPos(barrido(perfil, cortes, true, y + 0.6)), 0, 0, 0, 0, 0, 0, 1, 1, 1, 0.03);
+    for (const sx of [-1, 1]) { put('ac', soloPos(barrido(sx > 0 ? [[1.165, y + 0.14], [1.165, y + 0.4]] : [[-1.165, y + 0.4], [-1.165, y + 0.14]], cortes, false, y + 0.6)), 0, 0, 0, 0, 0, 0, 1, 1, 1, 0.02);
+      B('gl', 0.035, 0.34, 1.3, sx * 1.165, y + 0.72, -0.6, 0, 0.004); B('gr', 0.05, 0.4, 0.05, sx * 1.16, y + 0.72, -0.6, 0, 0.006);
+      for (let z = -2.3; z <= 1.2; z += 0.7) B('yl', 0.04, 0.55, 0.04, sx * 1.34, y + 0.2, z, 0, 0.008); B('yl', 0.045, 0.045, 3.6, sx * 1.34, y + 0.48, -0.55, 0, 0.008); B('st', 0.3, 0.05, 3.7, sx * 1.22, y - 0.05, -0.55, 0, 0.008); }
+    { const arco = []; for (let i = 3; i <= 13; i++) arco.push([perfil[i][0] * 1.01, perfil[i][1] + 0.03 + 0.1 * (1 - Math.pow(Math.abs(i - 8) / 5, 2))]); put('sn', soloPos(barrido(arco, cortes.slice(2, -2), false, y + 0.6)), 0, 0, 0, 0, 0, 0, 1, 1, 1, 0.04); }
+    for (const sx of [-1, 1]) { const x = sx * (W - 0.35); for (let z = -gap - 3.4; z <= -gap - 0.4; z += 1.0) { C('st', 0.035, 0.035, 1.0, x, 0.6, z, 8); C('gr', 0.16, 0.18, 0.05, x, 0.12, z, 12); C('yl', 0.05, 0.05, 0.07, x, 1.12, z, 8); }
+      B('rb', 0.025, 0.05, 3.0, x, 1.0, -gap - 1.9, 0, 0.006); B('rb', 0.025, 0.05, 3.0, x, 0.62, -gap - 1.9, 0, 0.006); }
+    return comoModulo(K);
+  }
   function stNew(type, big, gap, H, opt) {
     const M = snMats(type), K = kit(), S = kit(), { B, C, T, S: Sn, at, put } = K, sol = [], nm = ((opt && opt.name) || '').toUpperCase(), W = gap + 1.8, Wd = 2 * W;
     const sq = (x, z, hw, hd) => sol.push({ x, z, hw, hd });
@@ -14832,6 +14932,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
       deck(-gap - 3.2, 14, W); gantry(-gap - 3.0, 3.0); signAt(Wd - 0.4, (Wd - 0.4) / 6.4, 0, 3.0, -gap - 3.0, 0);
       if (!(V2 && vm('col', 0, by, 0, 0, 1, (H - 0.25 - by) / 3, 1))) { B('cn', 1.4, 0.4, 1.4, 0, by + 0.05, 0, 0, 0.05); C('cn', 0.34, 0.47, Hc, 0, by + 0.25 + Hc / 2, 0, 16); C('st', 0.56, 0.56, 0.12, 0, H - 0.26, 0, 16); B('ac', 0.9, 0.12, 0.9, 0, by + 0.6, 0, 0, 0.03); }
       wheel(gap, H); if (!V2) { ladder(0, -0.5, H - 0.9); catwalk(H - 0.85, -0.5); } sq(0, 0, 0.5, 0.5);
+      if (V2) { const l = nuevaCabezaFija(gap, H, W); VP.push({ hi: l, lo: l, m: new THREE.Matrix4() }); }
       if (!big && V2 && vm('motf')) sq(0, -2.4, 0.8, 1.0);
       else if (!big) {   // motriz: reductor bajo el cubo, motor con rejillas sobre pedestal, correas
         C('gr', 0.52, 0.52, 0.55, 0, H - 0.65, 0, 16); C('st', 0.12, 0.12, 1.2, 0, H - 0.65, -0.9, 10, Math.PI / 2); B('cn', 1.5, H - 1.8, 1.9, 0, (H - 1.8) / 2, -2.4, 0, 0.05); B('gr', 1.6, 1.15, 2.0, 0, H - 1.2, -2.4, 0, 0.1);
@@ -14845,7 +14946,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     } else if (type === 'detach') {
       const y0 = H + 0.75, y1 = H + 2.35, b = 0.12, Xc = gap + 1.55, Ws = 2 * Xc + 0.6;
       deck(-gap - 3.6, 14, W + 0.4); gantry(-gap - 3.5, 3.0); signAt(Wd - 0.4, (Wd - 0.4) / 6.4, 0, 3.0, -gap - 3.5, 0);
-      if (V2 && vm('termd')) { for (const sx of [-1, 1]) for (const z of [4.6, 7.0, 9.4, 11.8]) sq(sx * 3.5, z, 0.35, 0.35); } else {   // terminal v2: carcasa cerrada + salón con vigas, ventanales y puertas
+      if (V2) { const l = nuevaDesembragable(gap, H); VP.push({ hi: l, lo: l, m: new THREE.Matrix4() }); for (const sx of [-1, 1]) for (const z of [-1.6, 6.5]) sq(sx * (gap + 1.55), z, 0.34, 0.34); } else {   // terminal v2: carcasa cerrada + salón con vigas, ventanales y puertas
       const s = new THREE.Shape(); s.moveTo(-2.6, y0); s.lineTo(11.5, y0); s.quadraticCurveTo(12.9, y0, 12.9, y0 + 0.5); s.lineTo(11.4, y1 - 0.1); s.quadraticCurveTo(11.1, y1, 10.7, y1); s.lineTo(-1.2, y1); s.quadraticCurveTo(-3.6, y1, -3.6, y0 + 0.9); s.quadraticCurveTo(-3.6, y0, -2.6, y0);
       const eg = new THREE.ExtrudeGeometry(s, { depth: Ws - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 2, curveSegments: 8 }); eg.translate(0, 0, -(Ws - 2 * b) / 2); eg.rotateY(-Math.PI / 2); put('wh', eg, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0.05);
       B('gl', Ws + 0.08, 0.55, 11.4, 0, H + 1.5, 4.2, 0, 0.05); B('ac', Ws + 0.1, 0.16, 12.2, 0, y0 + 0.2, 4.6, 0, 0.03);
@@ -14862,7 +14963,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     } else if (type === 'gondola') {
       const Wb = 5.5, z0 = -6.5, z1 = 8.5, Eh = 5.0, Rh = 7.4, a = Math.atan((Rh - Eh) / Wb), L = z1 - z0, zc = (z0 + z1) / 2, ex = Wb + 0.7, sl = Math.hypot(ex, Rh - (Eh - ex * Math.tan(a)));
       deck(-gap - 1.2 + z0 + 0.4, 18, Wb + 0.3, false);
-      if (V2 && vm('termg')) { for (const sx of [-1, 1]) for (let z = z0; z <= z1 + 0.1; z += 5) sq(sx * Wb, z, 0.4, 0.4); } else {   // edificio v2: zócalo de piedra, paredes de tabla, ventanales y puertas
+      if (V2) { const l = nuevaGondola(); VP.push({ hi: l, lo: l, m: new THREE.Matrix4() }); for (const sx of [-1, 1]) for (let z = z0; z <= z1 + 0.1; z += 5) sq(sx * Wb, z, 0.4, 0.4); } else {   // edificio v2: zócalo de piedra, paredes de tabla, ventanales y puertas
       B('cn', 2 * Wb, 3.0, L, 0, 0.18 - 1.5, zc, 0, 0.03);
       for (const sx of [-1, 1]) { B('sto', 0.6, 3.0, L, sx * Wb, 1.15 - 1.5, zc, 0, 0.06); for (let z = z0; z <= z1 + 0.1; z += 5) { B('wd', 0.42, Eh, 0.42, sx * Wb, Eh / 2, z, 0, 0.04); B('sto', 0.8, 3.0, 0.8, sx * Wb, 1.5 - 1.5, z, 0, 0.08); sq(sx * Wb, z, 0.4, 0.4); }
         B('wd', 0.4, 0.4, L + 0.6, sx * Wb, Eh + 0.1, zc, 0, 0.04);
