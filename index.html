@@ -3603,6 +3603,18 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
     const t = new THREE.DataTexture(d, g.nx, g.nz, THREE.RGBAFormat); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
     return (srSdf = { g, t: { value: t }, at: { value: new THREE.Vector4(g.x0 - g.dx / 2, g.z0 - g.dz / 2, 1 / (g.nx * g.dx), 1 / (g.nz * g.dz)) } });
   }
+  // huellas de otros esquiadores (30 dic): eses a lo largo de la línea de caída. x = los dos cantos, y = la franja raspada entre ellos.
+  // Se dibujan con el tamaño del píxel en cuenta: a lo lejos se funden en vez de hervir, y en promedio casi no cambian el tono de la nieve.
+  const SNOWT_GLSL = `
+          vec2 srTrk(vec2 p, vec2 d, float fw) {
+            float u = dot(p, vec2(-d.y, d.x)), v = dot(p, d); vec2 o = vec2(0.0);
+            for (int k = 0; k < 2; k++) { float S = 8.0 + float(k) * 5.0, q = u + float(k) * 3.7, id = floor(q / S), h = srH(vec2(id, 11.0 + float(k))), h2 = srH(vec2(id, 29.0 + float(k)));
+              float e = fract(q / S) * S - S * 0.5 - (1.0 + 1.6 * h) * sin(v * (0.30 + 0.22 * h2) + h * 6.28);
+              float hay = smoothstep(0.42, 0.62, srN(vec2(id * 3.1 + float(k) * 17.0, v * 0.028 + h2 * 9.0)));
+              o.x = max(o.x, hay * (1.0 - smoothstep(0.02, 0.07 + fw, abs(abs(e) - 0.19))) * min(1.0, 0.16 / (0.07 + fw)));
+              o.y = max(o.y, hay * step(0.45, h2) * (1.0 - smoothstep(0.3, 0.8 + fw, abs(e)))); }
+            return o;
+          }`;
   const SNREL = { value: 0.15 };   // 2026-12-27 (realismo): cuánto se marca la pendiente en la nieve; sube con nubes y de noche, cuando todo se veía parejo
   function snowReal(sh, piste, dom) {
     if (!sh.fragmentShader.includes('varying vec3 vCmpN') || !sh.fragmentShader.includes('#include <emissivemap_fragment>')) return;
@@ -3620,7 +3632,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
             reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.84, 0.94, 1.12), srSn);
             reflectedLight.indirectDiffuse += srAl * vec3(0.3, 0.55, 1.0) * 0.035 * srK * srSh;
             reflectedLight.directDiffuse *= mix(vec3(1.0), vec3(1.03, 1.0, 0.95), srSn * smoothstep(0.5, 1.1, srDl)); }`);
-    sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'uniform float srK; uniform float uRel;\n' + (shd ? 'uniform sampler2D uShL; uniform vec4 uShB; uniform float uShK;\n' : '') + SNOWR_GLSL + '\nvoid main() {').replace('#include <emissivemap_fragment>', `
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'uniform float srK; uniform float uRel;\n' + (shd ? 'uniform sampler2D uShL; uniform vec4 uShB; uniform float uShK;\n' : '') + SNOWR_GLSL + SNOWT_GLSL + '\nvoid main() {').replace('#include <emissivemap_fragment>', `
           ${shd ? `if (uShK > 0.001) { vec2 su = (vCmpW.xz - uShB.xy) * uShB.zw; if (su == clamp(su, 0.0, 1.0)) diffuseColor.rgb *= mix(vec3(1.0), vec3(0.6, 0.68, 0.9), texture2D(uShL, su).r * uShK); }` : ''}
           { vec3 rl = normalize(vCmpN); float blanco = smoothstep(0.3, 0.5, dot(diffuseColor.rgb, vec3(0.333))) * uRel;   // lo empinado, más azul y oscuro; la ladera que mira al claro, más clara
             diffuseColor.rgb *= mix(vec3(1.0), vec3(0.74, 0.80, 0.91), blanco * smoothstep(0.02, 0.24, 1.0 - rl.y)) * (1.0 + blanco * clamp(dot(rl.xz, vec2(-0.6, -0.8)), -0.3, 0.3) * 0.42); }
@@ -3647,6 +3659,12 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
               srS += vec3(-dm.y, 0.0, dm.x) * c.x * 0.145 * cw;
               float far = 1.0 - smoothstep(120.0, 420.0, srD);
               diffuseColor.rgb *= mix(vec3(1.0), vec3(0.84, 0.89, 0.96), (c.y * 0.75 + c.w * 0.35 * far) * cw) * (1.0 + c.z * 0.07 * cw * far);
+              float hf = 1.0 - smoothstep(160.0, 520.0, srD);
+              if (hf > 0.0) { float fw = min(3.0, max(length(spx), length(spy))); vec2 h0 = vec2(0.0), h1 = vec2(0.0);
+                if (at < 1.0) h0 = srTrk(sp, d0, fw);
+                if (at > 0.0) h1 = srTrk(sp, d1, fw);
+                vec2 hu = mix(h0, h1, at) * pk * hf;
+                diffuseColor.rgb *= mix(vec3(1.0), vec3(0.52, 0.64, 0.86), min(1.0, hu.x * 1.3)) * mix(vec3(1.0), vec3(0.87, 0.91, 0.98), hu.y); }
             }
             // nieve virgen: rizos de viento alargados, en manchas, con los huecos azulados y bancos de distinto tono (la roca no)
             // las medias tintas pardas (nieve mezclada con roca) pasan a ser manchas: nieve blanca atrapada sobre roca gris
