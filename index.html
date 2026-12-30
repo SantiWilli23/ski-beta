@@ -7719,12 +7719,13 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
           const e = [...w].sort((x, z) => z[1] - x[1]).slice(0, 4), t = e.reduce((x, z) => x + z[1], 0) || 1; for (let c = 0; c < 4; c++) { si[i * 4 + c] = e[c] ? e[c][0] : 0; sw[i * 4 + c] = e[c] ? e[c][1] / t : 0; } } }
       const g2 = new THREE.BufferGeometry(); for (const k in g.attributes) if (!/^(position|normal|tangent|skin)/.test(k)) g2.setAttribute(k, g.attributes[k]); g2.setAttribute('zpos', P); g2.setAttribute('position', new THREE.BufferAttribute(np, 3)); g2.setAttribute('normal', new THREE.BufferAttribute(nn, 3)); g2.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g2.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); g2.setIndex(g.index);
       if (S.pieces) for (const m of S.pieces) { if (m.parent) m.parent.remove(m); m.traverse(o => { if (o.isSkinnedMesh) o.geometry.dispose(); if (o.material) o.material.dispose(); }); }
-      const U = s.userData, mb = S0.material.clone(); mb.userData = {}; zTraje(mb, 'zpos'); mb.skinning = true;
+      const U = s.userData; const mb = S0.material.clone(); mb.userData = {}; zTraje(mb, 'zpos'); mb.skinning = true;
       const cu = new THREE.SkinnedMesh(g2, mb); cu.name = 'ZP_cuerpo'; cu.bind(sk, new THREE.Matrix4()); cu.castShadow = cu.receiveShadow = true; cu.frustumCulled = false; cu.userData.v3 = cu.userData.noSlim = true; body.add(cu);
       // cabeza: cara, casco, lente y ojos quietos, colgados del hueso
       const hb = sk.bones[BI.Head], cg = new THREE.Group(), ob = k => s.getObjectByName(k), pz = (o, m) => { const e = new THREE.Mesh(o.geometry, m); e.castShadow = true; e.receiveShadow = true; e.frustumCulled = false; e.userData.noSlim = true; cg.add(e); return e; };
       const mc = ob('cara4').material.clone(); zPiel(mc); mc.skinning = true; mc.morphTargets = mc.morphNormals = false; const mk = ob('casco4').material.clone(); mk.envMapIntensity = 1; const ml = mk.clone(); ml.roughness = 0.08; ml.metalness = 0.45; ml.envMapIntensity = 1.2;
       const mo = mc.clone(); mo.skinning = false; mo.normalMap = mo.roughnessMap = mo.metalnessMap = mo.emissiveMap = null; mo.emissive.setRGB(0, 0, 0); mo.roughness = 0.07; mo.metalness = 0; mo.envMapIntensity = 1;
+      ajustaCara(s, { persona: 1, ojo: U.ojo, om: mo }, mc);
       {   // la cara lleva sus huesos: mueve la boca cuando habla (como Zorro, o como tú si es tu traje) y parpadea
         const C0 = ob('cara4'), h = {}, bs = C0.skeleton.bones.map(b => { const o = new THREE.Bone(); o.name = b.name; o.position.copy(b.position); h[b.name.slice(2)] = o; return o; }); C0.skeleton.bones.forEach((b, i) => { const p = h[b.parent.name.slice(2)]; if (p) p.add(bs[i]); });
         const M = new THREE.SkinnedMesh(C0.geometry, mc); M.castShadow = M.receiveShadow = true; M.frustumCulled = false; M.userData.noSlim = true; cg.add(h.cabeza); cg.add(M); M.bind(new THREE.Skeleton(bs, C0.skeleton.boneInverses), new THREE.Matrix4()); const a = U.ang; let bl = 0;
@@ -7747,6 +7748,99 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
     function wear(f) { if (!ZPER) return false; if (f) { ZROTO.value = 0; if (!S.on) { S.on = true; S.prev = SKIN.id; } applySkin('zorro', false, true); return true; } if (S.on) { S.on = false; applySkin(S.prev || 'clasico', false, true); } return false; }
     return window.__zorroM = { wear, paint, S };
   })();
+  // ---------- CARAS MÁS REALES (30 dic, Willy: «haz los modelos nuevos»): las mismas personas. Ojos a tamaño de verdad (el globo y los párpados se achican juntos), iris y córnea nuevos, piel con poros, brillo y labios, cejas de pelos ----------
+  function ajustaCara(src, U, piel) {
+    try {
+      const S0 = src.getObjectByName('cara4'), oj = src.getObjectByName('ojo4'); if (!S0 || !oj || !U || !U.ojo) return;
+      const zorro = !!U.persona, esc = zorro ? 0.92 : 0.86, O = U.ojo, g = S0.geometry;
+      if (!g.userData.ojos) {
+        g.userData.ojos = 1;
+        const P = g.attributes.position, K = P.normalized && P.array instanceof Int16Array ? 32767 : 1, f = new Float32Array(P.count), cx = new Float32Array(P.count);
+        for (let i = 0; i < P.count; i++) { const x = P.getX(i) / K, y = P.getY(i) / K, z = P.getZ(i) / K, sx = x >= 0 ? O[0] : -O[0], d = Math.hypot(x - sx, y - O[1], (z - O[2]) * 0.8), t = Math.max(0, Math.min(1, (d - 0.038) / 0.034)); f[i] = esc + (1 - esc) * t * t * (3 - 2 * t); cx[i] = sx; }
+        const M = g.morphAttributes.position || [];
+        for (const m of M) { const mk = m.normalized && m.array instanceof Int16Array ? 1 : 0; for (let i = 0; i < m.count; i++) { m.setXYZ(i, m.getX(i) * f[i], m.getY(i) * f[i], m.getZ(i) * f[i]); } m.needsUpdate = true; }
+        for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), k = f[i]; if (k < 0.999) { const ax = cx[i] * K, ay = O[1] * K, az = O[2] * K; P.setXYZ(i, Math.round(ax + (x - ax) * k), Math.round(ay + (y - ay) * k), Math.round(az + (z - az) * k)); } }
+        P.needsUpdate = true;
+        const E = oj.geometry; if (!E.userData.ojos) { E.userData.ojos = 1; const Q = E.attributes.position; for (let i = 0; i < Q.count; i++) Q.setXYZ(i, Math.round(Q.getX(i) * esc), Math.round(Q.getY(i) * esc), Math.round(Q.getZ(i) * esc)); Q.needsUpdate = true; }
+      }
+      const m = piel || S0.material;
+      if (!m.userData.pielReal) {
+        m.userData.pielReal = 1; m.extensions = Object.assign(m.extensions || {}, { derivatives: true });
+        if (!zorro) { m.roughness = 0.68; m.envMapIntensity = 0.5; }
+        const uO = { value: new THREE.Vector3(O[0], O[1], O[2]) }, uP = { value: zorro ? new THREE.Vector3(0.20, 0.085, 0.048) : new THREE.Vector3(0.52, 0.24, 0.15) };
+        chainCompile(m, 'pielReal' + (zorro ? 'Z' : ''), sh => {
+          sh.uniforms.uOjC = uO; sh.uniforms.uPielC = uP; sh.uniforms.uDien = { value: zorro ? new THREE.Vector4(0.277, 0.5, 0.853, 1.0) : new THREE.Vector4(0.715, 0.835, 0.762, 0.985) };
+          sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vPr;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\n vPr = position;');
+          sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec3 vPr; uniform vec3 uOjC, uPielC; uniform vec4 uDien;
+            float prH(vec3 p) { p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+            float prN(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(prH(i), prH(i + vec3(1, 0, 0)), f.x), mix(prH(i + vec3(0, 1, 0)), prH(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(prH(i + vec3(0, 0, 1)), prH(i + vec3(1, 0, 1)), f.x), mix(prH(i + vec3(0, 1, 1)), prH(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+            float prPiel = 0.0, prLab = 0.0;
+            void main() {`).replace('#include <color_fragment>', `#include <color_fragment>
+            {
+              #ifdef USE_COLOR
+              prPiel = smoothstep(0.72, 0.95, min(vColor.r, vColor.g));
+              #else
+              prPiel = 1.0;
+              #endif
+              // manchitas, capilares y pecas apenas: la piel nunca es de un solo color
+              float a = prN(vPr * 55.0), b = prN(vPr * 150.0 + 7.0), c = prN(vPr * 420.0 + 3.0);
+              diffuseColor.rgb *= mix(vec3(1.0), vec3(1.0) + vec3(0.05, -0.02, -0.025) * (a - 0.5) * 2.0 + (b - 0.5) * 0.07, prPiel);
+              diffuseColor.rgb *= 1.0 - 0.05 * smoothstep(0.8, 0.93, c) * prPiel;
+              // labios: estrías verticales
+              vec2 lb = vec2(vPr.x / 0.036, (vPr.y - (uOjC.y - 0.105)) / 0.017); prLab = (1.0 - smoothstep(0.6, 1.1, length(lb))) * step(vPr.z, -0.12);
+              diffuseColor.rgb *= 1.0 - prLab * 0.13 * smoothstep(0.35, 0.8, prN(vec3(vPr.x * 900.0, vPr.y * 130.0, 1.0)));
+              diffuseColor.rgb *= mix(vec3(1.0), vec3(1.04, 0.90, 0.90), prLab);
+              #ifdef USE_MAP
+              if (vUv.x > uDien.x && vUv.x < uDien.y && vUv.y > uDien.z && vUv.y < uDien.w) diffuseColor.rgb *= vec3(0.44, 0.40, 0.34);   // los dientes van en la sombra de la boca, no brillan como una raya
+              #endif
+              // cejas: la mancha pintada se abre en pelos, peinados hacia afuera
+              float alto = vPr.y - uOjC.y, lado = abs(vPr.x);
+              float zona = smoothstep(0.022, 0.032, alto) * (1.0 - smoothstep(0.066, 0.08, alto)) * (1.0 - smoothstep(0.09, 0.105, lado)) * step(vPr.z, -0.1);
+              float oscuro = 1.0 - smoothstep(0.35, 0.8, dot(diffuseColor.rgb, vec3(0.333)) / max(0.01, dot(uPielC, vec3(0.333))));
+              if (zona * oscuro > 0.01) {
+                vec2 d = normalize(vec2(1.0, 0.55 - smoothstep(0.02, 0.085, lado) * 0.8)), q = vec2(lado, alto);
+                float pelo = prN(vec3(dot(q, d) * 170.0, dot(q, vec2(-d.y, d.x)) * 950.0, 2.0)) * 0.65 + prN(vec3(dot(q, d) * 320.0, dot(q, vec2(-d.y, d.x)) * 1900.0, 5.0)) * 0.35;
+                diffuseColor.rgb = mix(diffuseColor.rgb, uPielC * 0.8, zona * oscuro * smoothstep(0.56, 0.74, pelo) * 0.75) * (1.0 - 0.3 * zona * oscuro * (1.0 - smoothstep(0.35, 0.55, pelo)));
+              }
+            }`).replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+            { float t = prN(vPr * 90.0 + 11.0), brillo = (1.0 - smoothstep(0.02, 0.06, length(vPr.xy - vec2(0.0, uOjC.y - 0.045)))) + smoothstep(0.05, 0.11, vPr.y - uOjC.y);
+              roughnessFactor = mix(roughnessFactor, clamp(0.66 + (t - 0.5) * 0.25 - 0.16 * brillo, 0.35, 0.9), prPiel);
+              roughnessFactor = mix(roughnessFactor, 0.45, prLab); }`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+            { float cerca = 1.0 - smoothstep(0.0012, 0.005, length(fwidth(vPr)));
+              if (cerca * prPiel > 0.01) {
+                float h = (prN(vPr * 260.0) * 0.6 + prN(vPr * 560.0 + 9.0) * 0.4) * 0.0011 + prN(vPr * 80.0 + 4.0) * 0.0012 + prLab * prN(vec3(vPr.x * 500.0, vPr.y * 90.0, 3.0)) * 0.0006;
+                vec3 zx = dFdx(-vViewPosition), zy = dFdy(-vViewPosition), zr1 = cross(zy, normal), zr2 = cross(normal, zx); float det = dot(zx, zr1);
+                vec3 gr = sign(det) * (dFdx(h) * zr1 + dFdy(h) * zr2) * cerca * prPiel * 0.55;
+                normal = normalize(abs(det) * normal - gr);
+              } }`);
+        });
+        m.needsUpdate = true;
+      }
+      // ojos: iris con fibras y borde oscuro, pupila, blanco que no es blanco, sombra del párpado y el reflejo del cielo en la córnea
+      if (U.om && !U.om.userData.iris) {
+        U.om.userData.iris = 1; const iris = { value: zorro ? new THREE.Vector3(0.42, 0.19, 0.008) : new THREE.Vector3(0.115, 0.045, 0.012) };
+        U.om.map = null; U.om.roughness = 0.04; U.om.envMapIntensity = 0.55; U.om.color.setRGB(1, 1, 1);
+        U.om.onBeforeCompile = sh => {
+          sh.uniforms.uIris = iris;
+          sh.vertexShader = 'varying vec3 vOj;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vOj = normalize(position);');
+          sh.fragmentShader = 'varying vec3 vOj; uniform vec3 uIris;\nfloat ojH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat ojN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ojH(i), ojH(i + vec2(1, 0)), f.x), mix(ojH(i + vec2(0, 1)), ojH(i + vec2(1, 1)), f.x), f.y); }\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+            { float th = acos(clamp(-vOj.z, -1.0, 1.0)), an = atan(vOj.y, vOj.x), R = 0.56;
+              vec3 blanco = vec3(0.56, 0.50, 0.47) * (0.92 + 0.14 * ojN(vOj.xy * 9.0));
+              blanco = mix(blanco, vec3(0.50, 0.24, 0.20), smoothstep(0.75, 1.3, th) * 0.75 + 0.3 * smoothstep(0.62, 0.8, ojN(vec2(an * 9.0, th * 4.0))) * smoothstep(0.7, 1.1, th));
+              float fib = ojN(vec2(an * 16.0, th * 5.0)) * 0.6 + ojN(vec2(an * 34.0, th * 11.0)) * 0.4;
+              vec3 ir = uIris * (0.45 + 1.25 * fib) + uIris * 1.3 * (1.0 - smoothstep(0.18, 0.34, th));   // cerca de la pupila, más claro
+              ir *= 1.0 - 0.75 * smoothstep(R - 0.13, R, th);
+              ir += uIris * 0.9 * smoothstep(0.0, 0.5, -vOj.y) * step(th, R);                              // la luz junta abajo
+              ir = mix(vec3(0.004), ir, smoothstep(0.17, 0.21, th));
+              vec3 col = mix(ir, blanco, smoothstep(R - 0.025, R + 0.035, th));
+              col *= 1.0 - 0.55 * smoothstep(0.02, 0.5, vOj.y);
+              col *= 1.0 - 0.25 * smoothstep(0.7, 1.2, th);
+              diffuseColor.rgb = col; }`).replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb += vec3(1.2) * pow(max(dot(normal, normalize(vec3(0.24, 0.32, 0.92))), 0.0), 420.0);\n #include <tonemapping_fragment>');
+        };
+        U.om.customProgramCacheKey = () => 'ojoReal'; U.om.needsUpdate = true;
+      }
+    } catch (e) { console.warn('cara más real', e); }
+  }
   // ---------- RAFA, MODELO PROPIO (2026-12-21): hecho en blender/personajes4/rafa.py (MakeHuman + Blender) sobre el mismo esqueleto del esquiador.
   // wear(true) la pone como esquiadora (prólogo: usa todas las animaciones del esquiador). actor() la arma como personaje para el fantasma y las escenas: recibe los mismos gestos que Tomás (CUT.applyPose).
   const RAFAM = (() => {
@@ -17309,6 +17403,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
               s.fragmentShader = 'varying vec3 vOj;\n' + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= (1.0 - 0.5 * smoothstep(0.0, 0.55, vOj.y)) * mix(0.55, 1.0, smoothstep(0.35, 0.85, -vOj.z));')
                 .replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb += vec3(1.1) * pow(max(dot(normal, normalize(vec3(0.26, 0.34, 0.9))), 0.0), 220.0);\n #include <tonemapping_fragment>'); }; U.om.customProgramCacheKey = () => 'ojo4r'; }
             for (const o of [S0, ca, oj]) o.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, o === oj ? 0 : 0.2, 0), o === oj ? 0.06 : 0.42);
+            ajustaCara(src, U);
           }
           const H = T.zc ? null : T.hd.children.find(o => o.isMesh && o !== F.M && o !== F.eR && o !== F.eL && !o.userData.fc); T.cn = n;
           if (F.h) { T.hd.remove(F.h.cabeza); F.M.skeleton.dispose(); } T.hd.remove(F.M);
