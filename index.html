@@ -3616,6 +3616,22 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
             return o;
           }`;
   const SNREL = { value: 0.15 };   // 2026-12-27 (realismo): cuánto se marca la pendiente en la nieve; sube con nubes y de noche, cuando todo se veía parejo
+  var srGranoT = null;   // grano de la nieve: R,G pendiente; B claro u oscuro; A cristales que destellan. Se repite cada 4 m
+  function srGrano() {
+    if (srGranoT) return srGranoT;
+    const N = 256, d = new Uint8Array(N * N * 4);
+    const h = (i, j, s) => { let n = (i * 374761393 + j * 668265263 + s * 1274126177) | 0; n = Math.imul(n ^ (n >>> 13), 1103515245); return ((n ^ (n >>> 16)) >>> 0) / 4294967295; };
+    const vn = (x, y, p, s) => { const i = Math.floor(x), j = Math.floor(y); let u = x - i, v = y - j; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v); const a = h(i % p, j % p, s), b = h((i + 1) % p, j % p, s), c = h(i % p, (j + 1) % p, s), e = h((i + 1) % p, (j + 1) % p, s); return a + (b - a) * u + (c - a) * v + (a - b - c + e) * u * v; };
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const x = i / N * 36, y = j / N * 36, X = x * 3, Y = y * 3, m0 = vn(x, y, 36, 41), m1 = vn(X, Y, 108, 43), k = (j * N + i) * 4;
+      const gx = (vn(x + 0.35, y, 36, 41) - m0) * 0.4 + (vn(X + 0.45, Y, 108, 43) - m1) * 0.42, gz = (vn(x, y + 0.35, 36, 41) - m0) * 0.4 + (vn(X, Y + 0.45, 108, 43) - m1) * 0.42;
+      d[k] = Math.max(0, Math.min(255, 128 + gx * 300)); d[k + 1] = Math.max(0, Math.min(255, 128 + gz * 300));
+      d[k + 2] = Math.max(0, Math.min(255, 128 + ((m0 - 0.55) * 0.07 + (m1 - 0.55) * 0.16) * 1100));
+      d[k + 3] = h(i, j, 47) > 0.988 ? 160 + h(i, j, 53) * 95 : 0;
+    }
+    const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
+    return (srGranoT = t);
+  }
   function snowReal(sh, piste, dom) {
     if (!sh.fragmentShader.includes('varying vec3 vCmpN') || !sh.fragmentShader.includes('#include <emissivemap_fragment>')) return;
     const patch = sh.fragmentShader.includes('varying float vPS'), far = !patch && !piste && dom && DG && DG.sn;
@@ -3632,13 +3648,15 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
             reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.84, 0.94, 1.12), srSn);
             reflectedLight.indirectDiffuse += srAl * vec3(0.3, 0.55, 1.0) * 0.035 * srK * srSh;
             reflectedLight.directDiffuse *= mix(vec3(1.0), vec3(1.03, 1.0, 0.95), srSn * smoothstep(0.5, 1.1, srDl)); }`);
-    sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'uniform float srK; uniform float uRel;\n' + (shd ? 'uniform sampler2D uShL; uniform vec4 uShB; uniform float uShK;\n' : '') + SNOWR_GLSL + SNOWT_GLSL + '\nvoid main() {').replace('#include <emissivemap_fragment>', `
+    sh.uniforms.uGrano = { value: srGrano() };
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'uniform float srK; uniform float uRel; uniform sampler2D uGrano;\n' + (shd ? 'uniform sampler2D uShL; uniform vec4 uShB; uniform float uShK;\n' : '') + SNOWR_GLSL + SNOWT_GLSL + '\nvoid main() {').replace('#include <emissivemap_fragment>', `
           ${shd ? `if (uShK > 0.001) { vec2 su = (vCmpW.xz - uShB.xy) * uShB.zw; if (su == clamp(su, 0.0, 1.0)) diffuseColor.rgb *= mix(vec3(1.0), vec3(0.6, 0.68, 0.9), texture2D(uShL, su).r * uShK); }` : ''}
           { vec3 rl = normalize(vCmpN); float blanco = smoothstep(0.3, 0.5, dot(diffuseColor.rgb, vec3(0.333))) * uRel;   // lo empinado, más azul y oscuro; la ladera que mira al claro, más clara
             diffuseColor.rgb *= mix(vec3(1.0), vec3(0.74, 0.80, 0.91), blanco * smoothstep(0.02, 0.24, 1.0 - rl.y)) * (1.0 + blanco * clamp(dot(rl.xz, vec2(-0.6, -0.8)), -0.3, 0.3) * 0.42); }
+          float srGl = 0.0;
           if (srQ > 0.5) {
             vec2 sp = vCmpW.xz; float srD = length(vViewPosition);
-            float pk = ${mask} * (1.0 - smoothstep(0.02, 0.12, texture2D(uCmpTex, cmpU).r) * cmpM);
+            float srR0 = texture2D(uCmpTex, cmpU).r, pk = ${mask} * (1.0 - smoothstep(0.02, 0.12, srR0) * cmpM);
             // lomas: dos octavas, se apagan con la distancia para no hervir
             vec2 spx = dFdx(sp), spy = dFdy(sp);
             float k1 = 1.0 - smoothstep(60.0, 220.0, srD), k2 = 1.0 - smoothstep(14.0, 55.0, srD), n1 = 0.0; vec2 g = vec2(0.0);
@@ -3693,9 +3711,15 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
               }
             }
             diffuseColor.rgb *= 0.93 + 0.07 * smoothstep(0.2, 0.8, n1) * k1;
+            // (2026-12-30, realismo) grano de la nieve de cerca: grumos, sombras finas y destellos, horneados en una textura (una sola lectura por píxel)
+            vec4 gt4 = texture2D(uGrano, (sp + vCmpW.y * vec2(2.3, 1.7)) * 0.25); float gr = 1.0 - smoothstep(12.0, 34.0, srD);
+            float ga = gr * (1.0 + 0.5 * smoothstep(0.02, 0.3, srR0) * cmpM);   // dentro y al borde del surco, nieve más rota
+            srS.xz += (gt4.rg - 0.502) * 0.85 * ga; diffuseColor.rgb *= 1.0 + (gt4.b - 0.502) * 0.232 * ga;
+            srGl = gr * smoothstep(0.3, 0.6, gt4.a) * smoothstep(0.8, 1.0, fract(gt4.a * 37.0 + dot(normalize(vViewPosition), vec3(9.0, 7.0, 5.0)))) * smoothstep(0.3, 0.55, dot(diffuseColor.rgb, vec3(0.333)));
             normal = normalize(normal - (viewMatrix * vec4(srS, 0.0)).xyz);
           }
-          #include <emissivemap_fragment>`).replace('#include <tonemapping_fragment>', `
+          #include <emissivemap_fragment>
+          totalEmissiveRadiance += vec3(0.9, 0.95, 1.0) * srGl * srK * 1.6;`).replace('#include <tonemapping_fragment>', `
           { // la luz cálida del sol volvía arena la nieve de las laderas: sobre nieve se compensa casi toda (la roca conserva su color)
             float srL = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722)), srK = 0.65 * smoothstep(0.25, 0.5, dot(diffuseColor.rgb, vec3(0.333))) * step(gl_FragColor.b, gl_FragColor.r);
             gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(srL) * vec3(0.975, 1.0, 1.045), srK);
@@ -10512,7 +10536,7 @@ if (uLzK > 0.0) {
   reflectedLight.directSpecular += uLzSol * mix(vec3(1.0), diffuseColor.rgb, 0.6) * (pow(1.0 - lzNV, 2.0) * smoothstep(-0.15, 0.75, dot(lzNw, lzLw)) * 0.30 * lzSh * uLzK);
   vec3 lzH = normalize(lzL + lzV); float lzNH = max(0.0, dot(lzN, lzH)), lzLit = max(0.0, lzNL) * lzSh;
   if (uLzT > 0.5 && uLzT < 1.5) {   // tela: brillo suave y ancho, sin aspecto de plástico
-    reflectedLight.directSpecular *= mix(1.0, 0.55, uLzK); reflectedLight.indirectSpecular *= mix(1.0, lzVivo > 0.5 ? 0.6 : 0.35, uLzK);   // tela mate: con reflejo se veía mojada, como goma
+    reflectedLight.directSpecular *= mix(1.0, 0.55, uLzK); reflectedLight.indirectSpecular *= mix(1.0, lzVivo > 0.5 ? 0.3 : 0.25, uLzK);   // tela mate: con reflejo se veía mojada, como goma
     reflectedLight.directSpecular += uLzSol * (mix(vec3(1.0), diffuseColor.rgb, 0.5) * (pow(lzNH, 9.0) * 0.022 * lzLit * uLzK));
     reflectedLight.directDiffuse += diffuseColor.rgb * uLzSol * (pow(1.0 - lzNV, 2.0) * (0.10 + 0.14 * max(0.0, lzNL)) * lzSh * lzA * uLzK);   // pelusa de la tela en los cantos
   } else if (uLzT > 2.5 && uLzT < 3.5) {   // plástico duro (casco, botas): punto de sol y reflejo
@@ -10550,7 +10574,7 @@ float lzH3(vec3 p) { p = fract(p * vec3(443.897, 441.423, 437.195)); p += dot(p,
 float lzN3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(lzH3(i), lzH3(i + vec3(1,0,0)), f.x), mix(lzH3(i + vec3(0,1,0)), lzH3(i + vec3(1,1,0)), f.x), f.y), mix(mix(lzH3(i + vec3(0,0,1)), lzH3(i + vec3(1,0,1)), f.x), mix(lzH3(i + vec3(0,1,1)), lzH3(i + vec3(1,1,1)), f.x), f.y), f.z); }
 float lzAlto() {   // relieve en metros
   if (uLzM < 0.5) return 0.0;
-  if (uLzM < 1.5) return 0.0060 * lzN3(vLzB * vec3(15.0, 23.0, 15.0)) + 0.0024 * lzN3(vLzB * vec3(38.0, 58.0, 38.0));    // nylon arrugado
+  if (uLzM < 1.5) return 0.0085 * lzN3(vLzB * vec3(15.0, 23.0, 15.0)) + 0.0028 * lzN3(vLzB * vec3(38.0, 58.0, 38.0));    // nylon arrugado
   if (uLzM < 2.5) return 0.0048 * lzN3(vLzB * vec3(16.0, 28.0, 16.0)) + 0.0008 * lzN3(vLzB * 150.0);                          // pantalón
   if (uLzM < 3.5) return 0.0006 * lzN3(vLzB * 160.0);
   if (uLzM < 4.5) return 0.0011 * lzN3(vLzB * 150.0) + 0.0016 * lzN3(vLzB * 45.0) + 0.0028 * lzNudillo() - 0.0032 * lzSurco() + 0.0012 * smoothstep(-0.166, -0.156, vLzB.z) * abs(sin(vLzB.z * 460.0));   // cuero, refuerzo de nudillos y puño acanalado
@@ -10569,7 +10593,8 @@ if (uLzM > 0.5 && uLzK > 0.0) {
   float zTe = (step(0.5, fract(vLzB.x / 0.0085)) + step(0.5, fract((vLzB.y + vLzB.z) / 0.0085)) - 1.0) * zFino;   // tejido grueso de la cordura
   if (uLzM < 1.5) {   // chaqueta de tres materiales: nylon antidesgarro, cordura mate en hombros y costados, puños engomados
     vec2 zRj = abs(fract(vec2(vLzB.x + vLzB.z, vLzB.y) / 0.017) - 0.5); float zRip = smoothstep(0.38, 0.49, max(zRj.x, zRj.y)) * zFino;
-    zC = mix(vec3(zLm), zC, 0.90) * (0.82 + 0.32 * zM1) * (0.90 + 0.19 * zM2) * (1.0 + 0.05 * zTrama + 0.10 * zRip); roughnessFactor = 0.46 + 0.16 * zM2;
+    float zPli = lzN3(vLzB * vec3(8.0, 27.0, 8.0) + 3.0);   // pliegues cruzados: en la foto se leen por sombra, no por brillo
+    zC = mix(vec3(zLm), zC, 0.84) * (0.80 + 0.30 * zM1) * (0.90 + 0.19 * zM2) * (1.0 + 0.05 * zTrama + 0.10 * zRip) * (0.74 + 0.36 * smoothstep(0.22, 0.62, zPli)); roughnessFactor = 0.66 + 0.18 * zM2;
     float zHo = smoothstep(-0.003, 0.003, vLzB.y - 1.150 + 0.115 * abs(vLzB.x));
     float zPu = smoothstep(-0.138, -0.150, vLzB.z) * smoothstep(0.975, 0.960, vLzB.y) * step(0.15, abs(vLzB.x)), zPr = smoothstep(0.838, 0.829, vLzB.y);
     float zPan = max(zHo, max(zPu, zPr * 0.6));
@@ -16585,17 +16610,47 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   }
   $('shopOut').onclick = shopClose;
   window.__shopOpen = shopOpen;   // pruebas
+  // ---------- cerros lejanos (2026-12-30): roca con estratos, canales de nieve y filos marcados. Ruido horneado en una textura que se repite: nítido de lejos y más barato que calcularlo en cada píxel ----------
+  let mtTex = null;
+  function mtRuido() {
+    if (mtTex) return mtTex;
+    const N = 256, d = new Uint8Array(N * N * 4);
+    const h = (i, j, s) => { let n = (i * 374761393 + j * 668265263 + s * 1274126177) | 0; n = Math.imul(n ^ (n >>> 13), 1103515245); return ((n ^ (n >>> 16)) >>> 0) / 4294967295; };
+    const vn = (x, y, p, s) => { const i = Math.floor(x), j = Math.floor(y); let u = x - i, v = y - j; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v); const a = h(i % p, j % p, s), b = h((i + 1) % p, j % p, s), c = h(i % p, (j + 1) % p, s), e = h((i + 1) % p, (j + 1) % p, s); return a + (b - a) * u + (c - a) * v + (a - b - c + e) * u * v; };
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      let ridge = 0, soft = 0, amp = 0.55, tot = 0;
+      for (let o = 0; o < 4; o++) { const p = 8 << o, x = i / N * p, y = j / N * p; const r = 1 - Math.abs(vn(x, y, p, o + 1) * 2 - 1); ridge += r * r * amp; soft += vn(x, y, p, o + 11) * amp; tot += amp; amp *= 0.55; }
+      const k = (j * N + i) * 4;
+      d[k] = Math.min(255, ridge / tot * 290); d[k + 1] = Math.max(0, Math.min(255, (soft / tot - 0.5) * 470 + 128)); d[k + 2] = vn(i / 4, j / 4, 128, 31) * 255; d[k + 3] = 255;
+    }
+    mtTex = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); mtTex.wrapS = mtTex.wrapT = THREE.RepeatWrapping; mtTex.magFilter = THREE.LinearFilter; mtTex.minFilter = THREE.LinearMipmapLinearFilter; mtTex.generateMipmaps = true; mtTex.anisotropy = 4; mtTex.needsUpdate = true;
+    return mtTex;
+  }
   const farShade = sh => {
+    sh.uniforms.uMtT = { value: mtRuido() };
     sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vMtP; varying vec3 vMtD;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\n vMtP = position; vMtD = normal;');
-    sh.fragmentShader = sh.fragmentShader.replace('void main() {', MT_GLSL + '\nvoid main() {')
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying vec3 vMtP; varying vec3 vMtD; uniform sampler2D uMtT; vec3 mtGr = vec3(0.0);\nvoid main() {')
       .replace('#include <color_fragment>', `#include <color_fragment>
         { vec3 p = vMtP; float s = 1.0 - normalize(vMtD).y;
-          float g = mtF(p * 0.018), st = mtF(p * vec3(0.004, 0.03, 0.004) + 5.0), gu = mtF(vec3((p.x + p.z) * 0.02, p.y * 0.003, (p.x - p.z) * 0.006));
-          float vt = mtF(p * vec3(0.022, 0.003, 0.022) + 11.0);
-          float rk = smoothstep(0.13, 0.27, s + (g - 0.5) * 0.14 + (st - 0.5) * 0.08 + (vt - 0.5) * 0.26);
-          vec3 rc = mix(vec3(0.17, 0.18, 0.21), vec3(0.27, 0.265, 0.27), smoothstep(0.3, 0.7, st)) * (0.8 + 0.4 * g);
-          rk *= 1.0 - smoothstep(0.52, 0.64, gu + (g - 0.5) * 0.2);
-          diffuseColor.rgb = mix(diffuseColor.rgb * (0.95 + 0.1 * g), rc, rk * 0.7); }`);
+          vec4 an = texture2D(uMtT, p.xz / 2300.0);                                                  // manchones grandes
+          vec4 fi = texture2D(uMtT, p.xz / 420.0 + 0.37);                                            // quiebres chicos
+          vec4 ca = texture2D(uMtT, vec2((p.x + p.z * 0.8) / 760.0, p.y / 2600.0 + an.g * 0.12));    // canales y espolones: bajan por la pendiente
+          vec4 es = texture2D(uMtT, vec2((p.x - p.z) / 2600.0 + 0.19, p.y / 900.0 + an.g * 0.3 + ca.r * 0.05));   // estratos
+          float rk = smoothstep(0.15, 0.225, s + (an.g - 0.5) * 0.18 + (fi.r - 0.55) * 0.1 + (es.r - 0.55) * 0.07);
+          float canal = smoothstep(0.66, 0.86, ca.r + (fi.g - 0.5) * 0.25);                           // lenguas de nieve dentro de la roca
+          rk *= 1.0 - canal * 0.9;
+          vec3 rc = mix(vec3(0.105, 0.10, 0.11), vec3(0.265, 0.225, 0.20), smoothstep(0.3, 0.75, es.g)) * (0.62 + 0.75 * fi.g) * (0.8 + 0.4 * ca.r);
+          float polvo = smoothstep(0.7, 1.0, es.r + (fi.r - 0.5) * 0.8);                             // repisas con nieve entre estrato y estrato
+          rc = mix(rc, diffuseColor.rgb * 0.8, polvo * 0.38);
+          float cerca = smoothstep(350.0, 900.0, length(vViewPosition));                              // cerca del esquiador no cambia nada: es la nieve de siempre
+          diffuseColor.rgb = mix(diffuseColor.rgb * (0.97 + 0.06 * fi.g), rc, rk * mix(0.7, 0.86, cerca));
+          // relieve: pendiente de la propia textura en el mundo (con derivadas de pantalla salía granulado)
+          vec2 uvC = vec2((p.x + p.z * 0.8) / 760.0, p.y / 2600.0 + an.g * 0.12);
+          float h0 = texture2D(uMtT, uvC, 1.0).r, hA = texture2D(uMtT, p.xz / 2300.0, 0.5).r;
+          mtGr = (vec3(texture2D(uMtT, uvC + vec2(30.0 / 760.0, 0.0), 1.0).r - h0, 0.0, texture2D(uMtT, uvC + vec2(24.0 / 760.0, 0.0), 1.0).r - h0) * 22.0 / 30.0
+            + vec3(texture2D(uMtT, (p.xz + vec2(60.0, 0.0)) / 2300.0, 0.5).r - hA, 0.0, texture2D(uMtT, (p.xz + vec2(0.0, 60.0)) / 2300.0, 0.5).r - hA) * 46.0 / 60.0) * cerca; }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        normal = normalize(normal - (viewMatrix * vec4(mtGr, 0.0)).xyz);`);
   };
   function domHide() {
     if (!DOM.on) return;
@@ -16605,7 +16660,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     for (const [im, ds] of DOM.archIM || []) { ds.forEach((d, k) => { const c = new THREE.Color(PC(d)); if (real) c.convertSRGBToLinear(); im.setColorAt(k, c); }); im.instanceColor.needsUpdate = true; }   // (señalización) pórticos con su color también en hiperrealista
     for (const m of DOM.mats) {
       if (real && !m.real) { if (!m.snow) m.real = toReal(m.styl); else { /* la nieve en el modo realista se ve igual que en el estilizado: mismo material y colores (se pasan a lineal para que la salida sRGB devuelva los mismos tonos) */ m.real = m.styl.clone(); if (m.styl.defines) m.real.defines = Object.assign({}, m.styl.defines); const pv = m.styl.onBeforeCompile, pk = m.styl.customProgramCacheKey, pis = !!m.styl.userData.piste; if (pis && m.real.normalScale) m.real.normalScale.multiplyScalar(0.4); m.real.customProgramCacheKey = () => (pk ? pk.call(m.styl) : '') + 'snowSame' + (pis ? 'P' : ''); m.real.onBeforeCompile = (sh, rr) => { if (pv) pv.call(m.styl, sh, rr); sh.fragmentShader = snowOld(sh.fragmentShader).replace("#include <color_fragment>", "#include <color_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(2.2));").replace("/*ROCKGAM*/1.0", "2.2"); snowReal(sh, pis, true); }; m.real.needsUpdate = true; } }
-      if (real && m.far && !m.real.userData.far) { m.real.userData.far = 1; chainCompile(m.real, 'domFar', farShade); }
+      if (real && m.far && !m.real.userData.far) { m.real.userData.far = 1; chainCompile(m.real, 'domFar3', farShade); }
       m.o.material = real ? m.real : m.styl; if (m.far) m.o.renderOrder = 900;
     }
     DOM.group.traverse(o => { const t = o.isSprite && o.material.map, e = real ? THREE.sRGBEncoding : THREE.LinearEncoding; if (t && t.encoding !== e) { t.encoding = e; t.needsUpdate = o.material.needsUpdate = true; } });   // carteles: mismos colores en los dos estilos
