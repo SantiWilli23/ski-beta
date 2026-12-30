@@ -267,3 +267,9 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 - Bitácora de la carga (`window.__ldLog`, guardada en `skiCarga`) y botón «Copiar detalle» en la pantalla de carga si pasan 45 s o hay error.
 - Quien agregue shaders: nada especial, pasan solos por `COMPILA`. No llamar a `renderer.compile`.
 - Sonido: `SND.desliza` calla los esquís parado, en el aire, caído, en andarivel, menú, pausa y escenas; el soplido de fondo solo queda esquiando o con mal tiempo.
+
+## El hielo se va en el salto (30 dic, Willy: «que se saque el hielo ahí y ahí lo diga», «quede ese hielo como el recuerdo de que puede volver la maldad a alguien»)
+- `cxko`: rabia, Tomás pide sacarlo, voz de Rafa, te lo arrancas con Zorro colgando, «No soy igual que él», «¡Eres tú!» y plano del cristal en el borde. El cristal queda guardado (`ri.cris`) y se ve si vuelves.
+- `hfin` (última curva) queda solo con el perdón; `cx1u` ya no dice «no siento la mano»; Tomás ya no habla del hielo en la última bajada.
+- Partidas viejas que ya pasaron el salto quedan descongeladas; cerrada a media escena, el hielo vuelve. «Ver escenas» suma «El hielo».
+- Probado en navegador sin gráfica: del salto a la foto final sin errores, repetir y saltar. Sin probar: PC real, voces, control.
