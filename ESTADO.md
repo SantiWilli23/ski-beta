@@ -232,3 +232,11 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 - Visto y sin tocar: `?probar=X` (no `capN`) sin perfil cae en la pantalla Historia/Libre; al entrenador de Zorro no le pasa nada en la historia principal.
 
 - 30 dic (Willy: «sí, que pague» el entrenador de Zorro): en `fin_rafa`, Tomás lleva el dorsal con la letra roja, Zorro confirma si lo ayudaste, el LOCUTOR anuncia que el jurado le quita la licencia y Rafa cierra por radio. Sin voz grabada. La persecución final (cx0 → cx1u) sí se puede pasar: un piloto con las reglas del clímax la terminó sin caídas; las 29–39 caídas de antes eran del piloto viejo.
+
+## Realismo visual, vuelta 2 (30 dic, sigue su pedido del 29: «mejorar todo el realismo en el sentido visual»)
+- Hoteles de la villa: vidrio que refleja el cielo, fachada con relieve, balcones, aleros y carámbanos (window.__fachada).
+- Casitas del modo Libre: materiales con luz del cielo, vidrio con interior (window.__vidrio). Estaciones: madera, piedra, nieve y carteles con luz.
+- Gente de fondo: baja las pistas haciendo eses (DOM.gente, por cuadro solo la de cerca). Límite: al llegar al final de la pista reaparece arriba.
+- Nieve pisada: huellas de otros esquiadores (srTrk). Sol, exposición y tono sin tocar.
+- Medido en el navegador de prueba contra la vuelta 1: tiempos iguales (740 vs 759 ms sin tarjeta gráfica), triángulos +1 %.
+- Flojo: estaciones de andarivel casi igual (faltan modelos nuevos), caras de personajes, cerros lejanos. Sin probar: su PC, control, pantalla dividida, Zorro de cerca.
