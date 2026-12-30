@@ -27,8 +27,9 @@ for t, w in [('macrodetails/universal-male-young-averagemuscle-averageweight', .
 for t in ('left', 'right'): V = mh.target(V, 'expression/units/caucasian/eye-%s-opened-up' % t, .85)
 
 # cara de reposo amable: una sonrisa apenas, para que no se vea serio
-V = mh.target(V, 'expression/units/caucasian/mouth-corner-puller', .22)
-for t in ('left', 'right'): V = mh.target(V, 'expression/units/caucasian/eyebrows-%s-extern-up' % t, .25)
+V = mh.target(V, 'expression/units/caucasian/mouth-corner-puller', .55)
+for t in ('left', 'right'):
+    for n_, w_ in (('up', .35), ('extern-up', .2)): V = mh.target(V, 'expression/units/caucasian/eyebrows-%s-%s' % (t, n_), w_)
 
 def verts_de(gname):
     return np.array(sorted({v for f, g in zip(F, GR) if g == gid[gname] for v in f}))
@@ -49,6 +50,7 @@ en_cab = np.zeros(len(V), bool); en_cab[cab] = True
 caras = [i for i in range(len(F)) if (GR[i] == gid['body'] and all(en_cab[v] for v in F[i]))]
 dientesU = [i for i in range(len(F)) if GR[i] == gid['helper-upper-teeth']]
 dientesL = [i for i in range(len(F)) if GR[i] == gid['helper-lower-teeth']]
+lengua = [i for i in range(len(F)) if GR[i] == gid['helper-tongue']]
 
 cima = V[cab, 1].max()
 arriba = cab[V[cab, 1] > EL[1]]
@@ -58,14 +60,20 @@ ORI = np.array([0, menton, zc]); DES = np.array([0, .054, -.014])
 def a_juego(P): q = (P - ORI) * S; q = q * np.array([-1, 1, -1]); return q + DES
 def d_juego(D): return D * S * np.array([-1, 1, -1])
 P = a_juego(V)
+# el nacimiento de los hombros salía por la espalda de la chaqueta: el cuello queda del grosor del de antes
+def tope(v, lim, d=.006): return np.where(v > lim - d, lim - d * np.exp(-(v - (lim - d)) / d), v)
+ys_c = [-.05, .020, .032, .048, .068, .095]
+bajo = P[:, 1] < .095
+P[:, 2] = np.where(bajo, tope(P[:, 2], np.interp(P[:, 1], ys_c, [.022, .026, .040, .056, .072, .095])), P[:, 2])
+P[:, 0] = np.where(bajo, np.sign(P[:, 0]) * tope(np.abs(P[:, 0]), np.interp(P[:, 1], ys_c, [.056, .070, .078, .082, .090, .120])), P[:, 0])
 E = a_juego(ER)   # ojo del lado x+ del juego ('R') es el derecho de MakeHuman
 if E[0] < 0: E = a_juego(EL)
 RO *= S
 agr = np.ones(len(V0))
 for sd_ in (1, -1):
     e_ = E * [sd_, 1, 1]; d_ = np.linalg.norm((P - e_) * [1, 1, .7], axis=1)
-    f_ = 1 + .08 * ss(RO * 2.0, RO * 1.15, d_); P = e_ + (P - e_) * f_[:, None]; agr *= f_
-RO *= 1.08
+    f_ = 1 + .14 * ss(RO * 2.1, RO * 1.15, d_); P = e_ + (P - e_) * f_[:, None]; agr *= f_
+RO *= 1.14
 print('ojo', E.round(4), 'radio', round(RO, 4), 'alto cabeza', round((cima - menton) * S, 3), 'ancho', round(float(np.ptp(P[arriba, 0])), 3))
 
 def expr(n, w=1.0):
@@ -183,7 +191,7 @@ def esquina(v, t, tipo):
         i = mapa[key] = len(Lp); Lp.append(P[v]); Luv.append(VT[t]); Lv.append(v); Ltipo.append(tipo)
     return i
 T = []
-for tipo, lst in ((0, caras), (1, dientesU), (2, dientesL)):
+for tipo, lst in ((0, caras), (1, dientesU), (2, dientesL), (3, lengua)):
     for fi in lst:
         c = [esquina(v, t, tipo) for v, t in zip(F[fi], FT[fi])]
         T.append((c[0], c[1], c[2])); T.append((c[0], c[2], c[3]))
@@ -195,6 +203,7 @@ uvm = Luv[piel].copy(); uvm[:, 1] = 1 - uvm[:, 1]
 mn, mx = uvm.min(0), uvm.max(0); esc = min(.69 / (mx - mn)[0], .74 / (mx - mn)[1])
 UVN = np.zeros((len(Lp), 2)); UVN[piel] = (uvm - mn) * esc + .004
 UVN[~piel] = (.775, .67)   # franja de dientes
+UVN[Ltipo == 3] = (.74, .50)
 
 # normales suaves por vértice de origen
 def normales(pos, tri, ids):
@@ -225,7 +234,7 @@ nom = list(B)
 W = {k: np.zeros(len(Lp)) for k in nom}
 jw = w_jaw[Lv] * piel
 li = np.minimum(w_li[Lv] * piel, jw); W['labioI'] = li * .8; W['mandibula'] = jw - li * .8
-W['mandibula'][Ltipo == 2] = 1
+W['mandibula'][Ltipo >= 2] = 1
 lib = np.clip(1 - W['labioI'] - W['mandibula'], 0, 1) * piel
 ls = np.clip(w_ls[Lv], 0, 1) * lib; W['labioS'] = ls * .85; lib = lib - ls * .85
 def reparte(k, centro, r, tope):
@@ -263,6 +272,7 @@ if (np.abs(morfos_v['blR']).sum(1) * (P[:, 0] < 0)).sum() > (np.abs(morfos_v['bl
 MF = {k_: (v_ * agr[:, None])[Lv] * piel[:, None] for k_, v_ in morfos_v.items()}
 # boca abierta: basta el giro de la mandíbula (lo que sobraba de "mouth-open" rasgaba las comisuras)
 MF['op'] = MF['op'] * 0
+MF['pk'][Ltipo == 1] = (0, .003, .010); MF['pk'][Ltipo == 2] = (0, -.0045, .012)
 for k_ in ('blR', 'blL'): MF[k_] = MF[k_] * 1.12   # cierre completo
 # el párpado cerrado nunca se mete en el ojo
 for k_, sd in (('blR', 1), ('blL', -1)):
@@ -336,6 +346,11 @@ C *= 1 + ((n1 - .5) * .045)[:, None] * np.array([.6, 1.0, 1.1]) + ((n2 - .5) * .
 C[:, 0] *= 1 + (ruido(Q, 120, 8) - .5) * .06
 pec = ss(.74, .86, ruido(Q, 620, 5)) * (cerca(nariz + [0, .012, .012], .034, .6) + .12)
 tinte(pec, [150, 96, 70], .42)
+n5 = ruido(Q, 300, 11); n6 = ruido(Q, 950, 12)
+tinte(ss(.62, .82, ruido(Q, 150, 13)), [204, 118, 102], .20)     # rosados desparejos
+tinte(ss(.64, .84, ruido(Q, 210, 14)), [188, 140, 96], .18)      # tostados de sol
+tinte(ss(.79, .90, n5) * (cerca(nariz + [0, .006, .016], .046, .45) + .10), [152, 100, 74], .22)   # pecas apenas sobre nariz y pómulos
+C *= 1 - (.13 * ss(.70, .92, n6))[:, None] * np.array([.7, 1.0, 1.0])   # poros
 # labios
 lab = ss(.25, .75, LAB)
 tinte(lab, [182, 108, 102], .72)
@@ -360,9 +375,9 @@ def pelos(mask_pts, segs, grosor, color, k):
 ceja_col = [78, 48, 32]
 for sd in (1, -1):
     segs = []
-    for i in range(430):
+    for i in range(330):
         u = rng.random(); x = .0085 + u * .046
-        arco = ce_y - .0015 + .0028 * np.sin(np.pi * min(1, u * .82)) - .002 * max(0, u - .75) * 4 - .0032 * max(0, 1 - u / .45)
+        arco = ce_y - .0004 + .0030 * np.sin(np.pi * min(1, u * .82)) - .002 * max(0, u - .75) * 4 - .0016 * max(0, 1 - u / .45)
         alto = .0036 * (1 - .55 * u)
         y = arco + rng.normal(0, alto * .5)
         a_ = sup(sd * x, y)
@@ -384,11 +399,13 @@ pelo_col = np.array([64, 45, 33.])
 def linea_pelo(x, z):   # altura donde empieza el pelo: más alta en la frente, baja por las sienes y la nuca
     frente_ = E[1] + .060 - .010 * ss(.030, .062, np.abs(x))
     lado = E[1] + .060 - .085 * ss(.055, .085, np.abs(x)) * ss(-.055, -.02, z)
-    atras = E[1] - .060
+    atras = E[1] - .078
     return np.where(z > .02, np.minimum(lado, atras + .06 * (1 - ss(.02, .07, z))), np.minimum(frente_, lado))
-hp = Q[:, 1] - linea_pelo(Q[:, 0], Q[:, 2]) + (ruido(Q, 260, 9) - .5) * .013
+hp = Q[:, 1] - linea_pelo(Q[:, 0], Q[:, 2]) + (ruido(Q, 260, 9) - .5) * .013 + (ruido(Q * [4.0, .5, 2.0], 380, 15) - .5) * .014
 oreja = (np.abs(Q[:, 0]) > .074) & (Q[:, 1] < E[1] + .025) & (Q[:, 1] > E[1] - .055) & (Q[:, 2] > -.045)
-m_pelo = ss(-.007, .009, hp) * ~oreja
+m_pelo = ss(-.012, .012, hp) * ~oreja
+patilla = ss(.066, .074, np.abs(Q[:, 0])) * ss(-.066, -.052, Q[:, 2]) * ss(-.032, -.044, Q[:, 2]) * ss(-.012, .012, Q[:, 1] - E[1] + (ruido(Q, 300, 16) - .5) * .016) * ss(E[1] + .07, E[1] + .045, Q[:, 1])
+m_pelo = np.maximum(m_pelo, patilla * .85)
 hebra = ruido(Q * [3.0, .55, 1.0], 420, 10)
 C = C * (1 - m_pelo[:, None] * .96) + (pelo_col * (.55 + .9 * hebra)[:, None]) * (m_pelo[:, None] * .96)
 C = np.clip(C, 0, 255)
@@ -407,21 +424,28 @@ region[~lleno] = base_c
 col[:Y1, :X1] = region
 # rincones para dientes (y 0.60–0.74) y pestañas
 def rect(x0, x1, y0, y1): return (slice(int(y0 * SZ), int(y1 * SZ)), slice(int(x0 * SZ), int(x1 * SZ)))
-col[rect(.72, .83, .60, .74)] = (150, 136, 122)
+col[rect(.72, .83, .60, .74)] = (192, 180, 164)
+col[rect(.72, .76, .48, .52)] = (170, 96, 96)
 col[rect(.72, .76, .54, .58)] = (60, 38, 28)
 col[rect(.78, .82, .54, .58)] = (116, 90, 72)
 
 nor = img(1) if len(j.get('images', [])) > 1 else None
 rug = img(2) if len(j.get('images', [])) > 2 else None
 if nor is not None:
-    nor[:Y1, :X1] = (128, 128, 255); nor[rect(.72, .83, .54, .74)] = (128, 128, 255)
+    nor[:Y1, :X1] = (128, 128, 255); nor[rect(.72, .83, .54, .74)] = (128, 128, 255); nor[rect(.72, .76, .48, .52)] = (128, 128, 255)
+    # poros y pliegues finos en relieve: la luz rasante de la nieve los marca
+    H = np.zeros((SZ, SZ)); H[hay] = ruido(Q, 430, 21) * .6 + ruido(Q, 900, 22) * .4 - 1.1 * ss(.70, .92, n6) + 1.2 * lab * ruido(Q * [6, 1, 1], 260, 6)
+    gx = (np.roll(H, -1, 1) - np.roll(H, 1, 1)) * .5; gy = (np.roll(H, -1, 0) - np.roll(H, 1, 0)) * .5
+    dentro = hay & np.roll(hay, 1, 0) & np.roll(hay, -1, 0) & np.roll(hay, 1, 1) & np.roll(hay, -1, 1)
+    nv3 = np.stack([-gx * 1.3, gy * 1.3, np.ones_like(gx)], 2); nv3 /= np.linalg.norm(nv3, axis=2)[..., None]
+    px = np.clip(nv3 * 127 + 128, 0, 255); nor[dentro] = px[dentro]
 if rug is not None:
     rr = np.full((SZ, SZ), np.nan); v_ = np.full(len(Q), 158.0); v_ -= 8 * lab + 12 * cerca(nariz, .016); v_ += (n3 - .5) * 40
     rr[hay] = v_; rr = np.where(np.isnan(rr), 158, rr)
     rug[:Y1, :X1] = 0; rug[:Y1, :X1, 1] = rr[:Y1, :X1]; rug[rect(.72, .83, .60, .74)] = (0, 200, 0)
 
 # ---------------- piezas que se suman: pestañas y lo que se salva de la cabeza vieja ----------------
-Cn = np.ones((len(Lp), 3)); Cn[Ltipo > 0] = (.50, .44, .42)
+Cn = np.ones((len(Lp), 3)); Cn[Ltipo > 0] = (.68, .64, .60); Cn[Ltipo == 3] = (.66, .40, .40)
 # la cara de adentro de los labios va oscura: si no, la luz que sube de la nieve la dejaba como una raya blanca
 zona_b = np.where((Ltipo == 0) & (np.abs(Lp[:, 1] - boca_y) < .0042) & (np.abs(Lp[:, 0]) < boca_w + .006) & (Lp[:, 2] < nariz[2] + .07))[0]
 for i_ in zona_b:
@@ -436,6 +460,14 @@ for i_ in saco:
     Cn[i_] = np.minimum(Cn[i_], 1 - hondo * np.array([.66, .80, .80]))
 Lp = Lp + np.where(Ltipo > 0, .0062, 0)[:, None] * np.array([0, 0, 1.0])
 Lp[Ltipo == 2, 0] *= .86
+# al hablar la boca se veía vacía: los dientes de arriba asoman un poco bajo el labio, los de abajo suben apenas y la lengua queda detrás
+Lp[Ltipo == 1] += [0, -.0042, -.0012]; Lp[Ltipo == 2] += [0, .0015, -.0012]
+if (Ltipo == 3).any():
+    zt = Lp[Ltipo == 3, 2].min(); Lp[Ltipo == 3] += [0, .0010, max(0.0, float(Lp[Ltipo == 2, 2].min()) + .006 - zt)]
+# las muelas quedan en la sombra: solo se ven claros los dientes de adelante
+for t_ in (1, 2):
+    m_ = Ltipo == t_
+    if m_.any(): Cn[m_] *= (1 - .72 * ss(.006, .016, Lp[m_, 2] - Lp[m_, 2].min()))[:, None]
 P_, N_, UV_, C_, T_ = [Lp], [N], [UVN], [Cn], [T]
 M_ = {k_: [MF[k_]] for k_ in MF}
 W_ = {k_: [W[k_]] for k_ in nom}
@@ -506,15 +538,32 @@ agrega(np.array(pp), np.array(nn), np.tile([.80, .56], (len(pp), 1)), np.array(c
 
 # fondo oscuro de la boca: sin él, por entre los labios se veía la nieve de atrás
 xs_ = np.linspace(-(boca_w + .011), boca_w + .011, 7); ys_ = np.array([boca_y - .012, boca_y, boca_y + .012])
-zb = float(sup(0, boca_y)[2]) + .032
+zb = float(sup(0, boca_y)[2]) + .040
 bp = np.array([[x, y, zb + 6.0 * x * x] for y in ys_ for x in xs_])
 bt = []
 for r in range(2):
     for c_ in range(6):
         a_, b_, c2, d_ = r * 7 + c_, r * 7 + c_ + 1, (r + 1) * 7 + c_ + 1, (r + 1) * 7 + c_
         bt += [(a_, b_, c2), (a_, c2, d_), (a_, c2, b_), (a_, d_, c2)]
-low = np.r_[np.full(7, .55), np.full(7, .3), np.zeros(7)]
+low = np.r_[np.full(7, .55), np.full(7, .3), np.zeros(7)]   # el fondo sigue a la mandíbula a medias
 agrega(bp, np.tile([0, 0, -1.0], (21, 1)), np.tile([.775, .67], (21, 1)), np.tile([.16, .07, .07], (21, 1)), np.array(bt), {'mandibula': low, 'cabeza': 1 - low})
+
+# mechones de la nuca: asoman bajo el forro del casco, como los de antes
+atras_i = np.where(piel & (Lp[:, 2] > .012) & (Lp[:, 1] > E[1] - .092) & (Lp[:, 1] < E[1] - .040) & (N[:, 2] > .35))[0]
+pp, nn, tt, cc, origen = [], [], [], [], []
+if len(atras_i):
+    for _ in range(1900 if TS >= 2048 else 700):
+        q = rng.choice(atras_i); r = Lp[q] + rng.normal(0, .0022, 3) * [1, 1, 0]; nr = N[q]
+        cae = np.array([rng.normal(0, .16), -1.0, rng.normal(.05, .08)]); cae -= nr * (cae @ nr); cae /= np.linalg.norm(cae)
+        L = .012 + .016 * rng.random(); med_ = r + cae * L * .55 + nr * .0042; punta = r + cae * L + nr * (.0032 + .002 * rng.random())
+        lado = np.cross(cae, nr); lado /= max(np.linalg.norm(lado), 1e-6); gr = .0016 if TS >= 2048 else .0026
+        n0 = len(pp); pp += [r + nr * .0012 - lado * gr, r + nr * .0012 + lado * gr, med_ - lado * gr * .7, med_ + lado * gr * .7, punta]
+        nn += [nr] * 5; origen += [q] * 5; tono = 1.0 + .45 * rng.random()
+        cc += [np.clip(np.array([.62, .55, .48]) * tono * k_, 0, .68) for k_ in (.7, .7, 1.0, 1.0, 1.2)]
+        for x_, y_, z_ in ((0, 1, 2), (1, 3, 2), (2, 3, 4)): tt += [(n0 + x_, n0 + y_, n0 + z_), (n0 + x_, n0 + z_, n0 + y_)]
+    origen = np.array(origen)
+    agrega(np.array(pp), np.array(nn), np.tile([.80, .56], (len(pp), 1)), np.array(cc), np.array(tt), {k_: W[k_][origen] for k_ in nom})
+print('nuca', len(atras_i))
 
 # correa del casco: de cada orejera, pegada a la mandíbula, hasta bajo el mentón; se mueve con la piel que toca
 piel_i = np.where(piel)[0]
