@@ -26,6 +26,10 @@ for t, w in [('macrodetails/universal-male-young-averagemuscle-averageweight', .
     except FileNotFoundError: print('falta', t)
 for t in ('left', 'right'): V = mh.target(V, 'expression/units/caucasian/eye-%s-opened-up' % t, .85)
 
+# cara de reposo amable: una sonrisa apenas, para que no se vea serio
+V = mh.target(V, 'expression/units/caucasian/mouth-corner-puller', .22)
+for t in ('left', 'right'): V = mh.target(V, 'expression/units/caucasian/eyebrows-%s-extern-up' % t, .25)
+
 def verts_de(gname):
     return np.array(sorted({v for f, g in zip(F, GR) if g == gid[gname] for v in f}))
 ojo_l, ojo_r = verts_de('helper-l-eye'), verts_de('helper-r-eye')
@@ -358,7 +362,7 @@ for sd in (1, -1):
     segs = []
     for i in range(430):
         u = rng.random(); x = .0085 + u * .046
-        arco = ce_y - .0015 + .0040 * np.sin(np.pi * min(1, u * .82)) - .002 * max(0, u - .75) * 4 - .0032 * max(0, 1 - u / .45)
+        arco = ce_y - .0015 + .0028 * np.sin(np.pi * min(1, u * .82)) - .002 * max(0, u - .75) * 4 - .0032 * max(0, 1 - u / .45)
         alto = .0036 * (1 - .55 * u)
         y = arco + rng.normal(0, alto * .5)
         a_ = sup(sd * x, y)
@@ -511,6 +515,39 @@ for r in range(2):
         bt += [(a_, b_, c2), (a_, c2, d_), (a_, c2, b_), (a_, d_, c2)]
 low = np.r_[np.full(7, .55), np.full(7, .3), np.zeros(7)]
 agrega(bp, np.tile([0, 0, -1.0], (21, 1)), np.tile([.775, .67], (21, 1)), np.tile([.16, .07, .07], (21, 1)), np.array(bt), {'mandibula': low, 'cabeza': 1 - low})
+
+# correa del casco: de cada orejera, pegada a la mandíbula, hasta bajo el mentón; se mueve con la piel que toca
+piel_i = np.where(piel)[0]
+menton_i = piel_i[(np.abs(Lp[piel_i, 0]) < .004) & (Lp[piel_i, 2] < nariz[2] + .05) & (Lp[piel_i, 1] < boca_y - .022)]
+ch = Lp[menton_i[np.argmin(Lp[menton_i, 1])]]
+tp = T[piel[T[:, 0]]]; ra = Lp[tp[:, 0]]; re1 = Lp[tp[:, 1]] - ra; re2 = Lp[tp[:, 2]] - ra
+def afuera(o, r):   # el punto más externo de la piel en la dirección de r, mirado desde o
+    d = r - o; d = d / np.linalg.norm(d); pv = np.cross(d, re2); det = (pv * re1).sum(1); det = np.where(np.abs(det) < 1e-12, 1e-12, det)
+    tv = o - ra; u = (pv * tv).sum(1) / det; qv = np.cross(tv, re1); v = (qv @ d) / det; t = (re2 * qv).sum(1) / det
+    t = t[(u >= -1e-4) & (v >= -1e-4) & (u + v <= 1.0001) & (t > 0)]
+    return o + d * (t.max() + .0036) if len(t) else r
+pp, cc, tt, origen = [], [], [], []
+for sd in (1, -1):
+    ctrl = np.array([[sd * .082, E[1] - .040, -.022], [sd * .064, ch[1] + .028, ch[2] + .048], [sd * .032, ch[1] + .004, ch[2] + .020], [0, ch[1] - .002, ch[2] + .012]])
+    cen = np.array([0, E[1] - .030, -.012])
+    pts = []
+    for t_ in np.linspace(0, 1, 30):
+        u = 1 - t_
+        r = u ** 3 * ctrl[0] + 3 * u * u * t_ * ctrl[1] + 3 * u * t_ * t_ * ctrl[2] + t_ ** 3 * ctrl[3]
+        if t_ > .08: r = afuera(cen, r)
+        q = piel_i[np.argmin(((Lp[piel_i] - r) ** 2).sum(1))]
+        pts.append((r, N[q], q))
+    n0 = len(pp)
+    for i_, (r, n_, q) in enumerate(pts):
+        d_ = pts[min(i_ + 1, len(pts) - 1)][0] - pts[max(i_ - 1, 0)][0]
+        lado = np.cross(d_, n_); lado /= max(np.linalg.norm(lado), 1e-9)
+        pp += [r - lado * .0030, r + lado * .0030]; origen += [q, q]
+    for i_ in range(len(pts) - 1):
+        a_, b_, c2, d_ = n0 + 2 * i_, n0 + 2 * i_ + 1, n0 + 2 * i_ + 3, n0 + 2 * i_ + 2
+        tt += [(a_, b_, c2), (a_, c2, d_), (a_, c2, b_), (a_, d_, c2)]
+origen = np.array(origen)
+agrega(np.array(pp), N[origen], np.tile([.74, .56], (len(pp), 1)), np.full((len(pp), 3), .16), np.array(tt),
+       {k_: W[k_][origen] for k_ in nom}, {k_: MF[k_][origen] for k_ in MF})
 
 # pelo, forro y cuello de la cabeza vieja
 sel = es_forro | es_cuello
