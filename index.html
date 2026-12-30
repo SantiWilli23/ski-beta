@@ -10405,6 +10405,16 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       for (let k = 0; k < n; k++) { if (k % 3 === 0) for (let t = 0; t < 9 && FXSEED[FXO[5] + (rI + 1) % RN] >= 0.14; t++) rI = (rI + 1) % RN;   // uno de cada tres es nube, para que la cortina se vea sobre la nieve
         const i = rI = (rI + 1) % RN, dust = FXSEED[FXO[5] + i] < 0.14, lat = (Math.random() - 0.5) * 1.3, v = p.v * (0.55 + Math.random() * 0.55);
         rPos[i * 3] = p.x + dx * 0.55 - dz * lat * 0.7; rPos[i * 3 + 1] = y + Math.random() * 0.2; rPos[i * 3 + 2] = p.z + dz * 0.55 + dx * lat * 0.7; rVel[i * 3] = dx * v - dz * lat * 1.6; rVel[i * 3 + 1] = (dust ? 1.4 : 2.2) + Math.random() * 3; rVel[i * 3 + 2] = dz * v + dx * lat * 1.6; rLife[i] = rMax[i] = 0.45 + Math.random() * 0.65; rDrag[i] = dust ? 2.2 : 1.1; rAge[i] = 0; rGnd[i] = dS(p.x, p.z); } };
+    // ---- estela: yendo rápido los esquís dejan nieve flotando atrás; harta en nieve polvo, apenas un vaho en pista pisada, nada en hielo
+    let eAcc = 0;
+    const estela = (p, dt, dx, dz, kind) => { if (MODE !== 'real' || iceAt(p.x, p.z) > 0.35) return; const po = kind === 'powder'; if (p.v < (po ? 6 : 13)) return;
+      eAcc += dt * (po ? (p.v - 4) * 55 : (p.v - 12) * 14) * (FXA.q >= 3 ? 1 : 0.45); let n = Math.min(120, Math.floor(eAcc)); if (n <= 0) return; eAcc -= n;
+      const y = dS(p.x, p.z);
+      for (let k = 0; k < n; k++) { if (po && k % 3 === 0) for (let t = 0; t < 9 && FXSEED[FXO[5] + (rI + 1) % RN] >= 0.14; t++) rI = (rI + 1) % RN;
+        const i = rI = (rI + 1) % RN, lado = k % 2 ? 0.17 : -0.17, atras = 0.7 + Math.random() * (po ? 0.9 : 0.5);
+        rPos[i * 3] = p.x - dx * atras - dz * lado; rPos[i * 3 + 1] = y + (po ? 0.15 : 0.04) + Math.random() * 0.12; rPos[i * 3 + 2] = p.z - dz * atras + dx * lado;
+        rVel[i * 3] = dx * p.v * 0.22 + (Math.random() - 0.5) * 1.4; rVel[i * 3 + 1] = po ? 0.8 + Math.random() * 2.2 : 0.25 + Math.random() * 0.7; rVel[i * 3 + 2] = dz * p.v * 0.22 + (Math.random() - 0.5) * 1.4;
+        rLife[i] = rMax[i] = po ? 0.6 + Math.random() * 0.8 : 0.3 + Math.random() * 0.35; rDrag[i] = po ? 2.4 : 2.7; rAge[i] = 0; rGnd[i] = y; } };
     // ---- nieve en el lente: manchas en la pantalla que se derriten
     let lens = null, lensT = 0;
     const lente = k => { if (window.__skiFreeze || (window.__split && window.__split.on)) return;
@@ -10442,7 +10452,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       // al quedar de pie te sacudes: se cae de a manotazos
       if (!caido && NV.value > 0.12 && p.v < 3 && (p.react || (window.__pose && window.__pose.sac))) { NV.value = Math.max(0.12, NV.value - dt * 0.2); if ((sacT -= dt) <= 0) { sacT = 0.22; const y = dS(p.x, p.z) + 1.25; if (MODE === 'real') cascada(p.x + Math.sin(p.h) * 0.2, y, p.z - Math.cos(p.h) * 0.2, 26, 0.22); } }
       FRIO.value = 0.75 + 0.25 * NV.value; };
-    return { on, tick, caida, golpe, cortina, lente, trozos, cascada, nieve: NV, frio: FRIO, patch };
+    return { on, tick, caida, golpe, cortina, estela, lente, trozos, cascada, nieve: NV, frio: FRIO, patch };
   })();
   window.__real = REAL;
 
@@ -10797,8 +10807,9 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     drift.visible = quality >= 2;
     if (!drift.visible) return;
     const t = WIND.t.value, gust = Math.max(0, Math.sin(t * 0.35) * 0.6 + Math.sin(t * 0.13 + 1.7) * 0.4), sp = (3 + gust * 7) * WIND.k.value;
-    drift.material.opacity = (MODE === 'real' ? 0.22 : 0.3) * (0.25 + gust);
     const cx0 = camera.position.x, cz0 = camera.position.z;
+    let expuesto = 1; if (DOM.on && WX.wind < 1) { const h = dH(cx0, cz0), pr = h - (dH(cx0 + 70, cz0) + dH(cx0 - 70, cz0) + dH(cx0, cz0 + 70) + dH(cx0, cz0 - 70)) / 4; expuesto = Math.max(0, Math.min(1, 0.25 + pr / 5 + (h - 150) / 500)); }
+    drift.material.opacity = (MODE === 'real' ? 0.3 : 0.3) * (0.25 + gust) * expuesto;
     for (let i = 0; i < FXA.DR; i++) {
       const o = i * 3, ph = drPh[i];
       let x = drPos[o] + DRW.x * sp * (0.7 + ph * 0.6) * dt, z = drPos[o + 2] + DRW.y * sp * (0.7 + ph * 0.6) * dt;
@@ -10808,6 +10819,32 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
       drPos[o] = x; drPos[o + 2] = z; drPos[o + 1] = g + 0.05 + ph * ph * (0.25 + gust * 0.9) + Math.sin(t * 3 + i) * 0.04;
     }
     drGeo.attributes.position.needsUpdate = true;
+  }
+  // 30 dic (aire): el viento levanta nieve de las cumbres y filos, solo ahí. Un Points quieto: el movimiento lo calcula el shader (no gasta CPU)
+  function cumbresQueVuelan() {
+    const gx1 = DG.x0 + DG.nx * DCELL, gz1 = DG.z0 + DG.nz * DCELL, alto = (x, z) => x > DG.x0 && x < gx1 && z > DG.z0 && z < gz1 ? dH(x, z) : demL(x, z) - 7, cand = [];
+    for (let x = DG.x0 - 2200; x < gx1 + 2200; x += 80) for (let z = DG.z0 - 2200; z < gz1 + 2200; z += 80) {
+      const h = alto(x, z), pr = h - (alto(x + 160, z) + alto(x - 160, z) + alto(x, z + 160) + alto(x, z - 160)) / 4;
+      const lej = Math.hypot(x - (DG.x0 + gx1) / 2, z - (DG.z0 + gz1) / 2);
+      if (pr > 9) cand.push({ x, z, h, lej, n: pr * 9 + h - lej * 0.22 });
+    }
+    cand.sort((a, b) => b.n - a.n); const F_ = [];
+    for (const c of cand) { if (F_.length >= 26) break; if (F_.every(f => Math.hypot(f.x - c.x, f.z - c.z) > 320)) F_.push(c); }
+    if (!F_.length) return;
+    const POR = 70, N_ = F_.length * POR, pos = new Float32Array(N_ * 3), r = new Float32Array(N_ * 4), e = new Float32Array(N_);
+    let sd = 5; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+    F_.forEach((f, k) => { for (let i = 0; i < POR; i++) { const n = k * POR + i, x = f.x + (rnd() - 0.5) * 36, z = f.z + (rnd() - 0.5) * 36; pos.set([x, alto(x, z) + 0.5, z], n * 3); r.set([(i + rnd()) / POR, rnd() - 0.5, rnd(), (k * 2.39) % 6.283], n * 4); e[n] = 1 + Math.min(2.2, f.lej / 2200); } });
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aR', new THREE.BufferAttribute(r, 4)); g.setAttribute('aE', new THREE.BufferAttribute(e, 1));
+    const U = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uT: { value: 0 }, uK: { value: 1 }, uEsc: { value: 500 }, uLuz: { value: new THREE.Color(1, 1, 1) }, uDir: { value: new THREE.Vector2() } }]);
+    U.uDir.value.copy(DRW);
+    const m = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, fog: true,
+      vertexShader: 'uniform float uT; uniform float uK; uniform float uEsc; uniform vec2 uDir; attribute vec4 aR; attribute float aE; varying float vA; varying float vG;\n#include <fog_pars_vertex>\nvoid main(){ float v = fract(aR.x + uT * 0.055); float racha = 0.25 + 0.75 * pow(0.5 + 0.5 * sin(uT * 0.21 + aR.w) * sin(uT * 0.077 + aR.w * 1.7 + 1.0), 2.0);\n vec3 p = position; float lejos = pow(v, 1.25) * (55.0 + 70.0 * aR.z) * aE; p.xz += uDir * lejos + vec2(-uDir.y, uDir.x) * aR.y * (6.0 + 30.0 * v); p.y += (sin(v * 2.4) * (5.0 + 13.0 * aR.z) - 9.0 * v * v) * aE;\n vec4 mvPosition = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mvPosition; float s = mix(5.0, 30.0, v) * aE; gl_PointSize = min(s * uEsc / max(-mvPosition.z, 1.0), 180.0);\n vA = uK * racha * smoothstep(0.0, 0.08, v) * pow(1.0 - v, 1.2) * 0.55 * smoothstep(40.0, 160.0, -mvPosition.z); vG = aR.w + aR.x * 40.0;\n#include <fog_vertex>\n }',
+      fragmentShader: 'uniform vec3 uLuz; varying float vA; varying float vG;\n#include <fog_pars_fragment>\nvoid main(){ vec2 q = gl_PointCoord - 0.5; float c = cos(vG), s = sin(vG); q = mat2(c, -s, s, c) * q; float d = length(q * vec2(1.0, 2.1)) * 2.0; d += 0.22 * sin(q.x * 17.0 + vG) * sin(q.y * 23.0 - vG); float a = vA * smoothstep(1.0, 0.15, d); if (a < 0.004) discard; gl_FragColor = vec4(uLuz, a);\n#include <fog_fragment>\n }' });
+    const pts = new THREE.Points(g, m); pts.frustumCulled = false; pts.userData.pasoSkip = true; pts.renderOrder = 4; DOM.group.add(pts); DOM.cumbres = F_;
+    const t0 = performance.now(), v2 = new THREE.Vector2();
+    pts.onBeforeRender = (ren, _s, cam) => { m.uniforms.uT.value = (performance.now() - t0) * 0.001 + 40; ren.getSize(v2); m.uniforms.uEsc.value = v2.y * 0.5 * ren.getPixelRatio() / Math.tan((cam.fov || 60) * Math.PI / 360);
+      m.uniforms.uK.value = { ventisca: 1.7, nevada: 1.25, despejado: 0.7, niebla: 0.35 }[wxName] || 1;
+      const k = Math.max(0.3, Math.min(1, sun.intensity / 0.98)); m.uniforms.uLuz.value.setRGB(1, 1, 1).lerp(sun.color, 0.4).lerp(hemi.color, 0.25).multiplyScalar(0.55 + 0.5 * k); };
   }
   const camW = new THREE.Vector3();
   function updateFlakes(dt) {
@@ -11706,7 +11743,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
       else if (d >= 20) SPD.v = 0;
     }
     SPD.px = p.x; SPD.pz = p.z;
-    if (dom && SPD.v > 5.07) { downhill.set(SPD.fx, -0.1, SPD.fz).normalize(); updStreaks(Math.min(1, SPD.v / 28), SPD.v); }   // el dominio no pasa por updateExtras: las líneas de velocidad van aquí
+    if (dom && SPD.v > 5.07) { downhill.set(SPD.fx, -0.1, SPD.fz).normalize(); updStreaks(Math.min(1, SPD.v / 28), SPD.v); if (!(wxName === 'ventisca' || wxName === 'nevada' || (DOM.p && DOM.p.surf === 'powder'))) slMat.opacity *= 0.3; }   // el dominio no pasa por updateExtras: las líneas de velocidad van aquí
   }
 
   await vnYield("efecto al cruzar la meta (di");
@@ -15742,6 +15779,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const m = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 1, specular: 0x000000, emissive: 0x0c0e12 });   /* 7.2: antes casi blanca y plana (emisiva alta); ahora cerca del tono de la nieve del terreno fino */
       const mesh = new THREE.Mesh(geo, m); mesh.frustumCulled = false; DOM.group.add(mesh); DOM.mats.push({ o: mesh, styl: m, snow: 1.1, far: true });
     }
+    cumbresQueVuelan();
     await vnYield('real: montañas');
     // ---- saltos: mallas finas (1 m) que siguen la forma analítica; banderas naranjas en el borde
     {
@@ -29914,7 +29952,8 @@ body.photoOn #photoUI{display:block}
     const surfK = air || p.fallT > 0 ? 0 : MODE === 'real' ? Math.min(1, p.v / 16) * Math.min(1.6, Math.max(smr(0.3, 0.65, Math.abs(om) * p.v / GRAV), Math.max(p.skid, p.slide || 0, p.slip || 0) * 1.1, p.wedge * 0.6)) : Math.min(1, p.v / 16) * (0.5 + Math.abs(om) * 0.55 + Math.max(p.skid, p.slide || 0) * 0.8 + p.wedge * 0.3 + pw * 0.4 + 0.6 * p.slip);   // hiperrealista: nieve levantada solo al frenar, girar fuerte o derrapar
     if (!air && p.v > 3 && p.fallT <= 0) { p.sprayAcc = (p.sprayAcc || 0) + dt * surfK * (sf.kind === 'powder' ? 90 : sf.kind === 'crust' ? 25 : 30); const nn = Math.floor(p.sprayAcc);
       if (nn > 0) { p.sprayAcc -= nn; const side = (turn || p.skid) ? -(Math.sign(turn) || 1) * 3 : 0; emitSpray(p.x - dx * 0.4, p.z - dz * 0.4, cxh * side - dx * p.v * 0.15, czh * side - dz * p.v * 0.15, MODE === 'real' ? nn * 2 : nn, sf.kind === 'powder' ? 1.7 : 0.9); } }
-    if (REAL.on && !air && p.v > 7 && p.fallT <= 0 && Math.max(p.skid || 0, (p.wedge || 0) * 0.6) > 0.45) REAL.cortina(p, dt, dx, dz, sf.kind);   // 2026-12-27 (realismo): al frenar fuerte los esquís tiran una cortina de nieve hacia donde ibas
+    if (REAL.on && !air && p.v > 7 && p.fallT <= 0 && Math.max(p.skid || 0, (p.wedge || 0) * 0.6) > 0.45) REAL.cortina(p, dt, dx, dz, sf.kind);
+    if (REAL.on && !air && p.fallT <= 0) REAL.estela(p, dt, dx, dz, sf.kind);   // 2026-12-27 (realismo): al frenar fuerte los esquís tiran una cortina de nieve hacia donde ibas
     if (SND.ctx) { if (air) SND.surf('powder', Math.min(1, p.v / 25) * 0.55); else SND.surf(!DOM.on && sf.kind === 'groomed' && LVS[LVI].ice > 0 && iceAt(p.x, p.z) > 0.5 ? 'ice' : sf.kind, surfK); SND.lift(false); }
     // velocidad percibida (solo efectos; la velocidad real y el velocímetro no cambian): la pendiente hace que la misma velocidad se sienta más rápida
     if (!p.air) { const sl_ = 0.8 * Math.max(0, along) + 0.2 * Math.hypot(gx, gz); p.slF = (p.slF || 0) + (sl_ - (p.slF || 0)) * (1 - Math.exp(-dt * 1.5)); }
