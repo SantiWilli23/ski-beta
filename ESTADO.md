@@ -230,3 +230,5 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 - El botón de habilidad ya no tapa los carteles de abajo.
 - Probado con piloto automático en Chromium sin tarjeta gráfica y con perfil de prueba. El piloto no pasó la persecución final (bosque, hielo negro, tormenta, salto). Sin voces, control físico ni fluidez.
 - Visto y sin tocar: `?probar=X` (no `capN`) sin perfil cae en la pantalla Historia/Libre; al entrenador de Zorro no le pasa nada en la historia principal.
+
+- 30 dic (Willy: «sí, que pague» el entrenador de Zorro): en `fin_rafa`, Tomás lleva el dorsal con la letra roja, Zorro confirma si lo ayudaste, el LOCUTOR anuncia que el jurado le quita la licencia y Rafa cierra por radio. Sin voz grabada. La persecución final (cx0 → cx1u) sí se puede pasar: un piloto con las reglas del clímax la terminó sin caídas; las 29–39 caídas de antes eran del piloto viejo.
