@@ -261,6 +261,15 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 - Por qué Rafa no acusó a Zorro (Willy: «dijo que no era igual que él y lo entiendes al sacarte el hielo»): mensaje de voz al final de `pl1`, vuelve en `hfin`; `fin_rafa` dice «los dejé decir que me caí sola».
 - Visto y no tocado: en el recuerdo 2 Tomás sabe lo que le dijeron a Rafa en la largada aunque él estaba en la curva.
 
+## Montaña por zonas y un solo juego de shaders (30 dic, Willy: «que solo se carguen las partes que ves»)
+- **Suelo por zonas** (`PARTES`, cerca de `terrainLodUpdate`): 30 zonas de 1 km que nacen en versión de lejos; el detalle se arma una por cuadro según cercanía y hacia dónde miras, con 400 m de adelanto; a menos de 600 m siempre en el momento (teletransportes, escenas). Choques y alturas no dependen de esto. `?partes=0` lo apaga, `window.__partes` muestra el estado.
+- **Objetos**: lo cercano que aún no se ve se estrena en la gráfica de a uno, con una copia escondida detrás de la cámara.
+- **Los cuatro niveles de calidad usan los mismos shaders.** Antes la calidad automática, al cambiar de nivel, compilaba los ~80 otra vez justo al empezar. REGLA: no prender ni apagar `renderer.shadowMap.enabled`, `fill.visible`, `rim.visible` ni agregar luces en juego; usar `LUZQ` (radio e intensidad 0).
+- **Telas y bordes** (`MATERIA.tela`, `rimLight`): los números van en uniforms, no escritos en el shader: ocho telas = un programa. REGLA: un color o una fuerza distinta nunca va dentro del texto del shader.
+- La nieve pegada (`REAL.scan`) se pone antes de compilar. La calidad automática recuerda el nivel (`skiAQ`). Mínima ahora también pasa por el composer (sin suavizado).
+- En la montaña completa ya no se arman los cerros ni el suelo de la pista suelta (1,9 millones de triángulos escondidos), y la cámara del menú no prueba rayos contra todo el suelo.
+- Medido en la nube, sin gráfica: entrar 73 s antes, 29 a 36 s ahora; shaders al partir 94 a 77; con cambios de calidad 224 a 99. Falta el PC de Willy.
+
 ## Carga pegada en 94-98 % y sonido de la nieve (30 dic, Willy)
 - Último paso antes de entrar: unos 400 mil trazos de canvas (huella de las estaciones, `contactShadow`) y unos 80 shaders compilados de golpe en el primer cuadro. La barra quedaba en el último número pintado (94 con la historia terminada, 98 en Libre).
 - `COMPILA` (junto al renderer): los shaders se piden de a pocos y en segundo plano; mientras uno no está, se usa el anterior o uno simple del mismo color. `calienta()` los espera detrás de la pantalla de carga con tope (25 s; hasta 75 s si falta la nieve o el cielo). `?compila=0` lo de antes, `?ligera=1` solo simples, `?tope=ms`.
