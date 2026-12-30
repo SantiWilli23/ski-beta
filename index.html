@@ -7553,6 +7553,39 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       }
       for (let k = 0; k < MAS.length; k++) { A.M.push(D[k]); names.push(MAS[k]); }
     }
+    // 30 dic (caras más reales): poros en la piel y las cejas abiertas en pelos, en coordenadas de reposo (metros). El modelo no cambia.
+    function pielNico(m) {
+      m.extensions = Object.assign(m.extensions || {}, { derivatives: true });
+      chainCompile(m, 'pielNico', sh => {
+        sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vPn;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\n vPn = position;');
+        sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec3 vPn;
+          float pnH(vec3 p) { p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+          float pnN(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(pnH(i), pnH(i + vec3(1, 0, 0)), f.x), mix(pnH(i + vec3(0, 1, 0)), pnH(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(pnH(i + vec3(0, 0, 1)), pnH(i + vec3(1, 0, 1)), f.x), mix(pnH(i + vec3(0, 1, 1)), pnH(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+          void main() {`).replace('#include <color_fragment>', `#include <color_fragment>
+          float pnCara = step(1.24, vPn.y) * (1.0 - step(1.47, vPn.y)) * step(vPn.z, -0.13);
+          #ifdef USE_MAP
+          pnCara *= step(vUv.y, 0.85);
+          #endif
+          if (pnCara > 0.0) {
+            diffuseColor.rgb *= 1.0 + ((pnN(vPn * 260.0) - 0.5) * 0.09 + (pnN(vPn * 750.0 + 5.0) - 0.5) * 0.07);
+            float ax = abs(vPn.x), zona = smoothstep(1.382, 1.388, vPn.y) * (1.0 - smoothstep(1.408, 1.416, vPn.y)) * smoothstep(0.004, 0.01, ax) * (1.0 - smoothstep(0.062, 0.072, ax));
+            float os = 1.0 - smoothstep(0.12, 0.28, dot(diffuseColor.rgb, vec3(0.333)));
+            if (zona * os > 0.01) {
+              vec2 d = normalize(vec2(1.0, 0.5 - smoothstep(0.012, 0.062, ax) * 0.75)), q = vec2(ax, vPn.y);
+              float pelo = pnN(vec3(dot(q, d) * 420.0, dot(q, vec2(-d.y, d.x)) * 2300.0, 2.0)) * 0.65 + pnN(vec3(dot(q, d) * 800.0, dot(q, vec2(-d.y, d.x)) * 4200.0, 5.0)) * 0.35;
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.13, 0.075), zona * os * smoothstep(0.54, 0.74, pelo) * 0.7) * (1.0 - 0.3 * zona * os * (1.0 - smoothstep(0.34, 0.54, pelo)));
+            }
+          }`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          { float cerca = 1.0 - smoothstep(0.0006, 0.0022, length(fwidth(vPn)));
+            if (cerca * pnCara > 0.01) {
+              float h = (pnN(vPn * 620.0) * 0.6 + pnN(vPn * 1300.0 + 9.0) * 0.4) * 0.00045 + pnN(vPn * 190.0 + 4.0) * 0.0005;
+              vec3 zx = dFdx(-vViewPosition), zy = dFdy(-vViewPosition), zr1 = cross(zy, normal), zr2 = cross(normal, zx); float det = dot(zx, zr1);
+              vec3 gr = sign(det) * (dFdx(h) * zr1 + dFdy(h) * zr2) * cerca * 0.55;
+              normal = normalize(abs(det) * normal - gr);
+            } }`);
+      });
+      return m;
+    }
     function arma(model, lv, src) {
       const body = model.getObjectByName('SkierBody'); let ref = null; if (body) body.children.forEach(m => { if (m.isSkinnedMesh && !ref) ref = m; }); if (!ref) return false;
       const L = []; src.updateMatrixWorld(true); src.traverse(o => { if (o.isMesh) L.push(o); }); const cu = L.find(o => o.geometry.morphAttributes.position), pe = L.find(o => o !== cu); if (!cu || !pe) return false;
@@ -7578,7 +7611,7 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       h.morphTargetsRelative = true; h.morphAttributes.position = bm.map(t => new THREE.BufferAttribute(t, 3)); piel(h, bp, m);
       const pon = (geo, mat, nk) => { const o = new THREE.SkinnedMesh(geo, mat); o.name = 'Nico_' + nk; o.morphTargetDictionary = {}; names.forEach((x, i) => o.morphTargetDictionary[x] = i); o.morphTargetInfluences = names.map(() => 0); o.bind(ref.skeleton, ref.bindMatrix); o.frustumCulled = false; o.castShadow = nk.length === 1; o.receiveShadow = true; o.visible = false;
         o.userData.v3 = true; o.userData.noSlim = true; o.userData.nk = nk; o.userData.ih = ih; o.userData.lv = lv === 'u' ? 'u' : null; o.onBeforeRender = antes; body.add(o); model.userData.v3.push(o); return o; };
-      S.lv[lv] = [pon(g, matCuerpo(cu.material), lv), pon(h, matBarba(), lv + 'b')]; S.on = true; return true;
+      S.lv[lv] = [pon(g, pielNico(matCuerpo(cu.material)), lv), pon(h, matBarba(), lv + 'b')]; S.on = true; return true;
     }
     function carga(lv) { if (S.lv[lv] || !skierReal || !skierReal.userData.v3) return false; const s = NEW[lv === 'u' ? 'nico_v1' : 'nico_v1b']; if (!s) return false; try { return arma(skierReal, lv, s); } catch (e) { console.warn('Nico', lv, e); return false; } }
     function ultra() { if (!V5 || !NEWLOAD || !S.on || S.lv.u) return; if (!NEWP.nico_v1) NEWLOAD('nico_v1'); NEWP.nico_v1.then(() => { if (carga('u') && !RAFAM.on) applySkin(SKIN.id, false, true); }); }
