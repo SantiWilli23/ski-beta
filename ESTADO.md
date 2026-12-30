@@ -249,3 +249,13 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 - Medido en el navegador de prueba contra la versión anterior: tiempos iguales (diferencia de 1,5 %, dentro del ruido), triángulos +1 %.
 - Sin probar: su PC (FPS), control, pantalla dividida, sonido. La estela en nieve polvo no quedó fotografiada.
 - Flojo: una cara que pase por foto necesita una cabeza hecha de nuevo.
+
+## Guion, segunda pasada (30 dic, Willy: «sigue… agujeros y cosas recortadas»)
+- pl1 decía «la miraba» y «dejé de esquiar»: tú nunca esquiaste, la grababas. Ahora «guardé la cámara».
+- En experta el prólogo no decía «algún día te lo voy a preguntar», y `fin_rafa` lo cobraba igual.
+- Tomás entregaba su pedazo dos veces (fin de los recuerdos y `epi`). Queda la de la escena.
+- La guarida de Bruno: se iba por algo de la Copa y no se decía qué había. Tomás lo cuenta al final.
+- La Copa quedaba sin segunda manga: el LOCUTOR la anuncia en `fin_rafa`.
+- La respuesta a Zorro en El Plomo (`zend`) ahora vuelve en `cxb`.
+- Por qué Rafa no acusó a Zorro (Willy: «dijo que no era igual que él y lo entiendes al sacarte el hielo»): mensaje de voz al final de `pl1`, vuelve en `hfin`; `fin_rafa` dice «los dejé decir que me caí sola».
+- Visto y no tocado: en el recuerdo 2 Tomás sabe lo que le dijeron a Rafa en la largada aunque él estaba en la curva.
