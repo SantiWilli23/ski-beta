@@ -315,3 +315,7 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 - Hoteles: vidrio menos azul y distinto por paño, nieve contra el zócalo, sombra que sigue la ladera.
 - Gente de fondo: hombros 0.188, cabeza más baja. Chaqueta: pliegues por relieve (0.0205), menos pintados.
 - Sin tocar caras (límite de Willy con los modelos) ni el snowpark.
+
+## Modelos nuevos (2026-12-31)
+- Gente de fondo: chaqueta larga, cuello, capucha y mochila (los que curvan). Hoteles: cuerpo saliente con frontón, lucarnas y entrada techada. Mismo costo por cuadro en la nube.
+- Tu esquiador (capucha `capuchaV5`, cuello/puños/bajo `siluetaV5`) está en la rama `esquiador-capucha`, NO en main: falta el sí de Willy. A la malla de la chaqueta no se le pueden agregar atributos (límite de 16), por eso la capucha se cose a ella.
