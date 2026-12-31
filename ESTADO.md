@@ -291,3 +291,10 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 - Tu chaqueta y pantalón: pliegues disparejos (`lzPl`) en codos, axilas, cintura y espalda. Las rayas venían del ruido estirado `zPli`, ya no está estirado.
 - Nieve de cerca: el grano (`srGrano`) ahora son grumos al azar, sin rejilla. Huellas de otros disparejas. Cables más delgados y color acero.
 - En la nube parte y corre igual que antes. Sin probar en PC real. Lo más flojo ahora: figuras del snowpark (aro y postes de juguete) y brazos de la gente de fondo.
+
+## Realismo visual: nieve al derrapar (2026-12-31)
+
+- El chorro fino (`fx`, categoría 5) es 30 % nube suave (0,25 a 1,3 m, se abre y se desvanece) y 70 % granos de 2 a 6 cm, con la luz del momento del día. Antes eran pelotas grises de 6 a 18 cm.
+- El corte nube/grano es `0.30` en el shader y en los emisores (`FXSEED`): cambiar los dos juntos.
+- Mismo pool de partículas, sin programas ni luces nuevas. Al cantear sale además una cola baja desde las colas de los esquís.
+
