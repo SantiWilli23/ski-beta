@@ -300,3 +300,8 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 - El corte nube/grano es `0.30` en el shader y en los emisores (`FXSEED`): cambiar los dos juntos.
 - Mismo pool de partículas, sin programas ni luces nuevas. Al cantear sale además una cola baja desde las colas de los esquís.
 
+## Animaciones del esquiador y escarcha con movimiento (2026-12-31)
+
+- Derrape (`st.vsk`): la cadera va contra la dirección en que resbala, cantos clavados, pecho y mirada cerro abajo, manos adelante. A velocidad las tablas vibran y cada pierna absorbe sola. Los giros en el aire del snowpark no cambian.
+- Escarcha del traje (`hiEscarcha`): el reloj va en `uHielT.w` (ahora vec4). El borde avanza y retrocede un poco, una onda sale de la mano y algunos cristales titilan. La cara no se toca.
+
