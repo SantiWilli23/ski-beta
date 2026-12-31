@@ -9928,6 +9928,9 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         const dLf = damp('dL', (st.dL || 0) * amp, 12, dt), dRf = damp('dR', (st.dR || 0) * amp, 12, dt);                // desvío suavizado de cada esquí
         const corr = damp('corr', clampN((Math.abs(dLf) + Math.abs(dRf)) / 0.16, 0, 1), 6, dt);                           // esfuerzo de corregir
         const spd = damp('spd', clampN(vv / 24, 0, 1) * amp, 2.5, dt);                                                    // velocidad suavizada (rodillas)
+        // 2026-12-31 (Willy: «las animaciones de el skiador»): derrape de verdad (cadera cerro arriba, cantos clavados, pecho cerro abajo) y piernas que trabajan cada una por su lado
+        const brk = damp('brk', clampN(Math.abs(st.vsk || 0) / 0.8, 0, 1) * amp * (1 - airS), 8, dt), skdS = Math.sin(st.vsk || 0), skdC = Math.cos(st.vsk || 0);
+        const chv = (st.air || phase !== 'ski' ? 0 : clampN((vv - 7) / 14, 0, 1)) * amp;
         // absorción vertical: la pelvis cuelga de un muelle subamortiguado excitado por la aceleración vertical (baches, aterrizajes)
         { const vy = st.vy || 0; let az = dt > 1e-4 ? clampN((vy - prevVy) / dt, -45, 45) : 0; prevVy = vy; if (st.air || phase !== 'ski') az = 0;
           const w0 = 13, z0 = 0.55, n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n;
@@ -9936,7 +9939,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
 
         // ---- cadera: baja con la flexión y se va hacia el interior de la curva
         // la cara empinada pide postura más baja y agresiva; los baches y los cambios de pendiente se absorben con las rodillas
-        const flex = (0.06 + 0.27 * st.speedK + 0.15 * aturn + (st.brake ? 0.18 : 0) + aturn * 0.14 * pBounce * Math.sin(pumpPhase)
+        const flex = (0.06 + 0.27 * st.speedK + 0.15 * aturn + (st.brake ? 0.12 : 0) + aturn * 0.14 * pBounce * Math.sin(pumpPhase)
                       + steepS * 0.22 + Math.max(0, bumpS) * 0.9 + Math.max(0, compS) * 0.3) * amp * pFlex;
         const tuck = (st.tuck || 0) * amp;
         tuckS = damp('tuck', tuck, 4.5, dt, tuckS);
@@ -9965,6 +9968,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
           foot.x += s * 0.06 * W.down;
           if (gu) {   // piernas algo abiertas mientras se apoya
             foot.x += s * kfr(gg, [[0, 0], [0.3, 0.07], [0.7, 0.07], [0.95, 0]]); }
+          foot.y += (Math.sin(flutterT * 41 + s * 2.1) * 0.005 + Math.sin(flutterT * 9.3 + s * 1.7) * Math.sin(flutterT * 3.1 + s) * 0.026) * chv * (1 - sitS) * (1 - perchS);   // las tablas vibran y cada pierna absorbe lo suyo
           foot.y += ((S === 'L' ? st.ikL : st.ikR) || 0) * amp * (1 - airS);   // IK por esquí: el pie baja hasta la nieve de su esquí
           if (ragK > 0) { const ph = 0.85 + 0.15 * Math.sin(ptD * 5 + s * 2); foot.x += gx_ * 0.2 * ragK * ph; foot.y += gy_ * 0.2 * ragK * ph; foot.z += gz_ * 0.2 * ragK * ph; }
           if (W.down > 0.01) { const dd = Math.exp(-Math.max(0, ptD) * 2.6), boca = clampN(-gz_ * 1.4, 0, 1); foot.y += W.down * ((0.1 - 0.085 * boca) + 0.08 * Math.max(0, Math.sin(ptD * 6 + (s > 0 ? 0 : 1.4))) * dd); foot.z += W.down * 0.05 * Math.sin(ptD * 5 + s) * dd; }   // 2026-12-25: las piernas rebotan con el golpe y se quedan (antes pataleaban ~3 s: dd con 0,35); boca abajo las piernas quedan casi estiradas en la nieve (antes las rodillas doblaban y botas y esquís quedaban apuntando al cielo)   // en el suelo: rodillas dobladas y piernas que patalean hasta quedarse quietas
@@ -9993,6 +9997,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         pel.y -= rampS * 0.17 + landC * 1.25 - 0.17 * popS + 0.05 * midA; pel.z += landC * 0.18 + rampS * 0.03;   // transición agachado, pop estirado, aterrizaje con la cadera algo atrás
         pel.x += shift * amp + Math.sin(L) * 0.6 + (dLf + dRf) * 0.25 + Math.sin(skP) * 0.06 * skateW;   // cadera hacia el interior de la curva
         pel.z += (tuckS * 0.01 + spd * 0.01 - flex * 0.03 - tuckS * 0.045 - spd * 0.02) * amp - eff * 0.04 - climb * 0.2;                     // al agacharse la cadera baja y va hacia adelante (peso sobre las punteras); subiendo, el cuerpo adelante
+        const brkS = brk * (1 - clampN(aL_ * 1.5, 0, 0.8)); pel.x += skdS * 0.1 * brkS; pel.z += skdC * 0.035 * brkS;   // en el derrape el peso se va contra la dirección en que resbalas
         // largo de pierna: la pelvis baja lo justo para que ninguna pierna pase del 96,5 % de su largo (la rodilla nunca se bloquea)
         { dbg.drop = 0;
           for (let it = 0; it < 3; it++) { let worst = 0;
@@ -10011,7 +10016,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
                              - foreS * 0.24 - steepS * 0.1 + Math.max(0, bumpS) * 0.35 - spd * 0.12 * amp - aL_ * 0.05 - eff * 0.3 - corr * 0.04 - climb * 0.75);
         rotModel(b.Head, X, climb * 0.45);   // mira hacia arriba de la pista, no a la nieve
         rotModel(b.Spine, X, 0.1 * perchS + 0.07 * wk * (1 - sitS)); rotModel(b.Spine, X, (0.2 - 0.42 * sitQ) * sitS); rotModel(b.Chest, X, 0.03 * sitS + Math.sin(sitP * 0.8) * 0.015 * sitS);   // sentado: la espalda se apoya hacia atrás
-        rotModel(b.Chest, Y, (st.vsk || 0) * 0.5); rotModel(b.Head, Y, (st.vsk || 0) * 0.35);   // en el derrape el pecho y la mirada siguen cerro abajo
+        rotModel(b.Spine, Y, (st.vsk || 0) * 0.22); rotModel(b.Chest, Y, (st.vsk || 0) * 0.55); rotModel(b.Head, Y, (st.vsk || 0) * 0.2); rotModel(b.Spine, X, -0.08 * brk); rotModel(b.Chest, Z, skdS * 0.14 * brk);   // en el derrape el pecho y la mirada siguen cerro abajo
         { const fl_ = damp('fall', (st.fl || 0) * amp * (1 - airS) * (1 - tuckS), 6, dt); rotModel(b.Spine, Y, -fl_ * 0.18); rotModel(b.Chest, Y, -fl_ * 0.34); rotModel(b.Head, Y, -fl_ * 0.2); }   // 2026-12-25 (realismo): las piernas giran y el pecho se queda mirando cerro abajo
         rotModel(b.Chest, Y, (turn * 0.2 + st.hrel * 0.25) * amp - antS);   // 2026-12-25: anticipación hacia la curva NUEVA (la cadera gira con -turn: antes +antS adelantaba el pecho hacia la curva que terminaba)   // menos giro de hombros al virar (antes 0,32)
         rotModel(b.Spine, X, -rampS * 0.28 - lc * 0.5 + popS * 0.32 - 0.16 * midA - 0.1 * preL - 0.5 * flipS * (flipD > 0 ? 1 : 0.55));
@@ -10053,7 +10058,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         for (const S of ['L', 'R']) {
           const { foot, a, s } = FT[S], dS = s > 0 ? dRf : dLf;
           // rodillas: hacia dentro en cuña, hacia el interior de la curva al angular y siguiendo la deriva del esquí (corrección)
-          const pole = modelDir(v().set(s * (0.15 - 0.6 * wk) + Math.sin(L) * 0.9 + dS * 2.2, 0, -1));
+          const pole = modelDir(v().set(s * (0.15 - 0.6 * wk) + Math.sin(L) * 0.9 + dS * 2.2 + skdS * 0.6 * brkS, 0, -1));
           if (gu) { const hd = st.hdg || 0; pole.lerp(gA.set(Math.sin(hd) * 0.75, 0.66, -Math.cos(hd) * 0.75), W.getup * (1 - sm01((gg - 0.8) / 0.2))).normalize(); }   // rodillas adelante y arriba: sin esto la pierna se daba vuelta
           const target = toWorld(foot), rootW = b['Thigh' + S].getWorldPosition(t2), tot = LEG[S][0] + LEG[S][1];
           if (st.gy && W.down > 0.02 && !gu) {   // 2026-12-25: tendido, las piernas se estiran sobre la nieve siguiendo el cuerpo (antes, boca abajo, las rodillas doblaban y botas y esquí quedaban apuntando al cielo)
@@ -10069,7 +10074,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
           { const kw = airS * clampN((0.85 - dist / tot) / 0.3, 0, 1); if (kw > 0.01) pole.addScaledVector(modelDir(v().set(s, 0, 0)), 1.0 * kw).normalize(); }   // encogido en el aire: las rodillas se abren y pasan por el lado del pecho, no por dentro
           ik(b['Thigh' + S], b['Shin' + S], b['Foot' + S], target, pole, LEG[S][0], LEG[S][1]);
           for (const nm of ['Thigh', 'Shin']) limitBone(nm + S, b[nm + S], fallM ? 0.22 : 0.14);
-          qa.setFromAxisAngle(Z, -clampN(L * 0.8 + (st.lean || 0) * 0.12 * amp, -0.5, 0.5) + s * 0.2 * wk + dS * 0.6);   // canteo: el tobillo se inclina con la curva, cuña con cantos internos
+          qa.setFromAxisAngle(Z, -clampN(L * 0.8 + (st.lean || 0) * 0.12 * amp, -0.5, 0.5) + s * 0.2 * wk + dS * 0.6 - skdS * 0.3 * brkS);   // canteo: el tobillo se inclina con la curva, cuña con cantos internos
           qb.setFromAxisAngle(Y, -(a * amp));   // 2026-12-12: al impulsarte con los bastones los esquís van PARALELOS (antes se abrían en V como cuña)
           if (poseS > 0.01 && PF[poseK]) { const dp = PF[poseK](s).p; if (dp) qa.multiply(qc.setFromAxisAngle(X, dp * poseS * amp)); }   // puntas arriba/abajo según la pose
           qa.multiply(qb);
@@ -10158,6 +10163,10 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
             rotModel(b['Clavicle' + S], Z, ang * (0.32 * up));
             rotModel(b['Clavicle' + S], Y, ang * Math.max(-0.1, Math.min(0.2, (restM['UpperArm' + S].z - hand.z) / reach * 0.25)));
           }
+          hand.y += Math.sin(flutterT * 2.4 + s * 1.9) * 0.016 * chv; hand.z += Math.sin(flutterT * 1.7 + s * 0.7) * 0.02 * chv;
+          const rotB = (st.vsk || 0) * 0.68 * amp * (1 - W.down);
+          hand.x += s * 0.035 * brk; hand.z -= 0.09 * brk; hand.y -= 0.13 * brk;   // frenando: brazos adelante y bajos, apenas abiertos
+          if (rotB) { const c0 = t1.copy(restM.Chest); c0.x += chX; hand.sub(c0).applyAxisAngle(Y, rotB).add(c0); }
           const hW = toWorld(hand);
           let tipW = null, tipK = 0;
           // 2026-12-21: caído, la mano que queda cerca se apoya en la nieve a la altura REAL del terreno (según la pendiente); al levantarse las dos manos quedan clavadas en la nieve mientras el cuerpo sube empujando
@@ -10172,7 +10181,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
             gA.set(px, st.gy(px, pz) + kfr(x, [[0, 0.07], [0.26, 0.08], [0.46, 0.34], [0.6, 0.45], [0.78, 0.7]]) + 0.08 * arc, pz); hW.lerp(gA, kp);
             const tx = GUP.T1[S].x + (GUP.T2[S].x - GUP.T1[S].x) * m, tz = GUP.T1[S].z + (GUP.T2[S].z - GUP.T1[S].z) * m;
             tipW = GUP['tip' + S] || (GUP['tip' + S] = v()); tipW.set(tx, st.gy(tx, tz) + 0.02 + 0.3 * arc, tz); tipK = kp; }
-          ik(b['UpperArm' + S], b['Forearm' + S], b['Hand' + S], hW, modelDir(v().set(s * (0.45 + (s > 0 ? rShake * 0.6 : 0)), -0.75, 0.55 - (s > 0 ? rShake * 0.4 : 0))), ARM[S][0], ARM[S][1]);   // codos hacia abajo y atrás, no abiertos ni levantados
+          ik(b['UpperArm' + S], b['Forearm' + S], b['Hand' + S], hW, modelDir(v().set(s * (0.45 + (s > 0 ? rShake * 0.6 : 0)), -0.75, 0.55 - (s > 0 ? rShake * 0.4 : 0)).applyAxisAngle(Y, rotB)), ARM[S][0], ARM[S][1]);   // codos hacia abajo y atrás, no abiertos ni levantados
           for (const nm of ['UpperArm', 'Forearm']) limitBone(nm + S, b[nm + S], fallM ? 0.22 : 0.075);   // límite de velocidad angular: al despegar, aterrizar, cambiar de pose o caer el brazo no «salta» de golpe (antes hasta 80° en un fotograma)
           // el bastón se inclina con la mano: punta adelante al clavar, hacia atrás en posición de huevo, abajo al empujar
           hb_tip[S] = tipW; hb_tipK[S] = tipK;
