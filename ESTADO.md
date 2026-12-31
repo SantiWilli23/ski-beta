@@ -305,3 +305,6 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 - Derrape (`st.vsk`): la cadera va contra la dirección en que resbala, cantos clavados, pecho y mirada cerro abajo, manos adelante. A velocidad las tablas vibran y cada pierna absorbe sola. Los giros en el aire del snowpark no cambian.
 - Escarcha del traje (`hiEscarcha`): el reloj va en `uHielT.w` (ahora vec4). El borde avanza y retrocede un poco, una onda sale de la mano y algunos cristales titilan. La cara no se toca.
 
+## Huellas de otros en gris (2026-12-31)
+- `srTrk`: sombra gris suave (0.70, 0.73, 0.79) y trazo parejo, antes azul y a trozos.
+- Para fotos de prueba: la resolución automática (`DYN`, calidades Media y Alta) baja a 0.65 en gráficas lentas y el corduroy se ve corrido en rayas. No es el shader. Forzar `DYN.s = 1` y un `resize` antes de fotografiar.
