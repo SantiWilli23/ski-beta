@@ -7458,20 +7458,13 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
     }
     return window.__materia = { U, GLSL, PIEL, PRO, DESEMP, tela, estira, kit };
   })();
-  // 2026-12-31 (modelo nuevo, Willy: «dale»): la figura era un tubo liso. Capucha enrollada en la espalda y cuello, puños y bajos con más cuerpo,
-  // moviendo los vértices que ya hay (mismos triángulos). Coordenadas de la postura de reposo: y arriba, la espalda es +z. La cara no se toca.
+  // 2026-12-31 (modelo nuevo, Willy: «dale»): la figura era un tubo liso. Cuello, puños y bajos con más cuerpo,
+  // moviendo los vértices que ya hay (la capucha va aparte, capuchaV5). Coordenadas de la postura de reposo: y arriba, la espalda es +z. La cara no se toca.
   function siluetaV5(g, nm) {
     const P = g.attributes.position, N = g.attributes.normal, gs = (v, s) => Math.exp(-(v / s) * (v / s)), sm = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
     for (let i = 0; i < P.count; i++) {
       let x = P.getX(i), y = P.getY(i), z = P.getZ(i), nx = N.getX(i), ny = N.getY(i), nz = N.getZ(i);
       if (nm === 'PantCuff') { P.setXYZ(i, x + nx * 0.007, y, z + nz * 0.007); continue; }
-      // capucha: un rollo ancho bajo el cuello y una bolsa más suave debajo
-      const atras = sm(-0.05, 0.35, nz + 0.35 * ny) * sm(-0.045, -0.02, z) * (1 - sm(0.15, 0.19, Math.abs(x)));
-      if (atras > 0 && y > 0.98) {
-        const hb = yy => sm(1.096, 1.12, yy) * (0.058 * gs(yy - 1.155, 0.044) * gs(x, 0.100) + 0.034 * gs(yy - 1.122, 0.024) * gs(x, 0.072));   // desde 1.10: más abajo está el letrero de la espalda
-        const h = hb(y) * atras;
-        if (h > 1e-4) { const dy = (hb(y + 0.006) - hb(y - 0.006)) / 0.012 * atras, dx = -2 * x / (0.085 * 0.085) * h; z += h * 0.9; y += h * 0.45; nx -= dx * 0.8; ny -= dy * 0.8; }
-      }
       // cuello alto
       const cu = sm(1.165, 1.2, y) * (1 - sm(0.11, 0.14, Math.abs(x)));
       if (cu > 0) { const rz = z + 0.035, L = Math.hypot(x, rz) || 1; x += x / L * 0.010 * cu; z += rz / L * 0.010 * cu; }
@@ -7486,6 +7479,35 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
     }
     P.needsUpdate = true; N.needsUpdate = true; g.computeBoundingBox(); g.computeBoundingSphere();
   }
+  // Capucha caída sobre la espalda: una bolsa en U con la boca arriba, costura al medio y el borde de abajo despegado, para que haga sombra.
+  // Se cose a la malla de la chaqueta (mismo material y huesos; no se le puede agregar otro atributo, por eso va en la misma).
+  const CAPU = { W: 0.098, yt: u => 1.166 + 0.014 * u * u, yb: u => 1.092 + 0.046 * u * u };
+  function capuchaV5(g0) {
+    const P = g0.attributes.position, N = g0.attributes.normal, U = g0.attributes.uv, SI = g0.attributes.skinIndex, SW = g0.attributes.skinWeight, back = [];
+    for (let i = 0; i < P.count; i++) if (N.getZ(i) > 0.15 && Math.abs(P.getX(i)) < 0.16 && P.getY(i) > 1.0 && P.getY(i) < 1.22 && P.getZ(i) > -0.06) back.push(i);
+    if (back.length < 20) return g0;
+    const fondo = (x, y) => { let s = 0, w = 0, m = -1, md = 1e9; for (const i of back) { const dx = P.getX(i) - x, dy = P.getY(i) - y, d = dx * dx + dy * dy; if (d < md) { md = d; m = i; } if (d < 0.0006) { const k = 1 / (d + 0.00006); s += k * P.getZ(i); w += k; } } return { z: w ? s / w : P.getZ(m), i: m }; };
+    const u0 = fondo(0.05, 1.11).i, ux = U.getX(u0), uy = U.getY(u0);
+    const NU = 18, sm = t => t * t * (3 - 2 * t), filas = [];
+    // primero la boca (hacia dentro, junto al cuello), después la bolsa (v de 0 a 1) y al final el borde que vuelve a la espalda
+    filas.push({ v: 0, dy: 0.020, d: () => -0.004 }, { v: 0, dy: 0.012, d: () => 0.006 }, { v: 0, dy: 0.003, d: () => 0.019 });
+    for (let k = 0; k <= 10; k++) { const v = k / 10; filas.push({ v, dy: 0, d: u => 0.022 * (1 - sm(Math.min(1, v * 2.2))) + 0.006 + 0.022 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.12 + v * 0.83)), 0.8) * sm(Math.min(1, v * 1.6 + 0.2))
+      - 0.008 * Math.exp(-(u / 0.11) * (u / 0.11)) * sm(Math.min(1, v * 1.5)) + 0.0045 * Math.sin(8 * u + 6 * v) * Math.sin(Math.PI * v) }); }
+    filas.push({ v: 1, dy: -0.002, d: () => 0.012 }, { v: 1, dy: 0.007, d: () => -0.003 });
+    const pos = [], uv = [], si = [], sw = [], idx = [], nz = 0.96, ny = 0.28;
+    for (const f of filas) for (let c = 0; c <= NU; c++) { const u = c / NU * 2 - 1, borde = 1 - Math.pow(Math.abs(u), 6), x = u * CAPU.W * (1 - 0.30 * f.v * f.v), y = CAPU.yt(u) + (CAPU.yb(u) - CAPU.yt(u)) * f.v + f.dy, F = fondo(x, Math.min(y, 1.158));
+      const d = f.d(u) * borde * 1.7 - 0.003 * (1 - borde), z = F.z + 0.004 * borde - Math.max(0, y - 1.158) * 0.9 + d * nz;
+      pos.push(x, y + d * ny, z); uv.push(ux + x * 0.04, uy + (y - 1.11) * 0.04);
+      for (let k = 0; k < 4; k++) { si.push(k === 0 ? SI.getX(F.i) : k === 1 ? SI.getY(F.i) : k === 2 ? SI.getZ(F.i) : SI.getW(F.i)); sw.push(k === 0 ? SW.getX(F.i) : k === 1 ? SW.getY(F.i) : k === 2 ? SW.getZ(F.i) : SW.getW(F.i)); } }
+    const fila = NU + 1; for (let r = 0; r < filas.length - 1; r++) for (let c = 0; c < NU; c++) { const a = r * fila + c, b = a + 1, d = a + fila, e = d + 1; idx.push(a, d, b, b, d, e); }
+    const cap = new THREE.BufferGeometry(); cap.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); cap.setIndex(idx); cap.computeVertexNormals();
+    { const n = cap.attributes.normal, m = Math.round(filas.length / 2) * fila + (NU >> 2); if (n.getZ(m) < 0) { for (let t = 0; t < idx.length; t += 3) { const q = idx[t + 1]; idx[t + 1] = idx[t + 2]; idx[t + 2] = q; } cap.setIndex(idx); cap.computeVertexNormals(); } }
+    const n0 = P.count, junta = (a, extra, k, Tipo) => { const out = new Tipo(n0 * k + extra.length); for (let i = 0; i < n0; i++) { out[i * k] = a.getX(i); if (k > 1) out[i * k + 1] = a.getY(i); if (k > 2) out[i * k + 2] = a.getZ(i); if (k > 3) out[i * k + 3] = a.getW(i); } out.set(extra, n0 * k); return new THREE.BufferAttribute(out, k); };
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', junta(P, pos, 3, Float32Array)); g.setAttribute('normal', junta(N, cap.attributes.normal.array, 3, Float32Array)); g.setAttribute('uv', junta(U, uv, 2, Float32Array));
+    g.setAttribute('skinIndex', junta(SI, si, 4, Uint16Array)); g.setAttribute('skinWeight', junta(SW, sw, 4, Float32Array));
+    const I0 = g0.index.array, I = new (n0 + pos.length / 3 > 65535 ? Uint32Array : Uint16Array)(I0.length + idx.length); I.set(I0); for (let t = 0; t < idx.length; t++) I[I0.length + t] = idx[t] + n0; g.setIndex(new THREE.BufferAttribute(I, 1));
+    return g;
+  }
   function attachV3(model, nameSrc, lv) {
     const src = nameSrc && NEW[nameSrc], body = model && model.getObjectByName('SkierBody'); if (!src || !body) return;
     let ref = null; body.children.forEach(m => { if (m.isSkinnedMesh && !ref) ref = m; }); if (!ref) return;
@@ -7495,7 +7517,8 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
     const isV5 = !!lv, tejido = n => V3_TEJIDO.test(n) || (isV5 && n === 'JacketSeam');   // canesú: la misma tela que la chaqueta, si no brilla distinto y parece otro naranjo
     model.userData.v3 = (model.userData.v3 || []).concat(list.map(o => {
       const m0 = o.material, nm = m0.name, lens = nm === 'GoggleLens', tela = V3_TELA.test(nm), duro = V3_DURO.test(nm);
-      const geo = o.geometry.clone(), SI = geo.attributes.skinIndex, jn = o.skeleton.bones.map(b => b.name);
+      const base = lv && nm === 'Shirt' && o.geometry.index && !o.geometry.attributes.color ? capuchaV5(o.geometry) : o.geometry;
+      const geo = base.clone(), SI = geo.attributes.skinIndex, jn = o.skeleton.bones.map(b => b.name);
       for (let i = 0; i < SI.array.length; i++) { const j = BIref[jn[SI.array[i]]]; SI.array[i] = j == null ? 0 : j; }
       SI.needsUpdate = true;
       if (isV5) geo.deleteAttribute('color');   // v5: el color ya viene horneado en la textura y la forma ya trae los ajustes
@@ -7539,7 +7562,7 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       if (tela) addCloth(mat);   // costuras y cremalleras vibran junto con la tela que tienen debajo
       if (!lens) rimLight(mat, [0.55, 0.65, 0.8], 3.0, duro ? 0.16 : nm === 'Skin' ? 0.14 : 0.28);
       suitDeco(mat, nm);
-      if (isV5) MATERIA.tela(mat, nm, geo, o);
+      if (isV5) MATERIA.tela(mat, nm, geo, base === o.geometry ? o : { geometry: base, skeleton: o.skeleton });
       const sm = new THREE.SkinnedMesh(geo, mat); sm.name = 'V3_' + nm; sm.bind(ref.skeleton, ref.bindMatrix);
       sm.castShadow = V3_SOMBRA.test(nm); sm.receiveShadow = !lens; sm.frustumCulled = false; sm.visible = false; sm.userData.v3 = true; sm.userData.lv = lv || null; if (lens) sm.renderOrder = 2; body.add(sm); return sm;
     }));
@@ -10763,8 +10786,10 @@ if (uLzM > 0.5 && uLzK > 0.0) {
     float zPli = lzN3(vLzB * vec3(13.0, 15.0, 13.0) + vec3(3.0, 2.2 * zM1, 3.0));   // pliegues cruzados: en la foto se leen por sombra, no por brillo
     zC = mix(vec3(zLm), zC, 0.98) * (0.96 + 0.24 * zM1) * (0.94 + 0.16 * zM2) * (1.0 + 0.05 * zTrama + 0.08 * zRip) * (0.985 + 0.05 * smoothstep(0.22, 0.62, zPli)); roughnessFactor = 0.60 + 0.20 * zM2;
     float zXa = abs(vLzB.x); zC *= (1.08 + 0.17 * lzPg) * (1.0 - smoothstep(0.15, 0.55, vLzBn.z) * (0.08 * (1.0 - smoothstep(0.006, 0.040, abs(vLzB.x))) * smoothstep(0.88, 0.95, vLzB.y) - 0.16 * (1.0 - smoothstep(0.02, 0.07, abs(abs(vLzB.x) - 0.085))) * smoothstep(1.02, 1.09, vLzB.y) * (1.0 - smoothstep(1.13, 1.20, vLzB.y)))) * (1.0 - 0.08 * (1.0 - smoothstep(0.81, 0.90, vLzB.y))) * (1.0 - 0.09 * smoothstep(0.09, 0.15, zXa) * (1.0 - smoothstep(0.16, 0.20, zXa)) * (1.0 - smoothstep(0.96, 1.14, vLzB.y))) * mix(0.90, 1.12, smoothstep(0.92, 1.16, vLzB.y));   // bajo de la chaqueta y costados más oscuros, canal de la columna y omóplatos: la espalda, que es lo que mira la cámara, toma volumen
-    { float zXc = abs(vLzB.x), zBd = vLzB.y - 1.108 - 7.0 * zXc * zXc, zCp = step(0.0, vLzB.z) * (1.0 - smoothstep(0.075, 0.105, zXc)) * smoothstep(-0.1, 0.3, vLzBn.z + 0.35 * vLzBn.y);   // borde de la capucha: sombra debajo y vivo arriba
-      zC *= 1.0 - zCp * (0.60 * exp(-pow((zBd + 0.005) / 0.0075, 2.0)) - 0.26 * exp(-pow((zBd - 0.009) / 0.006, 2.0))); }
+    { float zXc = abs(vLzB.x), zUc = min(1.0, zXc / 0.098), zTp = vLzB.y - 1.166 - 0.014 * zUc * zUc, zBt = vLzB.y - 1.092 - 0.046 * zUc * zUc,
+        zCp = step(-0.005, vLzB.z) * (1.0 - smoothstep(0.080, 0.100, zXc));   // capucha: oscuro dentro de la boca, sombra debajo de la bolsa y costura al medio
+      zC *= 1.0 - zCp * (0.62 * smoothstep(0.004, 0.009, zTp) * (1.0 - smoothstep(0.026, 0.034, zTp)) + 0.64 * smoothstep(-0.024, -0.004, zBt) * (1.0 - smoothstep(-0.003, 0.001, zBt))
+        + 0.30 * (1.0 - smoothstep(0.0015, 0.004, zXc)) * step(0.0, zBt) * step(zTp, 0.0)); }
     float zHo = smoothstep(-0.003, 0.003, vLzB.y - 1.150 + 0.115 * abs(vLzB.x));
     float zPu = smoothstep(-0.138, -0.150, vLzB.z) * smoothstep(0.975, 0.960, vLzB.y) * step(0.15, abs(vLzB.x)), zPr = smoothstep(0.838, 0.829, vLzB.y);
     float zPan = max(zHo, max(zPu, zPr * 0.6));
