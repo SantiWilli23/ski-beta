@@ -285,3 +285,9 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 - Partidas viejas que ya pasaron el salto quedan descongeladas; cerrada a media escena, el hielo vuelve. «Ver escenas» suma «El hielo».
 - Probado en navegador sin gráfica: del salto a la foto final sin errores, repetir y saltar. Sin probar: PC real, voces, control.
 - Cristal del borde (mismo día): montón irregular con el grano de la nieve del cerro, escarcha, brillo desde adentro que se apaga, nieve a lo largo del borde y el vacío detrás; al llegar ese plano el deshielo se da por terminado. Sin luces ni sombras. Para capturas en navegador sin gráfica usar `?compila=0`.
+
+## Realismo visual, vuelta 6 (30 dic, Willy: «Mejora todo lo estás haciendo bien»)
+- Esquiadores de fondo (`__gente`): cuerpo seguido con `tubo()`, botas, esquís de una pieza, bastones, pelo en la nuca, y siguen la pendiente. 2.700 triángulos (antes 1.300); cerca hay 4-8.
+- Tu chaqueta y pantalón: pliegues disparejos (`lzPl`) en codos, axilas, cintura y espalda. Las rayas venían del ruido estirado `zPli`, ya no está estirado.
+- Nieve de cerca: el grano (`srGrano`) ahora son grumos al azar, sin rejilla. Huellas de otros disparejas. Cables más delgados y color acero.
+- En la nube parte y corre igual que antes. Sin probar en PC real. Lo más flojo ahora: figuras del snowpark (aro y postes de juguete) y brazos de la gente de fondo.
