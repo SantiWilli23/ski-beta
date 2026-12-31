@@ -295,6 +295,8 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 ## Realismo visual: nieve al derrapar (2026-12-31)
 
 - El chorro fino (`fx`, categoría 5) es 30 % nube suave (0,25 a 1,3 m, se abre y se desvanece) y 70 % granos de 2 a 6 cm, con la luz del momento del día. Antes eran pelotas grises de 6 a 18 cm.
+- Color: blanca arriba (`uSun`, sobre 1 para pasar el tono de película) y sombra azulada abajo y por grumos (`uSky`). Con gris neutro parece humo; todo blanco no se ve sobre la nieve.
+- `uSk` (posición del esquiador) baja la nube que queda entre la cámara y el cuerpo, para que no tape las piernas.
 - El corte nube/grano es `0.30` en el shader y en los emisores (`FXSEED`): cambiar los dos juntos.
 - Mismo pool de partículas, sin programas ni luces nuevas. Al cantear sale además una cola baja desde las colas de los esquís.
 
