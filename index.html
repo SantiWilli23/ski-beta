@@ -7458,6 +7458,34 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
     }
     return window.__materia = { U, GLSL, PIEL, PRO, DESEMP, tela, estira, kit };
   })();
+  // 2026-12-31 (modelo nuevo, Willy: «dale»): la figura era un tubo liso. Capucha enrollada en la espalda y cuello, puños y bajos con más cuerpo,
+  // moviendo los vértices que ya hay (mismos triángulos). Coordenadas de la postura de reposo: y arriba, la espalda es +z. La cara no se toca.
+  function siluetaV5(g, nm) {
+    const P = g.attributes.position, N = g.attributes.normal, gs = (v, s) => Math.exp(-(v / s) * (v / s)), sm = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+    for (let i = 0; i < P.count; i++) {
+      let x = P.getX(i), y = P.getY(i), z = P.getZ(i), nx = N.getX(i), ny = N.getY(i), nz = N.getZ(i);
+      if (nm === 'PantCuff') { P.setXYZ(i, x + nx * 0.007, y, z + nz * 0.007); continue; }
+      // capucha: un rollo ancho bajo el cuello y una bolsa más suave debajo
+      const atras = sm(-0.05, 0.35, nz + 0.35 * ny) * sm(-0.045, -0.02, z) * (1 - sm(0.15, 0.19, Math.abs(x)));
+      if (atras > 0 && y > 0.98) {
+        const hb = yy => sm(1.096, 1.12, yy) * (0.058 * gs(yy - 1.155, 0.044) * gs(x, 0.100) + 0.034 * gs(yy - 1.122, 0.024) * gs(x, 0.072));   // desde 1.10: más abajo está el letrero de la espalda
+        const h = hb(y) * atras;
+        if (h > 1e-4) { const dy = (hb(y + 0.006) - hb(y - 0.006)) / 0.012 * atras, dx = -2 * x / (0.085 * 0.085) * h; z += h * 0.9; y += h * 0.45; nx -= dx * 0.8; ny -= dy * 0.8; }
+      }
+      // cuello alto
+      const cu = sm(1.165, 1.2, y) * (1 - sm(0.11, 0.14, Math.abs(x)));
+      if (cu > 0) { const rz = z + 0.035, L = Math.hypot(x, rz) || 1; x += x / L * 0.010 * cu; z += rz / L * 0.010 * cu; }
+      // bajo de la chaqueta
+      const ba = (1 - sm(0.845, 0.875, y)) * (1 - sm(0.19, 0.215, Math.abs(x)));
+      if (ba > 0) { x += nx * 0.017 * ba; z += nz * 0.017 * ba; }
+      // puños
+      const pu = sm(0.2, 0.225, Math.abs(x)) * (1 - sm(0.945, 0.975, y)) * sm(0.85, 0.875, y);
+      if (pu > 0 && nm === 'Collar') { x += nx * 0.011 * pu; y += ny * 0.011 * pu; z += nz * 0.011 * pu; }
+      const l = Math.hypot(nx, ny, nz) || 1;
+      P.setXYZ(i, x, y, z); N.setXYZ(i, nx / l, ny / l, nz / l);
+    }
+    P.needsUpdate = true; N.needsUpdate = true; g.computeBoundingBox(); g.computeBoundingSphere();
+  }
   function attachV3(model, nameSrc, lv) {
     const src = nameSrc && NEW[nameSrc], body = model && model.getObjectByName('SkierBody'); if (!src || !body) return;
     let ref = null; body.children.forEach(m => { if (m.isSkinnedMesh && !ref) ref = m; }); if (!ref) return;
@@ -7471,6 +7499,7 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       for (let i = 0; i < SI.array.length; i++) { const j = BIref[jn[SI.array[i]]]; SI.array[i] = j == null ? 0 : j; }
       SI.needsUpdate = true;
       if (isV5) geo.deleteAttribute('color');   // v5: el color ya viene horneado en la textura y la forma ya trae los ajustes
+      if (isV5 && /^(Shirt|JacketSeam|Zipper|Strap|Collar|PantCuff)$/.test(nm)) siluetaV5(geo, nm);
       if (!isV5 && nm === 'Shirt') smoothNormals(geo, 8);
       if (!isV5 && /^Pant/.test(nm) && pbb) flatSeat(geo, pbb, nm === 'Pants');
       if (!isV5 && !/^(Pant|Boot|Ski|Gloves?$|GloveSeam)/.test(nm) && pbb) taperHem(geo, pbb);   // bajo de la chaqueta: se angosta como el pantalón (no hace falda en la cadera)   // pantalón: glúteos menos marcados (se meten hacia el centro; costuras y paneles siguen la misma forma)
@@ -10734,6 +10763,8 @@ if (uLzM > 0.5 && uLzK > 0.0) {
     float zPli = lzN3(vLzB * vec3(13.0, 15.0, 13.0) + vec3(3.0, 2.2 * zM1, 3.0));   // pliegues cruzados: en la foto se leen por sombra, no por brillo
     zC = mix(vec3(zLm), zC, 0.98) * (0.96 + 0.24 * zM1) * (0.94 + 0.16 * zM2) * (1.0 + 0.05 * zTrama + 0.08 * zRip) * (0.985 + 0.05 * smoothstep(0.22, 0.62, zPli)); roughnessFactor = 0.60 + 0.20 * zM2;
     float zXa = abs(vLzB.x); zC *= (1.08 + 0.17 * lzPg) * (1.0 - smoothstep(0.15, 0.55, vLzBn.z) * (0.08 * (1.0 - smoothstep(0.006, 0.040, abs(vLzB.x))) * smoothstep(0.88, 0.95, vLzB.y) - 0.16 * (1.0 - smoothstep(0.02, 0.07, abs(abs(vLzB.x) - 0.085))) * smoothstep(1.02, 1.09, vLzB.y) * (1.0 - smoothstep(1.13, 1.20, vLzB.y)))) * (1.0 - 0.08 * (1.0 - smoothstep(0.81, 0.90, vLzB.y))) * (1.0 - 0.09 * smoothstep(0.09, 0.15, zXa) * (1.0 - smoothstep(0.16, 0.20, zXa)) * (1.0 - smoothstep(0.96, 1.14, vLzB.y))) * mix(0.90, 1.12, smoothstep(0.92, 1.16, vLzB.y));   // bajo de la chaqueta y costados más oscuros, canal de la columna y omóplatos: la espalda, que es lo que mira la cámara, toma volumen
+    { float zXc = abs(vLzB.x), zBd = vLzB.y - 1.108 - 7.0 * zXc * zXc, zCp = step(0.0, vLzB.z) * (1.0 - smoothstep(0.075, 0.105, zXc)) * smoothstep(-0.1, 0.3, vLzBn.z + 0.35 * vLzBn.y);   // borde de la capucha: sombra debajo y vivo arriba
+      zC *= 1.0 - zCp * (0.60 * exp(-pow((zBd + 0.005) / 0.0075, 2.0)) - 0.26 * exp(-pow((zBd - 0.009) / 0.006, 2.0))); }
     float zHo = smoothstep(-0.003, 0.003, vLzB.y - 1.150 + 0.115 * abs(vLzB.x));
     float zPu = smoothstep(-0.138, -0.150, vLzB.z) * smoothstep(0.975, 0.960, vLzB.y) * step(0.15, abs(vLzB.x)), zPr = smoothstep(0.838, 0.829, vLzB.y);
     float zPan = max(zHo, max(zPu, zPr * 0.6));
