@@ -3791,7 +3791,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
               float pn = 0.5;
               if (srD < 900.0) pn = mix(srN(sp * 0.11 + 5.0) * 0.65 + srN(sp * 0.47) * 0.35, 0.5, smoothstep(300.0, 900.0, srD));
               float cover = smoothstep(0.4, 0.6, pn + (lm - 0.28) * 1.5);
-              diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(lm) * vec3(0.78, 0.8, 0.86), vec3(0.55, 0.585, 0.65), cover), half_);
+              diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(lm) * vec3(0.78, 0.8, 0.86), vec3(0.55, 0.585, 0.65), cover), half_ * ${dom ? '0.2' : '1.0'});   /* en la montaña libre la roca ya trae su grano: esto la volvía manchas redondas */
             }
             float open = (1.0 - pk) * smoothstep(0.3, 0.55, dot(diffuseColor.rgb, vec3(0.333)));
             if (open > 0.01) {
@@ -15951,11 +15951,12 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
       const mkTx = im => { const t = new THREE.Texture(im); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.needsUpdate = true; return t; };
       const SX = SNOWTX.sastrugi_c && SNOWTX.hielo_c && SNOWTX.var ? { sas: { value: mkTx(SNOWTX.sastrugi_c) }, ice: { value: mkTx(SNOWTX.hielo_c) }, vr: { value: mkTx(SNOWTX.var) } } : null;   // sastrugi, hielo y variación solo aportan color y brillo (sin normal propia)
       m.onBeforeCompile = sh => {
+        sh.uniforms.uMtT = { value: mtRuido() };
         sh.uniforms.uRockK = DOM.rockU; sh.uniforms.uRockR = DOM.rockR; sh.uniforms.uSunD = { value: SUN_DIR }; if (SX) { sh.uniforms.uSas = SX.sas; sh.uniforms.uIce = SX.ice; sh.uniforms.uVar = SX.vr; }
         sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vRockN; varying vec3 vRockW;\nvoid main() {')
           .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvRockN = mat3(modelMatrix) * objectNormal;')
           .replace('#include <project_vertex>', '#include <project_vertex>\nvRockW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-        sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec3 vRockN; varying vec3 vRockW; uniform float uRockK, uRockR; uniform vec3 uSunD;${SX ? ' uniform sampler2D uSas, uIce, uVar;' : ''}
+        sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec3 vRockN; varying vec3 vRockW; uniform float uRockK, uRockR; uniform vec3 uSunD; uniform sampler2D uMtT;${SX ? ' uniform sampler2D uSas, uIce, uVar;' : ''}
           float rkH(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
           float rkN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(rkH(i), rkH(i + vec2(1.0, 0.0)), f.x), mix(rkH(i + vec2(0.0, 1.0)), rkH(i + vec2(1.0, 1.0)), f.x), f.y); }
           void main() {`)
@@ -15967,13 +15968,17 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
               vec3 rw = vRockW; float rs = 1.0 - normalize(vRockN).y;
               rkM = 0.0;
               if (rs + (rkA - 0.5) * 0.09 + 0.101 > 0.17) {
-                float gr = rkN(vec2((rw.x - rw.z) * 0.45, rw.y * 0.8)) * 0.6 + rkN(rw.xz * 1.2 + rw.y) * 0.4;
-                rkM = smoothstep(0.13, 0.2, rs + (rkA - 0.5) * 0.09 + (gr - 0.5) * 0.2);
+                /* 2026-12-31: la misma textura de los cerros lejanos. Con ruido redondo la roca cercana parecía mármol */
+                vec4 mf = texture2D(uMtT, vec2(rw.x + rw.y * 0.4, rw.z - rw.y * 0.3) / 34.0);
+                float gr = mf.g;
+                rkM = smoothstep(0.13, 0.19, rs + (rkA - 0.5) * 0.09 + (mf.r - 0.6) * 0.16);
                 if (rkM > 0.0) {
-                  float st = rkN(vec2((rw.x + rw.z) * 0.018, rw.y * 0.2 + rkN(rw.xz * 0.03) * 3.0));
-                  float sn = rkN(vec2((rw.x + rw.z) * 0.05, rw.y * 0.42 + rkN(rw.xz * 0.08) * 2.0)) * 0.55 + rkN(vec2((rw.x + rw.z) * 0.22, rw.y * 0.035)) * 0.45;
-                  vec3 rc = mix(vec3(0.11, 0.115, 0.13), vec3(0.27, 0.25, 0.245), smoothstep(0.2, 0.8, st)) * (0.6 + 0.8 * gr);
-                  rc = mix(rc, vec3(0.55, 0.59, 0.66), smoothstep(0.5, 0.6, sn + (gr - 0.5) * 0.25 - (rs - 0.3) * 0.35));
+                  vec4 mr = texture2D(uMtT, vec2((rw.x + rw.z * 0.8) / 62.0, rw.y / 230.0 + rkA * 0.12));
+                  vec4 me = texture2D(uMtT, vec2((rw.x - rw.z) / 230.0 + 0.19, rw.y / 46.0 + mr.g * 0.09));
+                  vec3 rc = mix(vec3(0.17, 0.165, 0.175), vec3(0.40, 0.335, 0.285), smoothstep(0.3, 0.72, me.g)) * (0.55 + 0.9 * gr) * (0.75 + 0.4 * mr.r);
+                  float canal = smoothstep(0.7, 0.8, mr.r + (gr - 0.5) * 0.45 - (rs - 0.3) * 0.3);
+                  float repisa = smoothstep(0.82, 0.92, me.r + (gr - 0.5) * 0.4) * 0.8;
+                  rc = mix(rc, vec3(0.57, 0.61, 0.68), max(canal, repisa));
                   diffuseColor.rgb = mix(diffuseColor.rgb, rc, rkM * uRockK);
                 }
               }
@@ -16904,7 +16909,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   $('shopOut').onclick = shopClose;
   window.__shopOpen = shopOpen;   // pruebas
   // ---------- cerros lejanos (2026-12-30): roca con estratos, canales de nieve y filos marcados. Ruido horneado en una textura que se repite: nítido de lejos y más barato que calcularlo en cada píxel ----------
-  let mtTex = null;
+  var mtTex = null;   /* var: la roca cercana lo pide desde más arriba en el archivo */
   function mtRuido() {
     if (mtTex) return mtTex;
     const N = 256, d = new Uint8Array(N * N * 4);
