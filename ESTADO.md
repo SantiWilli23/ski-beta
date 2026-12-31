@@ -308,3 +308,10 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 ## Huellas de otros en gris (2026-12-31)
 - `srTrk`: sombra gris suave (0.70, 0.73, 0.79) y trazo parejo, antes azul y a trozos.
 - Para fotos de prueba: la resolución automática (`DYN`, calidades Media y Alta) baja a 0.65 en gráficas lentas y el corduroy se ve corrido en rayas. No es el shader. Forzar `DYN.s = 1` y un `resize` antes de fotografiar.
+
+## Lista de la revisión, resto (2026-12-31)
+- Nubes: color > 1 (pasa por ACES) y horizonte con menos blanco (`brightSky`).
+- Roca cercana (`uRockR`): usa `mtRuido`; `half_` baja a 0.2 en la montaña libre, si no vuelve el mármol.
+- Hoteles: vidrio menos azul y distinto por paño, nieve contra el zócalo, sombra que sigue la ladera.
+- Gente de fondo: hombros 0.188, cabeza más baja. Chaqueta: pliegues por relieve (0.0205), menos pintados.
+- Sin tocar caras (límite de Willy con los modelos) ni el snowpark.
