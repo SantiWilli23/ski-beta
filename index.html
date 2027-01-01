@@ -7221,6 +7221,7 @@ void hiEscarcha(inout vec3 c, inout vec3 nor, inout float rug, vec3 p, vec3 n, v
   vec3 gr; vec2 t = hiTri(p*1.7, n, gr); float frente = smoothstep(-0.03, 0.08, x)*(1.0 - smoothstep(0.12, 0.5, x));
   op = max(op, frente*smoothstep(0.60, 0.80, g3*0.5 + g1*0.5)*0.42*(0.35 + peso)*(1.0 - lejos));   // escarcha fina en el borde que avanza (la textura de agujas dibujaba venas)
   op = clamp(op + 0.08*onda*smoothstep(0.05, 0.35, op), 0.0, 0.86);
+  float nev = casco*smoothstep(1.15, 1.9, uHielF); if (nev > 0.0) op = max(op, nev*mix(smoothstep(0.30 - 0.2*zona, 0.56 - 0.2*zona, g + (bz - 0.5)*0.35 + 0.12*arriba)*0.86 + 0.1, 0.78, lejos));   // muy oscuro: el casco queda casi blanco, con el azul asomando a pedacitos (boceto aprobado)
   c = mix(c, vec3(0.38, 0.41, 0.46)*(0.75 + 0.5*g2), op); hiMate = op;
   // 3. solo quedan las dos o tres venas que salen del cristal hacia el antebrazo (pedido de Willy 25-12), tenues
   vec2 ve = vec2(0.0); if (pinta > 0.5 && uHielF > 0.0) ve = hiVenas(p, t);
@@ -8704,7 +8705,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     const lin = hex => new THREE.Color(hex).convertSRGBToLinear();
     const vert = (p, c, sk) => { if (mt) mt.push(mtTipo, 0, 0); pos.push(p.x, p.y, p.z); col.push(c.r, c.g, c.b); sin.push(...sk.i); swe.push(...sk.w); return pos.length / 3 - 1; };
     const grid = (rows, sk) => {   // filas de [puntos, colores] -> caras
-      const ids = rows.map(r => r.map(([p, c]) => vert(p, c, sk)));
+      const ids = rows.map(r => r.map(([p, c, w]) => vert(p, c, w && w.w ? w : sk)));   // un punto puede traer sus propios pesos
       for (let a = 0; a + 1 < ids.length; a++) for (let b = 0; b + 1 < ids[a].length; b++) idx.push(ids[a][b], ids[a + 1][b], ids[a][b + 1], ids[a][b + 1], ids[a + 1][b], ids[a + 1][b + 1]); };
     // ---- piezas duras: parche curvo pegado al traje; ray(u, v) da (desde, hacia) y el centro queda más alto que los bordes
     const patch = (ray2, nu, nv, hi, lo, color, o = {}) => {
@@ -8805,7 +8806,8 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         const c = V(h.p.x + s * dx, h.p.y + dy, -0.042), rows = [];
         for (let k = 0; k <= 9; k++) { const ring = [];
           for (let j = 0; j <= 24; j++) { const quiebre = rota && k > 5 ? 1 - rnd(j % 24 + n, 7) * 0.22 * (k - 5) / 4 : 1, la = 0.001 + k / 9 * la1 * quiebre, lo = j / 24 * Math.PI * 2, d = V(Math.sin(la) * Math.cos(lo) * rx, Math.cos(la) * ry, Math.sin(la) * Math.sin(lo) * rz).applyQuaternion(q);
-            ring.push([c.clone().add(d), lin(k === 9 || (rota && !n && (j === 6 + (k > 4 ? 1 : 0) - (k > 7 ? 1 : 0))) ? DARK : (k === 6 || k === 7) && !n ? arco : carb)]); }
+            const pv = c.clone().add(d); let w = null; if (rota) { const ce = V(h.p.x - s * 0.02, h.p.y - 0.07, -0.05), di = pv.clone().sub(ce).normalize(), g = cast(pv.clone().addScaledVector(di, 0.03), ce); if (g) { w = wOf(g); const al = pv.clone().sub(g.p).dot(di); if (al > 0.012) pv.addScaledVector(di, (0.012 - al) * 0.75); } }   // la del Oscuro sigue a la tela punto por punto: rígida, con el brazo arriba se volteaba y quedaba como una pelota
+            ring.push([pv, lin(k === 9 || (rota && !n && (j === 6 + (k > 4 ? 1 : 0) - (k > 7 ? 1 : 0))) ? DARK : (k === 6 || k === 7) && !n ? arco : carb), w]); }
           rows.push(ring); }
         grid(rows, sk); n++; } };
     if (kind === 'mochila') {
@@ -19081,7 +19083,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const lado = Math.max(-1, Math.min(1, Math.sin(t * 0.33 + 1) * 3));
       [C_[0] * suave, C_[1] * suave, C_[2] * suave, C_[3] * lado, C_[4] * suave].forEach((x, i) => { W_[i] += (x * on - W_[i]) * (1 - Math.exp(-dt * (i === 3 ? 3 : 7))); });
       const bresp = Math.sin(t * C_[5]) * C_[6];
-      if (y.pone || k0 === 'mano' || S.tuM > 0.05 || sh.tira || V[2] > 0.35 || V[3] > 0.3 || V[4] > 0.7 || V[7] > 0.7) { const L_ = []; skier.traverse(o => { if (o.isMesh && o.visible && /^(Poles|Grip)$/.test([].concat(o.material)[0].name)) L_.push(o); else if (o.isSkinnedMesh && o.visible && /^Kit_pro/.test(o.name)) { sinPalo(o); L_.push(o); } }); for (const o of L_) { if (o.userData.idxP) o.geometry.setIndex(o.userData.idxP[1]); else o.visible = false; } S.tuPal = L_; }   // gesticulando, sin bastones: parecían espadas
+      if (y.pone || k0 === 'mano' || S.tuM > 0.05 || sh.tira || (HIELF.value > 0.5 && (sh.who === 'TÚ' || sh.me)) /* encogido de frío, el bastón le tapaba la cara */ || V[2] > 0.35 || V[3] > 0.3 || V[4] > 0.7 || V[7] > 0.7) { const L_ = []; skier.traverse(o => { if (o.isMesh && o.visible && /^(Poles|Grip)$/.test([].concat(o.material)[0].name)) L_.push(o); else if (o.isSkinnedMesh && o.visible && /^Kit_pro/.test(o.name)) { sinPalo(o); L_.push(o); } }); for (const o of L_) { if (o.userData.idxP) o.geometry.setIndex(o.userData.idxP[1]); else o.visible = false; } S.tuPal = L_; }   // gesticulando, sin bastones: parecían espadas
       if (B.Pelvis && W_[3]) {   // la cadera se va sobre una pierna y gira para que los pies no patinen
         B.Pelvis.parent.updateWorldMatrix(true, false); B.Pelvis.getWorldPosition(tuU2).addScaledVector(tuR, W_[3] * 1.3); tuU2.y -= Math.abs(imp) * 0.035; B.Pelvis.position.copy(B.Pelvis.parent.worldToLocal(tuU2));
         girar(B.Pelvis, tuF, W_[3] * 1.3); girar(B.Spine, tuF, -W_[3] * 2.1);
@@ -19261,7 +19263,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       let c, y, lx = P.x, ly, lz = P.z, fov;
       // cada encuadre = cuánto se ve de alto (V) y a qué altura queda la cara (k): el tercio de abajo lo tapa el subtítulo, así que la cara va arriba
       const plano = (f, V, ang, dy, k) => { fov = f; const D = V * esc / (2 * T2(f)); c = orbita(ang, D); y = gy + h + dy; ly = gy + h - k * V * esc / 2; };
-      if (v === 'hombro') { c = { x: Q.x + ux * 1.15 + nx * 0.66, z: Q.z + uz * 1.15 + nz * 0.66 }; y = dS(Q.x, Q.z) + Math.max(altura(otro), h) + 0.1; const D = Math.hypot(c.x - P.x, c.z - P.z); fov = Math.max(16, Math.min(44, 2 * Math.atan(1.45 * esc / 2 / D) * 57.3)); ly = gy + h - 0.34 * 1.45 * esc / 2; }
+      if (v === 'hombro') { const gr = otro === 'you' && HIELF.value > 0.9 ? 1.02 : 0.66;   /* con el hielo encima abultas más: la cámara se abre o tu brazo tapa a quien habla */ c = { x: Q.x + ux * 1.15 + nx * gr, z: Q.z + uz * 1.15 + nz * gr }; y = dS(Q.x, Q.z) + Math.max(altura(otro), h) + 0.1; const D = Math.hypot(c.x - P.x, c.z - P.z); fov = Math.max(16, Math.min(44, 2 * Math.atan(1.45 * esc / 2 / D) * 57.3)); ly = gy + h - 0.34 * 1.45 * esc / 2; }
       else if (v === 'dos') { lx = (P.x + Q.x) / 2; lz = (P.z + Q.z) / 2; const D = dist * 1.05 + 2.8; c = { x: lx + nx * D - ux * dist * 0.25, z: lz + nz * D - uz * dist * 0.25 }; ly = (gy + dS(Q.x, Q.z)) / 2 + 0.85; y = ly + 0.55; fov = 36; }
       else if (v === 'cerca') plano(30, fuerte ? 0.94 : 1.05, 0.36, -0.02, 0.18);
       else if (v === 'cara') plano(26, 0.74, 0.16, 0, 0.12);
@@ -22328,8 +22330,10 @@ pon(SP, neg, T.pv, 0, 0.06, 0.005, 0.2, 0.2, 0.145); pon(SP, neg, T.pv, 0, -0.07
         for (const k in abajo) { const i = abajo[k][1], [s4, w4] = pesos(SI, SW, i); pica([P.getX(i), P.getY(i) - 0.004, P.getZ(i)], s4, w4, 0.03 + 0.032 * rnd(), 0.85 + rnd() * 0.5); }
         const casco = skierReal.userData.v3.find(m => m.name === 'V3_Helmet' && (!m.userData.lv || m.userData.lv === 'b'));
         if (casco) { const Pc = casco.geometry.attributes.position, Ic = casco.geometry.attributes.skinIndex, Wc = casco.geometry.attributes.skinWeight, bb = new THREE.Box3().setFromBufferAttribute(Pc), cz = (bb.min.z + bb.max.z) / 2, cx = (bb.min.x + bb.max.x) / 2, r_ = {};
-          for (let i = 0; i < Pc.count; i++) { const x = Pc.getX(i), y = Pc.getY(i), z = Pc.getZ(i); if (z < cz + 0.035) continue; const k = Math.floor(Math.atan2(x - cx, cz - z) * 7); if (!r_[k] || y < r_[k][0]) r_[k] = [y, i]; }
-          for (const k in r_) { const i = r_[k][1], [s4, w4] = pesos(Ic, Wc, i); pica([Pc.getX(i), Pc.getY(i), Pc.getZ(i)], s4, w4, 0.006 + 0.01 * rnd(), 1.15 + rnd() * 0.3); } }
+          for (let i = 0; i < Pc.count; i++) { const x = Pc.getX(i), y = Pc.getY(i), z = Pc.getZ(i), de = z < cz + 0.035, a = Math.atan2(x - cx, cz - z); if (de && Math.abs(a) > 0.95) continue;
+            const k = de ? 'f' + Math.floor(a * 13) : Math.floor(a * 7), v = de ? y - Math.hypot(x - cx, z - cz) * 0.7 : y; if (!r_[k] || v < r_[k][0]) r_[k] = [v, i]; }
+          for (const k in r_) { const i = r_[k][1], de = k[0] === 'f', [s4, w4] = pesos(Ic, Wc, i); if (de && rnd() < 0.34) continue;   // sobre la frente cuelgan del canto de afuera y recién al final (boceto aprobado)
+            pica([Pc.getX(i) + (de ? (rnd() - 0.5) * 0.007 : 0), Pc.getY(i) + (de ? 0.001 : 0), Pc.getZ(i)], s4, w4, de ? 0.0035 + 0.0125 * Math.pow(rnd(), 1.7) : 0.006 + 0.01 * rnd(), (de ? 1.3 : 1.15) + rnd() * (de ? 0.2 : 0.3), de ? 0.55 : 0.75); } }
         const hb = sh.skeleton.bones.findIndex(b => b.name === 'Head');
         if (hb >= 0) for (let i = 0; i < 17; i++) { const a = (i - 8) / 8 + (rnd() - 0.5) * 0.09, L_ = 0.003 + 0.013 * Math.pow(rnd(), 1.8); pica([a * 0.05, 1.229 + a * a * 0.026 + rnd() * 0.004, -0.212 + a * a * 0.04 + rnd() * 0.006], [hb, 0, 0, 0], [1, 0, 0, 0], L_, 1.1 + rnd() * 0.35, 0.42 + rnd() * 0.16); }
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4)); g.setAttribute('abase', new THREE.Float32BufferAttribute(bas, 3)); g.setAttribute('aum', new THREE.Float32BufferAttribute(um, 1)); g.setIndex(idx);
@@ -23585,7 +23589,7 @@ if (puestos.length) L[0] = Object.assign({}, L[0], { ev: puestos.map(id => [0, '
     shots: [
       EVZ('😖', 'Ya no puedo más', { fade: 'k', wide: 1, d: 3.0, cam: [[1.1, -2.7, 1.15], [1.0, -2.1, 0.95]], look: [[2.0, 0, 0.42]], fov: [50, 42], riv: { at: [3.0, 0], g: 'cuelga', face: 'you' }, tom: { vis: false }, ev: [[0.02, 'helado'], [0.2, 'shake'], [0.2, 'big']] }),
       EVY('😡', 'Me hiciste creer que fue culpa mía', { tom: { at: [-0.4, -2.3], g: 'shock', face: 'you' }, d: 3.4, cam: [[3.6, 1.6, 1.0], [3.3, 1.4, 1.2]], look: [[0, 0, 1.5]], fov: [42, 34], you: { g: 'fist', face: 'riv' }, riv: { at: [3.0, 0], g: 'cuelga', face: 'you' } }),
-      EVT('😨', '¡No hagas esto!', 'shock', { tom: { at: [-0.4, -2.3], g: 'shock', face: 'you' }, riv: { at: [3.0, 0], g: 'cuelga', face: 'you' }, you: { g: 'fist', face: 'tom' }, ev: [[0.1, 'shake']] }),
+      EVT('😨', '¡No hagas esto!', 'shock', { v: 'medio', /* desde tu hombro, el brazo con hielo le tapaba la cara */ tom: { at: [-0.4, -2.3], g: 'shock', face: 'you' }, riv: { at: [3.0, 0], g: 'cuelga', face: 'you' }, you: { g: 'fist', face: 'tom' }, ev: [[0.1, 'shake']] }),
       EVT('😢', 'Me das miedo. Tú, no él', 'shock', { tom: { at: [-0.4, -2.3], g: 'shock', face: 'you' }, riv: { at: [3.0, 0], g: 'cuelga', face: 'you' } }),
       EVY('😶', 'Me está mirando como lo miraba a él', { tom: { at: [-0.4, -2.3], g: 'shock', face: 'you' }, riv: { at: [3.0, 0], g: 'cuelga', face: 'you' } }),
       EVT('😭', 'Entonces sácatelo. Por favor. Antes de que no quede nada de ti.', 'sigh', { tom: { at: [-0.4, -2.3], g: 'sigh', face: 'you' }, d: 4.4, riv: { at: [3.0, 0], g: 'cuelga', face: 'you' }, you: { g: 'mano', face: 'tom' } }),   // 4.ª y última: después de esta, Tomás no te lo pide más
