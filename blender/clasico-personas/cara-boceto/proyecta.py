@@ -106,7 +106,7 @@ for lv in ('u', 'b'):
     gan = med_ / (np.median(tex[cuello], axis=0) + 1); out[cuello] = tex[cuello] * gan
     # ojos cafe oscuro
     y0, x1 = int(TX * .853), int(TX * .275); x0 = int(TX * .128); oj = out[y0:, x0:x1]; s_ = cv2.cvtColor(np.clip(oj, 0, 255).astype(np.uint8), cv2.COLOR_BGR2HSV); iris = cv2.GaussianBlur(((s_[..., 1] > 90)).astype(np.float32), (0, 0), 1)[..., None]
-    out[y0:, x0:x1] = oj * (1 - iris * .55)
+    out[y0:, x0:x1] = oj * (1 - iris * .3)
     cv2.imwrite(f'w/{lv}_tex0_nuevo.png', np.clip(out, 0, 255).astype(np.uint8))
     # posiciones nuevas (en coordenadas locales del archivo), color de vertice de la piel casi blanco
     s, tr = np.array(J['s']), np.array(J['t']); ((P2 - tr) / s).astype(np.float32).tofile(f'w/{lv}_cuerpo_POSITION_n.f32')
