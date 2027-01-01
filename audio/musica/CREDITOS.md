@@ -20,3 +20,7 @@ Cuál suena en cada momento: `PISTAS` en `index.html` (`usa: 'a'` o `'b'`). Para
 ## Hechas con WASD Engine (ElevenLabs)
 
 `audio/musica/wasd/` (música) y `audio/sfx/` (efectos) se generaron con ElevenLabs desde WASD Engine para este juego (2027-01-01). Los efectos se pasaron a WAV mono.
+
+## Familia de temas y efectos nuevos (2027-01-01)
+
+`dia`, `calma`, `nublado`, `hielo`, `consejo`, `incomodo`, `pelea` y `quieto` (en `audio/musica/wasd/`) se generaron con ACE Music v1 Flash (https://acemusic.ai) desde WASD Engine. Los 23 efectos agregados ese día en `audio/sfx/` (de `salto.wav` a `radio.wav`) se generaron con Pika SFX.
