@@ -16,3 +16,7 @@ Las pistas se convirtieron a mp3 96 kbps y se igualó su volumen. La música no 
 Las versiones mp3 de las pistas CC BY-SA quedan bajo la misma licencia CC BY-SA 3.0.
 
 Cuál suena en cada momento: `PISTAS` en `index.html` (`usa: 'a'` o `'b'`). Para probar las B sin cambiar nada: `?musica=b`.
+
+## Hechas con WASD Engine (ElevenLabs)
+
+`audio/musica/wasd/` (música) y `audio/sfx/` (efectos) se generaron con ElevenLabs desde WASD Engine para este juego (2027-01-01). Los efectos se pasaron a WAV mono.
