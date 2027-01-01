@@ -7213,10 +7213,11 @@ void hiEscarcha(inout vec3 c, inout vec3 nor, inout float rug, vec3 p, vec3 n, v
   // 2. la película de escarcha
   float peso = 0.1 + 0.5*enBrazo + 0.42*arriba*(1.0 - 0.5*step(p.y, 0.8)) + 0.26*alto + 0.45*junta + 0.25*pliegue - 0.05*step(p.y, 0.8);
   float dens = clamp(smoothstep(-0.02, 0.32, x)*peso*(0.35 + 1.3*zona)*(0.65 + 0.7*bz), 0.0, 1.0);
-  float g1 = hiN(p*430.0), g2 = hiN(p*190.0 + 3.0), g = g1*0.55 + g2*0.45, lejos = clamp(length(fwidth(p))*330.0 - 0.3, 0.0, 1.0);   // de lejos el grano se promedia: no titila
-  float op = mix(smoothstep(0.76 - dens*0.48, 0.98 - dens*0.48, g)*0.68*smoothstep(0.0, 0.15, dens) + dens*0.2, dens*0.44, lejos);
+  vec3 pr = mat3(0.80, 0.36, -0.48, -0.60, 0.48, -0.64, 0.0, 0.80, 0.60)*p, ps = pr.yzx + (vec3(hiN(pr*260.0), hiN(pr*260.0 + 31.0), hiN(pr*260.0 + 57.0)) - 0.5)*0.006;   // girado y revuelto: derecho se veían cuadritos
+  float g1 = hiN(ps*470.0), g2 = hiN(ps*210.0 + 3.0), g3 = hiN(pr*1250.0), g = g1*0.42 + g2*0.34 + g3*0.24, lejos = clamp(length(fwidth(p))*330.0 - 0.3, 0.0, 1.0);   // de lejos el grano se promedia: no titila
+  float op = mix(smoothstep(0.72 - dens*0.44, 0.98 - dens*0.44, g)*0.68*smoothstep(0.0, 0.15, dens) + dens*0.2, dens*0.44, lejos);
   vec3 gr; vec2 t = hiTri(p*1.7, n, gr); float frente = smoothstep(-0.03, 0.08, x)*(1.0 - smoothstep(0.12, 0.5, x));
-  op = max(op, frente*smoothstep(0.66, 0.92, t.x)*0.55*(0.35 + peso));   // agujitas de escarcha en el borde que avanza
+  op = max(op, frente*smoothstep(0.60, 0.80, g3*0.5 + g1*0.5)*0.42*(0.35 + peso)*(1.0 - lejos));   // escarcha fina en el borde que avanza (la textura de agujas dibujaba venas)
   op = clamp(op + 0.08*onda*smoothstep(0.05, 0.35, op), 0.0, 0.86);
   c = mix(c, vec3(0.38, 0.41, 0.46)*(0.75 + 0.5*g2), op); hiMate = op;
   // 3. solo quedan las dos o tres venas que salen del cristal hacia el antebrazo (pedido de Willy 25-12), tenues
@@ -7679,17 +7680,22 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
     const DIB = { b: (o, cam) => !usaU(o, cam), u: usaU, bb: (o, cam) => !usaU(o, cam) && ve(o, cam, 24), ub: usaU };   // qué se dibuja: cuerpo Baja, cuerpo Ultra, barba Baja, barba Ultra
     function antes(rd, sc, cam) { this.geometry.setDrawRange(0, DIB[this.userData.nk](this, cam) ? Infinity : 0); }
     // el atlas tiene la piel arriba y, en la franja de abajo, ojo, dientes y muestras lisas (boca, lengua, pestaña, pelo): cada zona con su brillo
+    const ABRE = { value: 1 };   // con la boca cerrada los dientes quedan en sombra (se veían como una raya clara entre los labios)
     let venas = null;
     function texVenas() {
       if (venas) return venas; const N = 512, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'); let s = 41; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-      g.fillStyle = '#000'; g.fillRect(0, 0, N, N); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round'; g.filter = 'blur(1.3px)';
-      const px = (x, y) => [(x / 0.22 + 0.5) * N, (1 - (y - 1.18) / 0.27) * N];
-      const rama = (col, x, y, a, L, w, niv) => { const paso = 0.004; for (let i = 0, n = Math.max(2, Math.round(L / paso)); i < n; i++) { a += (rnd() - 0.5) * 0.55; const nx = x + Math.cos(a) * paso, ny = y + Math.sin(a) * paso, ww = w * (1 - 0.7 * i / n);
-          g.strokeStyle = col; g.globalAlpha = 0.95 - 0.4 * i / n - 0.12 * niv; g.lineWidth = ww * 1.35 / 0.22 * N; g.beginPath(); g.moveTo(...px(x, y)); g.lineTo(...px(nx, ny)); g.stroke(); x = nx; y = ny;
-          if (niv < 2 && i > 0 && rnd() < 0.24) rama(col, x, y, a + (rnd() < 0.5 ? -1 : 1) * (0.5 + rnd() * 0.5), L * (1 - i / n) * 0.7, ww * 0.75, niv + 1); } };
-      // [x, y, angulo, largo, grosor]: sienes, quijada, frente, bajo el ojo
-      for (const [col, sg] of [['#f00', 1], ['#0f0', -1]]) for (const [x, y, a, L, w] of [[0.082, 1.382, 3.45, 0.055, 0.0027], [0.074, 1.27, 2.2, 0.06, 0.0025], [0.038, 1.44, 4.45, 0.038, 0.002], [0.062, 1.335, 3.9, 0.045, 0.0022], [0.078, 1.36, 3.0, 0.035, 0.002]])
+      g.fillStyle = '#000'; g.fillRect(0, 0, N, N); g.globalCompositeOperation = 'lighten'; g.lineCap = g.lineJoin = 'round';
+      const px = (x, y) => [(x / 0.22 + 0.5) * N, (1 - (y - 1.18) / 0.27) * N], T = { '#f00': [], '#0f0': [] };
+      // cada vena es una curva que serpentea y se abre en dos; primero se juntan todas y después se pintan: una pasada ancha y borrosa (la sombra bajo la piel) y otra fina encima
+      const rama = (col, x, y, a, L, w, niv) => { const paso = 0.0022, n = Math.max(4, Math.round(L / paso)), P = [px(x, y)]; let g1 = 0, a0 = a; const abre = Math.round(n * (0.35 + rnd() * 0.25));
+        for (let i = 1; i <= n; i++) { g1 = g1 * 0.72 + (rnd() - 0.5) * 0.5; a += g1 * 0.55 + (a0 - a) * 0.09; x += Math.cos(a) * paso; y += Math.sin(a) * paso; P.push(px(x, y));
+          if (niv < 3 && (i === abre || rnd() < 0.045)) { const sg = rnd() < 0.5 ? -1 : 1; rama(col, x, y, a + sg * (0.45 + rnd() * 0.55), L * (1 - i / n) * (0.55 + rnd() * 0.5) + 0.006, w * 0.72, niv + 1); if (i === abre) a0 -= sg * 0.3; } }
+        T[col].push({ P, w, niv }); };
+      // [x, y, angulo, largo, grosor]: sien, pómulo, quijada, frente y bajo el ojo
+      for (const [col, sg] of [['#f00', 1], ['#0f0', -1]]) for (const [x, y, a, L, w] of [[0.088, 1.405, 3.9, 0.05, 1], [0.09, 1.372, 3.5, 0.046, 0.95], [0.084, 1.352, 3.75, 0.05, 0.85], [0.066, 1.345, 4.5, 0.036, 0.7], [0.05, 1.446, 4.35, 0.034, 0.75], [0.03, 1.446, 4.6, 0.028, 0.6], [0.046, 1.349, 3.5, 0.024, 0.55]])
         rama(col, sg * x, y, sg > 0 ? a : Math.PI - a, L, w, 0);
+      for (const [bl, an, al] of [[5, 9, 0.34], [2.2, 4.2, 0.42], [0.9, 1.9, 0.62]]) { g.filter = 'blur(' + bl + 'px)'; g.globalCompositeOperation = 'lighter';
+        for (const col in T) for (const { P, w, niv } of T[col]) { g.strokeStyle = col; const M = 7; for (let k = 0; k < M; k++) { const i0 = Math.floor(k * (P.length - 1) / M), i1 = Math.floor((k + 1) * (P.length - 1) / M); if (i1 <= i0) continue; const u = 1 - k / M * 0.8; g.globalAlpha = al * (1 - 0.2 * niv) * (0.35 + 0.65 * u); g.lineWidth = an * w * (0.4 + 0.6 * u); g.beginPath(); g.moveTo(...P[i0]); for (let i = i0 + 1; i <= i1; i++) g.lineTo(...P[i]); g.stroke(); } } }
       venas = new THREE.CanvasTexture(c); venas.anisotropy = 4; return venas;
     }
     function matCuerpo(m0) {
@@ -7697,17 +7703,18 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       m.name = 'Nico'; m.envMapIntensity = 0.3; m.normalScale.set(0.6, 0.6); m.map.anisotropy = 8; m.map.nkAvg = [0.55, 0.30, 0.17];
       const hu = hielUni(m); if (SKIN.hielo) hu.value.fromArray(SKIN.hielo);
       m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC; sh.uniforms.uHielX = HIELX; sh.uniforms.uHielY = HIELY; sh.uniforms.uHielF = HIELF; sh.uniforms.uHielD = HIELD; Object.assign(sh.uniforms, MATERIA.U); sh.vertexShader = 'varying vec3 vHp; varying vec4 vCan; varying vec3 vCn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHp = position; vCan = vec4(position, 1.0); vCn = normal;');
-        sh.uniforms.uFrio = REAL.frio; sh.uniforms.uVenas = { value: texVenas() }; sh.fragmentShader = 'uniform float uFrio; uniform sampler2D uVenas; varying vec3 vHp;\n' + HIEL_GLSL + sh.fragmentShader.replace('void main() {', MATERIA.GLSL + 'void main() {').replace(...MATERIA.PIEL[0]).replace(...MATERIA.PIEL[1]).replace(...MATERIA.PIEL[2])
-        .replace('#include <color_fragment>', '#include <color_fragment>\n if (uHiel.x > 0.0 && nOjo + nDie + nBoc < 0.5) diffuseColor.rgb = hiPinta(diffuseColor.rgb, vHp, vec3(0.0), 1.0);\n float hVena = 0.0; if (uHiel.x > 0.0 && uHielF > 0.25 && nOjo + nDie + nBoc + nPel < 0.5 && vHp.z < -0.09 && vHp.y < 1.445) { vec2 vt = texture2D(uVenas, vec2(vHp.x / 0.22 + 0.5, (vHp.y - 1.18) / 0.27)).rg; hVena = clamp(vt.r * smoothstep(0.3, 0.9, uHielF) + vt.g * smoothstep(0.65, 1.5, uHielF), 0.0, 1.0); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.4, 0.52, 0.88), hVena); }').replace('#include <tonemapping_fragment>', HIEL_GRIS)
-        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n { float hv_ = hVena * 0.0022; normal = mtNormal(normal, vec2(dFdx(hv_), dFdy(hv_)), gl_FrontFacing ? 1.0 : -1.0); }')
+        sh.uniforms.uFrio = REAL.frio; sh.uniforms.uVenas = { value: texVenas() }; sh.uniforms.uAbre = ABRE; sh.fragmentShader = 'uniform float uFrio, uAbre; uniform sampler2D uVenas; varying vec3 vHp;\n' + HIEL_GLSL + sh.fragmentShader.replace('void main() {', MATERIA.GLSL + 'void main() {').replace(...MATERIA.PIEL[0]).replace(...MATERIA.PIEL[1]).replace(...MATERIA.PIEL[2])
+        .replace('#include <color_fragment>', '#include <color_fragment>\n if (uHiel.x > 0.0 && nOjo + nDie + nBoc < 0.5) diffuseColor.rgb = hiPinta(diffuseColor.rgb, vHp, vec3(0.0), 1.0);\n float hVena = 0.0; if (uHiel.x > 0.0 && uHielF > 0.25 && nOjo + nDie + nBoc + nPel < 0.5 && vHp.z < -0.09 && vHp.y < 1.445) { vec2 vt = texture2D(uVenas, vec2(vHp.x / 0.22 + 0.5, (vHp.y - 1.18) / 0.27)).rg; hVena = clamp(vt.r * smoothstep(0.3, 0.9, uHielF) + vt.g * smoothstep(0.65, 1.5, uHielF), 0.0, 1.0); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.36, 0.52, 0.88), hVena); }').replace('#include <tonemapping_fragment>', HIEL_GRIS)
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n { float hv_ = hVena * 0.0011; normal = mtNormal(normal, vec2(dFdx(hv_), dFdy(hv_)), gl_FrontFacing ? 1.0 : -1.0); }')
         .replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb += nOjo * vec3(0.9) * pow(max(dot(normal, normalize(vec3(0.26, 0.34, 0.9))), 0.0), 220.0);\n #include <tonemapping_fragment>')
         .replace('#include <map_fragment>', '#include <map_fragment>\n float nF = step(0.8535, vUv.y), nOjo = nF * step(0.127, vUv.x) * step(vUv.x, 0.275), nDie = nF * step(0.277, vUv.x) * step(vUv.x, 0.497), nBoc = nF * step(0.754, vUv.x) * step(vUv.x, 0.86), nPel = nF * step(0.861, vUv.x);')
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(mix(mix(roughness + mtR, 0.5, nOjo), 0.7, nDie), 1.0, nBoc), 0.5, nPel);')
-        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * nDie * 0.10;\n diffuseColor.rgb *= mix(vec3(1.0), vec3(1.06, 0.76, 0.74), uFrio * mtK2 * clamp(mtC * 0.55 + mtF * 0.45, 0.0, 1.0));')
+        .replace('#include <emissivemap_fragment>', 'diffuseColor.rgb *= mix(1.0, mix(0.03, 1.0, uAbre), max(nDie, nBoc)); totalEmissiveRadiance += diffuseColor.rgb * nDie * 0.10;\n diffuseColor.rgb *= mix(vec3(1.0), vec3(1.06, 0.76, 0.74), uFrio * mtK2 * clamp(mtC * 0.55 + mtF * 0.45, 0.0, 1.0));')
         .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.specularColor *= 1.0 - 0.6 * nOjo - 0.85 * nDie - nBoc - 0.55 * nPel;'); };
-      m.customProgramCacheKey = () => 'nico5'; return m;
+      m.customProgramCacheKey = () => 'nico7'; return m;
     }
     // pelo de la barba: capas de la piel de la mandíbula, cada una corta el ruido más arriba (se ve pelo y no una máscara)
+    // 2027-01-01: la cara es la del boceto que eligió Willy: la piel y la barba canosa están pintadas en el atlas y cada pelo toma el color de ahí
     let ruido = null;
     function texRuido() {
       if (ruido) return ruido; const n = 256, N = n * n; let s = 9; const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296), blur = a => { for (let k = 0; k < 2; k++) { const o = new Float32Array(N); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const i = y * n + x; o[i] = a[i] * 0.4 + 0.15 * (a[y * n + (x + 1) % n] + a[y * n + (x + n - 1) % n] + a[(y + 1) % n * n + x] + a[(y + n - 1) % n * n + x]); } a = o; } return a; };
@@ -7720,18 +7727,19 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       ord.forEach((i, k) => { const q = k / N, w = mech(i % n, Math.floor(i / n)), t = (0.36 + 1.0 * Math.pow(q, 1.6)) * (0.80 + 0.40 * w); D[i * 4] = Math.min(255, (80 + 5 * w) * t); D[i * 4 + 1] = Math.min(255, 56 * t); D[i * 4 + 2] = Math.min(255, (41 - 5 * w) * t); D[i * 4 + 3] = 51 + 204 * q; });
       ruido = new THREE.DataTexture(D, n, n, THREE.RGBAFormat); ruido.wrapS = ruido.wrapT = THREE.RepeatWrapping; ruido.repeat.set(12, 11); ruido.encoding = THREE.sRGBEncoding; ruido.magFilter = THREE.LinearFilter; ruido.minFilter = THREE.LinearMipmapLinearFilter; ruido.generateMipmaps = true; ruido.anisotropy = 4; ruido.needsUpdate = true; return ruido;
     }
-    function matBarba() {
+    function matBarba(piel0) {
       const m = new THREE.MeshStandardMaterial({ map: texRuido(), roughness: 0.75, metalness: 0, skinning: true, morphTargets: true, side: THREE.FrontSide }); m.name = 'NicoBarba'; m.envMapIntensity = 0.35;
       const hu = hielUni(m); if (SKIN.hielo) hu.value.fromArray(SKIN.hielo);
-      m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC; sh.uniforms.uHielX = HIELX; sh.uniforms.uHielY = HIELY; sh.uniforms.uHielF = HIELF; sh.uniforms.uHielD = HIELD; sh.vertexShader = 'attribute vec2 abar; varying vec2 vBar; varying vec3 vHp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vBar = abar; vHp = position;');
-        sh.fragmentShader = 'varying vec2 vBar; varying vec3 vHp;\n' + HIEL_GLSL + sh.fragmentShader
-        .replace('#include <color_fragment>', '#include <color_fragment>\n { float f_ = smoothstep(0.05, 0.6, uHielF - hiCamino(vHp, 1.0) + 0.22 + (hiN(vHp*16.0) - 0.5)*0.14), e_ = f_*smoothstep(0.48, 0.86, hiN(vHp*vec3(760.0, 230.0, 760.0))*0.6 + hiN(vHp*60.0)*0.3 + vBar.y*0.45 - 0.1)*0.85; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5), e_); hiGris = e_; }').replace('#include <tonemapping_fragment>', HIEL_GRIS)   // muy tomado: la barba se apaga con la escarcha, sin puntitos
+      m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC; sh.uniforms.uHielX = HIELX; sh.uniforms.uHielY = HIELY; sh.uniforms.uHielF = HIELF; sh.uniforms.uHielD = HIELD; sh.uniforms.uPiel = { value: piel0 }; sh.vertexShader = 'attribute vec2 abar; varying vec2 vBar; varying vec3 vHp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vBar = abar; vHp = position;');
+        sh.fragmentShader = 'uniform sampler2D uPiel; varying vec2 vBar; varying vec3 vHp;\n' + HIEL_GLSL + sh.fragmentShader
+        .replace('#include <map_fragment>', '#include <map_fragment>\n { float h_ = dot(diffuseColor.rgb, vec3(0.333)) / 0.028; diffuseColor.rgb = pow(texture2D(uPiel, vUv / vec2(12.0, 11.0)).rgb, vec3(2.2)) * mix(1.0, clamp(h_, 0.45, 2.1), 0.7); }')
+        .replace('#include <color_fragment>', '#include <color_fragment>\n { float f_ = smoothstep(0.05, 0.6, uHielF - hiCamino(vHp, 1.0) + 0.22 + (hiN(vHp*16.0) - 0.5)*0.14), e_ = f_*smoothstep(0.48, 0.86, hiN(vHp*vec3(760.0, 230.0, 760.0))*0.6 + hiN(vHp*60.0)*0.3 + vBar.y*0.45 - 0.1)*0.85*(1.0 - 0.7*smoothstep(0.045, 0.03, abs(vHp.x))*smoothstep(0.012, 0.005, abs(vHp.y - 1.292))); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5), e_); hiGris = e_; }').replace('#include <tonemapping_fragment>', HIEL_GRIS)   // muy tomado: la barba se apaga con la escarcha, sin puntitos
         .replace('#include <alphatest_fragment>', `if (diffuseColor.a * pow(min(1.0, vBar.x * 1.15), 0.8) < vBar.y) discard;
         float bL = diffuseColor.a, bH = mix(0.62, 1.10, smoothstep(0.35, 0.80, vBar.y)); diffuseColor.a = 1.0; diffuseColor.rgb *= bH;   // la raíz queda en sombra y la punta toma luz`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = 0.78 - 0.26 * smoothstep(0.70, 1.0, bL);')
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         { vec2 dh = vec2(dFdx(bL), dFdy(bL)); vec3 p = -vViewPosition, sx = dFdx(p), sy = dFdy(p), ra = cross(sy, normal), rb = cross(normal, sx); float d = dot(sx, ra), le = length(sx); normal = normalize(abs(d) * normal - sign(d) * clamp(1.0 - le / 0.0009, 0.0, 1.0) * 0.00042 * (dh.x * ra + dh.y * rb)); }`); };
-      m.customProgramCacheKey = () => 'nicobarba4'; return m;
+      m.customProgramCacheKey = () => 'nicobarba6'; return m;
     }
     // ---- formas nuevas (2026-12-25, Willy: «las bocas no se mueven»): el modelo solo traía gestos; las de hablar, las cejas y la mirada se sacan aquí de la misma malla
     const OJOS = [-1, 1].map(s => ({ s, c: new THREE.Vector3(s * 0.032, 1.368, -0.19) }));
@@ -7761,7 +7769,7 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       }
       for (let k = 0; k < MAS.length; k++) { A.M.push(D[k]); names.push(MAS[k]); }
     }
-    // 30 dic (caras más reales): poros en la piel y las cejas abiertas en pelos, en coordenadas de reposo (metros). El modelo no cambia.
+    // 30 dic (caras más reales): poros en la piel (las cejas ya vienen pelo por pelo en el atlas), en coordenadas de reposo (metros). El modelo no cambia.
     function pielNico(m) {
       m.extensions = Object.assign(m.extensions || {}, { derivatives: true });
       chainCompile(m, 'pielNico', sh => {
@@ -7776,13 +7784,6 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
           #endif
           if (pnCara > 0.0) {
             diffuseColor.rgb *= 1.0 + ((pnN(vPn * 260.0) - 0.5) * 0.09 + (pnN(vPn * 750.0 + 5.0) - 0.5) * 0.07);
-            float ax = abs(vPn.x), zona = smoothstep(1.382, 1.388, vPn.y) * (1.0 - smoothstep(1.408, 1.416, vPn.y)) * smoothstep(0.004, 0.01, ax) * (1.0 - smoothstep(0.062, 0.072, ax));
-            float os = 1.0 - smoothstep(0.12, 0.28, dot(diffuseColor.rgb, vec3(0.333)));
-            if (zona * os > 0.01) {
-              vec2 d = normalize(vec2(1.0, 0.5 - smoothstep(0.012, 0.062, ax) * 0.75)), q = vec2(ax, vPn.y);
-              float pelo = pnN(vec3(dot(q, d) * 420.0, dot(q, vec2(-d.y, d.x)) * 2300.0, 2.0)) * 0.65 + pnN(vec3(dot(q, d) * 800.0, dot(q, vec2(-d.y, d.x)) * 4200.0, 5.0)) * 0.35;
-              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.13, 0.075), zona * os * smoothstep(0.54, 0.74, pelo) * 0.7) * (1.0 - 0.3 * zona * os * (1.0 - smoothstep(0.34, 0.54, pelo)));
-            }
           }`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           { float cerca = 1.0 - smoothstep(0.0006, 0.0022, length(fwidth(vPn)));
             if (cerca * pnCara > 0.01) {
@@ -7808,7 +7809,7 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       g.setIndex(new THREE.BufferAttribute(I, 1)); for (const [k, v, q] of [['position', P, 3], ['normal', une(A.N, B.N, 3), 3], ['uv', une(A.U, B.U, 2), 2], ['color', une(col3(A), col3(B), 3), 3]]) g.setAttribute(k, new THREE.BufferAttribute(v, q));
       g.morphTargetsRelative = true; g.morphAttributes.position = A.M.map(t => new THREE.BufferAttribute(une(t, null, 3), 3)); piel(g, P, n);
       // barba
-      const nc = lv === 'u' ? 6 : 3, alto = 0.0040, usa = new Int32Array(A.n).fill(-1), F = []; let nb = 0;
+      const nc = lv === 'u' ? 6 : 3, alto = 0.0024, usa = new Int32Array(A.n).fill(-1), F = []; let nb = 0;
       for (let t = 0; t < A.I.length; t += 3) if (Math.max(A.B[A.I[t]], A.B[A.I[t + 1]], A.B[A.I[t + 2]]) > 0.03) for (let k = 0; k < 3; k++) { const v = A.I[t + k]; if (usa[v] < 0) usa[v] = nb++; F.push(usa[v]); }
       const h = new THREE.BufferGeometry(), m = nb * nc, bp = new Float32Array(m * 3), bn = new Float32Array(m * 3), bu = new Float32Array(m * 2), ba = new Float32Array(m * 2), bm = A.M.map(() => new Float32Array(m * 3)), bi = new (m > 65535 ? Uint32Array : Uint16Array)(F.length * nc);
       for (let k = 0; k < nc; k++) { const al = alto * (k + 1) / nc, corte = 0.22 + 0.55 * (k + 1) / nc;
@@ -7819,7 +7820,7 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       h.morphTargetsRelative = true; h.morphAttributes.position = bm.map(t => new THREE.BufferAttribute(t, 3)); piel(h, bp, m);
       const pon = (geo, mat, nk) => { const o = new THREE.SkinnedMesh(geo, mat); o.name = 'Nico_' + nk; o.morphTargetDictionary = {}; names.forEach((x, i) => o.morphTargetDictionary[x] = i); o.morphTargetInfluences = names.map(() => 0); o.bind(ref.skeleton, ref.bindMatrix); o.frustumCulled = false; o.castShadow = nk.length === 1; o.receiveShadow = true; o.visible = false;
         o.userData.v3 = true; o.userData.noSlim = true; o.userData.nk = nk; o.userData.ih = ih; o.userData.lv = lv === 'u' ? 'u' : null; o.onBeforeRender = antes; body.add(o); model.userData.v3.push(o); return o; };
-      S.lv[lv] = [pon(g, pielNico(matCuerpo(cu.material)), lv), pon(h, matBarba(), lv + 'b')]; S.on = true; return true;
+      S.lv[lv] = [pon(g, pielNico(matCuerpo(cu.material)), lv), pon(h, matBarba(cu.material.map), lv + 'b')]; S.on = true; return true;
     }
     function carga(lv) { if (S.lv[lv] || !skierReal || !skierReal.userData.v3) return false; const s = NEW[lv === 'u' ? 'nico_v1' : 'nico_v1b']; if (!s) return false; try { return arma(skierReal, lv, s); } catch (e) { console.warn('Nico', lv, e); return false; } }
     function ultra() { if (!V5 || !NEWLOAD || !S.on || S.lv.u) return; if (!NEWP.nico_v1) NEWLOAD('nico_v1'); NEWP.nico_v1.then(() => { if (carga('u') && !RAFAM.on) applySkin(SKIN.id, false, true); }); }
@@ -7868,6 +7869,7 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       E.bl -= dt; if (E.bl < -0.16) E.bl = 1.6 + Math.random() * 3.6; const b = E.bl < 0 ? 1 - Math.abs(E.bl + 0.08) / 0.08 : 0; V[4] = W.__nicoCara ? T[4] : Math.max(0, Math.min(1, b * 1.3)) * (1 - 0.5 * V[1] - 0.6 * V[2]);
       for (let i = 0; i < 8; i++) E.m[i] += (M[i] - E.m[i]) * (1 - Math.exp(-dt * (i < 3 ? 40 : i > 5 ? 22 : 9)));
       if (W.__nicoCara) E.m.fill(0);
+      ABRE.value = sm(0.10, 0.45, Math.max(V[1], V[2], E.m[0] * 1.3, E.m[2] * 0.6));
       for (const o of E.L) { const I = o.morphTargetInfluences, D = o.morphTargetDictionary; for (let i = 0; i < 5; i++) I[D[EX[i]]] = V[i]; for (let i = 0; i < 8; i++) { const k = D[MAS[i]]; if (k != null) I[k] = Math.abs(E.m[i]) < 0.02 ? 0 : E.m[i]; } }
     }
     return { S, carga, ultra, gesto, CVIEJA, get on() { return S.on; } };
@@ -10862,22 +10864,15 @@ if (uLzM > 0.5 && uLzK > 0.0) {
 #ifdef USE_COLOR
       zPest = uLzM > 7.1 && vColor.r < 0.3 && abs(vLzB.y - 1.376) < 0.022 && abs(vLzB.x) < 0.075;
 #endif
-#if defined(USE_UV) && defined(USE_MAP)
-      if (uLzM > 7.1 && vUv.y > 0.265 && vUv.y < 0.315 && ((vUv.x > 0.34 && vUv.x < 0.475) || (vUv.x > 0.525 && vUv.x < 0.66))) {   // cejas: borde deshilachado y pelo por pelo, eran una mancha pintada
-        vec2 zJ = vec2(lzN3(vec3(vUv * 520.0, 1.0)), lzN3(vec3(vUv * 520.0, 7.0))) - 0.5;
-        vec3 zT = mapTexelToLinear(texture2D(map, vUv + zJ * vec2(0.008, 0.012))).rgb, zPl = mapTexelToLinear(texture2D(map, vec2(vUv.x, 0.245))).rgb;
-        vec3 zO = mapTexelToLinear(texture2D(map, vUv)).rgb; float zCj = clamp((dot(zPl, vec3(0.333)) - dot(zT, vec3(0.333))) * 4.0, 0.0, 1.0), zCo = clamp((dot(zPl, vec3(0.333)) - dot(zO, vec3(0.333))) * 4.0, 0.0, 1.0), zPelo = smoothstep(0.32, 0.68, lzN3(vec3(vUv.x * 620.0 - vUv.y * 980.0, vUv.x * 110.0 + vUv.y * 170.0, 3.0)));
-        zC = mix(zC, mix(zPl, zT * 1.10, zCj * mix(0.55, 1.0, zPelo)) * diffuse, smoothstep(0.03, 0.30, max(zCj, zCo))); }
-#endif
       if (zPest) { if (lzN3(vLzB * vec3(1500.0, 260.0, 1500.0)) < 0.30) discard; zC = vec3(0.045, 0.024, 0.015); }   // pestañas: menos gruesas, no púas
       else zC = mix(vec3(zLm), zC, 0.84);                // piel menos naranja y menos cerosa
       zC *= (0.90 + 0.19 * lzN3(vLzB * 85.0)) * mix(vec3(1.0), vec3(1.08, 0.90, 0.88), smoothstep(0.50, 0.80, lzN3(vLzB * 26.0)));
       roughnessFactor = 0.68 + 0.16 * lzN3(vLzB * 130.0);
-      if (uLzM > 7.1) { vec2 zQ = vec2(abs(vLzB.x), vLzB.y); float zFr = smoothstep(-0.11, -0.17, vLzB.z);   // solo su cara: cuencas, nariz, labios, mejillas y la sombra del casco
+      if (uLzM > 7.1) { vec2 zQ = vec2(abs(vLzB.x), vLzB.y); float zFr = smoothstep(-0.11, -0.17, vLzB.z);   // solo su cara (2027-01-01: la piel nueva ya trae rubor, cuencas y labios; aquí queda apenas un toque y la sombra del casco)
         float zRojo = max(lzMancha(zQ, vec2(0.0, 1.318), vec2(0.024, 0.020)), lzMancha(zQ, vec2(0.052, 1.336), vec2(0.034, 0.026))) * zFr, zLab = lzMancha(zQ, vec2(0.0, 1.287), vec2(0.036, 0.015)) * zFr;
-        zC *= mix(vec3(1.0), vec3(1.10, 0.76, 0.76), zRojo * 0.48);
-        zC *= mix(vec3(1.0), vec3(1.02, 0.80, 0.84), zLab); roughnessFactor = mix(roughnessFactor, 0.45, max(zLab, 0.6 * lzMancha(zQ, vec2(0.0, 1.318), vec2(0.016, 0.014)) * zFr));
-        zC *= 1.0 - zFr * (0.24 * lzMancha(zQ, vec2(0.038, 1.384), vec2(0.034, 0.024)) + 0.30 * lzMancha(zQ, vec2(0.0, 1.303), vec2(0.024, 0.009)) + 0.24 * lzMancha(zQ, vec2(0.0, 1.268), vec2(0.028, 0.009)));
+        zC *= mix(vec3(1.0), vec3(1.10, 0.76, 0.76), zRojo * 0.14);
+        zC *= mix(vec3(1.0), vec3(0.94, 0.82, 0.82), zLab); roughnessFactor = mix(roughnessFactor, 0.45, max(zLab, 0.6 * lzMancha(zQ, vec2(0.0, 1.318), vec2(0.016, 0.014)) * zFr));
+        zC *= 1.0 - zFr * (0.05 * lzMancha(zQ, vec2(0.038, 1.384), vec2(0.034, 0.024)) + 0.08 * lzMancha(zQ, vec2(0.0, 1.303), vec2(0.024, 0.009)) + 0.04 * lzMancha(zQ, vec2(0.0, 1.268), vec2(0.028, 0.009)));
         zC *= (1.0 - 0.40 * smoothstep(1.392, 1.452, vLzB.y) * zFr) * (1.0 - 0.35 * smoothstep(1.245, 1.195, vLzB.y));   // bajo la visera y bajo la mandíbula
       } } }
   else if (uLzM < 8.5) { zC = mix(vec3(zLm), zC, 0.74) * 0.86;
@@ -22278,7 +22273,7 @@ pon(SP, neg, T.pv, 0, 0.06, 0.005, 0.2, 0.2, 0.145); pon(SP, neg, T.pv, 0, -0.07
           else if (ax > 0.17 && y < 0.97) { const h = Math.hypot(ax - 0.204, y - 0.86, z + 0.223); if (h < 0.13) { k = (x > 0 ? 'd' : 'i') + Math.floor(ax * 95); v = h * 0.6 + y; } }   // el puño, por debajo
           if (k && (!an[k] || v < an[k][0])) an[k] = [v, i]; }
         const pos = [], nor = [], si = [], sw = [], bas = [], um = [], idx = [];
-        const pica = (b, si4, sw4, L_, um_) => { const r = 0.0017 + L_ * 0.08, n0 = pos.length / 3;
+        const pica = (b, si4, sw4, L_, um_, fino) => { const r = (0.0017 + L_ * 0.08) * (fino || 1), n0 = pos.length / 3;
           for (const [f, q] of [[-0.12, 1.15], [0.25, 0.85], [0.62, 0.42], [1, 0.03]]) for (let a = 0; a < 5; a++) { const w = a * 1.2566 + n0, nx = Math.cos(w), nz = Math.sin(w); pos.push(b[0] + nx * r * q, b[1] + 0.002 - L_ * f, b[2] + nz * r * q); nor.push(nx, -0.2, nz); bas.push(b[0], b[1] + 0.004, b[2]); um.push(um_); for (let j = 0; j < 4; j++) { si.push(si4[j]); sw.push(sw4[j]); } }
           for (let y = 0; y < 3; y++) for (let a = 0; a < 5; a++) { const A_ = n0 + y * 5 + a, B_ = n0 + y * 5 + (a + 1) % 5; idx.push(A_, B_, A_ + 5, B_, B_ + 5, A_ + 5); } };
         const pesos = (I_, W_, i) => [[0, 1, 2, 3].map(j => I_['get' + 'XYZW'[j]](i)), [0, 1, 2, 3].map(j => W_['get' + 'XYZW'[j]](i))];
@@ -22292,7 +22287,7 @@ pon(SP, neg, T.pv, 0, 0.06, 0.005, 0.2, 0.2, 0.145); pon(SP, neg, T.pv, 0, -0.07
           for (let i = 0; i < Pc.count; i++) { const x = Pc.getX(i), y = Pc.getY(i), z = Pc.getZ(i); if (z < cz + 0.035) continue; const k = Math.floor(Math.atan2(x - cx, cz - z) * 7); if (!r_[k] || y < r_[k][0]) r_[k] = [y, i]; }
           for (const k in r_) { const i = r_[k][1], [s4, w4] = pesos(Ic, Wc, i); pica([Pc.getX(i), Pc.getY(i), Pc.getZ(i)], s4, w4, 0.006 + 0.01 * rnd(), 1.15 + rnd() * 0.3); } }
         const hb = sh.skeleton.bones.findIndex(b => b.name === 'Head');
-        if (hb >= 0) for (let i = 0; i < 9; i++) { const a = (i - 4) / 4; pica([a * 0.042 + (rnd() - 0.5) * 0.006, 1.226 + a * a * 0.02, -0.212 + a * a * 0.03], [hb, 0, 0, 0], [1, 0, 0, 0], 0.006 + 0.009 * rnd(), 1.2 + rnd() * 0.3); }
+        if (hb >= 0) for (let i = 0; i < 17; i++) { const a = (i - 8) / 8 + (rnd() - 0.5) * 0.09, L_ = 0.003 + 0.013 * Math.pow(rnd(), 1.8); pica([a * 0.05, 1.229 + a * a * 0.026 + rnd() * 0.004, -0.212 + a * a * 0.04 + rnd() * 0.006], [hb, 0, 0, 0], [1, 0, 0, 0], L_, 1.1 + rnd() * 0.35, 0.42 + rnd() * 0.16); }
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4)); g.setAttribute('abase', new THREE.Float32BufferAttribute(bas, 3)); g.setAttribute('aum', new THREE.Float32BufferAttribute(um, 1)); g.setIndex(idx);
         const mt = new THREE.MeshStandardMaterial({ color: 0xaeb8c2, roughness: 0.08, metalness: 0.1, emissive: 0x20262c, skinning: true, transparent: true, opacity: 0.8, side: THREE.DoubleSide }); mt.name = 'Carambanos';
         mt.onBeforeCompile = q => { q.uniforms.uHielF = HIELF; q.vertexShader = 'attribute vec3 abase; attribute float aum; uniform float uHielF;\n' + q.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed = abase;').replace('#include <project_vertex>', '#include <project_vertex>\n mvPosition.xyz += (viewMatrix * vec4((position - abase) * (1.3 + 0.9 * smoothstep(1.1, 1.9, uHielF)) * smoothstep(aum + 0.12, aum + 0.42, uHielF), 0.0)).xyz; gl_Position = projectionMatrix * mvPosition; vNormal = normalize((viewMatrix * vec4(normal, 0.0)).xyz);');   // cuelgan siempre hacia abajo, se mueva como se mueva el brazo
