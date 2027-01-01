@@ -266,6 +266,15 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 - Por qué Rafa no acusó a Zorro (Willy: «dijo que no era igual que él y lo entiendes al sacarte el hielo»): mensaje de voz al final de `pl1`, vuelve en `hfin`; `fin_rafa` dice «los dejé decir que me caí sola».
 - Visto y no tocado: en el recuerdo 2 Tomás sabe lo que le dijeron a Rafa en la largada aunque él estaba en la curva.
 
+## Rendimiento en Ultra y Baja (1 ene, Willy: «mejorar el rendimiento del juego en general en el ultra y la baja»)
+Todo esto corre solo: no hay que hacer nada distinto para agregar cosas.
+- **Partida**: las venas de la cara se dibujaban al cargar con miles de trazos desenfocados; ahora es `models/venas.wasm` (misma imagen). En la nube 115 s antes, 23 a 28 s ahora.
+- **Mallas grandes por trozos** (`troceaTodo`): pistas, cables y cerros lejanos se parten solos al terminar la montaña y solo se dibujan los trozos a la vista. `?trozos=0` lo apaga. La malla original sigue siendo la que se toca (material, visible).
+- **Lotes** (`CULL`): las copias sin colocar (matriz en cero) ya no se dibujan; lo que mide menos de un píxel y fracción se salta (`userData.siempre = true` lo evita); lo que se ve chico usa una forma simple hecha sola (`simple(g)`).
+- **Ruido horneado** (`RUIDO`, `ruiN(p)`): nieve, roca y nubes leen su ruido de una textura en vez de calcularlo.
+- **Calidad**: «Baja» se acomoda entre Mínima y Alta según el equipo (antes era fija); «Ultra» conserva todo y, si la gráfica no alcanza, baja solo la resolución, hasta 60 %. La automática ahora sí vuelve a subir en pantallas de 60 Hz, y recuerda el nivel recién cuando aguantó 20 s.
+- Medido en la nube, sin gráfica, en dos bajadas: triángulos por cuadro 1,72 a 1,88 millones antes, 1,00 a 1,06 ahora en Ultra; 1,72 a 1,87 antes y 0,93 a 0,99 ahora en Mínima. Tiempo de dibujo por software: Ultra 17 % menos, Baja 24 %, Mínima 31 %.
+
 ## Montaña por zonas y un solo juego de shaders (30 dic, Willy: «que solo se carguen las partes que ves»)
 - **Suelo por zonas** (`PARTES`, cerca de `terrainLodUpdate`): 30 zonas de 1 km que nacen en versión de lejos; el detalle se arma una por cuadro según cercanía y hacia dónde miras, con 400 m de adelanto; a menos de 600 m siempre en el momento (teletransportes, escenas). Choques y alturas no dependen de esto. `?partes=0` lo apaga, `window.__partes` muestra el estado.
 - **Objetos**: lo cercano que aún no se ve se estrena en la gráfica de a uno, con una copia escondida detrás de la cámara.
