@@ -1,5 +1,11 @@
 # Cambios
 
+## 2027-01-01 · Ideas nuevas, tanda 1: portada, medalla y trenza (pedido de Willy)
+
+- La portada es una foto del juego a pantalla completa, y la tarjeta de Historia dice en qué vas.
+- La medalla: cuando Zorro se la quita a Tomás el control es tuyo unos segundos. No se alcanza nunca, pero Tomás se acuerda de qué tan cerca quedaste y lo anota en su libreta.
+- La trenza con Tomás ya no se hace sola: él cruza y tienes que cruzar tú al mismo tiempo. Cada cruce que sale apura el siguiente, y la cámara los muestra a los dos.
+
 ## 2026-12-31 · Arreglos de los capítulos 1 y 2 (elegidos por Willy)
 
 - Zorro vuelve a verse en la persecución del capítulo 2, y ya no quedas pegado si cerraste el juego en el prólogo.

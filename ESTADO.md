@@ -334,3 +334,11 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 - Guía a los andariveles (`bdEntrada`): el rombo apunta al comienzo de la fila amarilla, no derecho a la marca (de lado te mandaba contra la caseta). `subSteps`/`pasoRuta`: bajando ya la pista no pide volver a un andarivel, y si la tomaste a la mitad dice en cuál vuelves a subir.
 - La medalla en la escena `c1` mide unos 13 cm, en el cuello y en la mano (`sc: 0.66`).
 - Probado en la nube con piloto automático: prólogo, capítulo 1 y capítulo 2 hasta el 3, sin errores. De Prado a Escondida y Can Can se pasa entero solo con teclas; en el arrastre hay que responder A o D, si no te caes a media subida y la guía te devuelve a la base. Sin probar: a mano, con control, fluidez en un PC.
+
+## Ideas de la revisión (2027-01-01, Willy: «Dale con todo lo de revisar el juego»), por tandas
+Lista: 13 ideas y detalles chicos. Cada tanda se prueba en la nube con piloto automático; falta siempre a mano, con control y la fluidez en un PC.
+- **Tanda 1.** Portada: `img/portada/portada.jpg` (foto del juego en Vals, hora dorada), se pide después de `window.stop()` del menú, que cancela lo que esté bajando. Cambiarla = reemplazar ese archivo, con el esquiador a la derecha.
+- Medalla jugable: un plano de escena con `jue: 1` (`jueTick`, `jueCam` en CUT). Guarda `ri.est.med` = pelo | medio | nada; lo usan `c1b` y la libreta. W empuja, A y D corrigen; tocar al medio o a los lados en el teléfono.
+- Trenza (`trzTick`, `trzHud`, cámara en `MOM.camFx`): vale solo si los dos cambian de lado en la misma ventana (`trzDur`). `TR.c` es el centro, se acomoda a tu línea; `TR.pas` es el ritmo. Bajando derecho: 0 cruces; cruzando: 12 en un minuto con el piloto.
+- Frases nuevas sin voz grabada: «Esa no vale. Cruza cuando cruzo yo.» y las tres de Tomás sobre la medalla en `c1b`.
+- Para fotos de prueba entre cuadros: subir `renderer.info.render.frame` antes de dibujar, si no el esqueleto queda con los huesos del cuadro anterior y el esquiador no sale.
