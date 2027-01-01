@@ -49,6 +49,8 @@ for lv in ('u', 'b'):
     ax = np.abs(P[:, 0]); pat = ss(.050, .060, ax) * ss(1.318, 1.338, P[:, 1]) * (1 - ss(1.425, 1.44, P[:, 1])) * ss(-.136, -.126, P[:, 2]) * (1 - ss(-.108, -.098, P[:, 2])); masc2 = np.maximum(masc2, pat * .95 * (UV[:, 1] < .853))
     masc2.astype(np.float32).tofile(f'w/{lv}_cuerpo__MASC_n.f32')
     P2 = P + d; piel = UV[:, 1] < .853
+    # el cuello se angosta hacia abajo por atrás y a los lados: con la cabeza hacia atrás asomaba por el borde de la chaqueta (la «muesca»)
+    kc = .14 * ss(1.276, 1.256, P[:, 1]) * ss(-.140, -.115, P[:, 2]); P2[:, 0] *= 1 - kc; P2[:, 2] = -.10 + (P2[:, 2] + .10) * (1 - kc)
     # las normales originales se conservan y solo se les suma lo que giro la superficie (sin juntar labio de arriba con el de abajo)
     key = np.round(np.c_[P * 20000, N * 3]).astype(np.int64); _, inv = np.unique(key, axis=0, return_inverse=True)
     def nor(Q):
@@ -60,6 +62,12 @@ for lv in ('u', 'b'):
     pes = (UV[:, 0] > .861) & (UV[:, 1] > .8535); sup = piel & (cierra[:, 1] < -.0008) & (P[:, 2] < -.15) & (P[:, 1] > 1.345); wl = np.zeros(len(P))
     for sg in (-1, 1): q = sup & (np.sign(P[:, 0]) == sg); wl[q] = np.clip(-cierra[q, 1] / np.percentile(-cierra[q, 1], 99), 0, 1)
     cierra[sup] *= (1 + CIERRE * wl[sup])[:, None]
+    # cerrado, el párpado descansa sobre el globo (antes quedaba plano y hundido) y usa la normal del ojo cerrado (el juego no mueve las normales con el gesto: por eso se veía oscuro)
+    for sg in (-1, 1):
+        go = es_ojo & (np.sign(P[:, 0]) == sg); ce_ = P2[go].mean(0); A_ = np.c_[2 * P2[go], np.ones(go.sum())]; so = np.linalg.lstsq(A_, (P2[go] ** 2).sum(1), rcond=None)[0]; ce_ = so[:3]; ra = np.sqrt(so[3] + (ce_ ** 2).sum())
+        q = np.flatnonzero(sup & (np.sign(P[:, 0]) == sg) & (wl > .03)); cl = P2[q] + cierra[q]; v_ = cl - ce_; di = np.linalg.norm(v_, axis=1); falta = np.clip(ra + .0016 - di, 0, .004); print('globo', ce_.round(4), (ra * 1000).round(2), 'mm; párpado hundido hasta', (falta.max() * 1000).round(2), 'distancias', np.percentile(di - ra, [5, 50, 95]).round(4))
+        cierra[q] += v_ / di[:, None] * (falta * ss(.03, .25, wl[q]))[:, None]
+    nc = sg_ * nor(P2 + cierra); w_n = (ss(.02, .22, wl) * sup)[:, None]; N2 = N2 * (1 - w_n) + nc * w_n; N2 /= np.linalg.norm(N2, axis=1, keepdims=True) + 1e-9
     # ---- pestañas: cada una nace en el borde del parpado, es fina y se mueve con el
     from scipy.sparse import csr_matrix; from scipy.sparse.csgraph import connected_components
     fp = F[pes[F].all(1)]; e_ = np.r_[fp[:, :2], fp[:, 1:]]; isla = connected_components(csr_matrix((np.ones(len(e_)), (e_[:, 0], e_[:, 1])), (len(P), len(P))), False)[1]; rl = np.random.default_rng(5)
@@ -126,7 +134,11 @@ for lv in ('u', 'b'):
     base = base * (1 - pelo[..., None]) + cpelo * pelo[..., None]
     out = base * (1 - conf[..., None]) + col * conf[..., None]
     # parpado liso con su sombra, y la linea oscura de las pestañas en el borde
-    WL = G(buf[..., 11], 2)[..., None]; lid = ss(.04, .24, WL) * (vv < .853)[..., None]; tono = lisa * np.array([.86, .88, .93], np.float32) * (1 + .03 * fino[..., None]) * (1 - .20 * np.exp(-((WL - .12) / .08) ** 2)) * (1 - .18 * ss(.78, 1, WL)); out = out * (1 - lid) + tono * lid
+    WL = G(buf[..., 11], 2)[..., None]; lid = ss(.04, .24, WL) * (vv < .853)[..., None]; tono = lisa * np.array([.86, .88, .93], np.float32) * (1 + .03 * fino[..., None]) * (1 - .10 * np.exp(-((WL - .10) / .07) ** 2)) * (1 - .18 * ss(.78, 1, WL)); out = out * (1 - lid) + tono * lid
+    # la raya de pestañas de la foto queda justo sobre el párpado: con el ojo cerrado se veía como un aro negro. Se borra (abierto, la raya la ponen el borde del párpado y las pestañas)
+    dL = cv2.distanceTransform((lid[..., 0] < .5).astype(np.uint8), cv2.DIST_L2, 5) / k_; cerca = G((dL < 17) & (Po[..., 1] > 1.352), 4)[..., None] * (1 - lid) * (vv < .853)[..., None]
+    nk = int(41 * k_) | 1; cer = cv2.GaussianBlur(cv2.morphologyEx(np.clip(out, 0, 255).astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (nk, nk))), (0, 0), 3 * k_).astype(np.float32)
+    out = out * (1 - cerca) + (cer * .5 + lisa * np.array([.84, .86, .91], np.float32) * .5) * cerca
     bor = ss(.945, .985, WL) * (vv < .853)[..., None]; out = out * (1 - .70 * bor) + np.array([34, 34, 44], np.float32) * .70 * bor
     # el labio por dentro (no sale en la foto): mismo rosado, y oscuro donde empieza la boca
     lab = np.median(col[(conf > .9) & (np.abs(uu - .5) < .035) & (np.abs(vv - .657) < .008)], axis=0); print('labio', lab)
