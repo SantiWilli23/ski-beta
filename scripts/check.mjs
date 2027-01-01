@@ -14,7 +14,7 @@ const rd = p => fs.readFileSync(path.join(root, p), 'utf8');
 console.log('index.html');
 const html = rd('index.html');
 const inline = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-if (inline.length === 5) ok('5 scripts en línea'); else bad(`se esperaban 5 scripts en línea y hay ${inline.length}`);
+if (inline.length === 6) ok("6 scripts en línea"); else bad(`se esperaban 6 scripts en línea y hay ${inline.length}`);
 inline.forEach((code, i) => {
   try { new vm.Script(code, { filename: `index.html#script${i + 1}` }); ok(`script ${i + 1} con sintaxis válida (${code.length} caracteres)`); }
   catch (e) { bad(`script ${i + 1}: ${e.message}`); }
