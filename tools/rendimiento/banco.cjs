@@ -26,7 +26,7 @@ async function openScene(b, sc) {
   await pg.waitForFunction(() => window.__ski, null, { timeout: 120000 });
   await pg.evaluate(async ([id, LOOP]) => {
     const S = window.__ski; if (id === 'dominio') { S.startDomain(true); }
-    if (id === 'dividida') await new Promise(r => { const t = setInterval(() => { if (window.__split.on) { clearInterval(t); r(); } }, 200); });
+    if (id === 'dividida') await new Promise(r => { const t = setInterval(() => { if (window.__split.on) { clearInterval(t); r(); return; } if (window.__lg) { window.__lg.PROG.d.sx = 99; window.__split.start('clasico', 'clasico'); } }, 200); });   // el invitado parte con la pantalla dividida bloqueada hasta terminar la historia
     await new Promise(r => setTimeout(r, 2500));
     window.requestAnimationFrame = () => 0; window.__lt = performance.now(); if (!LOOP) window.__skiFreeze = true;   // se para el bucle del juego; el banco avanza y dibuja a mano
     S.renderer.info.autoReset = false;
