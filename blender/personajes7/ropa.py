@@ -6,7 +6,7 @@ LV=sys.argv[1]; U=LV=='u'; O=LV+'o'; os.makedirs(O,exist_ok=True)
 ss=lambda a,b,x:(lambda u:u*u*(3-2*u))(np.clip((np.asarray(x,float)-a)/(b-a),0,1)); gs=lambda x,c,s:np.exp(-((x-c)/s)**2)
 def ruido(P,f,s=0,o=3):
     r=np.random.default_rng(s); out=0; amp=1; n=0
-    for _ in range(o): D=r.normal(size=(8,3))*f; ph=r.uniform(0,6.28,8); out=out+amp*np.sin(P@D.T+ph).mean(-1); n+=amp; f*=2; amp*=.55
+    for _ in range(o): D=r.normal(size=(8,3))*f; ph=r.uniform(0,6.28,8); out=out+amp*np.sin(P @ D.T+ph).mean(-1); n+=amp; f*=2; amp*=.55
     return out/n*2
 b=lee(LV); g=json.load(open(LV+'/gltf.json')); BN=[g['nodes'][i]['name'][2:] for i in g['skins'][0]['joints']]; bi={k:i for i,k in enumerate(BN)}
 P,N,UV,C,T=b['P'],b['N'],b['UV'],b['C'],b['T']; W=np.zeros((len(P),25)); 
@@ -47,7 +47,7 @@ Ns=alisa(Ns,T,w,6 if U else 3); Ns/=np.linalg.norm(Ns,axis=1,keepdims=True)+1e-9
 # ------------------------------------------------ coordenadas de la prenda
 J=dict(sh=(.186,1.308,-.005),el=(.311,1.107,-.005),mu=(.404,.889,-.043)); J={k:np.array(v) for k,v in J.items()}
 def manga(Q):   # largo desde el hombro (m), ángulo (0 = afuera, pi = hacia el cuerpo) y qué tan doblez del codo (adelante)
-    q=Q*np.array([1,1,1.]); q=q.copy(); q[:,0]=abs(q[:,0]); d1=J['el']-J['sh']; L1=np.linalg.norm(d1); d1/=L1; d2=J['mu']-J['el']; L2=np.linalg.norm(d2); d2/=L2; s1=(q-J['sh'])@d1; s2=(q-J['el'])@d2; k=ss(-.03,.03,s2); s=s1*(1-k)+(L1+s2)*k; c=np.where(k[:,None]>.5,J['el']+s2[:,None]*d2,J['sh']+s1[:,None]*d1); r=q-c; return s,np.arctan2(-r[:,2],r[:,0]),np.linalg.norm(r,axis=1)
+    q=Q*np.array([1,1,1.]); q=q.copy(); q[:,0]=abs(q[:,0]); d1=J['el']-J['sh']; L1=np.linalg.norm(d1); d1/=L1; d2=J['mu']-J['el']; L2=np.linalg.norm(d2); d2/=L2; s1=(q-J['sh']) @ d1; s2=(q-J['el']) @ d2; k=ss(-.03,.03,s2); s=s1*(1-k)+(L1+s2)*k; c=np.where(k[:,None]>.5,J['el']+s2[:,None]*d2,J['sh']+s1[:,None]*d1); r=q-c; return s,np.arctan2(-r[:,2],r[:,0]),np.linalg.norm(r,axis=1)
 ONDA=lambda x:np.sin(x)+.32*np.sin(2*x+.7)
 GOM=lambda d,sp:1-np.abs(2*(d/sp-np.floor(d/sp))-1)**2.6     # bolsa de relleno entre dos costuras: 0 en la costura
 SP,Y0=.062,1.235
@@ -97,7 +97,7 @@ def sombra(P,N,T,h=.007,R=.13,nr=40):
     lo=P.min(0)-.05; dim=np.ceil((P.max(0)+.05-lo)/h).astype(int); V=np.zeros(dim,bool); rg=np.random.default_rng(1); a,b_,c=P[T[:,0]],P[T[:,1]],P[T[:,2]]; k=np.ceil(np.linalg.norm(np.cross(b_-a,c-a),axis=1)/h**2*1.5).astype(int).clip(1,60); t=np.repeat(np.arange(len(T)),k); u=rg.random((len(t),2)); f=u.sum(1)>1; u[f]=1-u[f]; X=a[t]+(b_-a)[t]*u[:,:1]+(c-a)[t]*u[:,1:]; i=((X-lo)/h).astype(int); V[tuple(i.T)]=1
     d=rg.normal(size=(nr,3)); d/=np.linalg.norm(d,axis=1,keepdims=True); oc=np.zeros(len(P)); tot=np.zeros(len(P))
     for e in d:
-        co=N@e; e2=np.where(co[:,None]<0,e-2*co[:,None]*N,e); co=np.abs(co); hit=np.zeros(len(P)); viva=np.ones(len(P),bool)
+        co=N @ e; e2=np.where(co[:,None]<0,e-2*co[:,None]*N,e); co=np.abs(co); hit=np.zeros(len(P)); viva=np.ones(len(P),bool)
         for q in np.arange(2.3*h,R,h*.9):
             i=((P+N*h*1.1+e2*q-lo)/h).astype(int); ok=((i>=0)&(i<dim)).all(1); v=np.zeros(len(P),bool); v[ok]=V[tuple(i[ok].T)]; n=v&viva; hit[n]=(1-q/R)**.6; viva&=~v
         oc+=co*hit; tot+=co
@@ -112,7 +112,7 @@ te=np.isin(pz[T[:,0]],[1,2,3]); A=np.c_[P0,arm,pz]; X,Ma,It=raster(UV,T[te],A,n)
 R_,G_,B__=c.T; am=(R_>B__*1.9)&(G_>R_*.50); ro=(R_>G_*1.9)&(R_>B__*1.6)&~am; bl=(c.min(1)>.58); az=~(am|ro|bl); rod=az&(pi==2)&(c.max(1)<.19)&(q[:,2]<-.02)&(q[:,1]>.38)&(q[:,1]<.57); pal=dict(ro=(.735,.125,.095),am=(.86,.60,.09),bl=(.84,.83,.80),az=(.090,.135,.25),rod=(.050,.056,.072))
 K=np.zeros((n,n,5),np.float32); 
 for i,mk in enumerate((ro,am,bl,az&~rod,rod)): z=np.zeros((n,n),np.float32); z[Ma]=mk; z=dilata(z,Ma,5); K[...,i]=np.asarray(Image.fromarray((z*255).clip(0,255).astype(np.uint8)).filter(ImageFilter.ModeFilter(5 if U else 3)).filter(ImageFilter.GaussianBlur(.9 if U else .6)))
-K/=K.sum(2,keepdims=True)+1e-6; Kc=K[Ma]; pal_=np.array([pal[k] for k in ('ro','am','bl','az','rod')]); lin=lambda x:np.where(x<=.04045,x/12.92,((x+.055)/1.055)**2.4); slin=lambda x:np.where(x<=.0031308,x*12.92,1.055*np.clip(x,1e-9,1)**(1/2.4)-.055); co=Kc@lin(pal_)
+K/=K.sum(2,keepdims=True)+1e-6; Kc=K[Ma]; pal_=np.array([pal[k] for k in ('ro','am','bl','az','rod')]); lin=lambda x:np.where(x<=.04045,x/12.92,((x+.055)/1.055)**2.4); slin=lambda x:np.where(x<=.0031308,x*12.92,1.055*np.clip(x,1e-9,1)**(1/2.4)-.055); co=Kc @ lin(pal_)
 ch=np.isin(pi,[1,3]); H=np.zeros(len(q)); H[ch]=H_ch(q[ch],ar[ch],'f'); H[~ch]=H_pa(q[~ch],'f'); ru=np.where((pi==2)|((y_:=q[:,1])>1.255)&(pi==1)&(ar<.5),.76,.66)
 dt,ds,wt,wa,sa,ana,_,_=lineas(q,ar); an,rr,_,_=pierna(q); tono=np.ones(len(q)); y=q[:,1]; ax=abs(q[:,0]); fr_=q[:,2]<-.02
 tono[ch]*=(1-.34*gs(dt,0,.0024)*wt-.34*gs(ds,0,.0024)*wa-.10*gs(dt,0,.012)*wt-.10*gs(ds,0,.012)*wa)[ch]
@@ -131,7 +131,7 @@ gu=pn*ss(.345,.338,y); costura(y-.341,an*.09,pn,.0014)                          
 cord=np.clip(as_+Kc[:,4]+gu,0,1); co=co*(1-.45*(as_+gu).clip(0,1))[:,None]+.004*(gu+as_)[:,None]; ru+=.22*cord; H+=.0003*cord*ruido(q,420,21,1)
 def cierre(a,b_,m,ancho=.0042):   # cierre con vista engomada y tirador, entre dos puntos (x con signo simétrico, y)
     global H,tono,co,ru
-    a,b_=np.array(a),np.array(b_); d=b_-a; L=np.linalg.norm(d); d/=L; v=np.c_[ax,y]-a; t=v@d; e=np.abs(v@np.array([-d[1],d[0]])); ok=m*ss(-.003,.0,t)*ss(L+.003,L,t); vi=ss(ancho+.0055,ancho+.0045,e)*ok; zi=ss(ancho*.62,ancho*.45,e)*ok; co=co*(1-vi*.9)[:,None]+vi[:,None]*.9*np.array([.012,.015,.026]); co=co*(1-zi)[:,None]+zi[:,None]*(.02+.05*(np.mod(t,.0032)<.0017))[:,None]; H+=.0014*vi-.0012*zi; tono*=1-.30*gs(e,ancho+.0068,.0022)*ok; ru=ru*(1-vi)+.5*vi
+    a,b_=np.array(a),np.array(b_); d=b_-a; L=np.linalg.norm(d); d/=L; v=np.c_[ax,y]-a; t=v @ d; e=np.abs(v @ np.array([-d[1],d[0]])); ok=m*ss(-.003,.0,t)*ss(L+.003,L,t); vi=ss(ancho+.0055,ancho+.0045,e)*ok; zi=ss(ancho*.62,ancho*.45,e)*ok; co=co*(1-vi*.9)[:,None]+vi[:,None]*.9*np.array([.012,.015,.026]); co=co*(1-zi)[:,None]+zi[:,None]*(.02+.05*(np.mod(t,.0032)<.0017))[:,None]; H+=.0014*vi-.0012*zi; tono*=1-.30*gs(e,ancho+.0068,.0022)*ok; ru=ru*(1-vi)+.5*vi
     p=ss(.0026,.0018,np.hypot(e,0))*ss(.018,.016,t)*ss(-.001,.001,t)*m; co=co*(1-p)[:,None]+p[:,None]*np.array([.42,.44,.47]); H+=.0016*p; ru=ru*(1-p)+.32*p
 cierre((.118,1.000),(.150,.905),(pi==3)*(q[:,2]<0)*1.); cierre((.085,.815),(.152,.742),pn*(q[:,2]<0)*(y>.70))
 # uso: cantos y rodillas más gastados, polvo de nieve abajo
