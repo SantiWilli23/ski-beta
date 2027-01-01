@@ -10702,6 +10702,9 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
     const on = !/[?&]luz=0/.test(location.search), NC = 11, NS = 13;   // 11 cápsulas de cuerpo + 2 de esquís (solo para la nieve)
     const capA = [], capB = []; for (let i = 0; i < NS; i++) { capA.push(new THREE.Vector4(0, -9999, 0, 0.001)); capB.push(new THREE.Vector4(0, -9999, 0, 0.001)); }
     const U = { uLzK: { value: 1 }, uLzQ: { value: 1 }, uLzL: { value: new THREE.Vector3(0, 1, 0) }, uLzSol: { value: new THREE.Color() }, uLzC: { value: new THREE.Vector3(0, -9999, 0) }, uCapA: { value: capA }, uCapB: { value: capB } };
+    // las mismas cápsulas para el Tomás que se ve más cerca: sombra propia, hueco y contacto con la nieve
+    const capA2 = capA.map(v => v.clone()), capB2 = capB.map(v => v.clone()), UT = { uTomV: { value: new THREE.Vector2() }, uLzC: { value: new THREE.Vector3(0, -9999, 0) }, uCapA: { value: capA2 }, uCapB: { value: capB2 } };
+    U.uTomV = { value: new THREE.Vector2() }; const UTc = { uLzC: UT.uLzC, uCapA: UT.uCapA, uCapB: UT.uCapB };   // la cara y el casco no vibran
     const CAPG = `
 uniform vec4 uCapA[${NS}]; uniform vec4 uCapB[${NS}];
 // sombra suave de una cápsula en el rayo (ro, rd): 1 libre, 0 tapado
@@ -10714,7 +10717,10 @@ if (uLzK > 0.0) {
   vec3 lzN = geometry.normal, lzV = geometry.viewDir, lzL = uLzL;
   vec3 lzNw = inverseTransformDirection(lzN, viewMatrix), lzLw = inverseTransformDirection(lzL, viewMatrix);
   vec3 lzP = cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz;
-  float lzAo = 0.0, lzSh = 1.0;
+  float lzAo = 0.0, lzSh = 1.0, lzT = uLzT;
+#ifdef LZ_SUP
+  if (uLzM > 9.7) lzT = roughnessFactor < 0.5 && vLzB.y < 0.40 ? 3.0 : 1.0;
+#endif
   if (uLzQ > 0.5 && distance(lzP, uLzC) < 2.2) {
     for (int i = 0; i < ${NC}; i++) {
       vec3 a = uCapA[i].xyz, ba = uCapB[i].xyz - a; float r = uCapA[i].w;
@@ -10730,7 +10736,7 @@ if (uLzK > 0.0) {
   // Sin luces inventadas: sol, cielo azul en la sombra, rebote blanco desde el suelo, paso suave a la sombra y el borde envuelto por el blanco que lo rodea.
   float lzSolL = dot(uLzSol, vec3(0.333)), lzFuera = 1.0 - smoothstep(0.10, 0.75, max(0.0, lzNL) * lzSh);   // 1 en sombra
   float lzVivo = smoothstep(0.10, 0.55, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)));
-  float lzAlb = mix(1.0, 0.56, lzVivo * uLzK * step(0.5, uLzT) * step(uLzT, 1.5));   // los colores vivos se quemaban y no dejaban ver la forma
+  float lzAlb = mix(1.0, 0.56, lzVivo * uLzK * step(0.5, lzT) * step(lzT, 1.5));   // los colores vivos se quemaban y no dejaban ver la forma
   reflectedLight.directDiffuse *= lzAlb * lzS * mix(1.0, 0.86, uLzK) * mix(1.0, lzA, 0.45);
   reflectedLight.directSpecular *= lzS;
   reflectedLight.indirectSpecular *= mix(1.0, 0.7 * lzA * mix(0.7, 1.0, lzSh), uLzK);
@@ -10750,12 +10756,12 @@ if (uLzK > 0.0) {
   // el sol de verdad en los cantos que miran hacia él
   reflectedLight.directSpecular += uLzSol * mix(vec3(1.0), diffuseColor.rgb, 0.6) * (pow(1.0 - lzNV, 2.0) * smoothstep(-0.15, 0.75, dot(lzNw, lzLw)) * 0.30 * lzSh * uLzK);
   vec3 lzH = normalize(lzL + lzV); float lzNH = max(0.0, dot(lzN, lzH)), lzLit = max(0.0, lzNL) * lzSh;
-  if (uLzT > 0.5 && uLzT < 1.5) {   // tela: brillo suave y ancho, sin aspecto de plástico
+  if (lzT > 0.5 && lzT < 1.5) {   // tela: brillo suave y ancho, sin aspecto de plástico
     reflectedLight.indirectDiffuse *= mix(1.0, mix(0.90, 1.16, smoothstep(-0.55, 0.75, lzNw.y)), uLzK); reflectedLight.directDiffuse *= mix(1.0, 1.18, uLzK);   // con volumen: menos relleno por abajo, más sol
     reflectedLight.directSpecular *= mix(1.0, 0.55, uLzK); reflectedLight.indirectSpecular *= mix(1.0, lzVivo > 0.5 ? 0.3 : 0.25, uLzK);   // tela mate: con reflejo se veía mojada, como goma
     reflectedLight.directSpecular += uLzSol * (mix(vec3(1.0), diffuseColor.rgb, 0.5) * (pow(lzNH, 9.0) * 0.022 * lzLit * uLzK));
     reflectedLight.directDiffuse += diffuseColor.rgb * uLzSol * (pow(1.0 - lzNV, 2.0) * (0.10 + 0.14 * max(0.0, lzNL)) * lzSh * lzA * uLzK);   // pelusa de la tela en los cantos
-  } else if (uLzT > 2.5 && uLzT < 3.5) {   // plástico duro (casco, botas): punto de sol y reflejo
+  } else if (lzT > 2.5 && lzT < 3.5) {   // plástico duro (casco, botas): punto de sol y reflejo
     reflectedLight.directSpecular += uLzSol * (pow(lzNH, 80.0) * 0.40 * lzLit * uLzK);
     reflectedLight.indirectSpecular += lzEnv * ((0.04 + 0.50 * pow(1.0 - lzNV, 4.0)) * 0.55 * lzA * uLzK);
   }
@@ -10765,7 +10771,7 @@ if (uLzK > 0.0) {
     reflectedLight.directSpecular += uLzSol * (pow(lzNH, 14.0) * 0.26 * zLis * lzLit * uLzK); reflectedLight.indirectSpecular += lzEnv * (pow(1.0 - lzNV, 3.0) * 0.28 * zLis * lzA * uLzK); }
   if (uLzM > 6.5 && uLzM < 7.5) reflectedLight.directDiffuse += diffuseColor.rgb * uLzSol * (vec3(0.20, 0.045, 0.02) * ((1.0 - smoothstep(0.0, 0.60, abs(lzNL - 0.04))) * uLzK));   // la piel deja pasar luz roja donde empieza la sombra
 #endif
-  if (uLzT > 1.5 && uLzT < 2.5) {   // antiparras espejo: se ven el cielo, los cerros y la nieve, y el sol como un punto
+  if (lzT > 1.5 && lzT < 2.5) {   // antiparras espejo: se ven el cielo, los cerros y la nieve, y el sol como un punto
     vec3 rw = inverseTransformDirection(reflect(-lzV, lzN), viewMatrix);
     vec3 cielo = mix(vec3(0.55, 0.68, 0.92), vec3(0.05, 0.16, 0.50), smoothstep(0.05, 0.75, rw.y));
     vec3 refl = mix(vec3(0.62, 0.66, 0.74), cielo, smoothstep(-0.12, 0.06, rw.y));
@@ -10816,6 +10822,7 @@ float lzAlto() {   // relieve en metros
   if (uLzM < 3.5) return 0.0006 * lzN3(vLzB * 160.0);
   if (uLzM < 4.5) return 0.0011 * lzN3(vLzB * 150.0) + 0.0016 * lzN3(vLzB * 45.0) + 0.0028 * lzNudillo() - 0.0032 * lzSurco() + 0.0012 * smoothstep(-0.166, -0.156, vLzB.z) * abs(sin(vLzB.z * 460.0));   // cuero, refuerzo de nudillos y puño acanalado
   if (uLzM > 6.5 && uLzM < 7.5) return 0.00035 * lzN3(vLzB * 420.0) + 0.0005 * lzN3(vLzB * 110.0);          // poros
+  if (uLzM > 9.7) return 0.0007 * lzN3(vLzB * vec3(60.0, 90.0, 60.0));   // Tomás: los pliegues y el acolchado ya vienen en su malla y en su mapa
   if (uLzM > 9.2) return 0.0060 * lzN3(vLzB * vec3(16.0, 24.0, 16.0)) + 0.0022 * lzN3(vLzB * vec3(40.0, 60.0, 40.0));   // Tomás y Zorro: ropa arrugada
   if (uLzM > 8.5) return 0.0024 * lzN3(vLzB * vec3(18.0, 30.0, 18.0));
   return 0.0;
@@ -10900,6 +10907,11 @@ if (uLzM > 0.5 && uLzK > 0.0) {
       zC = mix(zC, vec3(0.012), smoothstep(0.012, 0.006, abs(vLzB.y - 0.62)) + smoothstep(0.009, 0.004, abs(vLzB.y - 0.585)));
       float zNv = smoothstep(0.30, 0.13, vLzB.y) * smoothstep(0.45, 0.75, lzN3(vLzB * vec3(160.0, 60.0, 160.0))); zC = mix(zC, vec3(0.70, 0.77, 0.90), zNv); roughnessFactor = mix(roughnessFactor, 0.95, zNv); metalnessFactor *= 1.0 - zNv; } }
   else if (uLzM < 9.2) { zC = mix(vec3(zLm), zC, 0.90) * (0.86 + 0.24 * zM1) * (0.93 + 0.13 * zM2) * (1.0 + 0.10 * zTrama); roughnessFactor = max(roughnessFactor, 0.72); }
+  else if (uLzM > 9.7) { float zRg = vLzB.y < 0.40 ? zRn : max(zRn, 0.55);   // Tomás: nylon en la chaqueta, cordura donde el mapa viene áspero, plástico en botas y esquís
+    if (zRg > 0.5) { vec2 zRj = abs(fract(vec2(vLzB.x + vLzB.z, vLzB.y) / 0.014) - 0.5); float zRip = smoothstep(0.38, 0.49, max(zRj.x, zRj.y)) * zFino, zCo = smoothstep(0.78, 0.88, zRg);
+      zC = mix(vec3(zLm), zC, 0.95) * (0.90 + 0.20 * zM1) * (0.94 + 0.13 * zM2) * (1.0 + 0.05 * zTrama + mix(0.09 * zRip, 0.26 * zTe, zCo)); roughnessFactor = clamp(zRg + 0.10 * (zM2 - 0.5), 0.5, 0.97); }
+    else { float zRay = smoothstep(0.66, 0.80, lzN3(vLzB * vec3(34.0, 160.0, 34.0))); zC *= (0.90 + 0.18 * zM1) * (1.0 - 0.18 * zRay) * mix(0.82, 1.0, smoothstep(0.03, 0.10, vLzB.y)); roughnessFactor = clamp(zRg + 0.22 * zRay, 0.18, 0.49); }
+    float zMt = smoothstep(0.66, 0.78, lzN3(vLzB * 190.0) * 0.66 + lzN3(vLzB * 47.0) * 0.34) * mix(0.30, 1.0, zFino) * max(smoothstep(0.55, 0.92, vLzBn.y) * 0.45, smoothstep(0.42, 0.05, vLzB.y) * 0.75) * 0.48; zC = mix(zC, vec3(0.70, 0.77, 0.90), zMt); }
   else { vec2 zRj = abs(fract(vec2(vLzB.x + vLzB.z, vLzB.y) / 0.017) - 0.5); float zRip = smoothstep(0.38, 0.49, max(zRj.x, zRj.y)) * zFino;   // Tomás y Zorro: nylon con rejilla, menos plástico
     zC = mix(vec3(zLm), zC, 0.86) * (0.82 + 0.30 * zM1) * (0.90 + 0.19 * zM2) * (1.0 + 0.05 * zTrama + 0.10 * zRip); roughnessFactor = clamp(roughnessFactor, 0.55, 0.80); }
   // escarcha: zMotas sobre los hombros, el casco, las rodillas y las botas
@@ -10912,10 +10924,11 @@ if (uLzM > 0.5 && uLzK > 0.0) {
     const G = { value: new THREE.Color(0x555555) };
     // las texturas van en metros sobre la posición en reposo: una malla en otras unidades (la cara de Tomás) saldría con ruido
     const metros = o => { const g = o.geometry; if (!g.boundingBox) g.computeBoundingBox(); return g.boundingBox.max.y < 4; };
-    const material = n => /^traje_(tomas|carrera)$/.test(n) ? 9.5 : /^(Shirt|JacketSeam)$/.test(n) ? 1 : /^Body_Logo/.test(n) ? 1.25 : n === 'Poles' ? 8.2 : /^(Pants|PantPanel|PantCuff)$/.test(n) ? 2 : n === 'PantSeam' ? 3 : n === 'Collar' ? 9 : n === 'GloveSeam' ? 3.75 : /^Glove/.test(n) ? 4 : n === 'Boots' ? 5 : /^(Helmet|HelmetRidge)$/.test(n) ? 6 : n === 'Nico' ? 7.25 : /^(Skin|cara4)$/.test(n) ? 7 : /^(Poles|Grip|SkiOrange|SkiNavy|Binding)$/.test(n) ? 8 : /^(Kit|KitPro)$/.test(n) ? 9 : 0;
+    const material = n => n === 'traje_tomas' ? 9.8 : n === 'traje_carrera' ? 9.5 : n === 'guante_tom' ? 9 : /^(Shirt|JacketSeam)$/.test(n) ? 1 : /^Body_Logo/.test(n) ? 1.25 : n === 'Poles' ? 8.2 : /^(Pants|PantPanel|PantCuff)$/.test(n) ? 2 : n === 'PantSeam' ? 3 : n === 'Collar' ? 9 : n === 'GloveSeam' ? 3.75 : /^Glove/.test(n) ? 4 : n === 'Boots' ? 5 : /^(Helmet|HelmetRidge)$/.test(n) ? 6 : n === 'Nico' ? 7.25 : /^(Skin|cara4)$/.test(n) ? 7 : /^(Poles|Grip|SkiOrange|SkiNavy|Binding)$/.test(n) ? 8 : /^(Kit|KitPro)$/.test(n) ? 9 : 0;
     const hechos = new WeakSet();
     // las mallas de Rafa (RF_) quedan como estaban: su traje es la referencia
-    const tipo = o => { const rf = /^RF_/.test(o.material.name || ''), n = (o.material.name || '').replace(/^RF?_(R_)?/, '') || o.name; return /Lens/.test(n) ? 2 : !rf && /^(traje_tomas|traje_carrera|Body_LogoChest|Body_LogoBack|Shirt|JacketSeam|Collar|Pants|PantPanel|PantCuff|PantSeam|Gloves|Kit|KitPro)$/.test(n) ? 1 : /^(Helmet|HelmetRidge|Boots|SkiOrange|SkiNavy|Binding|Metal|Poles|GoggleFrame)$/.test(n) ? 3 : 0; };
+    const tipo = o => { const rf = /^RF_/.test(o.material.name || ''), n = (o.material.name || '').replace(/^RF?_(R_)?/, '') || o.name; return /Lens/.test(n) ? 2 : !rf && /^(traje_tomas|guante_tom|polarCuello|traje_carrera|Body_LogoChest|Body_LogoBack|Shirt|JacketSeam|Collar|Pants|PantPanel|PantCuff|PantSeam|Gloves|Kit|KitPro)$/.test(n) ? 1 : /^(Helmet|HelmetRidge|Boots|SkiOrange|SkiNavy|Binding|Metal|Poles|GoggleFrame|casco4)$/.test(n) ? 3 : 0; };
+    const esTom = n => /^(traje_tomas|guante_tom|polarCuello|cara4|casco4)$/.test(n || '');
     const patch = o => {
       const m = o.material; if (!m || Array.isArray(m) || hechos.has(m) || !m.isMeshStandardMaterial) return; hechos.add(m);
       const rf = /^RF_/.test(m.name || ''), T = { value: tipo(o) }, H = { value: rf ? 0 : m.name === 'NicoBarba' ? 2 : 1 }, M = { value: rf || !metros(o) ? 0 : material(m.name || o.name) }, prev = m.onBeforeCompile, pk = m.customProgramCacheKey;
@@ -10924,9 +10937,9 @@ if (uLzM > 0.5 && uLzK > 0.0) {
       m.onBeforeCompile = function (sh, r) {
         if (prev) prev.call(this, sh, r);
         if (!sh.fragmentShader.includes('#include <aomap_fragment>')) return;
-        Object.assign(sh.uniforms, U); sh.uniforms.uLzT = T; sh.uniforms.uLzM = M; sh.uniforms.uLzG = G;
+        Object.assign(sh.uniforms, U, m.name === 'traje_tomas' ? UT : esTom(m.name) ? UTc : null); sh.uniforms.uLzT = T; sh.uniforms.uLzM = M; sh.uniforms.uLzG = G;
         if (M.value && sh.fragmentShader.includes('#include <lights_physical_fragment>') && sh.fragmentShader.includes('#include <normal_fragment_maps>')) {
-          sh.vertexShader = 'varying vec3 vLzB; varying vec3 vLzBn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vLzB = position; vLzBn = normal;');
+          sh.vertexShader = 'uniform vec2 uTomV; varying vec3 vLzB; varying vec3 vLzBn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vLzB = position; vLzBn = normal;\n if (uTomV.x > 0.01) { float zM = smoothstep(0.24, 0.34, position.y) * (1.0 - smoothstep(1.24, 1.36, position.y)) * (0.45 + 0.55 * smoothstep(-0.3, 0.6, normal.z)); transformed += normal * (uTomV.x * zM * (0.0034 * sin(position.y * 46.0 - uTomV.y * 34.0 + position.x * 9.0) * sin(position.x * 31.0 + uTomV.y * 21.0) + 0.0020 * sin(position.y * 83.0 - uTomV.y * 57.0))); }');
           sh.fragmentShader = sh.fragmentShader.replace('void main() {', SUP + 'void main() {').replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n if (uLzK > 0.0) normal = lzBulto(normal, lzAlto());').replace('#include <lights_physical_fragment>', PINTA + '#include <lights_physical_fragment>');
         }
         sh.uniforms.uLzH = H; sh.fragmentShader = 'uniform float uLzH; uniform float uLzK; uniform float uLzQ; uniform float uLzT; uniform vec3 uLzL; uniform vec3 uLzSol; uniform vec3 uLzC;\n' + CAPG + sh.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + FRAG);
@@ -10954,15 +10967,36 @@ if (uLzM > 0.5 && uLzK > 0.0) {
     let huesos = null, de = null, busca = 0, escaneo = 0;
     const CAPS = [['Pelvis', 'Chest', 0.135], ['Chest', 'Neck', 0.15], ['Head', 'Head', 0.125], ['UpperArmL', 'ForearmL', 0.068], ['ForearmL', 'HandL', 0.055], ['UpperArmR', 'ForearmR', 0.068], ['ForearmR', 'HandR', 0.055], ['ThighL', 'ShinL', 0.092], ['ShinL', 'FootL', 0.075], ['ThighR', 'ShinR', 0.092], ['ShinR', 'FootR', 0.075]];
     const buscaHuesos = () => { huesos = null; let sk = null; skier.traverseVisible(o => { if (!sk && o.isSkinnedMesh && o.skeleton && o.skeleton.bones.length > 12) sk = o.skeleton; }); if (!sk) return; const h = {}; for (const b of sk.bones) h[b.name] = b; if (CAPS.every(c => h[c[0]] && h[c[1]])) huesos = h; };
+    // ---- Tomás
+    const sm2 = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 3.6, N, N).rotateX(-Math.PI / 2), sm.material.clone()), SU2 = sm2.material.uniforms; SU2.uCapA = UT.uCapA; SU2.uCapB = UT.uCapB; for (const k of ['uC', 'uF', 'uSk']) SU2[k] = { value: SU[k].value.clone ? SU[k].value.clone() : SU[k].value }; SU2.uSun = SU.uSun; sm2.material.fragmentShader = sm2.material.fragmentShader.replace(/smoothstep\([\d.]+, [\d.]+, length\(p\.xz/, 'smoothstep(1.10, 1.72, length(p.xz');
+    sm2.frustumCulled = false; sm2.renderOrder = 3; sm2.visible = false; sm2.userData.pasoSkip = true; scene.add(sm2);
+    const CAPT = [['pv', 'pec', 0.150], ['pec', 'cue', 0.150], ['cab', 'cab', 0.150], ['shL', 'elL', 0.066], ['elL', 'muL', 0.058], ['shR', 'elR', 0.066], ['elR', 'muR', 0.058], ['hpL', 'knL', 0.096], ['knL', 'ftL', 0.086], ['hpR', 'knR', 0.096], ['knR', 'ftR', 0.086]];
+    let tx = 1e9, tz = 1e9, tt = 0;
+    const seVe = o => { for (; o; o = o.parent) { if (!o.visible) return false; if (o === scene) return true; } return false; };
+    const tomas = (now, sol) => {
+      let T = null, D2 = 900; for (const t of (CUT && CUT.TOMS) || []) { if (!t.za || !t.za.G || !t.za.G.ftL || !seVe(t.g)) continue; t.g.getWorldPosition(tmpA); const q = tmpA.distanceToSquared(camera.position); if (q < D2) { D2 = q; T = t; } }
+      if (!T) { if (sm2.visible || UT.uLzC.value.y > -9000) { sm2.visible = false; UT.uLzC.value.set(0, -9999, 0); } return; }
+      const G = T.za.G, s = T.g.scale.x || 1, vv = T.sk && T.g.visible ? Math.max(0, Math.min(1, (T.sk.v - 3) / 15)) : 0; UT.uTomV.value.set(UT.uTomV.value.x + (vv - UT.uTomV.value.x) * 0.1, (now / 1000) % 628.318);
+      for (let i = 0; i < CAPT.length; i++) { const c = CAPT[i]; G[c[0]].getWorldPosition(tmpA); if (c[1] === c[0]) { tmpB.copy(tmpA); tmpA.y += 0.06 * s; tmpB.y += 0.16 * s; } else G[c[1]].getWorldPosition(tmpB); capA2[i].set(tmpA.x, tmpA.y, tmpA.z, c[2] * s); capB2[i].set(tmpB.x, tmpB.y, tmpB.z, c[2] * s); }
+      UT.uLzC.value.set((capA2[0].x + capB2[1].x) / 2, (capA2[0].y + capB2[1].y) / 2, (capA2[0].z + capB2[1].z) / 2);
+      const hAt = DOM.on ? dS : bank; T.g.getWorldQuaternion(tmpQ); eje.set(0, 0, -1).applyQuaternion(tmpQ); eje.y = 0; eje.normalize(); let alto = 9;
+      for (let j = 0; j < 2; j++) { G[j ? 'ftR' : 'ftL'].getWorldPosition(tmpA); tmpA.y -= 0.10 * s; loc.copy(tmpA); world.worldToLocal(loc); const h = tmpA.y - hAt(loc.x, loc.z); if (h < alto) alto = h; const i = CAPT.length + j, y = tmpA.y - Math.max(0, h) + 0.02, K = T.skis && T.skis[0].visible ? 1 : 0.25;
+        capA2[i].set(tmpA.x + eje.x * 0.80 * s * K, y, tmpA.z + eje.z * 0.80 * s * K, 0.06 * s); capB2[i].set(tmpA.x - eje.x * 0.62 * s * K, y, tmpA.z - eje.z * 0.62 * s * K, 0.06 * s); if (h > 0.4) capA2[i].y = capB2[i].y = -9999; }
+      const f = 1 - Math.min(1, Math.max(0, (alto - 0.2) / 0.9)); sm2.visible = U.uLzK.value > 0 && f > 0.01 && isFinite(f) && D2 < 625; if (!sm2.visible) return;
+      if (T.bl) T.bl.visible = false; SU2.uF.value = f; SU2.uSk.value = (quality >= 1 ? 0.62 : 0.72) * Math.min(1, sun.intensity / 2.5);
+      const lh = Math.hypot(sol.x, sol.z) || 1; loc.copy(UT.uLzC.value); SU2.uC.value.set(loc.x - sol.x / lh * 0.6, loc.y, loc.z - sol.z / lh * 0.6); world.worldToLocal(loc);
+      const cx = Math.round((loc.x - sol.x / lh * 0.6) / 0.2) * 0.2, cz = Math.round((loc.z - sol.z / lh * 0.6) / 0.2) * 0.2, P = sm2.geometry.attributes.position, h0 = hAt(cx, cz); sm2.position.set(cx + world.position.x, h0 + world.position.y, cz + world.position.z);
+      if (cx !== tx || cz !== tz || now - tt > 250) { tx = cx; tz = cz; tt = now; for (let i = 0; i < P.count; i++) P.setY(i, hAt(cx + P.getX(i), cz + P.getZ(i)) - h0 + 0.012); P.needsUpdate = true; } sm2.updateMatrixWorld();
+    };
     const cuadro = now => {
       // en una escena el escaneo es más seguido: los que aparecen toman la luz al tiro
-      if (now > escaneo) { escaneo = now + (document.body.classList.contains('cut') ? 150 : 900); scene.traverse(o => { if (o.isSkinnedMesh) patch(o); }); skier.traverse(o => { if (o.isMesh) patch(o); }); }
+      if (now > escaneo) { escaneo = now + (document.body.classList.contains('cut') ? 150 : 900); scene.traverse(o => { if (o.isSkinnedMesh || (o.isMesh && o.material && o.material.name === 'casco4')) patch(o); }); skier.traverse(o => { if (o.isMesh) patch(o); }); }
       let visible = skier.visible; for (let n = skier.parent; visible && n; n = n.parent) visible = n.visible;
       if (now > busca || de !== skier) { busca = now + 500; de = skier; buscaHuesos(); }
       U.uLzSol.value.copy(sun.color).multiplyScalar(sun.intensity);
       try { if (grade) grade.uniforms.gt.value = Math.floor(now / 42) % 97; } catch (e) {}   // el grano cambia como en una cámara
       sd.copy(sun.position).sub(sun.target.position).normalize(); SU.uSun.value.copy(sd); U.uLzL.value.copy(sd).transformDirection(camera.matrixWorldInverse);
-      U.uLzQ.value = quality >= 1 ? 1 : 0;
+      U.uLzQ.value = quality >= 1 ? 1 : 0; tomas(now, sd);
       if (!huesos || !visible) { sm.visible = false; U.uLzC.value.set(0, -9999, 0); return; }
       const s = skier.scale.y || 1;
       for (let i = 0; i < CAPS.length; i++) { const c = CAPS[i]; huesos[c[0]].getWorldPosition(tmpA); huesos[c[1]].getWorldPosition(tmpB);
@@ -18148,7 +18182,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
           if (U.persona) {   // casco propio, sin orejas, y antiparras; el equipo de la cabeza anterior se va
             const le = src.getObjectByName('lente4'); if (!U.cm) { U.cm = ca.material; U.cm.envMapIntensity = 1; U.lm = U.cm.clone(); U.lm.roughness = 0.08; U.lm.metalness = 0.45; U.lm.envMapIntensity = 1.2; }
             if (H && !T.zc) { T.hd.remove(H); T.zc = [new THREE.Mesh(ca.geometry, U.cm), new THREE.Mesh(le.geometry, U.lm)]; T.zc.forEach((o, i) => { o.castShadow = !T.lite && !i; T.hd.add(o); }); } else if (T.zc) { T.zc[0].geometry = ca.geometry; T.zc[0].material = U.cm; T.zc[1].geometry = le.geometry; T.zc[1].material = U.lm; }
-          } else if (H && ca) { H.geometry = ca.geometry; if (!U.cm) { U.cm = H.material.clone(); U.cm.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n if (!gl_FrontFacing) diffuseColor.rgb = vec3(0.010, 0.016, 0.045);'); }; U.cm.customProgramCacheKey = () => 'casco4'; } H.material = U.cm; }   // el casco por dentro es forro oscuro: de lado asomaba la cáscara blanca
+          } else if (H && ca) { H.geometry = ca.geometry; if (!U.cm) { U.cm = H.material.clone(); U.cm.name = 'casco4'; U.cm.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n if (!gl_FrontFacing) diffuseColor.rgb = vec3(0.010, 0.016, 0.045);'); }; U.cm.customProgramCacheKey = () => 'casco4'; } H.material = U.cm; }   // el casco por dentro es forro oscuro: de lado asomaba la cáscara blanca
       const d = M.morphTargetDictionary, I = M.morphTargetInfluences;
           F.M = M; F.h = h; F.a = U.ang; F.cj = U.ceja; F.set = (k, v) => { const i = d[k]; if (i != null) I[i] = v < 0 ? 0 : v > 1.3 ? 1.3 : v; };
           [F.eR, F.eL].forEach((e, i) => { e.geometry = oj.geometry; e.material = U.om; e.position.set(U.ojo[0] * (i ? -1 : 1), U.ojo[1], U.ojo[2]); }); F.mid.copy(F.eR.position).add(F.eL.position).multiplyScalar(0.5); ZAD.sinAro(T);
@@ -18545,7 +18579,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const GUANTE_TOM = new THREE.Color(0.68, 0.33, 0.012);   // el amarillo del guante de su traje (el promedio salía café)
     function manos(T, dt) {
       const Z = T.za, sk = Z && Z.sk; if (!sk || !T.bWr) return;
-      if (!sk.geometry.userData.orig) { const n = sinManos(sk, [T.bWr.R, T.bWr.L]); sk.geometry = n.g2; sinGuantes(T); T.guantes = ['R', 'L'].map((s, i) => { const G = guante(i ? -1 : 1, /^tomas/.test(T.zn || '') ? GUANTE_TOM : n.color, T.zor ? 0.95 : 0.9); G.m.castShadow = !T.lite; T.bWr[s].add(G.m); return G; }); }
+      if (!sk.geometry.userData.orig) { const n = sinManos(sk, [T.bWr.R, T.bWr.L]); sk.geometry = n.g2; sinGuantes(T); T.guantes = ['R', 'L'].map((s, i) => { const G = guante(i ? -1 : 1, /^tomas/.test(T.zn || '') ? GUANTE_TOM : n.color, T.zor ? 0.95 : 0.9); G.m.castShadow = !T.lite; if (/^tomas/.test(T.zn || '')) G.m.material.name = 'guante_tom'; T.bWr[s].add(G.m); return G; }); }
       const want = CURL[T.forma] || CURL.relax, k = 1 - Math.exp(-dt * 13);
       for (const G of T.guantes) { for (let i = 0; i < 4; i++) G.c[i] += (want[i] - G.c[i]) * k; const sd = G.sd;
         G.dedos.forEach((d, i) => { const c = G.c[i ? 1 : 0] * (1 + i * 0.04); d[0].rotation.z = -sd * c * 0.85; d[1].rotation.z = -sd * c; d[0].rotation.x = T.forma === 'open' ? (i - 1.5) * 0.11 : 0; });
@@ -18838,6 +18872,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (tk > 0 && free > 0.1) { const b1 = Math.max(0, Math.sin(f.tt * 4.2)), b2 = Math.max(0, Math.sin(f.tt * 3.3 + 1.7)); T.elR.rotation.x += b1 * 0.55 * tk * free; T.shR.rotation.x += b1 * 0.3 * tk * free; T.elL.rotation.x += b2 * 0.4 * tk * free; T.shL.rotation.x += b2 * 0.2 * tk * free; T.shR.rotation.z += b1 * 0.08 * tk * free; }
     }
     const RITMO = { lean: 0.6, tw: 0.55, c: 0.8, hx: 0.5, hy: 0.45, sh: 1.25, cf: 0.9, nk: 0.55, rw: 0.55, lw: 0.55, la: 0.85, le: 0.8 };
+    const FTV = new THREE.Vector3();
     function applyPose(tt, dt, T, P) {
       if (T.zor && tt._g && ZG[tt._g]) { const g = tt._g; if (g !== T.zg || tt._t < T.zt - 0.5) T.zv = ((T.zv == null ? -1 : T.zv) + 1) % 3; T.zg = g; T.zt = tt._t; tt = ZG[g](tt._t, T.zv); }
       if (T.act) tt = actuar(tt, T); else if (T.pk || T.vivo) tt = vivo(tt, T);
@@ -18873,6 +18908,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         for (const s of ['R', 'L']) { T['hp' + s].rotation.x = mz(T['hp' + s].rotation.x, a1); T['kn' + s].rotation.x = mz(T['kn' + s].rotation.x, a2 - a1); T['ft' + s].rotation.x = mz(T['ft' + s].rotation.x, -a2); }
         const zf = -(L1 * Math.sin(a1) + L2 * Math.sin(a2)); T.skis.forEach((o, i) => { const x = (i ? -1 : 1) * 0.17; o.position.set(mz(o.position.x, x), mz(o.position.y, 0.015), mz(o.position.z, zf)); });
       }
+      if (Z && T.zp && T.g.visible && !fl && sm < 0.02 && !(P.piso > 0.001)) {   // al cambiar el peso de pierna las botas se corrían y los esquís no: ahora van siempre debajo
+        T.pv.updateWorldMatrix(true, true); const cs = Math.cos(P.spin), sn = Math.sin(P.spin); T.skis.forEach((o, i) => { const f = i ? T.ftL : T.ftR; if (!f) return; f.getWorldPosition(FTV); T.g.worldToLocal(FTV); o.position.x = FTV.x * 0.94 - 0.205 * sn; o.position.z = FTV.z - 0.205 * cs; }); }
       if (Z && T.g.visible) ZAD.vive(T, P, dt, sm, fl);
       if (T.act) manos(T, dt);
       if (T.zauto && (T.zk = (T.zk || 0) + 1) % 200 === 0) ZAD.etapa(T, 0);   // si la historia avanzó, cambia de traje
@@ -20092,6 +20129,12 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       }
       if (o.arms && S.v >= 0.8) { pose = Object.assign({}, pose); for (const q of ['rp', 'ra', 're', 'rw', 'lp', 'la', 'le', 'lw', 'hx', 'hy']) if (o.arms[q] != null) pose[q] = o.arms[q]; }
     }
+    // 2027-01-01 (Willy: «la diferencia entre el clásico y Tomás es mucha»): las rodillas se comen los baches, cada pierna por su lado, y el tronco y las manos acusan la velocidad
+    { const gy = dS(x, z), h = Math.max(dt, 0.008), vy = S.gy == null ? 0 : Math.max(-14, Math.min(14, (gy - S.gy) / h)), ac = S.vy == null ? 0 : Math.max(-26, Math.min(26, (vy - S.vy) / h)); S.gy = gy; S.vy = vy; S.ac = (S.ac || 0) + (ac - (S.ac || 0)) * k(14);
+      const rs = (S.rs || (S.rs = { x: 0, v: 0 })), q = Math.min(dt, 0.034); rs.v += (Math.max(-9, Math.min(9, S.ac * 0.42)) - rs.x * 150 - rs.v * 15) * q; rs.x = Math.max(-0.10, Math.min(0.20, rs.x + rs.v * q));
+      if (!o.pose && S.v >= 3.5) { const t = now * (1 + 0.25 * spd) + (T.seed || (T.seed = 1 + Math.random() * 30)), ch = (0.35 + 0.65 * spd) * (1 - 0.45 * a), on = (u, v) => Math.sin(t * u + v) * Math.sin(t * u * 0.37 + v * 2.1);
+        pose.c = Math.max(0.04, pose.c + rs.x + 0.018 * ch * on(9.1, 0.4)); pose.kr += 0.055 * ch * on(11.3, 1.7) + 0.02 * ch * Math.sin(t * 33); pose.kl += 0.055 * ch * on(10.1, 4.2) + 0.02 * ch * Math.sin(t * 31 + 2);
+        pose.lean += rs.x * 0.7 + 0.025 * ch * on(5.3, 2.2); pose.rp += rs.x * 0.9 + 0.05 * ch * on(6.7, 0.9); pose.lp += rs.x * 0.9 + 0.05 * ch * on(6.1, 3.3); pose.ra += 0.05 * ch * on(4.9, 5.1); pose.la += 0.05 * ch * on(5.7, 1.3); pose.hx -= rs.x * 0.6; pose.tw += 0.03 * ch * on(3.9, 2.9); } }
     CUT.applyPose(pose, dt, T, cur); T.carv = 1;
     const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw), y = dS(x, z);
     const pitch = Math.atan((dS(x + fx * 0.6, z + fz * 0.6) - dS(x - fx * 0.6, z - fz * 0.6)) / 1.2), bank = Math.atan(dS(x + rx * 0.5, z + rz * 0.5) - dS(x - rx * 0.5, z - rz * 0.5));
