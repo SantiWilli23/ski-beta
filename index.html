@@ -10102,10 +10102,13 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
           const fa = Math.abs(st.flipA || 0), ra = Math.abs(st.rollA || 0), sv = Math.abs(st.spinV || 0), fv = Math.abs(st.flipV || 0), rv = Math.abs(st.rollV || 0);
           if (air) { J.at = airT; J.sp += sv * 8.4 * dt; if (sv + fv + rv > 0.35) { J.tr = 1; J.op = 0; } else if (J.tr) J.op += dt; if (airT < 0.35 && tLand < 8) J.D = Math.max(J.D, airT + tLand);
             if (!J.vs || airT < 0.12) J.vs = J.D > 1.15 ? ['flo', 'shf', 'grp'][J.n % 3] : J.D > 0.75 ? ['grp2', 'shf', 'grp'][J.n % 3] : ['grp', 'grp2'][J.n & 1]; }
+          J.w = airS * amp; J.pre = 0;
+          if (air || airS > 0.002) {   // en la nieve no se calcula nada de esto
           const T = Math.max(0.5, J.D), pre = air ? clampN(1 - (tLand - 0.07) / Math.min(0.42, T * 0.28), 0, 1) : 1, up = air ? 1 - sm01((airT - 0.03) / Math.min(0.26, T * 0.22)) : 0;
           const wF = damp('jF', air ? clampN(fv * 1.5, 0, 1) : 0, 11, dt), wR = damp('jR', air ? clampN(rv * 1.5, 0, 1) : 0, 11, dt), wS = damp('jS', air ? clampN(sv * 1.5, 0, 1) : 0, 11, dt) * (1 - 0.7 * Math.max(wF, wR));
           const sD = damp('jSd', Math.sign(st.spinV || 0) || (SP.jSd ? Math.sign(SP.jSd.x) || 1 : 1), 14, dt) >= 0 ? 1 : -1, rD = (st.rollV || st.rollA || 0) >= 0 ? 1 : -1, bk = damp('jB', (st.flipV || st.flipA || 0) < 0 ? 1 : 0, 14, dt);
           const wP = damp('jP', pre, 12, dt) * (1 - 0.85 * Math.max(wF, wR)) * (1 - 0.5 * wS), wU = damp('jU', up, 16, dt) * (1 - Math.max(wF, wR));
+          J.pre = wP;
           const trk = Math.min(1, wF + wR + wS), rest_ = Math.max(0, 1 - trk), wB = rest_ * (1 - wP) * (1 - wU), fin = damp('jFi', J.tr, 7, dt);
           jZero();
           jMix(AP.ext, rest_ * wU * (1 - wP), 1); jMix(AP.lnd, rest_ * wP, 1);
@@ -10122,9 +10125,9 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
           // en el aire nadie se queda duro: las piernas y los brazos corrigen todo el rato, más en los saltos largos
           const big = clampN((T - 0.7) / 1.3, 0, 1) * rest_ * (1 - 0.6 * wP); JP.L.hy += Math.sin(flutterT * 3.3) * 0.045 * big; JP.R.hy += Math.sin(flutterT * 2.9 + 2) * 0.045 * big; JP.L.hz += Math.cos(flutterT * 3.3) * 0.05 * big; JP.R.hz += Math.cos(flutterT * 2.9 + 2) * 0.05 * big;
           JP.L.y += Math.sin(flutterT * 4.1) * 0.018 * big; JP.R.y += Math.sin(flutterT * 3.7 + 1.5) * 0.018 * big; JP.C.cz += Math.sin(flutterT * 2.3) * 0.04 * big;
-          const G2 = grabS > 0.01 ? AP2[st.grabK || 'mute'] || AP2.mute : poseS > 0.01 ? AP2[poseK] : null, g2 = Math.max(grabS, poseS);
+          const G2 = grabS > 0.01 ? AP2[st.grabK || 'mute'] || AP2.mute : poseS > 0.01 ? AP2[poseK] : null, g2 = Math.max(grabS, poseS) * (1 - 0.7 * wP);   // aunque sigas apretando, al llegar a la nieve las piernas se juntan
           if (G2) { for (const k of APK) { JP.L[k] *= 1 - g2; JP.R[k] *= 1 - g2; } for (const k of APC) JP.C[k] *= 1 - g2; jMix(G2, g2, 1); }
-          J.w = airS * amp; J.pre = wP; J.trk = trk; }
+          } }
         if (st.landHit > 0) LD.v -= (0.8 + 3.3 * Math.min(1, st.landHit)) * (JP.k || 1);   // el golpe se absorbe con todo el cuerpo: cuanto más fuerte, más abajo llega la cadera
         { const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n; for (let i = 0; i < n; i++) { LD.v += (-62 * LD.x - 11.5 * LD.v) * h; LD.x += LD.v * h; LD.x = clampN(LD.x, -0.32, 0.03); } }
         const landC = Math.max(0, -LD.x) * amp, lc = landC / 0.25;
@@ -10368,7 +10371,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
           if (JP.w > 0.001) { const j = JP[S]; hand.lerp(jV.set(j.hx, j.hy, j.hz).applyQuaternion(jDQ).add(jCh), JP.w); }   // en el aire la mano viaja con el pecho (antes quedaba estirada al frente pasara lo que pasara)
           if (flail > 0.01) { hand.y += flail * (0.28 + 0.14 * Math.sin(flutterT * 13 + s)); hand.x += s * 0.26 * flail; hand.z += Math.sin(flutterT * 11 + s * 2) * 0.2 * flail; }
           if (grabS > 0.01) { const gk = st.grabK || 'mute', en = (GRB[gk] || GRB.mute).find(e => e[0] === s);   // agarres: cada mano va a la parte del esquí que le toca (tabla GRB), siguiendo hacia dónde apunta ese esquí
-            if (en) { const f = FT[en[1]]; hand.lerp(jV.set(en[2] + Math.sign(f.foot.x || 1) * 0.07, en[3] - 0.07, en[4]).applyQuaternion(jQ.setFromAxisAngle(X, f.p).multiply(qa.setFromAxisAngle(Y, -f.a))).add(f.foot), grabS); } }
+            if (en) { const f = FT[en[1]]; hand.lerp(jV.set(en[2] + Math.sign(f.foot.x || 1) * 0.07, en[3] - 0.07, en[4]).applyQuaternion(jQ.setFromAxisAngle(X, f.p).multiply(qa.setFromAxisAngle(Y, -f.a))).add(f.foot), grabS * (1 - 0.7 * (JP.pre || 0))); } }
           hand.x += s * 0.07 * wk; hand.y += 0.03 * wk; hand.z += 0.04 * wk * (1 - sitS);   // frenando en cuña: brazos algo abiertos para equilibrarse
           if (perchS > 0.001) {   // arrastre J-bar: las dos manos agarran la barra, delante y a la altura del pecho; la de arriba tira, la de abajo apoya
             const pp = t1.copy(restM.Pelvis); pp.x = s * 0.07; pp.y += s > 0 ? 0.3 : 0.2 + Math.sin(idleT * 1.7) * 0.004; pp.z -= 0.36 - (s > 0 ? 0.02 : 0);   // 2026-12-25: a 12 cm del centro las manos quedaban metidas en el pecho
