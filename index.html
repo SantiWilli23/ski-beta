@@ -2853,15 +2853,36 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   }
   // ---------- rendimiento: de los lotes (público, sillas, árboles, rocas) a la gráfica solo van las copias que se ven en cámara o que pueden dar sombra ----------
   // La imagen es la misma. Se hace justo antes de dibujar, con la cámara y el sol ya colocados; los datos originales no se tocan (al terminar se devuelven).
-  const CULL = { on: true, drawn: 0, total: 0, crowdD: 250 };   // crowdD: más allá de esta distancia (m) no se dibuja el público (mide pocos píxeles); lo fija la calidad
+  const CULL = { on: true, q: 2, drawn: 0, total: 0, crowdD: 250 };   // crowdD: más allá de esta distancia (m) no se dibuja el público (mide pocos píxeles); lo fija la calidad
   {
     const memo = new WeakMap(), geoSph = new WeakMap(), used = [], list = [];
-    const camP = new THREE.Vector3(), frCam = new THREE.Frustum(), pm = new THREE.Matrix4(), mi = new THREE.Matrix4(), sph = new THREE.Sphere(), box = new THREE.Box3();
+    let pxK = 1, pxL = 1; const camP = new THREE.Vector3(), frCam = new THREE.Frustum(), pm = new THREE.Matrix4(), mi = new THREE.Matrix4(), sph = new THREE.Sphere(), box = new THREE.Box3();
     const sphereOf = g => { let b = geoSph.get(g); if (!b) { b = box.setFromBufferAttribute(g.attributes.position).getBoundingSphere(new THREE.Sphere()); geoSph.set(g, b); } return b; };
     const view = (a, n) => { const v = new THREE.InstancedBufferAttribute(new a.array.constructor(n * a.itemSize), a.itemSize, a.normalized); v.setUsage(THREE.DynamicDrawUsage); return v; };
+    // copia simple de una pieza para cuando se ve chica: junta los vértices que caen en la misma celda (un séptimo del tamaño de la pieza) y bota los triángulos que quedan en nada
+    const simples = new WeakMap();
+    const datos = new WeakMap(), conDatos = g => { let v = datos.get(g); if (v === undefined) { v = Object.keys(g.attributes).some(k => g.attributes[k].isInstancedBufferAttribute); datos.set(g, v); } return v; };   // lotes con un dato por copia (los carteles): no se pueden reordenar
+    const simple = g => {
+      if (simples.has(g)) return simples.get(g); let out = null; const A = g.attributes, P = A.position, ix = g.index, n = ix ? ix.count : P.count, bs = sphereOf(g), cel = bs.radius * 2 / 7;
+      const ok = !g.groups.length && !g.morphAttributes.position && g.drawRange.count === Infinity && n >= 180 && Object.keys(A).every(k => !A[k].isInstancedBufferAttribute && !A[k].isInterleavedBufferAttribute && /^(position|normal|color|uv)$/.test(k));
+      if (ok) { const M = new Map(), de = new Uint32Array(P.count), cnt = []; for (let i = 0; i < P.count; i++) { const k = (Math.floor((P.getX(i) - bs.center.x) / cel) + 64) * 16384 + (Math.floor((P.getY(i) - bs.center.y) / cel) + 64) * 128 + Math.floor((P.getZ(i) - bs.center.z) / cel) + 64; let j = M.get(k); if (j === undefined) { M.set(k, j = cnt.length); cnt.push(0); } de[i] = j; cnt[j]++; }
+        const L = [], ya = new Set(); for (let t = 0; t < n; t += 3) { const a = de[ix ? ix.getX(t) : t], b = de[ix ? ix.getX(t + 1) : t + 1], c = de[ix ? ix.getX(t + 2) : t + 2]; if (a === b || b === c || a === c) continue; const lo = Math.min(a, b, c), hi = Math.max(a, b, c), k = (lo * 4096 + (a + b + c - lo - hi)) * 4096 + hi; if (ya.has(k)) continue; ya.add(k); L.push(a, b, c); }
+        if (L.length && L.length < n * 0.55) { out = new THREE.BufferGeometry(); for (const k in A) { const a = A[k], z = a.itemSize, v = new Float32Array(cnt.length * z); for (let i = 0; i < P.count; i++) for (let e = 0; e < z; e++) v[de[i] * z + e] += (e === 0 ? a.getX(i) : e === 1 ? a.getY(i) : e === 2 ? a.getZ(i) : a.getW(i)) / cnt[de[i]];
+            if (k === 'normal') for (let i = 0; i < cnt.length; i++) { const l = Math.hypot(v[i * 3], v[i * 3 + 1], v[i * 3 + 2]); if (l > 1e-3) { v[i * 3] /= l; v[i * 3 + 1] /= l; v[i * 3 + 2] /= l; } else v[i * 3 + 1] = 1; }
+            out.setAttribute(k, new THREE.BufferAttribute(v, z)); }
+          out.setIndex(L); out.boundingSphere = bs.clone(); } }
+      simples.set(g, out); return out; };
+    const lejosDe = (o, m, cap) => {   // gemelo del lote para las copias lejanas: mismo material, forma simple
+      const g = simple(o.geometry); if (!g) return m.lj = null; const l = new THREE.InstancedMesh(g, o.material, cap); l.instanceMatrix.setUsage(THREE.DynamicDrawUsage); Object.defineProperty(l, 'material', { get: () => o.material, set() {}, configurable: true });
+      if (o.instanceColor) l.instanceColor = view(o.instanceColor, cap); l.frustumCulled = false; l.receiveShadow = o.receiveShadow; l.renderOrder = o.renderOrder; l.layers.mask = o.layers.mask; l.count = 0; l.userData.gemelo = 1; l.matrixAutoUpdate = false; o.add(l); l.updateMatrixWorld(true); m.li = new Int32Array(cap); m.ll = -1; return m.lj = l; };
+    const copia = (o, im, ic, idx, len, full, col) => { const a = im.array; for (let k = 0; k < len; k++) { const f = idx[k] * 16, t = k * 16; for (let j = 0; j < 16; j++) a[t + j] = full.array[f + j]; } im.needsUpdate = true; im.updateRange.offset = 0; im.updateRange.count = len * 16;
+      if (col) { const c = ic.array, z = col.itemSize; for (let k = 0; k < len; k++) for (let j = 0; j < z; j++) c[k * z + j] = col.array[idx[k] * z + j]; ic.needsUpdate = true; } };
     const cull = (o, frSh) => {
+      if (o.userData.gemelo) return;
       const full = o.instanceMatrix, col = o.instanceColor, n = o.count;
-      const g = o.geometry; if (n * (g.index ? g.index.count : g.attributes.position.count) < 60000) return;   // lotes ligeros (menos de 20 mil triángulos): revisarlos cuesta más de lo que ahorra
+      // 2027-01-01: los lotes que nadie ha llenado todavía (sillas, pinzas y torres de líneas que no se están moviendo) traen todas sus matrices en cero y se dibujaban igual: no se ve nada, pero eran 300 mil triángulos y unas 50 llamadas por cuadro
+      if (full.array[15] === 0 && full.array[(n - 1) * 16 + 15] === 0 && full.array[(n >> 1) * 16 + 15] === 0) { used.push([o, full, col, n]); o.count = 0; return; }
+      const g = o.geometry, tt = n * (g.index ? g.index.count : g.attributes.position.count); if (tt < 9000 || tt < n * 90 || conDatos(g)) return;   // lotes ligeros (menos de 3 mil triángulos o copias de menos de 30): revisarlos cuesta más de lo que ahorra
       let m = memo.get(o);
       if (!m || m.cap < full.count) memo.set(o, m = { cap: full.count, sph: new Float32Array(full.count * 4), idx: new Int32Array(full.count), len: -1, ver: -1, n: -1, mw: new Float32Array(16), mat: view(full, full.count), col: null, cver: -1 });
       // esfera de cada copia en el mundo: solo se recalcula si algo se movió
@@ -2877,24 +2898,24 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
         m.ver = full.version; m.n = n; m.mw.set(w);
       }
       const sh = o.castShadow ? frSh : null, far2 = o.userData.crowd ? CULL.crowdD * CULL.crowdD : Infinity;
-      let len = 0, changed = moved;
+      if (m.lj === undefined || m.lj && m.lj.instanceMatrix.count < full.count) { if (m.lj) { o.remove(m.lj); m.lj.dispose(); } lejosDe(o, m, full.count); }
+      const lj = m.lj; if (lj) lj.count = 0;
+      let len = 0, ln = 0, changed = moved, chl = moved;
       for (let i = 0; i < n; i++) {
         sph.center.set(m.sph[i * 4], m.sph[i * 4 + 1], m.sph[i * 4 + 2]); sph.radius = m.sph[i * 4 + 3];
-        if (sph.center.distanceToSquared(camP) > far2) continue;
-        if (frCam.intersectsSphere(sph) || (sh && sh.intersectsSphere(sph))) { if (m.idx[len] !== i) { m.idx[len] = i; changed = true; } len++; }
+        const d2 = sph.center.distanceToSquared(camP); if (!(d2 <= far2)) continue;   // así también salta las copias sin colocar (matriz en cero: la distancia da NaN)
+        if (!o.userData.siempre) { const rr = (sph.radius - 1.5) * pxK; if (rr * rr < d2) continue; }
+        const le = lj && d2 > 900 && (rl => rl * rl < d2)((sph.radius - 1.5) * pxL);   // piezas que en pantalla miden menos de un píxel y fracción (pernos, ruedas y barandas de torres a un kilómetro): no se ven, pero costaban igual
+        if (frCam.intersectsSphere(sph) || (sh && sh.intersectsSphere(sph))) { if (le) { if (m.li[ln] !== i) { m.li[ln] = i; chl = true; } ln++; } else { if (m.idx[len] !== i) { m.idx[len] = i; changed = true; } len++; } }
       }
+      if (lj && ln) { if (ln !== m.ll || col && m.lcv !== col.version) chl = true; if (chl) copia(o, lj.instanceMatrix, lj.instanceColor, m.li, ln, full, col); m.ll = ln; m.lcv = col ? col.version : 0; lj.count = ln; } else if (lj) m.ll = -1;
       CULL.total += n; CULL.drawn += len;
       if (len === n) return;   // se ven todas: se usa el lote original
       if (len !== m.len) changed = true;
       m.len = len;
       if (col && !m.col) { m.col = view(col, full.count); changed = true; }
       if (col && m.cver !== col.version) { m.cver = col.version; changed = true; }
-      if (changed) {
-        const a = m.mat.array;
-        for (let k = 0; k < len; k++) { const f = m.idx[k] * 16; for (let j = 0; j < 16; j++) a[k * 16 + j] = full.array[f + j]; }
-        m.mat.needsUpdate = true;
-        if (col) { const c = m.col.array, z = col.itemSize; for (let k = 0; k < len; k++) for (let j = 0; j < z; j++) c[k * z + j] = col.array[m.idx[k] * z + j]; m.col.needsUpdate = true; }
-      }
+      if (changed) copia(o, m.mat, m.col, m.idx, len, full, col);
       used.push([o, full, col, n]);
       o.instanceMatrix = m.mat; if (col) o.instanceColor = m.col; o.count = len;
     };
@@ -2902,6 +2923,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
       if (!CULL.on) return;
       CULL.drawn = CULL.total = 0;
       frCam.setFromProjectionMatrix(pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); camP.setFromMatrixPosition(cam.matrixWorld);
+      { const rt = r.getRenderTarget(), H = rt ? rt.height : r.domElement.height; pxK = cam.projectionMatrix.elements[5] * 0.5 * H / 1.15 / [1.6, 1.1, 0.9, 0.7][CULL.q]; pxL = pxK * [1.6, 1.1, 0.9, 0.7][CULL.q] / [16, 12, 9, 6][CULL.q]; }   // radio mínimo en píxeles para dibujarse, por calidad
       let frSh = null;
       if (r.shadowMap.enabled && r.shadowMap.autoUpdate && sun.castShadow) { sun.shadow.updateMatrices(sun); frSh = sun.shadow.getFrustum(); }
       list.length = 0; sc.traverseVisible(o => { if (o.isInstancedMesh && !o.frustumCulled) list.push(o); });
@@ -3726,13 +3748,12 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   const SNK = { q: { value: 1 }, k: { value: 1 }, r: { value: 1 } };   // r: relieve fino de la nieve (lomas, pana, rizos): Baja y Ultra
   function snowSparkle(m) {
     chainCompile(m, 'spk', sh => {
-      sh.uniforms.spQ = SNK.q; sh.uniforms.spK = SNK.k; sh.uniforms.windT = WIND.t; sh.uniforms.spSun = { value: SUN_DIR };
+      sh.uniforms.spQ = SNK.q; sh.uniforms.uRui = RUIDO; sh.uniforms.spK = SNK.k; sh.uniforms.windT = WIND.t; sh.uniforms.spSun = { value: SUN_DIR };
       sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vSpW;\nvoid main() {')
         .replace('#include <project_vertex>', '#include <project_vertex>\nvSpW = cameraPosition + vec3(dot(mvPosition.xyz, viewMatrix[0].xyz), dot(mvPosition.xyz, viewMatrix[1].xyz), dot(mvPosition.xyz, viewMatrix[2].xyz));');
-      sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec3 vSpW; uniform float spQ, spK, windT; uniform vec3 spSun;
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', RUIDO_GLSL + `varying vec3 vSpW; uniform float spQ, spK, windT; uniform vec3 spSun;
           float spH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-          float spN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-            return mix(mix(spH(i), spH(i + vec2(1, 0)), f.x), mix(spH(i + vec2(0, 1)), spH(i + vec2(1, 1)), f.x), f.y); }
+          float spN(vec2 p) { return ruiN(p); }
           void main() {`).replace('#include <fog_fragment>', `
           { float ln = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114)) / spK;
             if (spQ > 0.5) {
@@ -3752,13 +3773,28 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
           #include <fog_fragment>`);
     });
   }
+  // ---------- ruido horneado (2027-01-01, Willy: rendimiento en Ultra y Baja) ----------
+  // La nieve, la roca y las nubes calculaban su ruido a mano: unas 20 veces por píxel, cada una con cuatro números al azar. Era lo que más le costaba a la gráfica, en todas las calidades.
+  // Los mismos números van ahora en una textura de 1024 x 1024 y cada ruido es una sola lectura. En las celdas de -512 a 511 da lo mismo que antes, más allá se repite (a más de 1,5 km, o en el grano fino).
+  // Para un shader nuevo: agregar sh.uniforms.uRui = RUIDO y usar ruiN(p) (ruido suave de 0 a 1, una celda por unidad)
+  const RUIDO = (() => { const N = 1024, d = new Uint8Array(N * N), f = Math.fround, fr = x => f(x - Math.floor(x)), k = f(0.1031), c = f(33.33), A = new Float32Array(N);
+    for (let i = 0; i < N; i++) A[i] = fr(f((i < N / 2 ? i : i - N) * k));
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = A[i], y = A[j], q = f(f(f(x * f(y + c)) + f(y * f(x + c))) + f(x * f(x + c))); d[j * N + i] = Math.round(fr(f(f(f(x + q) + f(y + q)) * f(x + q))) * 255); }
+    const t = new THREE.DataTexture(d, N, N, THREE.RedFormat, THREE.UnsignedByteType); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.unpackAlignment = 1; t.needsUpdate = true; return { value: t }; })();
+  const RUIDO_GLSL = `
+#ifndef RUIDO_T
+#define RUIDO_T
+uniform sampler2D uRui;
+float ruiN(vec2 p) { vec2 i = floor(p), f = p - i; return texture2DLodEXT(uRui, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 1024.0, 0.0).r; }
+#endif
+`;
   // ---------- MODO REALISTA: la nieve de verdad (solo cambia el material realista; el estilizado no se toca) ----------
   // Pista: pana de pisanieves alineada con la línea de máxima pendiente, en pasadas de 5 m con su tono y su costura; las huellas la borran.
   // Toda la nieve: lomas suaves de 1 a 4 m que la luz modela. Solo en Alta y Ultra.
-  const SNOWR_GLSL = `
+  const SNOWR_GLSL = RUIDO_GLSL + `
           uniform float srQ;
           float srH(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-          float srN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(srH(i), srH(i + vec2(1, 0)), f.x), mix(srH(i + vec2(0, 1)), srH(i + vec2(1, 1)), f.x), f.y); }
+          float srN(vec2 p) { return ruiN(p); }
           float srR(vec2 p) { float r = 1.0 - abs(2.0 * srN(p) - 1.0); return r * r; }
           // una pasada de la máquina en la dirección d: x = pendiente del diente, y = fondo del surco, z = tono de la pasada, w = costura entre pasadas
           vec4 srCord(vec2 p, vec2 d, vec2 px, vec2 py) {
@@ -3812,7 +3848,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
     const patch = sh.fragmentShader.includes('varying float vPS'), far = !patch && !piste && dom && DG && DG.sn;
     const mask = patch ? '(1.0 - smoothstep(-0.7, 0.2, vPS))' : piste ? '1.0' : far ? '(1.0 - smoothstep(-0.7, 1.2, texture2D(srT, (vCmpW.xz - srG.xy) * srG.zw).r * 32.0 - 8.0))' : '0.0';
     if (far) { const T = srSdfTex(); sh.uniforms.srT = T.t; sh.uniforms.srG = T.at; sh.fragmentShader = 'uniform sampler2D srT; uniform vec4 srG;\n' + sh.fragmentShader; }
-    sh.uniforms.srQ = SNK.r; sh.uniforms.srK = SNK.k; sh.uniforms.uRel = SNREL;
+    sh.uniforms.srQ = SNK.r; sh.uniforms.uRui = RUIDO; sh.uniforms.srK = SNK.k; sh.uniforms.uRel = SNREL;
     const shd = dom && DOM.shU;
     if (shd) { sh.uniforms.uShL = DOM.shU.map; sh.uniforms.uShB = DOM.shU.box; sh.uniforms.uShK = SHLOW; }
     // material propio de la nieve (solo hiperrealista): la nieve deja pasar la luz (dispersión bajo la superficie), así que las sombras no son grises sino azul cielo
@@ -4742,13 +4778,10 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   // nubes volumétricas (ruido en el shader) proyectadas en una cúpula, iluminadas por el sol
   const cloudsReal = new THREE.Mesh(new THREE.SphereGeometry(400, 64, 24, 0, Math.PI * 2, 0, Math.PI * 0.52), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.BackSide, fog: false,
-    uniforms: { sunDir: { value: SUN_DIR }, time: { value: 0 }, uTint: cloudTint.uTint, uCov: cloudTint.uCov },
+    uniforms: { sunDir: { value: SUN_DIR }, time: { value: 0 }, uTint: cloudTint.uTint, uCov: cloudTint.uCov, uRui: RUIDO },
     vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `varying vec3 vD; uniform vec3 sunDir; uniform float time, uCov; uniform vec3 uTint;
-      float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
-      float fb(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 6; i++) { s += a * n(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return s; }
+    fragmentShader: RUIDO_GLSL + `varying vec3 vD; uniform vec3 sunDir; uniform float time, uCov; uniform vec3 uTint;
+      float fb(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 6; i++) { s += a * ruiN(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return s; }
       void main(){
         if (vD.y < 0.0) discard;
         vec2 p = vD.xz / (vD.y + 0.18) * 2.2 + vec2(time * 0.006, time * 0.002);
@@ -13524,7 +13557,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
   // aplica un nivel de calidad: 3 ultra (supermuestreo, sombras 4096, AO y rayos), 2 alta (bloom, resolución y sombras completas), 1 media (composer sin bloom), 0 baja (sin sombras ni composer)
   function applyQuality(q) {
     quality = q; { const lv = q >= 3 ? 'u' : 'b'; if (lv !== V5LV) { V5LV = lv; if (skierReal) (skierReal.userData.v3 || []).forEach(m => { m.visible = !!m.userData.on && v5vis(m); }); try { if (SKIN.mod || SKIN.id === 'zorro') applySkin(SKIN.id, false, true); } catch (e) {} } } if (q >= 3) { pjFull(); NICO.ultra(); } fxQuality(q); SNOWC.setQuality(q); SNK.q.value = q >= 3 ? 1 : 0; SNK.r.value = q >= 2 ? 1 : 0;   // destellos y sombras de nubes en la nieve: solo Ultra (en Baja costaban ~8 % de la GPU); el relieve de la nieve sigue igual en Baja
-    const pr = q === 3 ? Math.min(1.5, Math.max(devicePixelRatio, 1.25)) : (q === 2 || q === 1) ? (typeof DYN !== 'undefined' ? DYN.s : 1) : (typeof AQ !== 'undefined' ? AQ.r0 : 0.75);   // Ultra: supermuestreo moderado (2x pesaba mucho en gráficas integradas); Baja: resolución normal   // Ultra: supermuestreo; Baja: dibuja al 75 % de la resolución y el navegador la escala (más fps, imagen algo más blanda)
+    const pr = q === 3 ? Math.min(1.5, Math.max(devicePixelRatio, 1.25)) * (typeof DYN !== 'undefined' ? DYN.s : 1) : (q === 2 || q === 1) ? (typeof DYN !== 'undefined' ? DYN.s : 1) : (typeof AQ !== 'undefined' ? AQ.r0 : 0.75);   // Ultra: supermuestreo moderado (2x pesaba mucho en gráficas integradas); Baja: resolución normal   // Ultra: supermuestreo; Baja: dibuja al 75 % de la resolución y el navegador la escala (más fps, imagen algo más blanda)
     if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); compSize(); }
     if (q >= 2 && !composerU && composer) makeUltra();   // Baja también: los rayos de sol solo gastan GPU (no suman llamadas de dibujo)
     else if (q < 2 && composerU) { composerU.renderTarget1.dispose(); composerU.renderTarget2.dispose(); }   // libera la memoria de Ultra
@@ -13535,7 +13568,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     if (DOM.rockCells) for (const c of DOM.rockCells) c.im.castShadow = q >= 2;
     LUZQ.extra = q >= 2;   // Baja y Media: solo sol y cielo (dos luces menos que calcular en cada píxel)
     if (REALX.dust) REALX.dust.visible = q >= 1;   // Baja: sin polvo de nieve en el aire (hiperrealista)
-    CULL.crowdD = q === 0 ? 90 : q === 1 ? 160 : 250;   // público: Baja solo el cercano
+    CULL.q = q; CULL.crowdD = q === 0 ? 90 : q === 1 ? 160 : 250;   // público: Baja solo el cercano
     syncOutlines();
     syncOut();
   }
@@ -13561,6 +13594,8 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     qMode = m; slowAcc = slowN = 0; AQ.hist.length = 0; AQ.good = 0; AQ.acc = AQ.n = 0;
     if (save !== false) { try { localStorage.setItem('skiQ', m); } catch (e) {} }
     if (m === 'auto') { if (!AQ.gpu) AQ.start = gpuStartLevel(); AQ.swings = 0; AQ.lock = false; AQ.need = 10; applyQuality(AQ.start); }
+    // 2027-01-01: «Baja» también se acomoda al equipo (antes era siempre el nivel 2, con bloom, tres luces y sombras grandes: en un computador viejo no aflojaba nunca). Va de Mínima a Alta; «Ultra» se queda en Ultra y solo afloja la resolución si la gráfica no alcanza
+    else if (m === '2') { if (!AQ.gpu) AQ.start = gpuStartLevel(); AQ.swings = 0; AQ.lock = false; AQ.need = 10; applyQuality(Math.min(2, AQ.start)); }
     else applyQuality(+m);
     document.querySelectorAll('#pQual button').forEach(b => b.classList.toggle('on', b.dataset.q === m));
   }
@@ -13568,10 +13603,10 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     if (to === quality) return;
     AQ.log.push({ t: Math.round(performance.now()), from: quality, to, why }); if (AQ.log.length > 30) AQ.log.shift();
     DYN.s = 1; applyQuality(to); AQ.hist.length = 0; AQ.good = 0;
-    try { localStorage.setItem('skiAQ', JSON.stringify({ g: AQ.gpu, q: to, r: AQ.r0 })); } catch (e) {}
+    DYN.last = 0; clearTimeout(AQ.gt); AQ.gt = setTimeout(() => { try { localStorage.setItem('skiAQ', JSON.stringify({ g: AQ.gpu, q: quality, r: AQ.r0 })); } catch (e) {} }, 20000);   // se recuerda recién cuando aguantó 20 s: un tirón suelto no deja el juego en Mínima para siempre
   }
   function adapt(frameMs) {
-    if (qMode !== 'auto' || AQ.lock) return;
+    if (qMode === '3' || AQ.lock) return; if (window.__loading !== false) { AQ.in = performance.now(); return; } if (performance.now() - (AQ.in || 0) < 4000) { AQ.acc = AQ.n = 0; return; }   // los primeros segundos siempre hay tirones: no cuentan
     AQ.acc += frameMs; AQ.n++; const now = performance.now();
     if (now - AQ.t < 1000 || AQ.n < 3) return;
     const avg = AQ.acc / AQ.n; AQ.acc = AQ.n = 0; AQ.t = now;
@@ -13588,7 +13623,8 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
       if (now - AQ.upAt < 30000 && AQ.upAt > 0) { AQ.need = Math.min(80, AQ.need * 2); if (++AQ.swings >= 3) { AQ.lock = true; } }
       AQ.dropAt = now; aqMove(quality - 1, avg > 40 ? 'fps<25' : '2 de 3 >20ms'); return;
     }
-    if (avg < 14 && quality < autoMax()) { if (++AQ.good >= AQ.need && !busy) { AQ.upAt = now; aqMove(quality + 1, 'holgado ' + AQ.need + ' s'); } }
+    // holgado: con pantalla de 60 Hz los cuadros nunca bajan de 16,7 ms, así que se mira cuánto trabaja de verdad la gráfica (antes, lo que bajaba no volvía a subir)
+    if ((DYN.ext && DYN.last > 0 ? DYN.last < 8 && avg < 18.5 : avg < 17.6) && quality < (qMode === '2' ? Math.min(2, autoMax()) : autoMax())) { if (++AQ.good >= AQ.need && !busy) { AQ.upAt = now; aqMove(quality + 1, 'holgado ' + AQ.need + ' s'); } }
     else AQ.good = 0;
   }
   // al volver a la pestaña no hay un fotograma enorme que baje la calidad
@@ -13919,25 +13955,24 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
   }
   // resolución dinámica (solo Baja): mide cuánto tarda la tarjeta gráfica en cada cuadro (temporizador de WebGL) y, si no da abasto
   // (p. ej. notebook con batería, que frena la GPU 3-7 veces), baja la resolución interna hasta 55 %; cuando sobra, la sube de nuevo a 100 %.
-  // Ultra no se toca. Sin temporizador usa el tiempo entre cuadros.
+  // Ultra también (2027-01-01): con la gráfica holgada queda como siempre, si no alcanza afloja solo la resolución, hasta 60 %. Sin temporizador usa el tiempo entre cuadros.
   var DYN = { s: 1, ext: null, gl: null, q: [], cur: null, gpu: 0, fr: 0, t: 0, n: 0 };
   try { DYN.gl = renderer.getContext(); DYN.ext = DYN.gl.getExtension('EXT_disjoint_timer_query_webgl2'); } catch (e) {}
-  function dynBegin() { if (quality < 1 || quality > 2 || !DYN.ext || DYN.cur || DYN.q.length > 6) return; const g = DYN.gl, q = g.createQuery(); g.beginQuery(DYN.ext.TIME_ELAPSED_EXT, q); DYN.cur = q; }
+  function dynBegin() { if (!DYN.ext || DYN.cur || DYN.q.length > 6) return; const g = DYN.gl, q = g.createQuery(); g.beginQuery(DYN.ext.TIME_ELAPSED_EXT, q); DYN.cur = q; }
   function dynEnd(now, ms) {
-    if (quality < 1 || quality > 2) { DYN.q.length = 0; DYN.cur = null; if (DYN.s !== 1) { DYN.s = 1; } return; }
-    const g = DYN.gl;
+    const g = DYN.gl, pon = s => { DYN.s = s; renderer.setPixelRatio(s * (quality === 3 ? Math.min(1.5, Math.max(devicePixelRatio, 1.25)) : 1)); renderer.setSize(innerWidth, innerHeight); compSize(); };
     if (DYN.cur) { g.endQuery(DYN.ext.TIME_ELAPSED_EXT); DYN.q.push(DYN.cur); DYN.cur = null; }
     while (DYN.q.length && g.getQueryParameter(DYN.q[0], g.QUERY_RESULT_AVAILABLE)) { const q = DYN.q.shift(); const v = g.getQueryParameter(q, g.QUERY_RESULT) / 1e6; g.deleteQuery(q);
       if (!g.getParameter(DYN.ext.GPU_DISJOINT_EXT)) { DYN.gpu += v; DYN.n++; } }
     if (!DYN.ext && ms > 0 && ms < 250) { DYN.gpu += ms * 0.85; DYN.n++; }   // sin temporizador: tiempo entre cuadros (incluye el procesador)
-    if (document.body.classList.contains('cut')) { DYN.gpu = 0; DYN.n = 0; DYN.t = now; if (DYN.s !== 1) { DYN.s = 1; renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight); compSize(); } return; }   /* 2026-12-21: en las animaciones, resolución completa (antes bajaba hasta 55 % y se veían borrosas) */
+    const cut = document.body.classList.contains('cut'), piso = cut ? 0.85 : quality === 3 ? 0.6 : DYN.ext ? 0.65 : 0.8; if (quality > 0 && DYN.s < piso) { pon(piso); DYN.gpu = DYN.n = 0; DYN.t = now; return; }   /* en las animaciones casi resolución completa (a 55 % se veían borrosas; a 100 % fijo, un equipo lento las veía a saltos) */
     if (now - DYN.t < 1200 || DYN.n < 5) return;
-    const avg = DYN.gpu / DYN.n; DYN.gpu = 0; DYN.n = 0; DYN.t = now;
+    const avg = DYN.gpu / DYN.n; DYN.gpu = 0; DYN.n = 0; DYN.t = now; DYN.last = DYN.ext ? avg : 0; if (quality < 1) return;   // Mínima maneja su propia resolución (AQ.r0)
     let s = DYN.s;
-    if (avg > 26) s = Math.max(DYN.ext ? 0.65 : 0.8, s * Math.sqrt(22 / avg));          // el costo va con los píxeles: se baja de una vez lo necesario
+    if (avg > 26) s = Math.max(piso, s * Math.sqrt(22 / avg));          // el costo va con los píxeles: se baja de una vez lo necesario
     else if (avg < 15 && s < 1) s = Math.min(1, s + 0.05);              // sobra tiempo: sube de a poco
     s = Math.round(s * 20) / 20;
-    if (s !== DYN.s) { DYN.s = s; renderer.setPixelRatio(s); renderer.setSize(innerWidth, innerHeight); compSize(); }
+    if (s !== DYN.s) pon(s);
   }
   // ---------- repetición: graba la pose del esquiador (15 por segundo, últimos 6 min) y la vuelve a mostrar con cámaras libres ----------
   // Solo se guardan la raíz y los huesos/grupos del esquiador (unos 50 nodos): ~7 MB, se reserva al grabar el primer fotograma. Sin física: el mundo sigue vivo, el esquiador se reproduce.
@@ -14563,7 +14598,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     requestAnimationFrame(loop);
     if (ctxLost) return;
     if (COMPILA.on) { COMPILA.pump(); if (COMPILA.warm && !calienta(now)) return;
-      if (CAL.tras && --CAL.tras === 0) { last = now; slowAcc = slowN = 0; AQ.hist.length = 0; AQ.acc = AQ.n = 0; if (window.__ld) window.__ld.done(); } }   // un cuadro completo detrás de la pantalla de carga y recién ahí se abre
+      if (CAL.tras && --CAL.tras === 0) { last = now; AQ.in = now; slowAcc = slowN = 0; AQ.hist.length = 0; AQ.acc = AQ.n = 0; if (window.__ld) window.__ld.done(); } }   // un cuadro completo detrás de la pantalla de carga y recién ahí se abre
     try {
       const ms = now - last, dt = Math.min(0.2, ms / 1000); last = now; perfFrame(ms); slimTick(); MOCHI.frame(); MEDP.frame();
       if (window.__split && window.__split.on) { window.__split.frame(dt); errN = 0; if (++okN > 90) { okN = 90; hideCrash(); } return; }   // pantalla dividida: dos mundos de cámara, un solo bucle
@@ -16183,14 +16218,13 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
       const mkTx = im => { const t = new THREE.Texture(im); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.needsUpdate = true; return t; };
       const SX = SNOWTX.sastrugi_c && SNOWTX.hielo_c && SNOWTX.var ? { sas: { value: mkTx(SNOWTX.sastrugi_c) }, ice: { value: mkTx(SNOWTX.hielo_c) }, vr: { value: mkTx(SNOWTX.var) } } : null;   // sastrugi, hielo y variación solo aportan color y brillo (sin normal propia)
       m.onBeforeCompile = sh => {
-        sh.uniforms.uMtT = { value: mtRuido() };
+        sh.uniforms.uMtT = { value: mtRuido() }; sh.uniforms.uRui = RUIDO;
         sh.uniforms.uRockK = DOM.rockU; sh.uniforms.uRockR = DOM.rockR; sh.uniforms.uSunD = { value: SUN_DIR }; if (SX) { sh.uniforms.uSas = SX.sas; sh.uniforms.uIce = SX.ice; sh.uniforms.uVar = SX.vr; }
         sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vRockN; varying vec3 vRockW;\nvoid main() {')
           .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvRockN = mat3(modelMatrix) * objectNormal;')
           .replace('#include <project_vertex>', '#include <project_vertex>\nvRockW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-        sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec3 vRockN; varying vec3 vRockW; uniform float uRockK, uRockR; uniform vec3 uSunD; uniform sampler2D uMtT;${SX ? ' uniform sampler2D uSas, uIce, uVar;' : ''}
-          float rkH(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-          float rkN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(rkH(i), rkH(i + vec2(1.0, 0.0)), f.x), mix(rkH(i + vec2(0.0, 1.0)), rkH(i + vec2(1.0, 1.0)), f.x), f.y); }
+        sh.fragmentShader = sh.fragmentShader.replace('void main() {', RUIDO_GLSL + `varying vec3 vRockN; varying vec3 vRockW; uniform float uRockK, uRockR; uniform vec3 uSunD; uniform sampler2D uMtT;${SX ? ' uniform sampler2D uSas, uIce, uVar;' : ''}
+          float rkN(vec2 p) { return ruiN(p); }
           void main() {`)
           .replace('#include <color_fragment>', `#include <color_fragment>
           { float rkA = rkN(vRockW.xz * 0.07), rkB = rkN(vec2(vRockW.x + vRockW.z, vRockW.y * 3.0) * 0.16);
@@ -17122,8 +17156,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
   const _tlP = new THREE.Vector3(), _tlD = new THREE.Vector3(), _tlC = new THREE.Vector3();
   function terrainLodUpdate() {
     const T = DOM.terrainLod; if (!T || !T.length) return;
+    if (!DOM.trozos && !/[?&]trozos=0/.test(location.search)) try { troceaTodo(); } catch (e) { DOM.trozos = []; console.warn('trozos', e); }
     _tlP.setFromMatrixPosition(camera.matrixWorld); DOM.group.worldToLocal(_tlP); camera.getWorldDirection(_tlD);
-    const nivel = d => d < 1500 ? 0 : d < 4000 ? 1 : 2;   // sin un nivel más simple: las montañas del fondo se veían toscas
+    const [z0, z1] = quality >= 2 ? [1500, 4000] : quality === 1 ? [1000, 2800] : [650, 2000], nivel = d => d < z0 ? 0 : d < z1 ? 1 : 2;   // Mínima y Media: el detalle del suelo llega hasta más cerca   // sin un nivel más simple: las montañas del fondo se veían toscas
     let best = null, bk = 0, bp = Infinity;
     for (const c of T) {
       const d = c.bb.distanceToPoint(_tlP), k = nivel(d), ad = nivel(Math.max(0, d - 400));
@@ -17159,6 +17194,28 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       px.frustumCulled = false; px.receiveShadow = o.receiveShadow; px.position.copy(camera.position).addScaledVector(_tlD, -60 - o.geometry.boundingSphere.radius * 2).sub(DOM.group.position); px.userData.zona = 1; DOM.group.add(px); px.updateMatrixWorld(true);
       PARTES.ms = Math.max(PARTES.ms, performance.now() - t0);
     };
+  }
+  // ---------- mallas grandes por trozos (2027-01-01, Willy: rendimiento en Ultra y Baja) ----------
+  // Las pistas, los cables y los cerros lejanos eran una sola malla cada uno, del tamaño de la montaña entera: se dibujaban completos aunque miraras para el otro lado (430 mil triángulos en todas las calidades).
+  // Se parten solos al terminar de armar la montaña: los trozos comparten los vértices, cada uno con su lista de triángulos, y la cámara descarta los que no ve. La imagen es la misma.
+  // La malla original sigue en su lugar (material, visible y demás se cambian ahí como siempre), pero la dibujan sus trozos.
+  function trocea(o) {
+    const g = o.geometry, P = g.attributes.position, ix = g.index, n = ix ? ix.count : P.count; if (!g.boundingSphere) g.computeBoundingSphere();
+    const tam = Math.max(900, g.boundingSphere.radius / 2.5), T = new Map();
+    for (let t = 0; t < n; t += 3) { const a = ix ? ix.getX(t) : t, b = ix ? ix.getX(t + 1) : t + 1, c = ix ? ix.getX(t + 2) : t + 2, k = Math.floor((P.getX(a) + P.getX(b) + P.getX(c)) / 3 / tam) * 4096 + Math.floor((P.getZ(a) + P.getZ(b) + P.getZ(c)) / 3 / tam); let L = T.get(k); if (!L) T.set(k, L = []); L.push(a, b, c); }
+    if (T.size < 3) return 0; const bb = new THREE.Box3(), v = new THREE.Vector3();
+    for (const L of T.values()) {
+      const q = new THREE.BufferGeometry(); for (const k in g.attributes) q.setAttribute(k, g.attributes[k]); q.setIndex(new THREE.BufferAttribute(P.count > 65535 ? new Uint32Array(L) : new Uint16Array(L), 1));
+      bb.makeEmpty(); for (const i of L) bb.expandByPoint(v.fromBufferAttribute(P, i)); q.boundingBox = bb.clone(); q.boundingSphere = bb.getBoundingSphere(new THREE.Sphere()); q.boundingSphere.radius += 10;   // margen: la nieve y los cables se mueven un poco en el shader
+      const m = new THREE.Mesh(q, o.material); Object.defineProperty(m, 'material', { get: () => o.material, set() {}, configurable: true }); Object.defineProperty(m, 'renderOrder', { get: () => o.renderOrder, set() {} });
+      m.castShadow = o.castShadow; m.receiveShadow = o.receiveShadow; m.layers.mask = o.layers.mask; m.userData.trozo = 1; m.matrixAutoUpdate = false; o.add(m); }
+    g.setDrawRange(0, 0); return T.size;
+  }
+  function troceaTodo() {
+    const S = new Set(DOM.terrainChunks || []), L = []; if (DG.sn && DG.sn.patch) S.add(DG.sn.patch);
+    DOM.group.traverse(o => { if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || S.has(o) || o.userData.trozo || Array.isArray(o.material) || !o.geometry.attributes.position || o.geometry.drawRange.count !== Infinity || o.geometry.morphAttributes.position) return;
+      const g = o.geometry, n = (g.index ? g.index.count : g.attributes.position.count) / 3; if (n < 8000) return; if (!g.boundingSphere) g.computeBoundingSphere(); if (g.boundingSphere.radius > 600) L.push(o); });
+    return DOM.trozos = L.map(o => [Math.round(o.geometry.boundingSphere.radius), trocea(o)]);
   }
   // ---------- jugar el dominio ----------
   const dv = { a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3() };
