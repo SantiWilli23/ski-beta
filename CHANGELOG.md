@@ -1,5 +1,12 @@
 # Cambios
 
+## 2026-12-31 · Arreglos de los capítulos 1 y 2 (elegidos por Willy)
+
+- Zorro vuelve a verse en la persecución del capítulo 2, y ya no quedas pegado si cerraste el juego en el prólogo.
+- La medalla: se ve cómo Zorro la agarra y la rompe, y Tomás está con sus esquís.
+- Los niños del trencito parecen niños, y no hay gente de fondo metida en las escenas.
+- La cámara ya no se mete en las estaciones de los andariveles, desapareció el disco claro alrededor tuyo en las tomas altas, las sombras de la tarde son menos azules y la nieve al frenar ya no son pelotas.
+
 ## 2026-12-26 · Las grabaciones: quién eres tú aparte de Rafa (pedido de Willy)
 
 - Tú eras el que grababa a Rafa. Tomás te pasa una caja con cintas y se ven dentro de los capítulos: «Vals» (cap. 3), «La de los Calcetines» y «Su mejor tiempo» (cap. 4) y la que no tiene nombre (cap. 5), donde se ve una mancha morada. A Rafa no se la ve: la cámara va en su casco.

@@ -319,3 +319,13 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 ## Modelos nuevos (2026-12-31)
 - Gente de fondo: chaqueta larga, cuello, capucha y mochila (los que curvan). Hoteles: cuerpo saliente con frontón, lucarnas y entrada techada. Mismo costo por cuadro en la nube.
 - Tu esquiador (capucha `capuchaV5`, cuello/puños/bajo `siluetaV5`) está en la rama `esquiador-capucha`, NO en main: falta el sí de Willy. A la malla de la chaqueta no se le pueden agregar atributos (límite de 16), por eso la capucha se cose a ella.
+
+## Arreglos de los capítulos 1 y 2 (2026-12-31, Willy: «Los arreglos»)
+- Zorro no se veía en la persecución del capítulo 2 desde el 27: `put(zor, …)` había quedado al final de una línea con `//`. Lo mismo le pasaba a la inclinación del andarivel de arrastre. Ojo al pegar código detrás de un comentario.
+- Volver habiendo cerrado en el prólogo: la pregunta «¿Cómo vas a jugar?» espera a que aprietes Jugar (`DOM.hold`), y ni ella ni las escenas salen debajo del menú.
+- Escena `c1`: Zorro agarra la medalla, la levanta y la parte con las manos (`S.med`: `mano`, `dos`, `roto`, `cae`, `suelo`). Sigue siendo escena, no se juega.
+- `DOM.gente` esconde a quien esté a menos de 18 m de una escena. El trencito usa `__gente().nene()`, niños de verdad, no adultos achicados.
+- Cámara de andariveles (`domCamFx`): se aleja con la distancia y cambia de lado si la tapa un muro (`stationHit(..., gr)` mira solo lo grueso).
+- La cinta de la pista (`DOM.cinta`) toma el color del terreno: con otro tono se veía un disco claro alrededor del esquiador desde las cámaras altas. No volver a teñirla aparte.
+- Sombras de cerro menos azules (`snowReal`, dorada y ocaso) y nieve al frenar con grano en vez de nubes redondas (`cortina`).
+- Probado en la nube con piloto automático: prólogo, capítulo 1 y capítulo 2 hasta el 3, sin errores (para llegar arriba de Can Can hubo que ponerlo a mano, el piloto se atascaba). Sin probar: a mano, con control, fluidez en un PC.
