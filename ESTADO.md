@@ -342,6 +342,9 @@ Lista: 13 ideas y detalles chicos. Cada tanda se prueba en la nube con piloto au
 - Medalla jugable: un plano de escena con `jue: 1` (`jueTick`, `jueCam` en CUT). Guarda `ri.est.med` = pelo | medio | nada; lo usan `c1b` y la libreta. W empuja, A y D corrigen; tocar al medio o a los lados en el teléfono.
 - Trenza (`trzTick`, `trzHud`, cámara en `MOM.camFx`): vale solo si los dos cambian de lado en la misma ventana (`trzDur`). `TR.c` es el centro, se acomoda a tu línea; `TR.pas` es el ritmo. Bajando derecho: 0 cruces; cruzando: 12 en un minuto con el piloto.
 - Frases nuevas sin voz grabada: «Esa no vale. Cruza cuando cruzo yo.» y las tres de Tomás sobre la medalla en `c1b`.
+- **Tanda 2.** Rivales de Libre: `GEN` (carácter de cada uno) y `perfil(ru)` (curvatura y velocidad cada 10 m, una vez por pista) en LIBRE; `rivales()` decide línea, freno, rebufo, defensa, empujones y errores. `off` positivo = izquierda. El duelo de trucos sigue con el riel de antes.
+- `miraCam` (Z en el suelo = atrás; con un rival al lado, cámara de duelo; también race1 y race2 de Zorro) va antes de `domCamFx`. En el teléfono no hay botón para mirar atrás.
+- Huella de lado: `SNOWC.skiSeg` raspa con rayas en el sentido en que resbala en vez de estampar el esquí entero, y en caídas `SNOWC.rough` rompe la marca en pedazos.
 - Para fotos de prueba entre cuadros: subir `renderer.info.render.frame` antes de dibujar, si no el esqueleto queda con los huesos del cuadro anterior y el esquiador no sale.
 
 ## Distancias de cámara (2027-01-01, Willy)

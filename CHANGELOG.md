@@ -1,5 +1,12 @@
 # Cambios
 
+## 2027-01-01 · Ideas nuevas, tanda 2: rivales de verdad (pedido de Willy)
+
+- Los rivales ya no van pegados a su línea: cada uno maneja distinto, frena en las curvas, se equivoca, se cae, te tapa el paso y te empuja. Si los sigues de cerca en recta agarras rebufo.
+- La G les tira nieve, y a veces la esquivan. Con la Z miras hacia atrás.
+- Cuando un rival va a tu lado la cámara los muestra a los dos, también contra Zorro en la historia.
+- Arreglo: al frenar cruzado o caerte la nieve ya no queda marcada con cajas de bordes rectos.
+
 ## 2027-01-01 · Cámaras (pedido de Willy)
 
 - La cámara Cerca es ahora la que antes era Normal, Normal es la que antes era Lejos, y Lejos es una nueva, más atrás y más alta. La pegada al esquiador ya no está.
