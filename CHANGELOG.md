@@ -1,5 +1,10 @@
 # Cambios
 
+## 2027-01-01 · Cámaras (pedido de Willy)
+
+- La cámara Cerca es ahora la que antes era Normal, Normal es la que antes era Lejos, y Lejos es una nueva, más atrás y más alta. La pegada al esquiador ya no está.
+- Si ya tenías una elegida sigues viendo lo mismo, solo cambia el nombre. Al bajarte de un andarivel la cámara parte cerca y se abre sola.
+
 ## 2027-01-01 · Ideas nuevas, tanda 1: portada, medalla y trenza (pedido de Willy)
 
 - La portada es una foto del juego a pantalla completa, y la tarjeta de Historia dice en qué vas.
