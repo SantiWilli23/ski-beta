@@ -14350,7 +14350,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
       if (!paused) speedProps(dt);
       if (SND.ctx) { const q = DOM.on ? DOM.p : P, libre = !paused && !document.hidden && !window.__skiFreeze && !RP.on && !CUT.on && $('msg').classList.contains('hide') && (DOM.on ? !DOM.ride && !DOM.hold && !DOM.big && !DOM.shop : state === 'playing');   // libre: estás esquiando tú, no en menú ni escena
         SND.desliza(libre && !!q && !q.air && (q.v || 0) > 0.6 && !((DOM.on ? q.fallT : FALL.dur) > 0), libre); }
-      if (!paused) try { CUT.atrFrame(); } catch (e) { if (!window.__atrErr) { window.__atrErr = 1; console.warn('ATR', e); } }   // anti-traspaso de los muñecos
+      if (!paused && DOM.on) try { CUT.atrFrame(); } catch (e) { if (!window.__atrErr) { window.__atrErr = 1; console.warn('ATR', e); } }   // anti-traspaso de los muñecos
       if (DOM.on && !paused && window.__atr !== false) { const c = camera.position, g = dS(c.x, c.z) + 0.3; if (c.y < g && g - c.y < 3) { c.y = g; camera.updateMatrixWorld(); } }   // la cámara no se mete en la nieve (más de 3 m abajo es a propósito: interiores)
       pasoApply(); twTick(); freezeTick(now);
       if (!paused && window.__hielo2) try { window.__hielo2.tick(dt, DOM.on && !DOM.ride ? DOM.p : null); } catch (e) { if (!window.__hieloErr) { window.__hieloErr = 1; console.warn('HIELO', e); } }   // hielo que crece: también corre en las escenas (la ira de cx0 se ve crecer)
@@ -24523,6 +24523,30 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
       for (const q of l) { if (!q.hw) continue; const dx = x - q.x, dz = z - q.z; if (Math.abs(dx * q.cs - dz * q.sn) < q.hw + m && Math.abs(dx * q.sn + dz * q.cs) < q.hd + m) return true; } }
     return false;
   }
+  // red de seguridad (2026-12-26, Willy: «que no se pueda pegar en ninguna parte»): si empujas contra un obstáculo y en 3 s no logras avanzar 1,5 m, te saca al lugar despejado más cercano
+  function hayObstaculo(x, z, m) {
+    const kx = Math.floor(x / 20), kz = Math.floor(z / 20);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const l = DOM.rocks && DOM.rocks.get((kz + a) * 10000 + kx + b); if (!l) continue;
+      for (const q of l) { const dx = x - q.x, dz = z - q.z; if (q.hw ? Math.abs(dx * q.cs - dz * q.sn) < q.hw + m && Math.abs(dx * q.sn + dz * q.cs) < q.hd + m : Math.hypot(dx, dz) < q.s * 1.1 + m) return true; } }
+    return false;
+  }
+  function rescateRincon(p, dt, choco, K) {
+    const A = DOM.atasco || (DOM.atasco = { x: p.x, z: p.z, t: 0, hit: 0 });
+    A.hit = choco ? 0.6 : A.hit - dt;
+    if (A.hit <= 0 || Math.hypot(p.x - A.x, p.z - A.z) > 1.5) { A.x = p.x; A.z = p.z; A.t = 0; return; }
+    if (!K('KeyW') || p.fallT > 0) return;
+    if ((A.t += dt) < 3) return;
+    A.t = 0;
+    for (let r = 2; r <= 14; r += 1) for (let i = 0; i < 24; i++) {
+      const a = p.h + Math.PI + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI / 12, x = p.x + Math.sin(a) * r, z = p.z - Math.cos(a) * r;   // primero hacia atrás, que es por donde llegaste
+      if (hayObstaculo(x, z, 1) || Math.abs(dH(x, z) - dH(p.x, p.z)) > 4) continue;
+      Object.assign(p, { x, z, h: a, v: 0, vy: 0, air: false, yy: undefined }); A.x = x; A.z = z;
+      const e = document.createElement('div'); e.textContent = 'Quedaste encajado: te dejé en la nieve despejada de al lado.';
+      e.style.cssText = 'position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);z-index:99999;padding:14px 22px;border-radius:12px;background:rgba(10,14,24,.92);color:#fff;font:700 16px system-ui,sans-serif;text-align:center;max-width:80vw;pointer-events:none';
+      document.body.appendChild(e); setTimeout(() => e.remove(), 3500);
+      return;
+    }
+  }
   // los arrastres se toman pasando bajo el marco de la estación: en el pasillo que lleva a la marca no se choca
   function laneOpen(x, z) {
     for (const L of DOM.lifts) { const S = L.type === 'percha' && L.bdS; if (!S) continue; const dx = x - S.x, dz = z - S.z, al = dx * S.ux + dz * S.uz, la = dx * S.lx + dz * S.lz; if (al > -16 && al < 4 && Math.abs(la) < 1.25) return true; }
@@ -30163,14 +30187,21 @@ body.photoOn #photoUI{display:block}
       p.x = Math.max(g.x0 + 2 * DCELL, Math.min(mxX, nx_)); p.z = Math.max(g.z0 + 2 * DCELL, Math.min(mxZ, nz_));
       if ((p.x !== nx_ || p.z !== nz_) && p.v > 1 && time - (DOM.edgeT || -99) > 5) { DOM.edgeT = time; domHint('Llegaste al borde del mapa · da la vuelta', 4); } }   // antes el límite era silencioso
     domTrail(dt, onP, air, gx, gz);
+    let choco = false;
     if (p.fallT <= 0 && (!air || p.yy - dH(p.x, p.z) < 0.9)) {   // choque con rocas grandes y estaciones (también si vas saltando a ras)
       const kx = Math.floor(p.x / 20), kz = Math.floor(p.z / 20);
+      // si chocas despacio mirando contra la pared y no estás girando, los esquís se acomodan a lo largo de ella: antes empujabas contra la pared sin avanzar y parecía que el juego se había pegado
+      const desliza = (nx, nz) => { if (p.v > PH.ROCK_FALL_V || p.fallT > 0 || K('KeyA') || K('KeyD')) return; const l = Math.hypot(nx, nz); if (!(l > 0)) return; nx /= l; nz /= l;
+        const fx = Math.sin(p.h), fz = -Math.cos(p.h), dn = fx * nx + fz * nz; if (dn >= -0.05) return;
+        let tx = fx - dn * nx, tz = fz - dn * nz; if (Math.hypot(tx, tz) < 0.08) { tx = -nz; tz = nx; }
+        const d = Math.atan2(tx, -tz) - p.h; p.h += Math.max(-3 * dt, Math.min(3 * dt, Math.atan2(Math.sin(d), Math.cos(d)))); };
       for (let a1 = -1; a1 <= 1; a1++) for (let b1 = -1; b1 <= 1; b1++) { const list = DOM.rocks.get((kz + a1) * 10000 + kx + b1); if (!list) continue;
         for (const q of list) {
           if (q.hw) { if (laneOpen(p.x, p.z)) continue; const dx = p.x - q.x, dz = p.z - q.z, lx = dx * q.cs - dz * q.sn, lz = dx * q.sn + dz * q.cs, ix = q.hw + 0.35 - Math.abs(lx), iz = q.hd + 0.35 - Math.abs(lz); if (ix <= 0 || iz <= 0) continue;
-            if (p.v > PH.ROCK_FALL_V && !HAB.duro()) { p.fallT = 2.8; p.fallWhy = 'rock'; p.golpe = 'casa'; p.vPre = p.v; p.v *= 0.2; } else p.v *= 0.6; const ax = ix < iz ? Math.sign(lx || 1) * (ix + 0.01) : 0, az = ix < iz ? 0 : Math.sign(lz || 1) * (iz + 0.01); p.x += ax * q.cs + az * q.sn; p.z += -ax * q.sn + az * q.cs; continue; }
-          const d = Math.hypot(p.x - q.x, p.z - q.z); if (d < q.s * 1.1 + 0.35) { if (p.v > PH.ROCK_FALL_V && !HAB.duro()) { p.fallT = 2.8; p.fallWhy = 'rock'; p.golpe = q.fm ? 'roca' : q.s >= 0.4 ? 'torre' : 'poste'; p.vPre = p.v; p.v *= 0.2; } else p.v *= 0.6; const k = (q.s * 1.1 + 0.36) / Math.max(0.01, d); p.x = q.x + (p.x - q.x) * k; p.z = q.z + (p.z - q.z) * k; } } }
+            if (p.v > PH.ROCK_FALL_V && !HAB.duro()) { p.fallT = 2.8; p.fallWhy = 'rock'; p.golpe = 'casa'; p.vPre = p.v; p.v *= 0.2; } else p.v *= 0.6; const ax = ix < iz ? Math.sign(lx || 1) * (ix + 0.01) : 0, az = ix < iz ? 0 : Math.sign(lz || 1) * (iz + 0.01); p.x += ax * q.cs + az * q.sn; p.z += -ax * q.sn + az * q.cs; desliza(ax * q.cs + az * q.sn, -ax * q.sn + az * q.cs); choco = true; continue; }
+          const d = Math.hypot(p.x - q.x, p.z - q.z); if (d < q.s * 1.1 + 0.35) { if (p.v > PH.ROCK_FALL_V && !HAB.duro()) { p.fallT = 2.8; p.fallWhy = 'rock'; p.golpe = q.fm ? 'roca' : q.s >= 0.4 ? 'torre' : 'poste'; p.vPre = p.v; p.v *= 0.2; } else p.v *= 0.6; const k = (q.s * 1.1 + 0.36) / Math.max(0.01, d); p.x = q.x + (p.x - q.x) * k; p.z = q.z + (p.z - q.z) * k; desliza(p.x - q.x, p.z - q.z); choco = true; } } }
     }
+    rescateRincon(p, dt, choco, K);
     if (DOM.rails && DOM.rails.length && p.fallT <= 0 && !p.air && !p.grind && !p.trk) {   // rieles y cajones: en el suelo son un obstáculo, salvo por la rampa de entrada (se suben esquiando)
       const h = railNear(p.x, p.z), onRamp = h && h.r.ramp && h.s < h.r.ramp, dot = h ? Math.sin(p.h) * h.ux - Math.cos(p.h) * h.uz : 0;
       if (onRamp && dot >= 0.77 && p.v > 2 && !(p.railCool && p.railCool.r === h.r)) {   // entras derecho por la punta baja: quedas enganchado al riel
