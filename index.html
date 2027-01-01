@@ -24928,6 +24928,20 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
     if (R.sRem <= REL_M) { R.relReq = true; SND.ui('cp'); } else domHint('Aún no: baja cuando llegues al andén', 3);   // te pones de pie cuando la silla ya va baja, sobre el andén
   }
   // cámara cinematográfica de la estación (no te quita el control) y fundido de cámara al terminar un viaje; se aplica al final del cálculo normal de la cámara
+  // ---- MIRAR ATRÁS Y CÁMARA DE DUELO (2027-01-01, idea 7). Z en el suelo (cuadrado en el control): mientras la aprietas ves quién viene detrás. Con un rival al lado, la cámara se abre para que los dos quepan
+  const RIVC = { l: [], k: 0, s: 0, x: 0, z: 0, at: 0 }, mirQ = new THREE.Quaternion(), mirC = new THREE.PerspectiveCamera();
+  function miraCam(dt, p) {
+    if (!p || DOM.ride || CUT.on || DOM.big || DOM.shop || paused || window.__prolOn && !(window.__clx && window.__clx.E.on)) { RIVC.k = 0; RIVC.at = 0; return; }
+    const s = skier.position, fx = Math.sin(p.h), fz = -Math.cos(p.h);
+    if (keys.KeyZ && !p.air && !(p.fallT > 0) && p.v > 2.5 && !(window.__libre && window.__libre.open)) {   // de golpe, como el espejo de un auto: ida y vuelta al tiro
+      RIVC.at = 1; const x = s.x + fx * 5.2, z = s.z + fz * 5.2; camera.position.set(x, Math.max(dS(x, z) + 1.6, s.y + 2.1), z); camera.up.set(0, 1, 0); camera.lookAt(s.x - fx * 9, s.y + 0.3 + Math.min(1.8, Math.max(0, dH(s.x - fx * 14, s.z - fz * 14) - dH(s.x, s.z)) * 0.5), s.z - fz * 9);
+      if (Math.abs(camera.fov - 64) > 0.01) { camera.fov = 64; camera.updateProjectionMatrix(); } return; }
+    RIVC.at = 0; let L = RIVC.l; const X = window.__clx && window.__clx.E; if (X && X.on && (X.mode === 'race1' || X.mode === 'race2') && X.A && X.A.zor && X.A.zor.g.visible && !(X.wait > 0)) { const g = X.A.zor.g.position; L = [{ x: g.x, y: g.y, z: g.z }]; }
+    let b = null, bd = 99, la = 0; for (const q of L) { const dx = q.x - s.x, dz = q.z - s.z, a = dx * fx + dz * fz, l = dx * -fz + dz * fx, d = Math.hypot(a * 0.8, l); if (a < 8 && a > -3.5 && Math.abs(l) < 6.5 && d < bd) { bd = d; b = q; la = l; } }
+    const on = b && p.v > 4 && !p.air && !(p.fallT > 0); RIVC.k += ((on ? 1 : 0) - RIVC.k) * (1 - Math.exp(-dt * (on ? 2.6 : 1.8))); if (on) { RIVC.s += ((la >= 0 ? 1 : -1) - RIVC.s) * (1 - Math.exp(-dt * 2.4)); RIVC.x = b.x - s.x; RIVC.z = b.z - s.z; } if (RIVC.k < 0.01) { RIVC.k = 0; return; }
+    const k = RIVC.k * RIVC.k * (3 - 2 * RIVC.k), c = camera.position, sd = -RIVC.s * 1.5 * k; c.x += -fz * sd - fx * 1.5 * k; c.z += fx * sd - fz * 1.5 * k; c.y = Math.max(c.y + 0.45 * k, dS(c.x, c.z) + 1.2);
+    mirC.position.copy(c); mirC.lookAt(s.x + fx * 5 + RIVC.x * 0.45, s.y + 1, s.z + fz * 5 + RIVC.z * 0.45); camera.quaternion.slerp(mirC.quaternion, k * 0.55); camera.fov += 3 * k; camera.updateProjectionMatrix();
+  }
   function domCamFx(dt, p) {
     const bd = DOM.bd;
     if (bd) { bd.k += ((bd.act ? 1 : 0) - bd.k) * (1 - Math.exp(-dt * 2.4)); if (!bd.act && bd.k < 0.004) bd.k = 0;
@@ -24945,6 +24959,7 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
     if (window.__clx && window.__clx.E.on) window.__clx.camFx(dt, p);
     if (window.__mom) window.__mom.camFx(dt, p); if (window.__zor) window.__zor.camFx(dt, p);
     if (window.__evx) window.__evx.HIDE.camFx(dt, p);
+    miraCam(dt, p);
     if (PROL.S.fin) PROL.camFx(dt, p); else if (PROL.S.on) { const s = skier.position, k = 0.6; camera.position.set(s.x + (camera.position.x - s.x) * k, s.y + 1 + (camera.position.y - s.y - 1) * k, s.z + (camera.position.z - s.z) * k); camera.position.y = Math.max(camera.position.y, dS(camera.position.x, camera.position.z) + 1); }
     if (window.__clx && window.__clx.E.on && window.__clx.E.mode === 'mem' && window.__clx.E.m === 3) skier.rotation.z += Math.sin(performance.now() / 150) * 0.09;
     // 2026-12-24 (Willy: «cuando tira a Rafa, esas animaciones son muy malas»): antes aquí el esquiador giraba entero como una tabla; ahora se ve la caída de verdad del juego
@@ -26811,18 +26826,72 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
       try { PAT.stop(); } catch (e) {} PSN.setGm('libre'); quiet(); runKey(ru);
       if (!goRunStart(ru)) return; DOM.md = null; DOM.runRes = null; runHud('');
       const L = ru.cum[ru.N], p = DOM.p, mult = LVLS[F.lvl][1];
-      const bots = BOTS.slice(0, n).map((b, i) => ({ i, n: b[0], t: kind === 'duelo' ? 75 : refOf(ru) * mult * PACE[(i + (F.rot | 0)) % PACE.length] * (0.985 + Math.random() * 0.03), lane: (i % 2 ? -1 : 1) * (1 + (i >> 1)), s: 0, pts: Math.round((900 + 450 * i + Math.random() * 500) * [0.6, 1, 1.5][F.lvl] / 10) * 10 })); F.rot = (F.rot | 0) + 1;
+      const bots = BOTS.slice(0, n).map((b, i) => ({ i, n: b[0], t: kind === 'duelo' ? 75 : refOf(ru) * mult * PACE[(i + (F.rot | 0)) % PACE.length] * (0.985 + Math.random() * 0.03), lane: (i % 2 ? -1 : 1) * (1 + (i >> 1)), s: 0, off: (i % 2 ? -1 : 1) * (1 + (i >> 1)) * 2.4, tl: (i % 2 ? -1 : 1) * (1 + (i >> 1)) * 2.4, tt: 3 + Math.random() * 3, sal: Math.random() * 1.8, v: 0, lv: 0, st: '', ts: 0, choq: 3, def: 0, emp: 0, cub: 0, pts: Math.round((900 + 450 * i + Math.random() * 500) * [0.6, 1, 1.5][F.lvl] / 10) * 10 })); F.rot = (F.rot | 0) + 1;
       document.body.classList.add('libreRace');
-      F.race = { ru, L, kind, bots, cd: 3.2, t: 0, x: p.x, z: p.z, h: p.h, i: 0, off: 0, pts0: p.trickScore || 0, done: false };
+      if (kind !== 'duelo') for (const b of bots) b.vn = L * 0.96 / Math.max(5, b.t * 0.925 - 1.4);
+      F.race = { ru, L, kind, bots, P: kind === 'duelo' ? null : perfil(ru), gcd: 0, reb: 0, avT: 0, cd: 3.2, t: 0, x: p.x, z: p.z, h: p.h, i: 0, off: 0, pts0: p.trickScore || 0, done: false };
       for (const b of bots) { const a = actor(b.i); a.T.sk = null; }
     }
-    function quit(msg) { if (!F.race) return; F.race = null; document.body.classList.remove('libreRace'); hideBots(); hud(''); if (msg) domHint(msg, 5); }
+    // ---- RIVALES DE VERDAD (2027-01-01, idea 1 de la revisión): antes cada bot iba en un riel a velocidad fija y tú les pasabas por dentro. Ahora cada uno tiene su manera de correr (GEN), frena en las curvas, elige línea,
+    // se equivoca, se cae y se vuelve a parar, te tapa el paso, choca contigo, y detrás de él hay rebufo. Con G le tiras nieve. El duelo de trucos sigue como estaba.
+    // GEN: a = cuánto te pelea la línea, r = cuánto arriesga (más rápido y se cae más), c = cuánto pierde en las curvas
+    const GEN = [{ a: 1, r: 0.75, c: 0.9 }, { a: 0.35, r: 0.25, c: 1 }, { a: 0.5, r: 0.5, c: 0.85 }, { a: 0.8, r: 1, c: 1.15 }, { a: 0.15, r: 0.35, c: 1.1 }], cl_ = (x, a, b) => Math.max(a, Math.min(b, x));
+    function perfil(ru) {   // por dónde se frena en esta pista, una sola vez: factor de velocidad y lado de adentro cada 10 m
+      if (ru.riv) return ru.riv; const L = ru.cum[ru.N], n = Math.ceil(L / 10), c = [], g = [], k = [], a = {}, b = {}, h = [], y = []; let yS = 0;
+      for (let i = 0; i <= n + 2; i++) { posAt0(ru, i * 10, 0, a); posAt0(ru, i * 10 + 4, 0, b); h.push(Math.atan2(b.x - a.x, -(b.z - a.z))); y.push(dH(a.x, a.z)); }
+      yS = Math.max(0.02, (y[0] - y[n]) / L);
+      for (let i = 0; i <= n; i++) { const i0 = Math.max(0, i - 1), i1 = Math.min(n, i + 2), d = Math.atan2(Math.sin(h[i1] - h[i0]), Math.cos(h[i1] - h[i0])) / ((i1 - i0) * 10); k.push(Math.abs(d)); g.push(-Math.sign(d)); /* off positivo = izquierda */ const pe = cl_(((y[Math.max(0, i - 2)] - y[Math.min(n, i + 2)]) / 40) / yS, 0.3, 1.8); c.push(cl_(1.14 - Math.abs(d) * 9, 0.6, 1.14) * (0.8 + 0.2 * pe)); }
+      let t = 0; for (let i = 0; i < n; i++) t += 1 / c[i]; const m = t / n; for (let i = 0; i <= n; i++) c[i] *= m; return (ru.riv = { c, g, k, n });
+    }
+    function posAt0(ru, s, off, o) { const c = ru.cum; s = cl_(s, 0, c[ru.N]); let lo = 0, hi = ru.N; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (c[m] <= s) lo = m; else hi = m; } const f = (s - c[lo]) / Math.max(0.01, c[hi] - c[lo]); o.x = ru.xs[lo] + (ru.xs[hi] - ru.xs[lo]) * f + ru.tz[lo] * off; o.z = ru.zs[lo] + (ru.zs[hi] - ru.zs[lo]) * f - ru.tx[lo] * off; o.hw = ru.hws ? ru.hws[lo] : 12; o.tx = ru.tx[lo]; o.tz = ru.tz[lo]; return o; }
+    const avisaR = (R, t, s) => { R.av = t; R.avT = s || 1.6; };
+    function botCae(R, b, por) { if (b.st === 'suelo') return; b.st = 'suelo'; b.ts = 0; b.dur = 2.1 + Math.random() * 1.2; b.caidas = (b.caidas | 0) + 1; if (b.cerca || por) avisaR(R, por || b.n + ' se cayó'); if (b.cerca) try { SND.thud(); } catch (e) {} const q = posAt0(R.ru, b.s, b.off, {}); try { emitSpray(q.x, q.z, 0, 0, b.cerca ? 40 : 14, 1.8); } catch (e) {} }
+    function rivales(dt, p, R, mine, lat) {
+      const P = R.P, L = R.L, LF = L * 0.96, nerv = [1.5, 1, 0.6][F.lvl], tu = R.cd <= 0 && !p.air && !(p.fallT > 0); let reb = 0;
+      for (const b of R.bots) {
+        const G = GEN[b.i], ds = b.s - mine, dl = b.off - lat, j = Math.min(P.n, b.s / 10 | 0), c0 = P.c[j]; b.cerca = Math.abs(ds) < 60; b.choq -= dt; b.def -= dt; b.emp -= dt;
+        if (ds < -2 && ds > -16 && b.v > p.v && !R.dijoZ && R.t > 5 && !(R.avT > 0)) { R.dijoZ = 1; const g = window.__pad && window.__pad.st && window.__pad.st.used ? window.__pad.gl(2) : 'Z'; avisaR(R, 'Te viene alcanzando ' + b.n + ': ' + g + ' mira atrás', 2.6); }
+        if (b.fin) { b.v = Math.max(0, b.v - 6 * dt); b.s = Math.min(L, b.s + b.v * dt); continue; }
+        if (b.st === 'suelo') { b.ts += dt; b.v = Math.max(0, b.v - 11 * dt); b.s += b.v * dt; if (b.ts > b.dur) { b.st = ''; b.v = 2; b.par = 1.2; } continue; }
+        // velocidad: la suya, la curva que viene y lo que le pasa
+        const c1 = Math.min(c0, P.c[Math.min(P.n, j + 1)], P.c[Math.min(P.n, (b.s + b.v * 1.2) / 10 | 0)]), cu = c1 < 1 ? 1 - (1 - c1) * G.c : c1; let vt = b.vn * cu, toma = ds > 0 ? 0 : (ds < -3 && ds > -14 && Math.abs(dl) < 1.5 && p.v > 8 ? 1 : 0);
+        let freno = 0; for (const q of R.bots) { if (q === b || q.fin) continue; const d = q.s - b.s, o = q.off - b.off; if (d > 0 && d < 13 && Math.abs(o) < 1.5) toma = 1; if (d >= 0 && d < 9 && Math.abs(o) < 1.9 && (q.v < b.v + 0.5 || q.st === 'suelo')) freno = o >= 0 ? -1 : 1; if (Math.abs(d) < 2.4 && Math.abs(o) < 1.5) b.off -= (Math.sign(o) || (b.i > q.i ? 1 : -1)) * 1.6 * dt; }
+        if (toma) vt *= 1.05; if (b.st === 'torpe') { vt *= 0.5; if ((b.ts -= dt) <= 0) b.st = ''; }
+        b.v += cl_(vt - b.v, -7 * dt, (b.v < 7 ? 4 + b.sal : 2.4) * dt); b.s += b.v * dt;
+        if (b.s >= LF) { b.fin = R.t; continue; }
+        // línea: adentro en las curvas, la suya en lo recto; rodea al que va lento y, si vienes tú detrás, se te pone adelante
+        const hw = b.hw || 12, cv = cl_(P.k[Math.min(P.n, (b.s + b.v * 0.8) / 10 | 0)] * 55, 0, 1); b.tt -= dt; if (b.tt <= 0) { b.tt = 2.5 + Math.random() * 4; b.tl = (Math.random() * 2 - 1) * hw * 0.5; }
+        let tg = b.tl * (1 - cv) + P.g[j] * hw * 0.5 * cv, vl = 2 + b.v * 0.09;
+        if (freno) tg = b.off + freno * 3;
+        if (ds > -1 && ds < 4 && Math.abs(dl) < 1.9 && p.v < b.v - 1) tg = b.off + (dl >= 0 ? 3 : -3);
+        if (ds > 1.5 && ds < 15 && Math.abs(dl) < 6 && p.v > b.v - 1 && b.def <= -2.5 * (1.4 - G.a) && !b.cub && Math.random() < G.a * dt * 2.2) { b.cub = 0.8 + G.a; if (!R.dijo) { R.dijo = 1; avisaR(R, b.n + ' te tapa el paso', 2); } }
+        if (b.cub > 0) { b.cub -= dt; tg = lat; vl *= 1.25; if (b.cub <= 0) { b.cub = 0; b.def = 0; } }
+        if (Math.abs(ds) < 2.6 && Math.abs(dl) < 3.4 && tu && G.a > 0.3 && b.choq <= 0) { if (b.emp < -1.6 && Math.random() < G.a * dt * 1.6) b.emp = 0.7; if (b.emp > 0) { tg = lat; vl = 4.6; } }
+        b.lv += (cl_((tg - b.off) * 1.5, -vl, vl) + (b.im || 0) - b.lv) * Math.min(1, dt * 5); b.im = (b.im || 0) * Math.exp(-dt * 3); b.off = cl_(b.off + b.lv * dt, -hw * 0.85, hw * 0.85);
+        // se equivoca: en cada curva fuerte se la juega
+        if (P.k[j] > 0.013 && b.cj !== (j / 5 | 0)) { b.cj = j / 5 | 0; const m = Math.random(), e = nerv * (0.35 + G.r); if (m < 0.035 * e) botCae(R, b); else if (m < 0.13 * e) { b.st = 'torpe'; b.ts = 0.9; if (ds > 0 && ds < 40) avisaR(R, b.n + ' se abrió en la curva'); } }
+        // contigo
+        if (!tu) continue;
+        if (ds > 2.5 && ds < 16 && Math.abs(dl) < 1.6 && p.v > 7) reb = Math.max(reb, 1 - ds / 22);
+        if (b.choq <= 0 && Math.abs(ds) < 1.9 && Math.abs(dl) < 1.15) {
+          const sg = dl >= 0 ? 1 : -1, rel = p.v - b.v, va = sg > 0 ? keys.KeyA || keys.ArrowLeft : keys.KeyD || keys.ArrowRight; b.choq = 1; b.im = sg * (va ? 7 : 4); b.emp = 0; b.cub = 0; R.sac = { d: -sg * (va ? 1.4 : 3.2), t: 0.32 }; p.v *= va ? 0.97 : 0.93; DOM.trauma = Math.max(DOM.trauma || 0, 0.35); try { SND.thud(); emitSpray(p.x, p.z, 0, 0, 22, 1.5); } catch (e) {}
+          if (rel > 5 && Math.random() < 0.6) botCae(R, b, 'Botaste a ' + b.n); else if (va) { b.st = 'torpe'; b.ts = 0.9; avisaR(R, 'Corriste a ' + b.n); } else b.v *= 0.93; }
+      }
+      // rebufo: pegado detrás de alguien el aire te frena menos
+      R.reb = (R.reb || 0) + ((reb ? 1 : 0) - (R.reb || 0)) * Math.min(1, dt * 3); if (reb && p.v < 31) p.v += 1.9 * reb * dt;
+      if (R.sac) { const q = posAt0(R.ru, mine, 0, {}); p.x += q.tz * R.sac.d * dt; p.z -= q.tx * R.sac.d * dt; if ((R.sac.t -= dt) <= 0) R.sac = null; }
+      // nieve con G, al que vaya más cerca delante tuyo
+      const N = window.__nieve; if (N) { N.tick(dt); R.gcd -= dt; const g = !!keys.KeyG, pide = (g && !R.gp) | N.pide(); R.gp = g; let z = null; for (const b of R.bots) { const ds = b.s - mine; if (!b.fin && b.st !== 'suelo' && ds > 2 && ds < 42 && Math.abs(b.off - lat) < 9 && (!z || b.s < z.s)) z = b; } N.btn(R.cd <= 0, !z || R.gcd > 0);
+        if (pide && R.cd <= 0 && R.gcd <= 0 && !(p.fallT > 0)) { if (!z) { if (!R.sinB) { R.sinB = 1; avisaR(R, 'No hay nadie a tiro', 1.2); } } else { R.gcd = 4.5; const lejos = z.s - mine; const s0 = skier.position, mira = { x: 0, y: 0, z: 0 }; N.bola(s0.x, s0.y + 1.3, s0.z, () => { const q = posAt0(R.ru, z.s, z.off, {}); mira.x = q.x; mira.z = q.z; mira.y = dH(q.x, q.z) + 1.1; return mira; }, () => { if (F.race !== R || z.fin) return; if (Math.random() < cl_((lejos - 9) / 48, 0, 0.6)) { z.im = (Math.random() < 0.5 ? -1 : 1) * 5; avisaR(R, z.n + ' la esquivó: acércate más'); return; } if (Math.random() < (P.k[Math.min(P.n, z.s / 10 | 0)] > 0.013 ? 0.55 : 0.25)) botCae(R, z, 'Botaste a ' + z.n); else { z.st = 'torpe'; z.ts = 1.4; avisaR(R, 'Le diste a ' + z.n); } }, 0.35 + Math.min(0.5, (z.s - mine) / 70)); } } }
+      if (R.avT > 0) R.avT -= dt;
+    }
+    function quit(msg) { if (!F.race) return; try { if (window.__nieve) window.__nieve.fuera(); } catch (e) {} RIVC.l.length = 0; F.race = null; document.body.classList.remove('libreRace'); hideBots(); hud(''); if (msg) domHint(msg, 5); }
     function finish(timeUp) {
       const R = F.race; if (!R) return; const ru = R.ru, r = recs(); R.done = true;
       if (R.kind === 'duelo') { const mine = Math.round(Math.max(0, (DOM.p.trickScore || 0) - R.pts0)), rows = R.bots.map(b => ({ n: b.n + ' (bot)', s: b.pts })).concat({ n: 'Tú', s: mine, me: true }).sort((a, b) => b.s - a.s), pos = rows.findIndex(q => q.me) + 1;
         if (mine > (r.duelo || 0)) r.duelo = mine; lsSet('skiLibre1', r); quit();
         panel({ id: 'fin', img: 'hero', kick: 'Duelo de trucos', title: pos === 1 ? '¡Ganaste!' : 'Quedaste ' + pos + 'º', conf: pos === 1, body: '<h3>Puntajes</h3>' + table(rows.map(q => ({ n: q.n, v: q.s.toLocaleString('es-CL') + ' pts', me: q.me }))) + btns([bt('duelo', 'Revancha'), bt('x', 'Seguir esquiando')]) }); return; }
-      const t = R.t, rows = R.bots.map(b => ({ n: b.n + ' (bot)', t: b.t })); if (!timeUp) rows.push({ n: 'Tú', t, me: true }); rows.sort((a, b) => a.t - b.t); if (timeUp) rows.push({ n: 'Tú', t: null, me: true });
+      const t = R.t, rows = R.bots.map(b => ({ n: b.n + ' (bot)', t: b.fin || R.t + Math.max(0.05, (R.L * 0.96 - b.s) / Math.max(7, b.vn * 0.97)) + (b.st === 'suelo' ? 2 : 0) })); if (!timeUp) rows.push({ n: 'Tú', t, me: true }); rows.sort((a, b) => a.t - b.t); if (timeUp) rows.push({ n: 'Tú', t: null, me: true });
       const pos = rows.findIndex(q => q.me) + 1, e = r[ru.n] || (r[ru.n] = { best: 0, wins: 0, races: 0 }); e.races++; const nb = !timeUp && (!e.best || t < e.best); if (nb) e.best = +t.toFixed(2); if (!timeUp && pos === 1) e.wins++; lsSet('skiLibre1', r);
       const kind = R.kind, n = R.bots.length; quit();
       panel({ id: 'fin', img: 'hero', kick: 'Carrera en ' + ru.n + (nb ? ' · ¡récord tuyo!' : e.best ? ' · tu récord ' + fm(e.best) : ''), title: timeUp ? 'No llegaste' : pos === 1 ? '¡Ganaste!' : 'Llegaste ' + pos + 'º', conf: pos === 1 && !timeUp, body: '<h3>Resultado</h3>' + table(rows.map(q => ({ n: q.n, v: q.t == null ? '—' : fm(q.t), me: q.me }))) + btns([bt((kind === 'sala' ? 'sala:' : 'race:') + ru.n, 'Revancha', 'Desde arriba'), bt('x', 'Seguir esquiando')]) });
@@ -26876,18 +26945,24 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
       let md = 1e9, mi = R.i; for (let i = Math.max(0, R.i - 6); i <= Math.min(ru.N, R.i + 30); i++) { const d = Math.hypot(ru.xs[i] - p.x, ru.zs[i] - p.z); if (d < md) { md = d; mi = i; } }
       if (md < 70) R.i = mi; R.off = md > 70 ? R.off + dt : 0; const mine = ru.cum[R.i];
       if (R.off > 6) { quit('Te saliste de la pista: carrera abandonada'); return; }
-      let ahead = 0; const o = {}, a2 = {};
+      let ahead = 0; const o = {}, a2 = {}, riel = R.kind === 'duelo'; RIVC.l.length = 0;
+      { const i = Math.min(ru.N - 1, R.i), al = (p.x - ru.xs[i]) * ru.tx[i] + (p.z - ru.zs[i]) * ru.tz[i]; R.me = Math.max(0, mine + cl_(al, -30, 30)); R.lat = (p.x - ru.xs[i]) * ru.tz[i] - (p.z - ru.zs[i]) * ru.tx[i]; }
+      if (!riel && R.cd <= 0) rivales(dt, p, R, R.me, R.lat);
       for (const b of R.bots) {
-        const T = R.kind === 'duelo' ? refT(ru) * PACE[b.i] * 1.15 : b.t, v = L / Math.max(5, T - 1.6), tt = R.cd > 0 ? 0 : R.t; b.s = Math.min(L, v * (tt - 1.6 * (1 - Math.exp(-tt / 1.6))));
-        if (R.kind !== 'duelo') { if (tt >= b.t) b.s = L; if (b.s > mine || tt >= b.t) ahead++; }
-        posAt(ru, b.s, b.lane, o); posAt(ru, b.s + 3, b.lane, a2); const A = actor(b.i), moving = R.cd <= 0 && b.s < L, yaw = Math.atan2(-(a2.x - o.x), -(a2.z - o.z));
-        const K = skiActor(dt, A.T, A.cur, o.x, o.z, { yaw: moving || !A.T.sk ? yaw : A.T.sk.hd, turns: moving ? 1 : 0, deep: false, directo: true });
+        const A = actor(b.i); let K;
+        if (riel) { const T = refT(ru) * PACE[b.i] * 1.15, v = L / Math.max(5, T - 1.6), tt = R.cd > 0 ? 0 : R.t; b.s = Math.min(L, v * (tt - 1.6 * (1 - Math.exp(-tt / 1.6)))); posAt(ru, b.s, b.lane, o); posAt(ru, b.s + 3, b.lane, a2); }
+        else { if (b.fin || b.s > R.me) ahead++; posAt0(ru, b.s, b.off, o); b.hw = o.hw; posAt0(ru, b.s + 3, b.off + (b.v > 3 ? b.lv * 3 / b.v : 0), a2); }
+        const moving = R.cd <= 0 && b.s < L && (riel || b.v > 0.8), yaw = Math.atan2(-(a2.x - o.x), -(a2.z - o.z));
+        if (b.st === 'suelo') { const g = A.T.g, y = dS(o.x, o.z); g.position.set(o.x, y, o.z); g.rotation.set(0, yaw + Math.min(1, b.ts) * 1.3, 0); A.T.sk = null; CUT.applyPose((b.ts < 0.9 ? CUT.GEST.tumbo : CUT.GEST.caido)(b.ts < 0.9 ? b.ts : b.ts - 0.9), dt, A.T, A.cur); K = { px: o.x, py: y, pz: o.z }; }
+        else K = skiActor(dt, A.T, A.cur, o.x, o.z, { yaw: moving || !A.T.sk ? yaw : A.T.sk.hd, turns: moving && b.st !== 'torpe' ? 1 : 0, deep: false, directo: true });
+        if (b.st === 'torpe') A.T.g.rotation.z += Math.sin(b.ts * 17) * 0.22;
+        if (!riel && Math.abs(b.s - R.me) < 14) RIVC.l.push({ x: K.px, y: K.py, z: K.pz });
         const cam = camera.position, dc = Math.hypot(cam.x - K.px, cam.z - K.pz), see = dc > 1.2 && dc < 420; A.T.g.visible = see; if (A.T.bl) A.T.bl.visible = see; A.tag.visible = see && dc > 10 && dc < 130; A.tag.position.set(K.px, K.py + 2.6, K.pz); A.tag.updateMatrix(); A.tag.updateMatrixWorld(true);
       }
       if (R.kind === 'duelo') { const got = Math.max(0, Math.round((p.trickScore || 0) - R.pts0)), f = Math.min(1, R.t / 45), top = Math.max(...R.bots.map(b => Math.round(b.pts * Math.floor(f * 6) / 6)));
         if (R.cd > 0) hud('<b>' + Math.ceil(R.cd) + '</b>Duelo de trucos'); else { hud('<b>' + got.toLocaleString('es-CL') + ' pts</b>El mejor bot va en ' + top.toLocaleString('es-CL') + ' · quedan ' + Math.max(0, Math.ceil(75 - R.t)) + ' s'); if (R.t >= 75 || (mine >= L * 0.95 && !p.air)) finish(false); } return; }
       if (R.cd > 0) { hud('<b>' + Math.ceil(R.cd) + '</b>' + ru.n + ' · contra ' + R.bots.length + ' bots'); return; }
-      hud('<b>' + (ahead + 1) + 'º de ' + (R.bots.length + 1) + '</b>' + (R.t < 0.8 ? '¡Ya!' : fm(R.t) + ' · faltan ' + Math.max(0, Math.round(L - mine)) + ' m'));
+      hud('<b>' + (ahead + 1) + 'º de ' + (R.bots.length + 1) + '</b>' + (R.t < 0.8 ? '¡Ya!' : fm(R.t) + ' · faltan ' + Math.max(0, Math.round(L - mine)) + ' m' + (riel ? '' : R.avT > 0 ? '<br><span style="color:#ffd23a">' + R.av + '</span>' : R.reb > 0.45 ? '<br><span style="color:#8fe3ff">Rebufo: sal por el lado y pásalo</span>' : R.gcd <= 0 && R.t < 9 ? '<br>G: tira nieve al de adelante' : '')));
       if (mine >= L * 0.96) finish(false); else if (R.t > refT(ru) * 3 + 40) finish(true);
     };
     F.menu = menu; F.start = (n, k, kind) => start(huntRuns().find(q => q.n === n), k || 3, kind || 'race'); F.quit = quit; F.build = build;
@@ -28974,7 +29049,10 @@ body.photoOn #photoUI{display:block}
       const tgt = E.ram ? 0.3 : 1.5 + 4.5 * w + (one && f > 0.86 ? 9 : E.fell ? 3 - 1.5 * w : 0);
       // 2026-12-26 (evaluación): en la revancha Zorro baja a SU ritmo (afloja apenas si va muy adelante y aprieta un poco si va atrás). Antes te igualaba a cualquier velocidad, así que daba lo mismo cómo bajaras; cada vez que pierdes, baja un poco más lento
       const rz = one || E.ram ? 0 : (DEC.is('zorro', 'rival') ? 12.4 : DEC.is('zorro', 'cold') ? 11.4 : 11.8) - 0.9 * Math.min(6, E.rf | 0) + (gap < -14 ? 2 : gap < -5 ? 0.8 : gap > 24 ? -4 : gap > 10 ? -2 : 0);
-      Z.s += (one ? clamp(p.v + (tgt - gap) * 0.9, gap > 22 ? 3 : p.fallT > 0 ? 11 : 8, Math.max(26, p.v + 7)) : E.ram ? clamp(p.v + (tgt - gap) * 2, 8, p.v + 8) : rz) * dt * RIV.k('clx');   // RIV: si le caes encima o derrapas contra él, se frena;   // siempre puede igualarte: no lo dejas atrás por ir rápido
+      // 2027-01-01 (ideas 1 y 7): en la revancha Zorro también frena en las curvas y suelta en lo recto, y pegado detrás de él hay rebufo, igual que en Libre
+      let zcur = 1; if (!one) { const a = at(R, Z.s - 8, 0), b = at(R, Z.s + 14, 0), cu = Math.abs(Math.atan2(Math.sin(b.h - a.h), Math.cos(b.h - a.h))) / 22; E.zc = (E.zc || 1) + (clamp(1.07 - cu * 7, 0.8, 1.07) - (E.zc || 1)) * Math.min(1, dt * 2); zcur = E.zc; }
+      if (gap > 2.5 && gap < 15 && Math.abs((E.zl == null ? 3.4 : E.zl) - mine) < 1.7 && !p.air && !(p.fallT > 0) && p.v > 7 && p.v < 30) { p.v += 1.7 * (1 - gap / 22) * dt; E.reb = 0.4; } else E.reb = Math.max(0, (E.reb || 0) - dt);
+      Z.s += (one ? clamp(p.v + (tgt - gap) * 0.9, gap > 22 ? 3 : p.fallT > 0 ? 11 : 8, Math.max(26, p.v + 7)) : E.ram ? clamp(p.v + (tgt - gap) * 2, 8, p.v + 8) : rz * zcur) * dt * RIV.k('clx');   // RIV: si le caes encima o derrapas contra él, se frena;   // siempre puede igualarte: no lo dejas atrás por ir rápido
       const cut = !!E.ram || (Math.abs(gap) < 5 && w2 > 0.6), lat = E.ram ? mine + (mine > 1.5 ? -0.6 : 0.6) : one ? (mine > 1 ? mine - 3.2 : mine + 3.2) - (cut ? (mine > 1 ? -0.4 : 0.4) : 0) : cut ? 0.9 : 3.2 + w2 * 0.8; E.zl = (E.zl == null ? 3.4 : E.zl) + (lat - (E.zl == null ? 3.4 : E.zl)) * Math.min(1, dt * (E.ram ? 3.5 : 4));
       const q = at(R, Z.s, E.zl + RIV.off('clx')); put(zor, q.x, q.z, q.h, RIV.pose('clx', cut ? 'cut' : 'glide'), dt, 0, E.ram ? (E.zl > mine ? -0.35 : 0.35) : 0); RIV.put('clx', q.x, q.z, 'ZORRO');
       if (E.ram) { E.ram -= dt; if (!E.hitRam && Math.abs(gap) < 3 && Math.abs(E.zl - mine) < 1.6 && !p.air && !(p.fallT > 0)) { E.hitRam = 1; E.push = 0.3; E.pushDir = E.zl > mine ? -1 : 1; p.v *= 0.75; DOM.trauma = Math.max(DOM.trauma || 0, 0.65); try { emitSpray(p.x, p.z, 0, 0, 55, 2); SND.thud(); } catch (_) {} say('ZORRO', ['No me vas a pasar.', 'Ella también gritó.', 'Abajo no llega nadie más que yo.'][(E.rams - 1) % 3]); }
@@ -28993,7 +29071,7 @@ body.photoOn #photoUI{display:block}
         if (DEC.get('zorro')) { const z = DEC.get('zorro'); if (!E.said.z0) { once('z0', 'ZORRO', z === 'rival' ? 'Dijiste que querías ganarme. Gáname, entonces.' : z === 'peace' ? 'Dijiste que querías entenderme. No me mires así.' : 'Dijiste que me ibas a ignorar. A ver si puedes.'); toast('Zorro se acuerda de lo que le dijiste', z === 'rival' ? 'Hoy baja más rápido.' : z === 'peace' ? 'Hoy te choca menos.' : 'Hoy te choca más, pero baja más lento.'); } }
         if (f > 0.1 && gap < -2) once('a', 'TÚ', 'Voy adelante. Esta vez voy adelante.'); if (f > 0.3 && gap < 0) once('c', 'ZORRO', 'No te la creas, novato.'); if (f > 0.55 && gap < 0) once('d', 'ZORRO', '¿Sabes dónde iba ella? Adelante. Igual que tú.');
         if (f > 0.74) once('b', 'TOMÁS', '¡Ahí viene el salto!');
-        hud.innerHTML = 'La revancha: llega al salto antes que él<small>' + Math.max(0, Math.round(E.s0 + (E.s1 - E.s0) * 0.86 - me)) + ' m al salto · ' + (gap < 0 ? 'vas adelante por ' + Math.round(-gap) + ' m' : 'Zorro va ' + Math.round(gap) + ' m delante') + '</small>';
+        hud.innerHTML = 'La revancha: llega al salto antes que él<small>' + Math.max(0, Math.round(E.s0 + (E.s1 - E.s0) * 0.86 - me)) + ' m al salto · ' + (gap < 0 ? 'vas adelante por ' + Math.round(-gap) + ' m' : 'Zorro va ' + Math.round(gap) + ' m delante') + (E.reb > 0 ? ' · rebufo' : '') + '</small>';
         if (f > 0.86 && !p.air && !(p.fallT > 0)) {
           if (gap < 0) { E.fell = 0; E.rf = 0; return runDone(); }   // el salto y el empujón se ven en escena, y ahí dices «iba ganando»: tiene que ser verdad
           E.rf = (E.rf | 0) + 1; toast('Zorro llegó primero al salto', 'Otra vez, desde la mitad. Agáchate en lo recto y no lo dejes ponerse a tu lado.'); place(p, R, E.s0 + (E.s1 - E.s0) * 0.38, 0); Object.assign(E, { wait: 2.2, ram: 0, ramT: 4, push: 0, zl: null, pt: 0 }); E.z.s = E.i ? R.cum[E.i] - 3 : E.s0; return; }
@@ -30997,7 +31075,7 @@ body.photoOn #photoUI{display:block}
     try { Object.assign(st, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
     if (!st.keys || typeof st.keys !== 'object') st.keys = {};
     const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
-    const ACTS = [['KeyW', 'Avanzar / agacharse'], ['KeyA', 'Girar a la izquierda'], ['KeyD', 'Girar a la derecha'], ['KeyS', 'Freno / derrape'], ['KeyC', 'Cuña'], ['Space', 'Saltar'], ['KeyG', 'Soltar la silla / bola de nieve'], ['KeyM', 'Mapa'], ['KeyT', 'Rescate'], ['KeyR', 'Volver a la base (mantén)'], ['KeyV', 'Repetición'], ['KeyQ', 'Agarre / cuerpo izq.'], ['KeyE', 'Habilidad / cuerpo der.'], ['KeyF', 'Taller / habilidad en Experto'], ['KeyZ', 'Pose X-Skis'], ['KeyX', 'Pose Daffy']];
+    const ACTS = [['KeyW', 'Avanzar / agacharse'], ['KeyA', 'Girar a la izquierda'], ['KeyD', 'Girar a la derecha'], ['KeyS', 'Freno / derrape'], ['KeyC', 'Cuña'], ['Space', 'Saltar'], ['KeyG', 'Soltar la silla / bola de nieve'], ['KeyM', 'Mapa'], ['KeyT', 'Rescate'], ['KeyR', 'Volver a la base (mantén)'], ['KeyV', 'Repetición'], ['KeyQ', 'Agarre / cuerpo izq.'], ['KeyE', 'Habilidad / cuerpo der.'], ['KeyF', 'Taller / habilidad en Experto'], ['KeyZ', 'Mirar atrás / pose X-Skis'], ['KeyX', 'Pose Daffy']];
     const nm = c => c === 'Space' ? 'Espacio' : c.startsWith('Key') ? c.slice(3) : c.startsWith('Digit') ? c.slice(5) : ({ ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' })[c] || c;
     let map = {}, blocked = new Set(), cap = null;
     const rebuild = () => { map = {}; blocked = new Set(); for (const d in st.keys) { const n = st.keys[d]; if (n && n !== d) { map[n] = d; blocked.add(d); } } for (const n in map) blocked.delete(n); };
