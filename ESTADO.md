@@ -328,4 +328,6 @@ Realismo, vuelta 2 (2026-12-29, Willy: «métele shaders y luces. Y sombras»): 
 - Cámara de andariveles (`domCamFx`): se aleja con la distancia y cambia de lado si la tapa un muro (`stationHit(..., gr)` mira solo lo grueso).
 - La cinta de la pista (`DOM.cinta`) toma el color del terreno: con otro tono se veía un disco claro alrededor del esquiador desde las cámaras altas. No volver a teñirla aparte.
 - Sombras de cerro menos azules (`snowReal`, dorada y ocaso) y nieve al frenar con grano en vez de nubes redondas (`cortina`).
-- Probado en la nube con piloto automático: prólogo, capítulo 1 y capítulo 2 hasta el 3, sin errores (para llegar arriba de Can Can hubo que ponerlo a mano, el piloto se atascaba). Sin probar: a mano, con control, fluidez en un PC.
+- Guía a los andariveles (`bdEntrada`): el rombo apunta al comienzo de la fila amarilla, no derecho a la marca (de lado te mandaba contra la caseta). `subSteps`/`pasoRuta`: bajando ya la pista no pide volver a un andarivel, y si la tomaste a la mitad dice en cuál vuelves a subir.
+- La medalla en la escena `c1` mide unos 13 cm, en el cuello y en la mano (`sc: 0.66`).
+- Probado en la nube con piloto automático: prólogo, capítulo 1 y capítulo 2 hasta el 3, sin errores. De Prado a Escondida y Can Can se pasa entero solo con teclas; en el arrastre hay que responder A o D, si no te caes a media subida y la guía te devuelve a la base. Sin probar: a mano, con control, fluidez en un PC.

@@ -6,6 +6,7 @@
 - La medalla: se ve cómo Zorro la agarra y la rompe, y Tomás está con sus esquís.
 - Los niños del trencito parecen niños, y no hay gente de fondo metida en las escenas.
 - La cámara ya no se mete en las estaciones de los andariveles, desapareció el disco claro alrededor tuyo en las tomas altas, las sombras de la tarde son menos azules y la nieve al frenar ya no son pelotas.
+- Camino a Can Can: el cartel ya no te manda a un andarivel que no toca, y el rombo te lleva al comienzo de la fila amarilla. La medalla quedó de un porte creíble en la mano de Zorro.
 
 ## 2026-12-26 · Las grabaciones: quién eres tú aparte de Rafa (pedido de Willy)
 
