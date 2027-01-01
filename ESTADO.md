@@ -342,3 +342,8 @@ Lista: 13 ideas y detalles chicos. Cada tanda se prueba en la nube con piloto au
 - Trenza (`trzTick`, `trzHud`, cámara en `MOM.camFx`): vale solo si los dos cambian de lado en la misma ventana (`trzDur`). `TR.c` es el centro, se acomoda a tu línea; `TR.pas` es el ritmo. Bajando derecho: 0 cruces; cruzando: 12 en un minuto con el piloto.
 - Frases nuevas sin voz grabada: «Esa no vale. Cruza cuando cruzo yo.» y las tres de Tomás sobre la medalla en `c1b`.
 - Para fotos de prueba entre cuadros: subir `renderer.info.render.frame` antes de dibujar, si no el esqueleto queda con los huesos del cuadro anterior y el esquiador no sale.
+
+## Distancias de cámara (2027-01-01, Willy)
+- `CAMK_T`: Cerca 1,6 · Normal 2,6 · Lejos 3,9 veces la distancia base. Se guarda en `skiCamD2`; `skiCamD` (nombres de antes) se lee una vez y se corre un lugar para que nadie cambie de vista sin querer.
+- `s` es lo mínimo que queda sobre la nieve, `DOM.camAb` abre la cámara en unos 2 s al bajarse del andarivel (desde más atrás quedaba adentro de la estación), y las rocas grandes se pasan por encima. En el salto lo que se aleja tiene tope.
+- Medido en Cuando: mismas llamadas de dibujo y triángulos en las tres (unas 230 y 1,6 millones).

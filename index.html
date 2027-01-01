@@ -2159,7 +2159,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
 <div id="blocks" hidden>
   <div id="blk-gfx">
     <div class="cfgRow"><span class="cfgLbl">Fluidez</span><button class="linkBtn" id="fpsBtn" type="button">Medir mientras juegas 30 s</button></div>
-    <div class="cfgRow"><span class="cfgLbl">Distancia de cámara</span><div class="seg" id="pCamD" role="radiogroup" aria-label="Distancia de cámara"><button data-camd="0" role="radio" title="La cámara de siempre, pegada al esquiador">Cerca</button><button data-camd="1" role="radio" title="Más atrás y un poco más inclinada hacia abajo">Normal</button><button data-camd="2" role="radio" title="Lejos y alta: ves la pista desde arriba">Lejos</button></div></div>
+    <div class="cfgRow"><span class="cfgLbl">Distancia de cámara</span><div class="seg" id="pCamD" role="radiogroup" aria-label="Distancia de cámara"><button data-camd="0" role="radio" title="Detrás del esquiador, un poco más arriba">Cerca</button><button data-camd="1" role="radio" title="Más atrás y más alta: se ve la pista que viene">Normal</button><button data-camd="2" role="radio" title="Bien atrás y alta: ves harta montaña">Lejos</button></div></div>
     <div class="cfgRow"><span class="cfgLbl">Calidad</span><div class="seg" id="pQual" role="radiogroup" aria-label="Calidad"><button data-q="auto" role="radio" title="Elige sola según tu equipo y sube o baja la calidad para mantener la fluidez">Auto</button><button data-q="3" role="radio" title="Máximos gráficos: más resolución, sombras 4096, oclusión ambiental, rayos de sol y relieve de la nieve">Ultra</button><button data-q="2" role="radio" title="Gráficos completos (bloom, sombras, contorno, y rayos de sol) a resolución normal y con sombras más chicas: más fluido">Baja</button></div></div>
     <div class="cfgRow"><span class="cfgLbl">Hora del día</span><div class="seg" id="pTod" role="radiogroup" aria-label="Hora del día"><button data-tod="mediodia" role="radio">Mediodía</button><button data-tod="manana" role="radio">Mañana</button><button data-tod="dorada" role="radio">Dorada</button><button data-tod="ocaso" role="radio">Ocaso</button></div></div>
     <div class="cfgRow"><span class="cfgLbl">Clima</span><div class="seg" id="pWx" role="radiogroup" aria-label="Clima"><button data-wx="normal" role="radio">Normal</button><button data-wx="despejado" role="radio">Despejado</button><button data-wx="niebla" role="radio">Niebla</button><button data-wx="nevada" role="radio" title="Más copos: Ultra los usa todos, Baja la mitad">Nevada</button><button data-wx="ventisca" role="radio" title="Nevada con viento fuerte y niebla">Ventisca</button></div></div>
@@ -7570,7 +7570,8 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       else if (nm === 'Metal') mat.envMapIntensity = 1.3;
       else if (nm === 'Skin') mat.envMapIntensity = 0.5;
       else mat.envMapIntensity = 0.35;
-      if (nm === 'Helmet' || nm === 'HelmetRidge') { mat.roughness = 0.78; mat.clearcoat = 0.05; mat.clearcoatRoughness = 0.7; mat.envMapIntensity = 0.3; }   // casco de plástico mate (con el barniz se veía celeste y espejado)
+      if (nm === 'GoggleFrame') mat.normalScale.multiplyScalar(0.35);   // el relieve horneado deja granitos en el casco y en la goma de las antiparras
+      if (nm === 'Helmet' || nm === 'HelmetRidge') { mat.roughness = 0.78; mat.clearcoat = 0.05; mat.clearcoatRoughness = 0.7; mat.envMapIntensity = 0.3; mat.normalScale.multiplyScalar(0.3); }   // casco de plástico mate (con el barniz se veía celeste y espejado)
       if (nm === 'Boots') { mat.envMapIntensity = 1; mat.clearcoat = 0.3; mat.clearcoatRoughness = 0.3; mat.roughness = 0.22; mat.color.setHex(0xE6E8EC).convertSRGBToLinear(); }
       if (nm === 'BootSole') { mat.color.setHex(0x18181A).convertSRGBToLinear(); mat.roughness = 0.85; mat.roughnessMap = null; }
       if (nm === 'Metal') { mat.color.setHex(0xB0B5BC).convertSRGBToLinear(); mat.metalness = 0.9; mat.roughness = 0.32; }   // hebillas de aluminio
@@ -7726,7 +7727,11 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(mix(mix(roughness + mtR, 0.5, nOjo), 0.7, nDie), 1.0, nBoc), 0.5, nPel);')
         .replace('#include <emissivemap_fragment>', 'diffuseColor.rgb *= mix(1.0, mix(0.03, 1.0, uAbre), max(nDie, nBoc)); totalEmissiveRadiance += diffuseColor.rgb * nDie * 0.10;\n diffuseColor.rgb *= mix(vec3(1.0), vec3(1.06, 0.76, 0.74), uFrio * mtK2 * clamp(mtC * 0.55 + mtF * 0.45, 0.0, 1.0));')
         .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.specularColor *= 1.0 - 0.6 * nOjo - 0.85 * nDie - nBoc - 0.55 * nPel;'); };
-      m.customProgramCacheKey = () => 'nico10'; return m;
+      const ult = m.onBeforeCompile; m.onBeforeCompile = (sh, rd) => { ult(sh, rd); sh.fragmentShader = sh.fragmentShader
+        // 2027-01-01 (repaso de la cara): el ojo queda a la sombra del párpado, y boca, dientes y pestañas no reflejan el cielo (se veía una raya gris entre los labios y la boca gris por dentro)
+        .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n { float oy = vHp.y - 1.368, ox = abs(abs(vHp.x) - 0.032); material.diffuseColor *= mix(vec3(1.0), vec3(0.90, 0.87, 0.84) * mix(0.40, 1.0, smoothstep(0.0062, -0.0005, oy)) * mix(1.0, 0.62, smoothstep(0.007, 0.0135, ox)), nOjo); }')
+        .replace('gl_FragColor = vec4( outgoingLight, diffuseColor.a );', 'outgoingLight -= (reflectedLight.directSpecular + reflectedLight.indirectSpecular) * clamp(nBoc + nPel * 0.85 + nDie * mix(1.0, 0.55, uAbre), 0.0, 1.0);\n gl_FragColor = vec4( outgoingLight, diffuseColor.a );'); };
+      m.customProgramCacheKey = () => 'nico11'; nightLift(m); return m;
     }
     // pelo de la barba: capas de la piel de la mandíbula, cada una corta el ruido más arriba (se ve pelo y no una máscara)
     // 2027-01-01: la cara es la del boceto que eligió Willy: la piel y la barba canosa están pintadas en el atlas y cada pelo toma el color de ahí
@@ -7740,21 +7745,21 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       const mech = (x, y) => 0.5 + 0.28 * Math.sin(S * (7 * x + 2 * y) + 1.4 * Math.sin(S * (3 * y + 2 * x))) + 0.22 * Math.sin(S * (13 * x - 3 * y) + 2.1);
       const ord = Array.from(a.keys()).sort((i, j) => a[i] - a[j]), D = new Uint8Array(N * 4);
       ord.forEach((i, k) => { const q = k / N, w = mech(i % n, Math.floor(i / n)), t = (0.36 + 1.0 * Math.pow(q, 1.6)) * (0.80 + 0.40 * w); D[i * 4] = Math.min(255, (80 + 5 * w) * t); D[i * 4 + 1] = Math.min(255, 56 * t); D[i * 4 + 2] = Math.min(255, (41 - 5 * w) * t); D[i * 4 + 3] = 51 + 204 * q; });
-      ruido = new THREE.DataTexture(D, n, n, THREE.RGBAFormat); ruido.wrapS = ruido.wrapT = THREE.RepeatWrapping; ruido.repeat.set(12, 11); ruido.encoding = THREE.sRGBEncoding; ruido.magFilter = THREE.LinearFilter; ruido.minFilter = THREE.LinearMipmapLinearFilter; ruido.generateMipmaps = true; ruido.anisotropy = 4; ruido.needsUpdate = true; return ruido;
+      ruido = new THREE.DataTexture(D, n, n, THREE.RGBAFormat); ruido.wrapS = ruido.wrapT = THREE.RepeatWrapping; ruido.repeat.set(19, 17); ruido.encoding = THREE.sRGBEncoding; ruido.magFilter = THREE.LinearFilter; ruido.minFilter = THREE.LinearMipmapLinearFilter; ruido.generateMipmaps = true; ruido.anisotropy = 4; ruido.needsUpdate = true; return ruido;
     }
     function matBarba(piel0) {
       const m = new THREE.MeshStandardMaterial({ map: texRuido(), roughness: 0.75, metalness: 0, skinning: true, morphTargets: true, side: THREE.FrontSide }); m.name = 'NicoBarba'; m.envMapIntensity = 0.35;
       const hu = hielUni(m); if (SKIN.hielo) hu.value.fromArray(SKIN.hielo);
       m.onBeforeCompile = sh => { sh.uniforms.uHiel = hu; sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC; sh.uniforms.uHielX = HIELX; sh.uniforms.uHielY = HIELY; sh.uniforms.uHielF = HIELF; sh.uniforms.uHielD = HIELD; sh.uniforms.uPiel = { value: piel0 }; sh.vertexShader = 'attribute vec2 abar; varying vec2 vBar; varying vec3 vHp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vBar = abar; vHp = position;');
-        sh.fragmentShader = 'uniform sampler2D uPiel; varying vec2 vBar; varying vec3 vHp;\n' + HIEL_GLSL + sh.fragmentShader
-        .replace('#include <map_fragment>', '#include <map_fragment>\n { float h_ = dot(diffuseColor.rgb, vec3(0.333)) / 0.028; diffuseColor.rgb = pow(texture2D(uPiel, vUv / vec2(12.0, 11.0)).rgb, vec3(2.2)) * mix(1.0, clamp(h_, 0.45, 2.1), 0.7); }')
+        sh.fragmentShader = 'uniform sampler2D uPiel; varying vec2 vBar; varying vec3 vHp; float bP = 0.0;\n' + HIEL_GLSL + sh.fragmentShader
+        .replace('#include <map_fragment>', '#include <map_fragment>\n { float h_ = dot(diffuseColor.rgb, vec3(0.333)) / 0.028; vec3 at_ = texture2D(uPiel, vUv / vec2(19.0, 17.0)).rgb; float lu_ = dot(at_, vec3(0.333)), pi_ = smoothstep(0.20, 0.38, (at_.r - at_.b) / max(at_.r, 0.02)) * smoothstep(0.17, 0.30, lu_); bP = pi_; at_ = mix(at_, vec3(0.335, 0.315, 0.305), pi_ * 0.85); at_ = mix(at_, vec3(lu_) * vec3(1.03, 1.0, 0.975), 0.42); lu_ = dot(at_, vec3(0.333)); { float qu_ = (1.0 - smoothstep(1.285, 1.300, vHp.y)) * smoothstep(0.031, 0.043, abs(vHp.x)) * smoothstep(0.30, 0.16, lu_); at_ += vec3(0.085, 0.082, 0.080) * qu_; lu_ = dot(at_, vec3(0.333)); } float me_ = smoothstep(1.285, 1.305, vHp.y) * smoothstep(0.030, 0.045, abs(vHp.x)), to_ = mix(0.50, 0.25, me_); at_ *= mix(1.0, (to_ + (lu_ - to_) * mix(0.75, 0.22, me_)) / max(lu_, 0.01), step(to_, lu_)); diffuseColor.rgb = pow(at_, vec3(2.2)) * mix(1.0, clamp(h_, 0.40, 2.3), 0.8); }   // donde la foto muestra piel, el pelo es oscuro y ralo (antes tomaba el color de la piel y la barba se veía blanca)')
         .replace('#include <color_fragment>', '#include <color_fragment>\n { float f_ = smoothstep(0.05, 0.6, uHielF - hiCamino(vHp, 1.0) + 0.22 + (hiN(vHp*16.0) - 0.5)*0.14), e_ = f_*smoothstep(0.48, 0.86, hiN(vHp*vec3(760.0, 230.0, 760.0))*0.6 + hiN(vHp*60.0)*0.3 + vBar.y*0.45 - 0.1)*0.85*(1.0 - 0.7*smoothstep(0.045, 0.03, abs(vHp.x))*smoothstep(0.012, 0.005, abs(vHp.y - 1.292))); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5), e_); hiGris = e_; }').replace('#include <tonemapping_fragment>', HIEL_GRIS)   // muy tomado: la barba se apaga con la escarcha, sin puntitos
-        .replace('#include <alphatest_fragment>', `if (diffuseColor.a * pow(min(1.0, vBar.x * 1.15), 0.8) < vBar.y) discard;
+        .replace('#include <alphatest_fragment>', `if (diffuseColor.a * pow(min(1.0, vBar.x * 1.15), 0.8) * (1.0 - 0.34 * bP) < vBar.y) discard;
         float bL = diffuseColor.a, bH = mix(0.62, 1.10, smoothstep(0.35, 0.80, vBar.y)); diffuseColor.a = 1.0; diffuseColor.rgb *= bH;   // la raíz queda en sombra y la punta toma luz`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = 0.78 - 0.26 * smoothstep(0.70, 1.0, bL);')
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         { vec2 dh = vec2(dFdx(bL), dFdy(bL)); vec3 p = -vViewPosition, sx = dFdx(p), sy = dFdy(p), ra = cross(sy, normal), rb = cross(normal, sx); float d = dot(sx, ra), le = length(sx); normal = normalize(abs(d) * normal - sign(d) * clamp(1.0 - le / 0.0009, 0.0, 1.0) * 0.00042 * (dh.x * ra + dh.y * rb)); }`); };
-      m.customProgramCacheKey = () => 'nicobarba6'; return m;
+      m.customProgramCacheKey = () => 'nicobarba10'; nightLift(m); return m;
     }
     // ---- formas nuevas (2026-12-25, Willy: «las bocas no se mueven»): el modelo solo traía gestos; las de hablar, las cejas y la mirada se sacan aquí de la misma malla
     const OJOS = [-1, 1].map(s => ({ s, c: new THREE.Vector3(s * 0.032, 1.368, -0.19) }));
@@ -25108,11 +25113,11 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
     skier.position.set(x, y, z); skier.rotation.set(-Math.atan(gx * fx + gz * fz) * d, R.yaw + Math.PI, Math.atan(gx * -fz + gz * fx) * 0.8 * d);
     domAnim(dt, { phase: 'ski', hdg: h, up: [-gx, 1, -gz], gy: dS, turn: 0, v, speedK: Math.min(1, v / VREF), squat: Math.max(0, 0.55 - R.out / 0.9), pt: R.t });
     // cámara: parte de lado (como antes) y en el último tramo se coloca detrás, en el mismo encuadre de la cámara de esquí
-    const sp = Math.max(0, Math.min(1, (v * 3.6 - 10) / 85)), CK = camK(), dist = 3.1 - 0.3 * sp, hgt = 1.4 - 0.3 * sp * RMK(), m = sm01((R.out / R.T - 0.3) / 0.7);
+    const sp = Math.max(0, Math.min(1, (v * 3.6 - 10) / 85)), CK = (DOM.camAb = 0, camK()), dist = 3.1 - 0.3 * sp, hgt = 1.4 - 0.3 * sp * RMK(), m = sm01((R.out / R.T - 0.3) / 0.7);
     if (!R.shot) R.shot = exitShot(R, E);   // desde qué lado mirar la bajada sin que la caseta tape al esquiador
     dv.a.set(x + L.p1.ux * R.shot.u + L.p1.lx * R.shot.l, y + R.shot.h, z + L.p1.uz * R.shot.u + L.p1.lz * R.shot.l); dv.a.y = Math.max(dv.a.y, dH(dv.a.x, dv.a.z) + 1.5);
     const dc = dist * CK.m + v * 0.127;   // + el retraso con que la cámara de esquí sigue a esa velocidad: así no frena ni acelera al pasar el mando
-    dv.b.set(x - fx * dc, 0, z - fz * dc); dv.b.y = Math.max(y + hgt + CK.h, dS(dv.b.x, dv.b.z) + 1.2);
+    dv.b.set(x - fx * dc, 0, z - fz * dc); dv.b.y = Math.max(y + hgt + CK.h, dS(dv.b.x, dv.b.z) + (CK.s || 1.2));
     dv.a.lerp(dv.b, m); dv.a.y += 4 * Math.sin(Math.PI * Math.min(1, R.out / 1.5));   // pasa por encima de la caseta, no a través
     camera.position.lerp(dv.a, Math.max(1 - Math.exp(-dt * 7 * sm01(R.out / 0.7)), m * m * m)); camera.up.set(0, 1, 0);
     const lx = x + fx * CK.l, lz = z + fz * CK.l; v3b.set(x, y + 1, z).lerp(v3c.set(lx, Math.max(dH(lx, lz), y - 2) + 1 - CK.t, lz), m); if (R.t0 && R.out < 0.8) { const k_ = sm01(R.out / 0.8); v3b.set(R.t0.x + (v3b.x - R.t0.x) * k_, R.t0.y + (v3b.y - R.t0.y) * k_, R.t0.z + (v3b.z - R.t0.z) * k_); }   /* la vista pasa suave de donde miraba en la silla al esquiador */
@@ -30875,7 +30880,9 @@ body.photoOn #photoUI{display:block}
     { const sl_ = (dH(p.x, p.z) - dH(p.x + fx * 16, p.z + fz * 16)) / 16;   // bajada media de los próximos 16 m (positiva cuesta abajo)
       const want_ = p.air || sl_ < -0.03 ? 0 : 0.9 * (1 - smr(0.05, 0.2, sl_)) - 0.3 * smr(0.28, 0.45, sl_);   // subiendo no cambia nada
       cm.slK = (cm.slK == null ? want_ : cm.slK + (want_ - cm.slK) * (1 - Math.exp(-dtR * 1.4))); }
-    const CK = camK(); dv.b.set(p.x - fx * dist * CK.m, 0, p.z - fz * dist * CK.m); dv.b.y = Math.max(y + hgt + CK.h + cm.slK * rmk, dS(dv.b.x, dv.b.z) + 1.2); let camHit = false;
+    if (DOM.camAb < 1) DOM.camAb = Math.min(1, DOM.camAb + dt * 0.45);
+    const CK = camK(), dAir = p.air ? 0.8 + Math.min(1.4, (p.maxA || 0) * 0.25) : 0, dC = (dist - dAir) * CK.m + dAir * Math.min(2.6, CK.m);   // en la más lejana, el salto no la manda a 20 m
+    dv.b.set(p.x - fx * dC, 0, p.z - fz * dC); dv.b.y = Math.max(y + hgt + CK.h + cm.slK * rmk, dS(dv.b.x, dv.b.z) + (CK.s || 1.2)); let camHit = false;
     { const hx = p.x, hy = y + 1.4, hz = p.z; let tmax = 1;   // si el terreno (una pared, un lomo) queda entre el esquiador y la cámara, la cámara se acerca hasta tener línea de vista
       for (let s = 1; s <= 12; s++) { const t = s / 12; if (hy + (dv.b.y - hy) * t < dS(hx + (dv.b.x - hx) * t, hz + (dv.b.z - hz) * t) + 0.5) { tmax = Math.max(0.2, (s - 1) / 12); break; } }
       if (tmax < 1) { camHit = true; dv.b.x = hx + (dv.b.x - hx) * tmax; dv.b.z = hz + (dv.b.z - hz) * tmax; dv.b.y = Math.max(hy + (dv.b.y - hy) * tmax, dS(dv.b.x, dv.b.z) + 1.0); } }
@@ -30884,6 +30891,8 @@ body.photoOn #photoUI{display:block}
         if (l && l.some(q => { if (!q.hw) return false; const dx = x - q.x, dz = z - q.z; return Math.abs(dx * q.cs - dz * q.sn) < q.hw + 0.3 && Math.abs(dx * q.sn + dz * q.cs) < q.hd + 0.3; })) { tk = Math.max(0.3, (s - 1) / 12); break; } }
       const k0 = cm.paK == null ? 1 : cm.paK; cm.paK = tk < k0 ? tk : k0 + (tk - k0) * (1 - Math.exp(-dtR * 3));
       if (cm.paK < 0.995 && window.__atr !== false) { camHit = true; dv.b.x = hx + (dv.b.x - hx) * cm.paK; dv.b.z = hz + (dv.b.z - hz) * cm.paK; dv.b.y = Math.max(dv.b.y, dS(dv.b.x, dv.b.z) + 1.2); } }
+    if (CK.m > 2 && DOM.rocks) for (let a1 = -1; a1 <= 1; a1++) for (let b1 = -1; b1 <= 1; b1++) { const l = DOM.rocks.get((Math.floor(dv.b.z / 20) + a1) * 10000 + Math.floor(dv.b.x / 20) + b1); if (!l) continue;   // rocas grandes: la cámara de más atrás les pasa por encima en vez de quedar adentro
+      for (const q of l) { if (q.hw || !(q.s > 0.9)) continue; const d = Math.hypot(dv.b.x - q.x, dv.b.z - q.z), R_ = q.s * 1.35; if (d < R_ + 2.5) dv.b.y = Math.max(dv.b.y, dH(q.x, q.z) + q.s * 1.5 + 0.7 - Math.max(0, d - R_) * 1.2); } }
     { const lat_ = -clamp(cm.lagS * 1.1, -0.55, 0.55) * Math.min(1, p.v / 8) * rmk * (1 - cm.airK); dv.b.x += -fz * lat_; dv.b.z += fx * lat_; }   // en curva la cámara se abre hacia fuera: se ve cómo el esquiador se inclina hacia dentro
     if (fresh || camHit) p.cam.pos.copy(dv.b); else p.cam.pos.lerp(dv.b, 1 - Math.exp(-dt * (7 - 2.5 * cm.airK)));   // en el aire sigue algo más suelta (arrastre)
     p.cam.pos.y = Math.max(p.cam.pos.y, dS(p.cam.pos.x, p.cam.pos.z) + 0.9);
@@ -31038,11 +31047,14 @@ body.photoOn #photoUI{display:block}
   try { savedDiff = localStorage.getItem('skiDiff'); if (PROG.d.modo) { savedDiff = PROG.d.modo === 'exp' ? 'real' : 'normal'; localStorage.setItem('skiDiff', savedDiff); } } catch (e) {}   // skiDiff es del navegador; el modo elegido en la historia es de cada perfil
   setDiff(savedDiff === 'real' ? 'real' : 'normal'); setLvl(LVI, false);
 
-  // ---------- DISTANCIA DE CÁMARA (2026-12-20): Cerca = la de siempre; Normal y Lejos se alejan, suben y miran más hacia abajo. Se guarda en localStorage (skiCamD) ----------
-  const CAMK_T = [{ m: 1, h: 0, l: 8, t: 0 }, { m: 1.6, h: 0.9, l: 7, t: 0.5 }, { m: 2.6, h: 2.3, l: 5.5, t: 1.1 }];
-  let CAMD = 0; try { const v = +localStorage.getItem('skiCamD'); if (v >= 0 && v <= 2) CAMD = v | 0; } catch (e) {}
-  function camK() { const c = CAMK_T[CAMD]; return window.__pat && window.__pat.hauling() ? { m: Math.max(c.m, 2.2), h: Math.max(c.h, 2.5), l: Math.min(c.l, 5.5), t: Math.max(c.t, 1.1) } : c; }
-  function setCamD(i) { CAMD = Math.max(0, Math.min(2, i | 0)); try { localStorage.setItem('skiCamD', String(CAMD)); } catch (e) {} document.querySelectorAll('[data-camd]').forEach(b => { const on = +b.dataset.camd === CAMD; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); }); }
+  // ---------- DISTANCIA DE CÁMARA (2026-12-20). 2027-01-01 (Willy): se corrió un lugar. Cerca es la que antes era Normal, Normal la que antes era Lejos, y Lejos es nueva, más atrás; la pegada al esquiador ya no está ----------
+  // m = cuántas veces más atrás, h = cuánto sube, l = cuánto adelante mira, t = cuánto baja la mirada
+  const CAMK_T = [{ m: 1.6, h: 0.9, l: 7, t: 0.5 }, { m: 2.6, h: 2.3, l: 5.5, t: 1.1 }, { m: 3.9, h: 4.1, l: 5, t: 1.5, s: 2.8 }];   // s = a cuánto de la nieve queda por lo menos (en lo empinado el cerro de atrás la dejaba rasante)
+  // se guarda en skiCamD2; quien tenía una elegida con los nombres de antes (skiCamD) sigue viendo lo mismo: Normal pasa a Cerca y Lejos a Normal
+  let CAMD = 0; try { const n = localStorage.getItem('skiCamD2'), o = localStorage.getItem('skiCamD'), v = n !== null ? +n : o !== null ? +o - 1 : 0; CAMD = Math.max(0, Math.min(2, v | 0)); } catch (e) {}
+  // al bajarte de un andarivel parte en la de Cerca y se abre sola en unos 2 s: desde más atrás quedaba adentro de la estación
+  function camK() { let c = CAMK_T[CAMD]; const ab = DOM.camAb == null ? 1 : DOM.camAb; if (CAMD && ab < 1) { const a = CAMK_T[0], k = ab * ab * (3 - 2 * ab), o = {}; for (const q of ['m', 'h', 'l', 't']) o[q] = a[q] + (c[q] - a[q]) * k; o.s = 1.2 + ((c.s || 1.2) - 1.2) * k; c = o; } return window.__pat && window.__pat.hauling() ? { m: Math.max(c.m, 2.2), h: Math.max(c.h, 2.5), l: Math.min(c.l, 5.5), t: Math.max(c.t, 1.1), s: c.s } : c; }
+  function setCamD(i) { CAMD = Math.max(0, Math.min(2, i | 0)); try { localStorage.setItem('skiCamD2', String(CAMD)); } catch (e) {} document.querySelectorAll('[data-camd]').forEach(b => { const on = +b.dataset.camd === CAMD; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); }); }
   document.querySelectorAll('[data-camd]').forEach(b => b.onclick = () => setCamD(+b.dataset.camd)); setCamD(CAMD); window.__setCamD = setCamD;
   // ---------- MENÚ MÍNIMO (2026-12-20): solo se ve lo que se puede usar. Experta = solo con control conectado; nivel de pista = al terminar la historia; lo bloqueado se oculta ----------
   const hasPad = () => { try { if (window.__pad && window.__pad.st && window.__pad.st.on) return true; return [...(navigator.getGamepads ? navigator.getGamepads() : [])].some(g => g && g.connected); } catch (e) { return false; } };
