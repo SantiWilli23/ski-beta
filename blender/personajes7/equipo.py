@@ -19,6 +19,9 @@ MET,GOM,PLA,TEL=(.485,.785),(.415,.785),(.275,.785),(.345,.785)   # puntos blanc
 # ================================================= lo viejo que se va
 isl,_=comp(P,T); ab=P.copy(); ab[:,0]=abs(ab[:,0]); L=h1(ab,MU); fuera=np.zeros(isl.max()+1,bool); manga_=(ab[:,0]>.28)&(ab[:,1]<1.12)
 anillo=[]
+for i in np.unique(isl[(ab[:,1]<.10)&(ab[:,2]>.10)]):   # lo que salía de la fijación vieja
+    m=isl==i
+    if ab[m,1].max()<.10 and ab[m,2].max()>.1185 and m.sum()<120: fuera[i]=1
 for i in np.unique(isl[manga_]):
     m=isl==i
     if not manga_[m].all() or L[m,1].max()>.095: continue
@@ -26,7 +29,7 @@ for i in np.unique(isl[manga_]):
     else: fuera[i]=1
 print('fuera',fuera.sum(),'puños',anillo)
 # manga: más angosta al llegar a la mano y terminada dentro del puño
-m=manga_&(L[:,1]<.11)&~fuera[isl]; y=L[m,1]; an=np.isin(isl[m],anillo); f=ss(.105,.03,y); k=np.where(an,.80,1-.30*f); q=L[m].copy(); q[:,0]*=k; q[:,2]*=k; q[:,1]=np.where(an,y,np.where(y<.055,.012+(y+.030)*(.043/.085),y)); q=h1(q,MI); q[:,0]*=np.sign(P[m,0]); P[m]=q
+m=manga_&(L[:,1]<.11)&~fuera[isl]; y=L[m,1]; an=np.isin(isl[m],anillo); f=ss(.105,.03,y); q=L[m].copy(); rr=np.hypot(q[:,0],q[:,2])+1e-9; f2_=ss(.088,.064,y); k=np.where(an,.84,1-.10*f+((np.minimum(rr*(1-.10*f),.0485)/rr)-(1-.10*f))*f2_); q[:,0]*=k; q[:,2]*=k; q[:,1]=np.where(an,y,np.where(y<.055,.012+(y+.030)*(.043/.085),y)); q=h1(q,MI); q[:,0]*=np.sign(P[m,0]); P[m]=q
 T=T[~fuera[isl[T[:,0]]]]
 # ================================================= superficie a partir de una función de distancia (surface nets)
 def malla(F,lo,hi,h):
@@ -72,8 +75,8 @@ def partes(p,puno):
             s+=l
         R.append(best+[s])
     pal=caja(q,(.0015,-.029,-.001),(.0165,.032,.043),.0145); ten=caps(q,(.010,-.006,-.012),(.016,-.034,-.030),.0155,.0150)[0]; hip=caps(q,(.010,-.006,.014),(.013,-.040,.028),.0130,.0120)[0]; pal=smin(smin(pal,ten,.010),hip,.010)
-    rr=np.hypot(p[:,0]/1.0,p[:,2]/1.13); rc=np.interp(p[:,1],[-.012,.0,.012,.055],[.027,.0305,.034,.0415]); cu=np.maximum(rr-rc,np.maximum(-.014-p[:,1],p[:,1]-.055)); co=np.maximum(rr-rc-.0024,np.abs(p[:,1]-.0125)-.0085)   # puño y correa
-    vel=caja(p,(-.0365,.0125,.006),(.006,.0065,.018),.0025); nud=caja(q,(-.0185,-.0500,-.0005),(.0045,.0125,.0395),.0040)
+    rr=np.hypot(p[:,0]/1.0,p[:,2]/1.13); rc=np.interp(p[:,1],[-.012,.0,.012,.055],[.027,.0305,.034,.0415]); cu=np.maximum(rr-rc,np.maximum(-.001-p[:,1],p[:,1]-.055)); co=np.maximum(rr-rc-.0024,np.abs(p[:,1]-.0125)-.0085)   # puño y correa
+    vel=caja(p,(-.0365,.0125,.006),(.006,.0065,.018),.0025); nud=np.min([caja(q,(-.0163,-.0490,zd),(.0036,.0115,.0084),.0034) for zd in ZD],0)
     return R,pal,cu,co,vel,nud,q
 def F(p,puno):
     R,pal,cu,co,vel,nud,_=partes(p,puno); d=R[0][0]
@@ -102,12 +105,36 @@ class Hoja:
     def pon(s,w,h):
         if s.x+w>2044: s.x=1691; s.y+=s.h+5; s.h=0
         assert s.x+w<=2044,w; r=(s.x,s.y); s.x+=w+5; s.h=max(s.h,h); assert s.y+s.h<1536,(s.y,s.h); return r
-HO=Hoja()
+HO=Hoja(); ESC_G,ESC_B=840,690
 def cartas(Q,Tq,esc,orden=((0,1),(0,-1),(2,-1),(2,1),(1,1),(1,-1)),giro=()):
     f=np.cross(Q[Tq[:,1]]-Q[Tq[:,0]],Q[Tq[:,2]]-Q[Tq[:,0]]); ax=np.abs(f).argmax(1); sg=np.where(f[np.arange(len(f)),ax]<0,-1,1); ids=[]; uv=[]; Tn=np.zeros_like(Tq); o=0
-    for a_,s_ in orden:
-        m=(ax==a_)&(sg==s_)
-        if not m.any(): continue
+    # cada trozo conectado que mira al mismo lado lleva su propia carta: así la palma y las puntas de los dedos no comparten dibujo
+    lab=ax*2+(sg>0); _,w_=np.unique(np.round(Q*2e4).astype(int),axis=0,return_inverse=True); w_=w_.ravel(); E=np.sort(np.concatenate([w_[Tq[:,[0,1]]],w_[Tq[:,[1,2]]],w_[Tq[:,[2,0]]]]),1); tt=np.tile(np.arange(len(Tq)),3); o_=np.lexsort(E.T); E,tt=E[o_],tt[o_]; ig=(E[1:]==E[:-1]).all(1); ve=np.c_[tt[1:][ig],tt[:-1][ig]]
+    fn_=f/(np.linalg.norm(f,axis=1,keepdims=True)+1e-12)
+    for _ in range(6):
+        vo=np.zeros((len(Tq),6)); np.add.at(vo,(ve[:,0],lab[ve[:,1]]),1); np.add.at(vo,(ve[:,1],lab[ve[:,0]]),1); mir=np.stack([fn_[:,0]*-1,fn_[:,0],fn_[:,1]*-1,fn_[:,1],fn_[:,2]*-1,fn_[:,2]],1); vo[mir<.30]=-1; vo[np.arange(len(Tq)),lab]+=.5; lab=vo.argmax(1)
+    mir=np.stack([-fn_[:,0],fn_[:,0],-fn_[:,1],fn_[:,1],-fn_[:,2],fn_[:,2]],1)
+    def grupos():
+        gr=np.arange(len(Tq)); vv=ve[lab[ve[:,0]]==lab[ve[:,1]]]
+        while True:
+            m_=np.minimum(gr[vv[:,0]],gr[vv[:,1]]); g2_=gr.copy(); np.minimum.at(g2_,vv[:,0],m_); np.minimum.at(g2_,vv[:,1],m_); g2_=g2_[g2_]
+            if (g2_==gr).all(): return gr
+            gr=g2_
+    for paso in range(8):   # los pedacitos se juntan con el vecino
+        gr=grupos(); cam=0; k_,c_=np.unique(gr,return_counts=True)
+        for i_ in k_[c_<(len(Tq)//90)]:
+            m=gr==i_; bo=ve[m[ve[:,0]]!=m[ve[:,1]]]; fu=np.where(m[bo[:,0]],bo[:,1],bo[:,0])
+            if not len(fu): continue
+            cu=np.bincount(lab[fu],minlength=6).astype(float)*(mir[m].mean(0)>.12)*(mir[m].min(0)>-.35)
+            if cu.max()>0 and cu.argmax()!=lab[np.flatnonzero(m)[0]]: lab[m]=cu.argmax(); cam+=1
+        if not cam: break
+    gr=grupos()
+    ids_=np.unique(gr); tam=[]
+    for i_ in ids_:
+        m=gr==i_; a_=lab[i_]//2; u_,v_=[(2,1),(0,2),(0,1)][a_]; q=Q[np.unique(Tq[m])]; tam.append(np.ptp(q[:,v_] if (a_,2*(lab[i_]%2)-1) not in giro else q[:,u_]))
+    print('cartas',len(ids_))
+    for i_ in ids_[np.argsort(-np.array(tam))]:
+        m=gr==i_; a_=lab[i_]//2; s_=2*(lab[i_]%2)-1
         us,inv=np.unique(Tq[m],return_inverse=True); q=Q[us]; u_,v_=[(2,1),(0,2),(0,1)][a_]
         if (a_,s_) in giro: u_,v_=v_,u_
         e=np.c_[q[:,u_],-q[:,v_]]; lo=e.min(0); w,h=np.ceil((e.max(0)-lo)*esc).astype(int)+2; x0,y0=HO.pon(w,h); ids.append(us); uv.append((np.array([x0+1,y0+1])+(e-lo)*esc)/2048); Tn[m]=inv.reshape(-1,3)+o; o+=len(us)
@@ -127,7 +154,7 @@ x0=int(1545*n/2048); col[:int(1540*n/2048),x0:]=(.2,.2,.22); nm[:int(1540*n/2048
 h=.0027 if U else .0044
 hechos={}
 for puno in (True,False):
-    Q,Nq,Tq=malla(lambda p:F(p,puno),(-.046,-.150,-.085) if not puno else (-.046,-.125,-.072),(.040,.060,.062) if not puno else (.096,.060,.062),h); ids,uvq,Tn=cartas(Q,Tq,930); Q,Nq=Q[ids],Nq[ids]; hornea(Q,Nq,uvq,Tn,lambda p,nn:pinta_guante(p,nn,puno)); hechos[puno]=(Q*ESC,Nq,uvq,Tn); print('guante','puño' if puno else 'abierto',len(Q),len(Tn))
+    Q,Nq,Tq=malla(lambda p:F(p,puno),(-.046,-.150,-.085) if not puno else (-.046,-.125,-.072),(.040,.060,.062) if not puno else (.096,.060,.062),h); ids,uvq,Tn=cartas(Q,Tq,ESC_G); Q,Nq=Q[ids],Nq[ids]; hornea(Q,Nq,uvq,Tn,lambda p,nn:pinta_guante(p,nn,puno)); hechos[puno]=(Q*ESC,Nq,uvq,Tn); print('guante','puño' if puno else 'abierto',len(Q),len(Tn))
 def suma(Q,Nq,uvq,Cq,Wq,Tq):
     global P,N,UV,C,W,T
     o=len(P); P=np.r_[P,Q]; N=np.r_[N,Nq]; UV=np.r_[UV,uvq]; C=np.r_[C,Cq]; W=np.r_[W,Wq]; T=np.r_[T,Tq+o]; return np.arange(o,o+len(Q))
@@ -141,10 +168,10 @@ for i in np.unique(isl[baj&esP]):
     if not (esP[m].all() and baj[m].all()): continue
     c=np.median(C[m],0)
     if c[0]>70 and c[1]>60: cas|=m
-    elif c[0]>60 and c[1]<20: corr|=m
-    elif c.max()<20 or c[2]<30: raya|=m
+    elif c[0]>c[2]*1.5: corr|=m
+    elif c.max()<25: raya|=m
 print('bota: cáscara',cas.sum(),'correas',corr.sum(),'raya',raya.sum())
-C[corr,:3]=np.clip(C[corr,:3].max(1,keepdims=True)/105,.25,1)*np.array([20,21,25]); k=C[raya,:3].max(1,keepdims=True); C[raya,:3]=np.clip(k/max(k.max(),1),.5,1)*np.array([150,10,7]); m=baj&esM; C[m,:3]=np.clip(C[m,:3]*2.3,0,215)
+C[corr,:3]=np.clip(C[corr,:3].max(1,keepdims=True)/105,.25,1)*np.array([20,21,25]); m=baj&esM; C[m,:3]=np.clip(C[m,:3]*2.3,0,215)
 mt=cas[T].all(1); Ty=T[mt]; us=np.unique(Ty); r=-np.ones(len(P),int); r[us]=np.arange(len(us)); der=P[us,0]>0
 ao=np.clip(C[us,:3].max(1)/np.percentile(C[us,:3].max(1),88),.30,1)**.75
 def pinta_bota(p,nn):
@@ -162,7 +189,7 @@ def pinta_bota(p,nn):
     ra=np.abs(ruido(p*np.array([1,6,.8]),85,51,2)); sc=ss(.035,.0,ra)*ss(.2,.7,ruido(p,22,52))*ss(.16,.05,y); ton*=1-.30*sc; H-=.0003*sc; ru=ru+.22*sc     # rayones
     mg=.5+.5*ruido(p,20,53); ton*=.90+.12*mg; ru=np.clip(ru+.10*(mg-.5),.2,.9); nv=ss(.55,.85,.5+.5*ruido(p,75,54))*(ss(.055,.018,y)*.75+.55*ss(.5,.9,nn[:,1])*ss(.12,.06,y)); c=c*(ton*(1-nv))[:,None]+nv[:,None]*lin([.86,.89,.94]); ru=ru*(1-nv)+.85*nv; return c,H,ru
 Qb=P[us].copy(); Qb[:,0]=abs(Qb[:,0]); Nb=N[us].copy(); Nb[~der,0]*=-1; Tb=r[Ty]; td=der[Tb[:,0]]; fn=np.cross(Qb[Tb[:,1]]-Qb[Tb[:,0]],Qb[Tb[:,2]]-Qb[Tb[:,0]]); inv=(fn*Nb[Tb[:,0]]).sum(1)<0; Td=np.where(inv[:,None],Tb[:,::-1],Tb)
-ids,uvb,Tn=cartas(Qb,Td,770,giro=((1,1),(1,-1))); dd=td; hornea(Qb[ids],Nb[ids],uvb,Tn[dd],pinta_bota); Tn=np.where(inv[:,None],Tn[:,::-1],Tn); T=T[~mt]; cc=np.full((len(ids),4),255.); cc[:,:3]=255*ao[ids][:,None]; suma(P[us][ids],N[us][ids],uvb,cc,W[us][ids],Tn)
+ids,uvb,Tn=cartas(Qb,Td,ESC_B,giro=((1,1),(1,-1))); dd=td; hornea(Qb[ids],Nb[ids],uvb,Tn[dd],pinta_bota); Tn=np.where(inv[:,None],Tn[:,::-1],Tn); T=T[~mt]; cc=np.full((len(ids),4),255.); cc[:,:3]=255*ao[ids][:,None]; suma(P[us][ids],N[us][ids],uvb,cc,W[us][ids],Tn)
 # ================================================= sombra propia de los guantes
 import com
 ao=com.sombra(P,N,T,h=.005,R=.06)
@@ -180,7 +207,7 @@ class Pieza:
                 if conv is not None: q=conv(q)
                 cx,cy,cz=np.cos(rot); sx,sy,sz=np.sin(rot); Rm=np.array([[cz,-sz,0],[sz,cz,0],[0,0,1]]) @ np.array([[cy,0,sy],[0,1,0],[-sy,0,cy]]) @ np.array([[1,0,0],[0,cx,-sx],[0,sx,cx]]); i,j=np.meshgrid(np.arange(5),np.arange(5),indexing='ij'); v0=(i*6+j).ravel(); t=np.r_[np.c_[v0,v0+6,v0+1],np.c_[v0+1,v0+6,v0+7]]; t=t if sg>0 else t[:,::-1]; s.mas(q @ Rm.T+np.array(c),d @ Rm.T,uv,color,t)
     def tubo(s,pts,rs,color,uv,nl=14,aplasta=1.,cols=None):
-        pts=np.array(pts,float); rs=np.broadcast_to(rs,len(pts)); m=len(pts); tg=np.gradient(pts,axis=0); tg/=np.linalg.norm(tg,axis=1,keepdims=True); up=np.array([0,0,1.]) if abs(tg[0][2])<.8 else np.array([1,0,0.]); A=np.cross(tg,up); A/=np.linalg.norm(A,axis=1,keepdims=True); B_=np.cross(tg,A); th=np.linspace(0,2*np.pi,nl,endpoint=False); ce,se=np.cos(th),np.sin(th)*aplasta; d=A[:,None]*ce[None,:,None]+B_[:,None]*se[None,:,None]; Q=pts[:,None]+d*rs[:,None,None]; dr=np.gradient(rs)/np.maximum(np.linalg.norm(np.gradient(pts,axis=0),axis=1),1e-6); nn=d-tg[:,None]*dr[:,None,None]; nn/=np.linalg.norm(nn,axis=2,keepdims=True); i,j=np.meshgrid(np.arange(m-1),np.arange(nl),indexing='ij'); a_=(i*nl+j).ravel(); b_=(i*nl+(j+1)%nl).ravel(); t=np.r_[np.c_[a_,b_,a_+nl],np.c_[b_,b_+nl,a_+nl]]; qf=Q.reshape(-1,3); fn=np.cross(qf[t[0,1]]-qf[t[0,0]],qf[t[0,2]]-qf[t[0,0]]); t=t if fn @ nn.reshape(-1,3)[t[0,0]]>0 else t[:,::-1]; s.mas(qf,nn.reshape(-1,3),uv,np.array(color) if cols is None else np.c_[np.repeat(np.array(cols,float),nl,0),np.full(m*nl,255.)],t)
+        pts=np.array(pts,float); rs=np.broadcast_to(rs,len(pts)); m=len(pts); tg=np.gradient(pts,axis=0); l_=np.linalg.norm(tg,axis=1,keepdims=True); z_=np.flatnonzero(l_[:,0]<1e-7); tg[z_]=pts[np.minimum(z_+1,m-1)]-pts[z_]; tg/=np.linalg.norm(tg,axis=1,keepdims=True)+1e-12; up=np.array([0,0,1.]) if abs(tg[0][2])<.8 else np.array([1,0,0.]); A=np.cross(tg,up); A/=np.linalg.norm(A,axis=1,keepdims=True)+1e-12; B_=np.cross(tg,A); th=np.linspace(0,2*np.pi,nl,endpoint=False); ce,se=np.cos(th),np.sin(th)*aplasta; d=A[:,None]*ce[None,:,None]+B_[:,None]*se[None,:,None]; Q=pts[:,None]+d*rs[:,None,None]; dr=np.gradient(rs)/np.maximum(np.linalg.norm(np.gradient(pts,axis=0),axis=1),1e-6); nn=d-tg[:,None]*dr[:,None,None]; nn/=np.linalg.norm(nn,axis=2,keepdims=True)+1e-12; i,j=np.meshgrid(np.arange(m-1),np.arange(nl),indexing='ij'); a_=(i*nl+j).ravel(); b_=(i*nl+(j+1)%nl).ravel(); t=np.r_[np.c_[a_,b_,a_+nl],np.c_[b_,b_+nl,a_+nl]]; qf=Q.reshape(-1,3); fn=np.cross(qf[t[0,1]]-qf[t[0,0]],qf[t[0,2]]-qf[t[0,0]]); t=t if fn @ nn.reshape(-1,3)[t[0,0]]>0 else t[:,::-1]; s.mas(qf,nn.reshape(-1,3),uv,np.array(color) if cols is None else np.c_[np.repeat(np.array(cols,float),nl,0),np.full(m*nl,255.)],t)
     def tapa(s,c,nor,r,color,uv,nl=14): nor=np.array(nor,float); th=np.linspace(0,2*np.pi,nl,endpoint=False); A=np.cross(nor,[0,0,1.] if abs(nor[2])<.8 else [1,0,0.]); A/=np.linalg.norm(A); B_=np.cross(nor,A); Q=np.r_[[c],np.array(c)+r*(np.cos(th)[:,None]*A+np.sin(th)[:,None]*B_)]; s.mas(Q,np.tile(nor,(nl+1,1)),uv,color,np.c_[np.zeros(nl,int),1+np.arange(nl),1+(np.arange(nl)+1)%nl])
     def fin(s): return [np.concatenate(x) for x in s.q]
 NE,GR,RO,AM,PLT=(5,5,7),(24,26,31),(140,9,6),(185,92,4),(205,210,218)
