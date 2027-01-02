@@ -45,6 +45,8 @@ Hasta terminar la historia (STORY pasos 0-13, `ADV_SX = 14`, el epílogo no cuen
 
 **Medir rendimiento (2026-12-12):** antes y después de cada cambio que toque dibujo, correr `node tools/rendimiento/banco.cjs --rapido` (primero `tools/rendimiento/preparar.sh`; ~25 min en la nube) o, más rápido, `node tools/rendimiento/historial.cjs <commit-antes> <commit-despues>` (~3 min cada uno). Compara llamadas de dibujo, triángulos y CPU en suelta, dominio y dividida contra `tools/rendimiento/base.json` y avisa si algo sube >10 %. Si el cambio es voluntario, actualizar la base con `--base` y la tabla en `docs/rendimiento-draw-calls.md`. En la nube no hay fps reales (SwiftShader): lo medible son llamadas y CPU; los fps los da F9. Detalles en `tools/rendimiento/LEEME.md`.
 
+**Tomás, cara 1B y equipo nuevo (2027-01-02, Willy: «La b»):** `models/tomas_v5.wasm` (Ultra, 2,2 MB) y `tomas_v5l.wasm` (Baja, 1,1 MB) reemplazan a `tomas_v4`; se hacen con `blender/tomas-caras/` (`cara5.py`, `arma5.py`). Esquís, bastones, guantes y botas en `tomas_t1`/`tomas_t1l` con `blender/personajes7/equipo.py`. `CAR4` lee `userData.v5` para la piel, el iris y el labio.
+
 **Tomás, cara castaña y redonda (2026-12-25, rama `tomas-cara1`, espera el sí de Willy para main):** la cara 1 de los bocetos ya modelada en `models/tomas_v4.wasm` (Ultra, 1,4 MB) y `tomas_v4l.wasm` (460 KB), hecha con `blender/personajes6/` (ver LEEME). Módulo `CAR4` en `index.html`: 18 huesos en la cara y el pelo (mandíbula, labios, comisuras, 4 de cejas, párpados de arriba y de abajo, cachetes, fleco y nuca) movidos con las mismas señales de `updateFace5`; lo que un giro no hace queda como forma (13, antes 16). En el cuerpo, `CAR4.medios` agrega 10 huesos a mitad de giro (espalda, cuello, hombros, codos, caderas, rodillas) sobre la misma malla `tomas_t1`: parado se ve igual. También ordena el borde de la chaqueta con el cuello. Ropa y cuerpo no cambian. `?cara=0` deja la anterior. Probado en silla, escena del hielo (`hel0`), `td0`, `intro` y la carrera de la revancha.
 
 **Personajes v2 con WASD Engine (2026-12-13):** Tomás es un niño (~1,35 m, casco blanco, bufanda amarilla, pecas) y Zorro un zorro de verdad (hocico, orejas, cola, chaqueta violeta). Modelos de Blender con `blender/personajes/*.py` (`personaje.py` = cuerpo con los mismos pivotes que `mkTomas`) → `models/tomas_v2.wasm` y `zorro_v2.wasm` (~9,5k triángulos y 19 piezas cada uno; antes ~30k). `mkPJ` los arma con los grupos de siempre, así que `applyPose` y los gestos no cambian; en escenas con el Tomás niño la cámara baja (`S.hk` = 0,8). Rafa sigue igual. **Volver atrás:** `?pj=0` en la URL, o `git revert` del commit «Juego usa los personajes v2». Capturas en `capturas/personajes/` (antes_/despues_).
@@ -379,7 +381,7 @@ Lista: 13 ideas y detalles chicos. Cada tanda se prueba en la nube con piloto au
 - La mano se mide desde el pecho (viaja con él); en los agarres sigue al esquí de verdad (`GRB`). Al acercarse a la nieve las poses se sueltan solas.
 - Caída: `LD` absorbe según el golpe (`landHit`) y el tiempo en el aire; un esquí queda adelante y el tronco se va a un lado y vuelve, más si llegaste cruzado (`airErrL`).
 - Girando, el eje del cuerpo se recuesta (`p.oax`, en `flipG`) y se endereza antes de caer; el mortal va más rápido encogido. Solo se ve: física, puntos y tolerancia de aterrizaje iguales.
-- Portada: `img/portada/portada.mp4`, mudo, se pide después de la foto y se corta al elegir modo. Con «menos movimiento», ahorro de datos o si no llega, queda la foto. Filmado dentro del juego (calidad automática, hora dorada).
+- Portada: `img/portada/portada.mp4`, mudo, se pide después de la foto y se corta al elegir modo. Con «menos movimiento», ahorro de datos o si no llega, queda la foto. Filmado dentro del juego (calidad Ultra desde 2027-01-02, hora dorada).
 - Rareza sin tocar: en Normal, Mayús+W y Mayús+S (Safety, Stalefish) además hacen un mortal.
 - Sin probar: a mano, con control, fluidez en un PC.
 - Cámara en el aire: `zA` arrima la cámara en los saltos de verdad (Cerca 8,2 a 6,7 m, Normal 12,3 a 9,4, Lejos 16,6 a 11,8) y al caer vuelve sola. Las distancias en la nieve (`CAMK_T`) no cambian.
@@ -394,6 +396,13 @@ Lista: 13 ideas y detalles chicos. Cada tanda se prueba en la nube con piloto au
 - Tomás de guía busca las rampas cercanas que le quedan en el camino (`BUD.steerLead`). En la Línea, «copia mi truco» usa `SAL.parado`: Zorro salta de verdad antes de que lo copies.
 - Para probar: `__skiActor`, `__SAL`, `__bud`.
 - Sin probar: a mano y en un PC de verdad.
+
+## Aire, cielo y montaña (2027-01-02, Willy: «un gran Pilis de gráficos al aire y al cielo y montaña», primero portada)
+- Cielo: degradado más hondo (`brightSky`), nubes con volumen y sombra propia más velo de cirros (`cloudsReal`), bruma por distancia y altura en el bloque de niebla (desde 350 m, no cambia lo que tienes cerca).
+- Montaña: `MT_RIB` (costillas y canales que bajan con la pendiente, dos proyecciones verticales). Lo usan los cerros lejanos (`farShade`) y la roca del dominio (`domRock`, solo a más de 35 m y en pendiente). La pendiente de las costillas va precalculada en el canal azul de `mtRuido()`.
+- En un paredón la nieve no se sostiene (`rkM`): si vuelve la nieve ahí, en sombra se ve un manchón negro.
+- Vale igual en Ultra y Baja (mismo texto de shader, sin interruptores). Medido en la nube sin tarjeta de video, cuadro fijo: cerca de 1/6 más lento que antes. En un PC o teléfono de verdad no está medido.
+- Portada regrabada (calidad Ultra, mismos cuatro saltos). La nieve, las pistas y las flechitas no se tocaron.
 
 ## Rivales al nivel del clásico (2027-01-02, Willy: «2 si»)
 - Martina, Isidora, Pancho y Benja (carreras de Libre) ya no son muñecos de bolas: `models/rival_a..d` (Ultra, 1,3 a 1,8 MB) y `rival_al..dl` (Baja, 0,6 a 0,8 MB, con la malla de lejos adentro). Armados con las piezas del clásico en `blender/rivales` (LEEME): otro cuerpo, ropa, cara, pelo, esquís y bastones. Colores pensados para no confundirlos contigo (Pancho pasó de naranja a mostaza); la barra de la carrera usa los mismos (`BOTS`).

@@ -2540,7 +2540,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
   const NEW_EST = ['lift_v2_est'];   // módulos de estación hechos en Blender (rueda, andén, columna, caseta, barandas, postes, pórtico, nieve); solo con las estaciones Nuevas. Si no cargan, stNew usa sus formas de siempre
   const PJ2 = new URLSearchParams(location.search).get('pj') !== '0';   // Tomás niño y Zorro v2 (?pj=0 vuelve a los de antes)
   const ZPER = PJ2 && new URLSearchParams(location.search).get('zorro') !== '0';   // Zorro persona (2026-12-26, blender/zorro7): cuerpo, cara y casco en models/zorro_p (Ultra) y zorro_pl. ?zorro=0 vuelve al zorro humanizado
-  const NEW_PJ = (PJ2 ? ['tomas_v3l', 'zorro_v3l', 'tomas_v2', 'zorro_v2'] : []).concat(PJ2 && new URLSearchParams(location.search).get('cara') !== '0' ? 'tomas_v4l' : []).concat(ZPER ? 'zorro_pl' : [], 'rafa_v1');   // v3 liviana (~9 mil triángulos, Baja/Media) + v2 de respaldo. La v3 completa (~100 mil triángulos, Ultra) se baja aparte, solo en Ultra: pjFull()
+  const NEW_PJ = (PJ2 ? ['tomas_v3l', 'zorro_v3l', 'tomas_v2', 'zorro_v2'] : []).concat(PJ2 && new URLSearchParams(location.search).get('cara') !== '0' ? 'tomas_v5l' : []).concat(ZPER ? 'zorro_pl' : [], 'rafa_v1');   // v3 liviana (~9 mil triángulos, Baja/Media) + v2 de respaldo. La v3 completa (~100 mil triángulos, Ultra) se baja aparte, solo en Ultra: pjFull()
   const NEW_ENV = ['env_v2'];   // rocas, pinos y cornisas de nieve hechos en Blender (Draco, con LOD cercano); si no carga se queda lo de siempre
   const NEW_ST = ['st_gondola_base', 'st_gondola_llegada', 'st_desemb_base', 'st_desemb_llegada', 'st_silla_fija_base', 'st_silla_fija_llegada', 'st_arrastre_base', 'st_arrastre_llegada'];
   if (THREE.GLTFLoader && /^https?:/.test(location.protocol)) {
@@ -2574,7 +2574,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
     NEWLOAD = loadNew;
   }
   // Tomás y Zorro completos (v3, Ultra): se descargan solo cuando la calidad llega a Ultra (o si ya estaba guardada)
-  function pjFull() { if (!PJ2 || !NEWLOAD) return; for (const n of ['tomas_v3', ZPER ? 'zorro_p' : 'zorro_v3', 'tomas_v4']) if (!NEWP[n]) NEWLOAD(n); }
+  function pjFull() { if (!PJ2 || !NEWLOAD) return; for (const n of ['tomas_v3', ZPER ? 'zorro_p' : 'zorro_v3', 'tomas_v5']) if (!NEWP[n]) NEWLOAD(n); }
   try { if (localStorage.getItem('skiQ') === '3') setTimeout(() => { pjFull(); if (V5 && NEWLOAD && !NEWP.nico_v1) NEWLOAD('nico_v1'); }, 0); } catch (e) {}   // nico_v1: la cara del Clásico completa, solo en Ultra
   const newWait = names => Promise.all(names.map(n => NEWP[n]));
   // texturas de nieve horneadas en Blender (polvo, pana, sastrugi, hielo y mapa de variación; 1024 px, JPEG) en models/snow_v2.wasm: 4 bytes con el largo del índice JSON, el índice y los archivos. Si no cargan quedan las de canvas de siempre
@@ -2769,7 +2769,9 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
     ed('fog_vertex', 'fogDepth = - mvPosition.z;', 'fogDepth = - mvPosition.z; vFogY = cameraPosition.y + dot( mvPosition.xyz, viewMatrix[ 1 ].xyz );');
     ed('fog_pars_fragment', 'varying float fogDepth;', 'varying float fogDepth;\n\tvarying float vFogY;\n\tuniform vec4 uNubF;\n\tfloat nubI( float y ) { float t = max( 0.0, - y ), b = max( 0.0, t - 115.0 ); return ( t < 40.0 ? t * t / 80.0 : t - 20.0 ) - 0.86 * ( b < 30.0 ? b * b / 60.0 : b - 15.0 ); }');
     ed('fog_fragment', 'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );',
-      '{ float fdy = clamp( vFogY - cameraPosition.y, -150.0, 150.0 ) * 0.006 + 0.001; fogFactor = 1.0 - pow( max( 1.0 - fogFactor, 0.0001 ), ( 1.0 - exp( - fdy ) ) / fdy );\n\t\tgl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor * mix( vec3( 1.0 ), vec3( 0.93, 0.97, 1.04 ), fogFactor ), fogFactor );\n\t\tif ( uNubF.y > 0.0 ) { float na = cameraPosition.y - uNubF.x, nb = vFogY - uNubF.x; if ( abs( nb - na ) < 0.5 ) nb = na + 0.5; gl_FragColor.rgb = mix( vec3( 0.9, 0.97, 1.08 ) * uNubF.z, gl_FragColor.rgb, exp( - uNubF.y * fogDepth * abs( nubI( nb ) - nubI( na ) ) / abs( nb - na ) ) ); } }');
+      '{ float fdy = clamp( vFogY - cameraPosition.y, -150.0, 150.0 ) * 0.006 + 0.001; fogFactor = 1.0 - pow( max( 1.0 - fogFactor, 0.0001 ), ( 1.0 - exp( - fdy ) ) / fdy );\n\t\tgl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor * mix( vec3( 1.0 ), vec3( 0.93, 0.97, 1.04 ), fogFactor ), fogFactor );\n' +
+      '#ifdef FOG_EXP2\n float aer = ( 1.0 - exp( -max( fogDepth - 350.0, 0.0 ) / 5200.0 ) ) * ( 0.30 + 0.70 * exp( -max( vFogY - cameraPosition.y + 220.0, 0.0 ) / 420.0 ) ) * 0.52; gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor * vec3( 0.90, 1.0, 1.12 ), aer );\n#endif' +
+      '\n\t\tif ( uNubF.y > 0.0 ) { float na = cameraPosition.y - uNubF.x, nb = vFogY - uNubF.x; if ( abs( nb - na ) < 0.5 ) nb = na + 0.5; gl_FragColor.rgb = mix( vec3( 0.9, 0.97, 1.08 ) * uNubF.z, gl_FragColor.rgb, exp( - uNubF.y * fogDepth * abs( nubI( nb ) - nubI( na ) ) / abs( nb - na ) ) ); } }');
     // 2026-12-30: los cuatro niveles de calidad usan los MISMOS shaders. Antes, al subir o bajar solo de nivel (sombras sí o no, una luz o tres) se compilaban otra vez los ~80 de la montaña, justo al empezar a jugar.
     // Ahora las sombras se apagan con radio 0 y las luces de más con intensidad 0: la gráfica se salta ese cálculo, no cuesta
     ed('lights_fragment_begin', 'directLight.color *= all( bvec2( directLight.visible, receiveShadow ) ) ? getShadow( directionalShadowMap[ i ]', 'directLight.color *= ( receiveShadow && directionalLightShadow.shadowRadius > 0.0 ) ? getShadow( directionalShadowMap[ i ]');
@@ -4810,7 +4812,9 @@ float ruiN(vec2 p) { vec2 i = floor(p), f = p - i; return texture2DLodEXT(uRui, 
     // cielo de día despejado: azul intenso arriba y horizonte claro (el cielo físico solo quedaba gris con la exposición del juego)
     const brightSky = m => { Object.assign(m.uniforms, skyTint, { uNubF: { value: NUBF } }); m.fragmentShader = 'uniform vec3 uSkyC; uniform float uSkyK; uniform vec4 uNubF; float nubI( float y ) { float t = max( 0.0, - y ), b = max( 0.0, t - 115.0 ); return ( t < 40.0 ? t * t / 80.0 : t - 20.0 ) - 0.86 * ( b < 30.0 ? b * b / 60.0 : b - 15.0 ); }\n' + m.fragmentShader.replace('gl_FragColor = vec4( retColor, 1.0 );',
       'gl_FragColor = vec4( retColor, 1.0 ); { vec3 dSky = normalize( vWorldPosition - cameraPosition ); float hS = max( dSky.y, 0.0 );' +
-      ' gl_FragColor.rgb = mix( gl_FragColor.rgb * 1.25, vec3( 0.13, 0.36, 0.92 ) * 1.25, smoothstep( -0.11, 0.22, hS ) * 0.92 * smoothstep( 0.0, 0.35, vSunDirection.y ) ) + vec3( 0.02, 0.04, 0.08 ) * ( 1.0 - smoothstep( 0.0, 0.12, hS ) );' +
+      ' vec3 azul = mix( vec3( 0.20, 0.46, 0.98 ), vec3( 0.025, 0.125, 0.60 ), smoothstep( 0.08, 0.62, hS ) );' +
+      ' gl_FragColor.rgb = mix( gl_FragColor.rgb * 1.25, azul * 1.25, smoothstep( -0.07, 0.27, hS ) * 0.93 * smoothstep( 0.0, 0.35, vSunDirection.y ) ) + vec3( 0.02, 0.04, 0.08 ) * ( 1.0 - smoothstep( 0.0, 0.12, hS ) );' +
+      ' gl_FragColor.rgb = mix( gl_FragColor.rgb, vec3( 0.80, 0.88, 1.02 ), ( 1.0 - smoothstep( 0.0, 0.13, hS ) ) * 0.42 * smoothstep( 0.0, 0.35, vSunDirection.y ) );' +
       ' float sd = max( dot( dSky, vSunDirection ), 0.0 ); gl_FragColor.rgb += vec3( 1.0, 0.8, 0.52 ) * ( pow( sd, 14.0 ) * 0.22 + pow( sd, 90.0 ) * 0.5 + pow( sd, 900.0 ) * 12.0 ); gl_FragColor.rgb *= 0.82; gl_FragColor.rgb = mix( gl_FragColor.rgb, uSkyC * ( 1.3 - 0.75 * smoothstep( 0.0, 0.6, hS ) ), uSkyK ); if ( uNubF.y > 0.0 ) gl_FragColor.rgb = mix( vec3( 0.9, 0.97, 1.08 ) * uNubF.z * ( 1.0 - 0.14 * smoothstep( 0.05, 0.6, hS ) ), gl_FragColor.rgb, exp( - uNubF.y * nubI( cameraPosition.y - uNubF.x ) / max( dSky.y, 0.004 ) ) ); }'); m.needsUpdate = true; };
     skyReal = new THREE.Sky(); skyReal.scale.setScalar(420); setSky(skyReal); brightSky(skyReal.material); skyReal.frustumCulled = false; skyReal.renderOrder = 1000;
     SKYG.real.add(skyReal);
@@ -4828,18 +4832,31 @@ float ruiN(vec2 p) { vec2 i = floor(p), f = p - i; return texture2DLodEXT(uRui, 
     vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: RUIDO_GLSL + `varying vec3 vD; uniform vec3 sunDir; uniform float time, uCov; uniform vec3 uTint;
       float fb(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 6; i++) { s += a * ruiN(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return s; }
+      float fc(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * ruiN(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return s; }
+      /* 2026-12-31 (Willy: pulir el cielo): cúmulos con bordes deshechos y luz propia (el lado del sol claro, la panza en sombra) y un velo alto de cirros */
       void main(){
         if (vD.y < 0.0) discard;
         vec2 p = vD.xz / (vD.y + 0.18) * 2.2 + vec2(time * 0.006, time * 0.002);
-        float d = fb(p) + 0.5 * fb(p * 2.7 + 3.1) - 0.62;
-        float cov = smoothstep(0.08 - uCov, 0.5 - uCov * 0.5, d);
-        float thick = smoothstep(0.1, 0.9, d);
+        vec2 w = vec2(fc(p * 1.7 + 4.0), fc(p * 1.7 + 11.5)) - 0.47;
+        vec2 q = p + w * 0.75;
+        float d = fb(q) + 0.5 * fc(q * 2.7 + 3.1) - 0.625 + (fc(q * 9.0) - 0.47) * 0.16;
+        float cov = smoothstep(0.105 - uCov, 0.33 - uCov * 0.4, d);
+        float thick = smoothstep(0.06, 0.55, d);
+        float luz = 0.62;
+        if (cov > 0.0) { vec2 sd2 = normalize(sunDir.xz + 1e-4) * 0.17; luz = clamp(0.62 + (d - (fc(q + sd2) + 0.5 * fc((q + sd2) * 2.7 + 3.1) - 0.62)) * 3.2, 0.0, 1.0); }
         float sunAmt = pow(max(dot(vD, sunDir), 0.0), 6.0);
-        vec3 lit = vec3(2.1, 2.04, 1.95), shade = vec3(0.86, 0.96, 1.14);   /* antes salían grises, más oscuras que la nieve */
-        vec3 c = mix(lit, shade, thick * 0.65) + vec3(1.0, 0.9, 0.75) * sunAmt * (1.0 - thick) * 0.35;
-        cov *= mix(0.68, 1.0, min(1.0, uCov * 2.0));   // cielo despejado: nubes finas; tapado: densas
-        float a = cov * smoothstep(0.0, 0.12, vD.y) * 0.92;
-        gl_FragColor = vec4(c * uTint, a);
+        vec3 lit = vec3(2.25, 2.14, 1.98), shade = vec3(0.62, 0.74, 0.98);
+        vec3 c = mix(shade, lit, clamp(luz - thick * 0.22 + (1.0 - thick) * 0.25, 0.0, 1.0)) + vec3(1.0, 0.9, 0.75) * sunAmt * (1.0 - thick) * 0.6;
+        cov *= mix(0.78, 1.0, min(1.0, uCov * 2.0));   // cielo despejado: nubes finas; tapado: densas
+        float a = cov * smoothstep(0.0, 0.12, vD.y) * mix(0.80, 0.96, thick);
+        /* cirros: hebras estiradas, muy arriba */
+        vec2 h = vD.xz / (vD.y + 0.32); h = vec2(h.x * 0.86 - h.y * 0.5, h.x * 0.5 + h.y * 0.86);
+        float ci = smoothstep(0.36, 0.66, fc(h * 1.6 + 21.0));
+        if (ci > 0.0) { float hw = fc(h * 1.4 + 7.0); ci *= smoothstep(0.50, 0.80, fc(vec2(h.x * 1.1 + hw * 0.9, h.y * 7.5 + hw * 2.2) + 2.3)); }
+        ci *= 0.38 * smoothstep(0.06, 0.3, vD.y) * (1.0 - min(1.0, uCov * 2.5));
+        vec3 cc = vec3(1.75, 1.78, 1.86) + vec3(1.0, 0.9, 0.75) * sunAmt * 0.4;
+        float at = a + ci * (1.0 - a);
+        gl_FragColor = vec4((c * a + cc * ci * (1.0 - a)) / max(at, 0.001) * uTint, at);
       }`
   }));
   cloudsReal.frustumCulled = false; cloudsReal.renderOrder = -1; SKYG.real.add(cloudsReal);
@@ -8202,7 +8219,7 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
   function ajustaCara(src, U, piel) {
     try {
       const S0 = src.getObjectByName('cara4'), oj = src.getObjectByName('ojo4'); if (!S0 || !oj || !U || !U.ojo) return;
-      const zorro = !!U.persona, esc = zorro ? 0.92 : 0.86, O = U.ojo, g = S0.geometry;
+      const zorro = !!U.persona, esc = zorro ? 0.92 : 0.86, O = U.ojo, g = S0.geometry; if (U.v5) g.userData.ojos = 1;   // la cara nueva ya trae los ojos a su tamaño
       if (!zorro && !g.userData.ojos) {   // la cara de Zorro ya viene con los ojos a su tamaño
         g.userData.ojos = 1;
         const P = g.attributes.position, K = P.normalized && P.array instanceof Int16Array ? 32767 : 1, f = new Float32Array(P.count), cx = new Float32Array(P.count);
@@ -8219,9 +8236,9 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
         if (!zorro) { m.roughness = 0.68; m.envMapIntensity = 0.5; }
         const uO = { value: new THREE.Vector3(O[0], O[1], O[2]) }, uP = { value: zorro ? new THREE.Vector3(0.20, 0.085, 0.048) : new THREE.Vector3(0.52, 0.24, 0.15) };
         chainCompile(m, 'pielReal' + (zorro ? 'Z' : ''), sh => {
-          sh.uniforms.uOjC = uO; sh.uniforms.uPielC = uP; sh.uniforms.uDien = { value: zorro ? new THREE.Vector4(0.277, 0.5, 0.853, 1.0) : new THREE.Vector4(0.715, 0.835, 0.762, 0.985) };
+          sh.uniforms.uOjC = uO; sh.uniforms.uPielC = uP; sh.uniforms.uDien = { value: U.v5 ? new THREE.Vector4(2, 2, 2, 2) : zorro ? new THREE.Vector4(0.277, 0.5, 0.853, 1.0) : new THREE.Vector4(0.715, 0.835, 0.762, 0.985) }; sh.uniforms.uLab = { value: U.v5 ? new THREE.Vector3(U.labio[1], U.labio[0], 0) : new THREE.Vector3(0.036, -0.105, 1) }; sh.uniforms.uSua = { value: U.v5 ? 0.45 : 1 };   // la piel de la cara nueva ya trae poros y manchas propias: acá va la mitad
           sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vPr;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\n vPr = position;');
-          sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec3 vPr; uniform vec3 uOjC, uPielC; uniform vec4 uDien;
+          sh.fragmentShader = sh.fragmentShader.replace('void main() {', `varying vec3 vPr; uniform vec3 uOjC, uPielC, uLab; uniform vec4 uDien; uniform float uSua;
             float prH(vec3 p) { p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
             float prN(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(prH(i), prH(i + vec3(1, 0, 0)), f.x), mix(prH(i + vec3(0, 1, 0)), prH(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(prH(i + vec3(0, 0, 1)), prH(i + vec3(1, 0, 1)), f.x), mix(prH(i + vec3(0, 1, 1)), prH(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
             float prPiel = 0.0, prLab = 0.0;
@@ -8234,10 +8251,10 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
               #endif
               // manchitas, capilares y pecas apenas: la piel nunca es de un solo color
               float a = prN(vPr * 55.0), b = prN(vPr * 150.0 + 7.0), c = prN(vPr * 420.0 + 3.0);
-              diffuseColor.rgb *= mix(vec3(1.0), vec3(1.0) + vec3(0.05, -0.02, -0.025) * (a - 0.5) * 2.0 + (b - 0.5) * 0.07, prPiel);
+              diffuseColor.rgb *= mix(vec3(1.0), vec3(1.0) + (vec3(0.05, -0.02, -0.025) * (a - 0.5) * 2.0 + (b - 0.5) * 0.07) * uSua, prPiel);
               diffuseColor.rgb *= 1.0 - 0.05 * smoothstep(0.8, 0.93, c) * prPiel;
               // labios: estrías verticales
-              vec2 lb = vec2(vPr.x / 0.036, (vPr.y - (uOjC.y - 0.105)) / 0.017); prLab = (1.0 - smoothstep(0.6, 1.1, length(lb))) * step(vPr.z, -0.12);
+              vec2 lb = vec2(vPr.x / uLab.x, (vPr.y - (uOjC.y + uLab.y)) / 0.017); prLab = (1.0 - smoothstep(0.6, 1.1, length(lb))) * step(vPr.z, -0.12);
               diffuseColor.rgb *= 1.0 - prLab * 0.13 * smoothstep(0.35, 0.8, prN(vec3(vPr.x * 900.0, vPr.y * 130.0, 1.0)));
               diffuseColor.rgb *= mix(vec3(1.0), vec3(1.04, 0.90, 0.90), prLab);
               #ifdef USE_MAP
@@ -8247,7 +8264,7 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
               float alto = vPr.y - uOjC.y, lado = abs(vPr.x);
               float zona = smoothstep(0.022, 0.032, alto) * (1.0 - smoothstep(0.066, 0.08, alto)) * (1.0 - smoothstep(0.09, 0.105, lado)) * step(vPr.z, -0.1);
               float oscuro = 1.0 - smoothstep(0.35, 0.8, dot(diffuseColor.rgb, vec3(0.333)) / max(0.01, dot(uPielC, vec3(0.333))));
-              if (zona * oscuro > 0.01) {
+              if (zona * oscuro * uLab.z > 0.01) {
                 vec2 d = normalize(vec2(1.0, 0.55 - smoothstep(0.02, 0.085, lado) * 0.8)), q = vec2(lado, alto);
                 float pelo = prN(vec3(dot(q, d) * 170.0, dot(q, vec2(-d.y, d.x)) * 950.0, 2.0)) * 0.65 + prN(vec3(dot(q, d) * 320.0, dot(q, vec2(-d.y, d.x)) * 1900.0, 5.0)) * 0.35;
                 diffuseColor.rgb = mix(diffuseColor.rgb, uPielC * 0.8, zona * oscuro * smoothstep(0.56, 0.74, pelo) * 0.75) * (1.0 - 0.3 * zona * oscuro * (1.0 - smoothstep(0.35, 0.55, pelo)));
@@ -8260,7 +8277,7 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
               if (cerca * prPiel > 0.01) {
                 float h = (prN(vPr * 260.0) * 0.6 + prN(vPr * 560.0 + 9.0) * 0.4) * 0.0011 + prN(vPr * 80.0 + 4.0) * 0.0012 + prLab * prN(vec3(vPr.x * 500.0, vPr.y * 90.0, 3.0)) * 0.0006;
                 vec3 zx = dFdx(-vViewPosition), zy = dFdy(-vViewPosition), zr1 = cross(zy, normal), zr2 = cross(normal, zx); float det = dot(zx, zr1);
-                vec3 gr = sign(det) * (dFdx(h) * zr1 + dFdy(h) * zr2) * cerca * prPiel * 0.55;
+                vec3 gr = sign(det) * (dFdx(h) * zr1 + dFdy(h) * zr2) * cerca * prPiel * 0.55 * uSua * uSua;
                 normal = normalize(abs(det) * normal - gr);
               } }`);
         });
@@ -8268,13 +8285,13 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       }
       // ojos: iris con fibras y borde oscuro, pupila, blanco que no es blanco, sombra del párpado y el reflejo del cielo en la córnea
       if (U.om && !U.om.userData.iris) {
-        U.om.userData.iris = 1; const iris = { value: zorro ? new THREE.Vector3(0.115, 0.058, 0.015) : new THREE.Vector3(0.115, 0.045, 0.012) };
+        U.om.userData.iris = 1; const iris = { value: U.iris ? new THREE.Vector3(U.iris[0], U.iris[1], U.iris[2]) : zorro ? new THREE.Vector3(0.115, 0.058, 0.015) : new THREE.Vector3(0.115, 0.045, 0.012) };
         U.om.map = null; U.om.roughness = 0.04; U.om.envMapIntensity = 0.55; U.om.color.setRGB(1, 1, 1);
         U.om.onBeforeCompile = sh => {
-          sh.uniforms.uIris = iris;
+          sh.uniforms.uIris = iris; sh.uniforms.uIrR = { value: U.v5 ? 0.50 : 0.56 };
           sh.vertexShader = 'varying vec3 vOj;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vOj = normalize(position);');
-          sh.fragmentShader = 'varying vec3 vOj; uniform vec3 uIris;\nfloat ojH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat ojN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ojH(i), ojH(i + vec2(1, 0)), f.x), mix(ojH(i + vec2(0, 1)), ojH(i + vec2(1, 1)), f.x), f.y); }\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-            { float th = acos(clamp(-vOj.z, -1.0, 1.0)), an = atan(vOj.y, vOj.x), R = 0.56;
+          sh.fragmentShader = 'varying vec3 vOj; uniform vec3 uIris; uniform float uIrR;\nfloat ojH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat ojN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ojH(i), ojH(i + vec2(1, 0)), f.x), mix(ojH(i + vec2(0, 1)), ojH(i + vec2(1, 1)), f.x), f.y); }\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+            { float th = acos(clamp(-vOj.z, -1.0, 1.0)), an = atan(vOj.y, vOj.x), R = uIrR;
               vec3 blanco = ${zorro ? 'vec3(0.42, 0.375, 0.35)' : 'vec3(0.56, 0.50, 0.47)'} * (0.92 + 0.14 * ojN(vOj.xy * 9.0));
               blanco = mix(blanco, vec3(0.50, 0.24, 0.20), smoothstep(0.75, 1.3, th) * 0.75 + 0.3 * smoothstep(0.62, 0.8, ojN(vec2(an * 9.0, th * 4.0))) * smoothstep(0.7, 1.1, th));
               float fib = ojN(vec2(an * 16.0, th * 5.0)) * 0.6 + ojN(vec2(an * 34.0, th * 11.0)) * 0.4;
@@ -11301,7 +11318,7 @@ if (uLzM > 0.5 && uLzK > 0.0) {
       const lh = Math.hypot(sol.x, sol.z) || 1; loc.copy(UT.uLzC.value); SU2.uC.value.set(loc.x - sol.x / lh * 0.6, loc.y, loc.z - sol.z / lh * 0.6); world.worldToLocal(loc);
       const cx = Math.round((loc.x - sol.x / lh * 0.6) / 0.2) * 0.2, cz = Math.round((loc.z - sol.z / lh * 0.6) / 0.2) * 0.2, P = sm2.geometry.attributes.position, h0 = hAt(cx, cz); sm2.position.set(cx + world.position.x, h0 + world.position.y, cz + world.position.z);
       const alza = 0.012 + 0.055 * Math.min(1, Math.max(0, (UT.uLzC.value.distanceTo(U.uLzC.value) - 5) / 12));   // lejos de ti la nieve se dibuja más gruesa y tapaba la sombra
-      if (cx !== tx || cz !== tz || now - tt > 250) { tx = cx; tz = cz; tt = now; for (let i = 0; i < P.count; i++) P.setY(i, hAt(cx + P.getX(i), cz + P.getZ(i)) - h0 + alza); P.needsUpdate = true; } sm2.updateMatrixWorld();
+      if (cx !== tx || cz !== tz || now - tt > 250) { tx = cx; tz = cz; tt = now; for (let i = 0; i < P.count; i++) P.setY(i, hAt(cx + P.getX(i), cz + P.getZ(i)) - h0 + alza); P.needsUpdate = true; } sm2.updateMatrix(), sm2.updateMatrixWorld(true);
     };
     const cuadro = now => {
       // en una escena el escaneo es más seguido: los que aparecen toman la luz al tiro
@@ -11331,13 +11348,14 @@ if (uLzM > 0.5 && uLzK > 0.0) {
       loc.copy(U.uLzC.value); SU.uC.value.copy(loc); SU.uC.value.x -= sd.x / (Math.hypot(sd.x, sd.z) || 1) * 0.9; SU.uC.value.z -= sd.z / (Math.hypot(sd.x, sd.z) || 1) * 0.9; world.worldToLocal(loc);
       const lh = Math.hypot(sd.x, sd.z) || 1, cx = Math.round((loc.x - sd.x / lh * 0.9) / 0.2) * 0.2, cz = Math.round((loc.z - sd.z / lh * 0.9) / 0.2) * 0.2, P = sg.attributes.position;   // corrida hacia donde cae la sombra
       const h0 = hAt(cx, cz); sm.position.set(cx + world.position.x, h0 + world.position.y, cz + world.position.z);
-      if (cx === lx && cz === lz && now - lt < 250) { sm.updateMatrixWorld(); return tapaVieja(); }   // quieto no hace falta volver a medir la nieve (FPS)
+      if (cx === lx && cz === lz && now - lt < 250) { sm.updateMatrix(), sm.updateMatrixWorld(true); return tapaVieja(); }   // quieto no hace falta volver a medir la nieve (FPS)
       lx = cx; lz = cz; lt = now;
       for (let i = 0; i < P.count; i++) P.setY(i, hAt(cx + P.getX(i), cz + P.getZ(i)) - h0 + 0.012);
-      P.needsUpdate = true; sm.updateMatrixWorld(); tapaVieja();
+      P.needsUpdate = true; sm.updateMatrix(), sm.updateMatrixWorld(true); tapaVieja();
     };
     const tapaVieja = () => { if (vieja === undefined) vieja = skier.children.find(o => o.isMesh && o.geometry.type === 'PlaneGeometry') || null;
       if (vieja) vieja.visible = false; };   // la mancha redonda de antes quedaba bajo la nieve o doblaba la sombra
+    // las dos manchas arman su matriz a mano: si te quedabas quieto, el congelador de matrices (FRZ) las dejaba clavadas donde estaban
     let vieja, lx = 1e9, lz = 1e9, lt = 0; const tmpQ = new THREE.Quaternion();
     if (on) { const antes = scene.onBeforeRender; scene.onBeforeRender = function (r, sc, cam) { if (cam === camera) { try { cuadro(performance.now()); } catch (e) { if (!this._lzErr) { this._lzErr = 1; console.error('LUZ', e); } } } if (antes) antes.apply(this, arguments); }; }
     return { on, U, sombra: sm, patch };
@@ -11496,7 +11514,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     U.uDir.value.copy(DRW);
     const m = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, fog: true,
       vertexShader: 'uniform float uT; uniform float uK; uniform float uEsc; uniform vec2 uDir; attribute vec4 aR; attribute float aE; varying float vA; varying float vG;\n#include <fog_pars_vertex>\nvoid main(){ float v = fract(aR.x + uT * 0.055); float racha = 0.25 + 0.75 * pow(0.5 + 0.5 * sin(uT * 0.21 + aR.w) * sin(uT * 0.077 + aR.w * 1.7 + 1.0), 2.0);\n vec3 p = position; float lejos = pow(v, 1.25) * (55.0 + 70.0 * aR.z) * aE; p.xz += uDir * lejos + vec2(-uDir.y, uDir.x) * aR.y * (6.0 + 30.0 * v); p.y += (sin(v * 2.4) * (5.0 + 13.0 * aR.z) - 9.0 * v * v) * aE;\n vec4 mvPosition = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mvPosition; float s = mix(5.0, 30.0, v) * aE; gl_PointSize = min(s * uEsc / max(-mvPosition.z, 1.0), 180.0);\n vA = uK * racha * smoothstep(0.0, 0.08, v) * pow(1.0 - v, 1.2) * 0.55 * smoothstep(40.0, 160.0, -mvPosition.z); vG = aR.w + aR.x * 40.0;\n#include <fog_vertex>\n }',
-      fragmentShader: 'uniform vec3 uLuz; varying float vA; varying float vG;\n#include <fog_pars_fragment>\nvoid main(){ vec2 q = gl_PointCoord - 0.5; float c = cos(vG), s = sin(vG); q = mat2(c, -s, s, c) * q; float d = length(q * vec2(1.0, 2.1)) * 2.0; d += 0.22 * sin(q.x * 17.0 + vG) * sin(q.y * 23.0 - vG); float a = vA * smoothstep(1.0, 0.15, d); if (a < 0.004) discard; gl_FragColor = vec4(uLuz, a);\n#include <fog_fragment>\n }' });
+      fragmentShader: 'uniform vec3 uLuz; varying float vA; varying float vG;\n#include <fog_pars_fragment>\nvoid main(){ vec2 q = gl_PointCoord - 0.5; float c = cos(vG), s = sin(vG); q = mat2(c, -s, s, c) * q; float d = length(q * vec2(1.0, 1.7)) * 2.0; d += 0.22 * sin(q.x * 17.0 + vG) * sin(q.y * 23.0 - vG); float a = vA * 0.75 * smoothstep(1.0, 0.0, d); if (a < 0.004) discard; gl_FragColor = vec4(uLuz, a);\n#include <fog_fragment>\n }' });
     const pts = new THREE.Points(g, m); pts.frustumCulled = false; pts.userData.pasoSkip = true; pts.renderOrder = 4; DOM.group.add(pts); DOM.cumbres = F_;
     const t0 = performance.now(), v2 = new THREE.Vector2();
     pts.onBeforeRender = (ren, _s, cam) => { m.uniforms.uT.value = (performance.now() - t0) * 0.001 + 40; ren.getSize(v2); m.uniforms.uEsc.value = v2.y * 0.5 * ren.getPixelRatio() / Math.tan((cam.fov || 60) * Math.PI / 360);
@@ -16800,6 +16818,8 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
           .replace('#include <project_vertex>', '#include <project_vertex>\nvRockW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
         sh.fragmentShader = sh.fragmentShader.replace('void main() {', RUIDO_GLSL + `varying vec3 vRockN; varying vec3 vRockW; uniform float uRockK, uRockR; uniform vec3 uSunD; uniform sampler2D uMtT;${SX ? ' uniform sampler2D uSas, uIce, uVar;' : ''}
           float rkN(vec2 p) { return ruiN(p); }
+          vec3 rkGr = vec3(0.0);
+          ` + MT_RIB + `
           void main() {`)
           .replace('#include <color_fragment>', `#include <color_fragment>
           { float rkA = rkN(vRockW.xz * 0.07), rkB = rkN(vec2(vRockW.x + vRockW.z, vRockW.y * 3.0) * 0.16);
@@ -16808,15 +16828,24 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
             if (uRockR > 0.5) {
               vec3 rw = vRockW; float rs = 1.0 - normalize(vRockN).y;
               rkM = 0.0;
-              if (rs + (rkA - 0.5) * 0.09 + 0.101 > 0.17) {
+              float lejos = smoothstep(35.0, 140.0, length(vViewPosition)), lad = smoothstep(0.045, 0.15, rs);   // la pista donde esquías no cambia
+              vec4 r1 = vec4(0.0, 0.0, 0.0, 0.5), r2 = r1; if (lejos * lad > 0.001) { vec3 rn = normalize(vRockN); r1 = mtRib(vRockW, rn, 380.0); r2 = mtRib(vRockW, rn, 140.0); }
+              float alto = mix(0.5, r1.a * 0.66 + r2.a * 0.34, lejos);
+              rkGr = clamp((r1.xyz * 0.05 + r2.xyz * 0.016) * lad * lejos, -0.3, 0.3) * (1.0 - smoothstep(0.3, 0.6, rs));
+              if (rs + (rkA - 0.5) * 0.09 + 0.101 + (alto - 0.5) * 0.2 > 0.17) {
                 /* 2026-12-31: la misma textura de los cerros lejanos. Con ruido redondo la roca cercana parecía mármol */
                 vec4 mf = texture2D(uMtT, vec2(rw.x + rw.y * 0.4, rw.z - rw.y * 0.3) / 34.0);
                 float gr = mf.g;
-                rkM = smoothstep(0.13, 0.19, rs + (rkA - 0.5) * 0.09 + (mf.r - 0.6) * 0.16);
+                rkM = smoothstep(0.135, 0.185, rs + (rkA - 0.5) * 0.09 + (mf.r - 0.6) * 0.12 + (alto - 0.5) * 0.2) * (1.0 - (1.0 - smoothstep(0.22, 0.42, alto)) * 0.94 * (1.0 - smoothstep(0.22, 0.34, rs)));   // en un paredón la nieve no se sostiene (y en sombra se veía negro)
                 if (rkM > 0.0) {
                   vec4 mr = texture2D(uMtT, vec2((rw.x + rw.z * 0.8) / 62.0, rw.y / 230.0 + rkA * 0.12));
                   vec4 me = texture2D(uMtT, vec2((rw.x - rw.z) / 230.0 + 0.19, rw.y / 46.0 + mr.g * 0.09));
-                  vec3 rc = mix(vec3(0.17, 0.165, 0.175), vec3(0.40, 0.335, 0.285), smoothstep(0.3, 0.72, me.g)) * (0.55 + 0.9 * gr) * (0.75 + 0.4 * mr.r);
+                  vec3 rc = mix(vec3(0.085, 0.096, 0.128), vec3(0.185, 0.188, 0.205), smoothstep(0.3, 0.72, me.g)) * (0.55 + 0.9 * gr) * (0.75 + 0.4 * mr.r) * (0.55 + 0.85 * alto);
+                  /* vetas: capas finas casi horizontales, con hilos de nieve en las repisas */
+                  float veta = texture2D(uMtT, vec2((rw.x - rw.z * 0.6) / 150.0, (rw.y + rw.x * 0.16) / 17.0 + mr.g * 0.3)).r;
+                  rc *= (0.72 + 0.52 * veta) * vec3(0.86, 0.95, 1.14);   // piedra gris: con el sol de la tarde se veía café, como manchas pintadas
+                  rc = max(rc, vec3(0.105, 0.112, 0.132) * (1.0 + 0.5 * smoothstep(0.22, 0.52, rs)));   // piso de la roca: en sombra, más oscuro que esto era un manchón negro liso
+                  rc = mix(rc, vec3(0.55, 0.60, 0.70), smoothstep(0.76, 0.93, veta + (gr - 0.5) * 0.3) * 0.42);
                   float canal = smoothstep(0.7, 0.8, mr.r + (gr - 0.5) * 0.45 - (rs - 0.3) * 0.3);
                   float repisa = smoothstep(0.82, 0.92, me.r + (gr - 0.5) * 0.4) * 0.8;
                   rc = mix(rc, vec3(0.57, 0.61, 0.68), max(canal, repisa));
@@ -16825,12 +16854,13 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
               }
             } else diffuseColor.rgb = mix(diffuseColor.rgb, pow(rkC, vec3(/*ROCKGAM*/1.0)), rkM * uRockK);
             if (uRockR > 0.5) {   // relieve a lo lejos: las laderas que no miran al sol se enfrían y oscurecen (la nieve se quemaba a blanco puro y las montañas parecían lomas lisas)
-              vec3 nn = normalize(vRockN); float shd = smoothstep(-0.35, 0.5, dot(nn, uSunD)), stp = smoothstep(0.04, 0.3, 1.0 - nn.y);
+              vec3 nn = normalize(normalize(vRockN) - rkGr); float shd = smoothstep(-0.35, 0.5, dot(nn, uSunD)), stp = smoothstep(0.04, 0.3, 1.0 - nn.y);
               diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.54, 0.65, 0.91), vec3(0.95, 0.94, 0.92), shd), stp);
             }
-${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (1.0 - rkM) * smoothstep(0.35, 0.65, rkA), iceW = smoothstep(0.80, 0.92, rkB) * smoothstep(60.0, 300.0, wH) * (1.0 - rkM);
+${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (1.0 - rkM) * smoothstep(0.35, 0.65, rkA), iceW = smoothstep(0.80, 0.92, rkB) * smoothstep(60.0, 300.0, wH) * (1.0 - rkM) * (1.0 - smoothstep(0.16, 0.30, 1.0 - normalize(vRockN).y));   // hielo solo en lo tendido: en los canales empinados era un manchón negro
             vec3 sasC = texture2D(uSas, vRockW.xz / 14.0).rgb, iceC = texture2D(uIce, vRockW.xz / 9.0).rgb;
-            diffuseColor.rgb *= mix(vec3(1.0), clamp(sasC / 0.975, 0.0, 1.05), sasW) * mix(vec3(1.0), clamp(iceC / 0.975, 0.0, 1.05), iceW) * mix(0.965, 1.02, texture2D(uVar, vRockW.xz * 0.0031).r);` : ''} }`);
+            diffuseColor.rgb *= mix(vec3(1.0), clamp(sasC / 0.975, 0.0, 1.05), sasW) * mix(vec3(1.0), clamp(iceC / 0.975, 0.0, 1.05), iceW) * mix(0.965, 1.02, texture2D(uVar, vRockW.xz * 0.0031).r);` : ''} }`)
+          .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize(normal - (viewMatrix * vec4(rkGr, 0.0)).xyz);');
       };
       m.customProgramCacheKey = () => 'domRock';
       DOM.terrainMat = m; SNOWC.apply(m); snowSparkle(m);
@@ -17528,7 +17558,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
           nCorn = cl.length; DOM.envPos = DOM.envPos || {}; DOM.envPos.corn = cl;
           if (cl.length) {   // LOD lejano: un elipsoide blanco por cornisa (una sola llamada); se anula donde se dibuja el modelo cercano
             const cg = cornV[0].parts[0].geo; cg.computeBoundingBox(); const bb = cg.boundingBox, fgc = new THREE.SphereGeometry(1, 9, 6); fgc.scale((bb.max.x - bb.min.x) / 2, (bb.max.y - bb.min.y) / 2, (bb.max.z - bb.min.z) / 2 * 0.9); fgc.translate((bb.max.x + bb.min.x) / 2, (bb.max.y + bb.min.y) / 2, (bb.max.z + bb.min.z) / 2);
-            const fim = new THREE.InstancedMesh(fgc, cornV[0].parts[0].mat, cl.length); cl.forEach((q, i) => { setM(fim, i, q.x, q.y - 0.25 * q.s, q.z, q.a, q.s, q.s * 0.9, q.s); q.fm = fim; q.fi = i; q.fmat = mt.clone(); });
+            const fim = new THREE.InstancedMesh(fgc, cornV[0].parts[0].mat, cl.length); cl.forEach((q, i) => { setM(fim, i, q.x, q.y - 0.62 * q.s, q.z, q.a, q.s * 0.9, q.s * 0.6, q.s); q.fm = fim; q.fi = i; q.fmat = mt.clone(); });
             fim.name = 'env-cornisa-lejos'; fim.frustumCulled = false; fim.receiveShadow = true; DOM.group.add(fim); use(cornV[0].parts[0].mat, fim); DOM.rockCells.push({ im: fim, bs: BIG }); }
           if (cl.length) ups.push(mkGroup(cl, 260, 0, 32, cornV, q => [q.x, q.y - 0.25 * q.s, q.z, q.a, q.s, q.s * 0.9, q.s]));
         }
@@ -17922,34 +17952,51 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       let ridge = 0, soft = 0, amp = 0.55, tot = 0;
       for (let o = 0; o < 4; o++) { const p = 8 << o, x = i / N * p, y = j / N * p; const r = 1 - Math.abs(vn(x, y, p, o + 1) * 2 - 1); ridge += r * r * amp; soft += vn(x, y, p, o + 11) * amp; tot += amp; amp *= 0.55; }
       const k = (j * N + i) * 4;
-      d[k] = Math.min(255, ridge / tot * 290); d[k + 1] = Math.max(0, Math.min(255, (soft / tot - 0.5) * 470 + 128)); d[k + 2] = vn(i / 4, j / 4, 128, 31) * 255; d[k + 3] = 255;
+      d[k] = Math.min(255, ridge / tot * 290); d[k + 1] = Math.max(0, Math.min(255, (soft / tot - 0.5) * 470 + 128)); d[k + 3] = 255;
     }
+    // azul = cuánto cambia el rojo 1/90 de textura más allá (la pendiente de las costillas), para no leer la textura dos veces en cada píxel
+    { const paso = N / 90, ent = Math.floor(paso), f = paso - ent; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const k = (j * N + i) * 4, a = d[(j * N + (i + ent) % N) * 4], b = d[(j * N + (i + ent + 1) % N) * 4]; d[k + 2] = Math.max(0, Math.min(255, Math.round((a + (b - a) * f - d[k]) * 0.5 + 127.5))); } }
     mtTex = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); mtTex.wrapS = mtTex.wrapT = THREE.RepeatWrapping; mtTex.magFilter = THREE.LinearFilter; mtTex.minFilter = THREE.LinearMipmapLinearFilter; mtTex.generateMipmaps = true; mtTex.anisotropy = 4; mtTex.needsUpdate = true;
     return mtTex;
   }
+  /* 2026-12-31 (Willy: pulir la montaña): costillas y canales que bajan con la pendiente, en dos proyecciones verticales según hacia dónde mira la ladera.
+     Devuelve (relieve en x, 0, relieve en z, alto 0 canal .. 1 filo). L = ancho en metros de la repetición */
+  var MT_RIB = `vec4 mtRib(vec3 p, vec3 n, float L) {
+    vec2 a = n.xz * n.xz + 1e-4; a *= a; a *= a; a /= a.x + a.y;
+    float w = texture2D(uMtT, p.xz / (L * 4.3) + 0.27, 2.0).g;
+    vec2 ux = vec2(p.z / L + w * 0.09, p.y / (L * 4.2)), uz = vec2(p.x / L + w * 0.09 + 0.43, p.y / (L * 4.2) + 0.31);
+    vec4 tx = texture2D(uMtT, ux, 0.8), tz = texture2D(uMtT, uz, 0.8);
+    return vec4((tz.b - 0.5) * 180.0 * a.y, 0.0, (tx.b - 0.5) * 180.0 * a.x, tx.r * a.x + tz.r * a.y);
+  }`;
   const farShade = sh => {
     sh.uniforms.uMtT = { value: mtRuido() };
     sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vMtP; varying vec3 vMtD;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\n vMtP = position; vMtD = normal;');
-    sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying vec3 vMtP; varying vec3 vMtD; uniform sampler2D uMtT; vec3 mtGr = vec3(0.0);\nvoid main() {')
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying vec3 vMtP; varying vec3 vMtD; uniform sampler2D uMtT; vec3 mtGr = vec3(0.0);\n' + MT_RIB + '\nvoid main() {')
       .replace('#include <color_fragment>', `#include <color_fragment>
         { vec3 p = vMtP; float s = 1.0 - normalize(vMtD).y;
           vec4 an = texture2D(uMtT, p.xz / 2300.0);                                                  // manchones grandes
           vec4 fi = texture2D(uMtT, p.xz / 420.0 + 0.37);                                            // quiebres chicos
           vec4 ca = texture2D(uMtT, vec2((p.x + p.z * 0.8) / 760.0, p.y / 2600.0 + an.g * 0.12));    // canales y espolones: bajan por la pendiente
           vec4 es = texture2D(uMtT, vec2((p.x - p.z) / 2600.0 + 0.19, p.y / 900.0 + an.g * 0.3 + ca.r * 0.05));   // estratos
-          float rk = smoothstep(0.15, 0.225, s + (an.g - 0.5) * 0.18 + (fi.r - 0.55) * 0.1 + (es.r - 0.55) * 0.07);
-          float canal = smoothstep(0.66, 0.86, ca.r + (fi.g - 0.5) * 0.25);                           // lenguas de nieve dentro de la roca
-          rk *= 1.0 - canal * 0.9;
-          vec3 rc = mix(vec3(0.105, 0.10, 0.11), vec3(0.265, 0.225, 0.20), smoothstep(0.3, 0.75, es.g)) * (0.62 + 0.75 * fi.g) * (0.8 + 0.4 * ca.r);
+          vec3 mn = normalize(vMtD);
+          vec4 r1 = mtRib(p, mn, 1500.0), r2 = mtRib(p, mn, 430.0);
+          float alto = r1.a * 0.62 + r2.a * 0.38 + (fi.g - 0.5) * 0.12, ladera = smoothstep(0.035, 0.14, s);
+          float rk = smoothstep(0.15, 0.225, s + (an.g - 0.5) * 0.18 + (fi.r - 0.55) * 0.1 + (es.r - 0.55) * 0.07 + (alto - 0.5) * 0.2);
+          float canal = 1.0 - smoothstep(0.24, 0.44, alto);                                           // nieve metida en los canales
+          rk *= 1.0 - canal * 0.94;
+          vec3 rc = mix(vec3(0.075, 0.085, 0.115), vec3(0.18, 0.178, 0.19), smoothstep(0.3, 0.75, es.g)) * (0.62 + 0.75 * fi.g) * (0.55 + 0.85 * alto);
+          rc = max(rc, vec3(0.075, 0.082, 0.105));
           float polvo = smoothstep(0.7, 1.0, es.r + (fi.r - 0.5) * 0.8);                             // repisas con nieve entre estrato y estrato
           rc = mix(rc, diffuseColor.rgb * 0.8, polvo * 0.38);
           float cerca = smoothstep(350.0, 900.0, length(vViewPosition));                              // cerca del esquiador no cambia nada: es la nieve de siempre
-          diffuseColor.rgb = mix(diffuseColor.rgb * (0.97 + 0.06 * fi.g), rc, rk * mix(0.7, 0.86, cerca));
+          diffuseColor.rgb = mix(diffuseColor.rgb * (0.97 + 0.06 * fi.g), rc, rk * mix(0.7, 0.9, cerca));
+          diffuseColor.rgb *= 1.0 - canal * ladera * (1.0 - rk) * 0.16 * cerca;                     // el fondo del canal, en sombra
           // relieve: pendiente de la propia textura en el mundo (con derivadas de pantalla salía granulado)
           vec2 uvC = vec2((p.x + p.z * 0.8) / 760.0, p.y / 2600.0 + an.g * 0.12);
           float h0 = texture2D(uMtT, uvC, 1.0).r, hA = texture2D(uMtT, p.xz / 2300.0, 0.5).r;
           mtGr = (vec3(texture2D(uMtT, uvC + vec2(30.0 / 760.0, 0.0), 1.0).r - h0, 0.0, texture2D(uMtT, uvC + vec2(24.0 / 760.0, 0.0), 1.0).r - h0) * 22.0 / 30.0
-            + vec3(texture2D(uMtT, (p.xz + vec2(60.0, 0.0)) / 2300.0, 0.5).r - hA, 0.0, texture2D(uMtT, (p.xz + vec2(0.0, 60.0)) / 2300.0, 0.5).r - hA) * 46.0 / 60.0) * cerca; }`)
+            + vec3(texture2D(uMtT, (p.xz + vec2(60.0, 0.0)) / 2300.0, 0.5).r - hA, 0.0, texture2D(uMtT, (p.xz + vec2(0.0, 60.0)) / 2300.0, 0.5).r - hA) * 46.0 / 60.0) * cerca;
+          mtGr = clamp(mtGr * 0.6 + (r1.xyz * 0.055 + r2.xyz * 0.035) * ladera * cerca, -0.5, 0.5); }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         normal = normalize(normal - (viewMatrix * vec4(mtGr, 0.0)).xyz);`);
   };
@@ -18913,26 +18960,26 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         F.et = (F.et == null ? 2 : F.et) - dt; if (F.et < 0) { F.et = 1.8 + Math.random() * 4; F.es = Math.random() < 0.5 ? 'ewR' : 'ewL'; F.ek = 0.5; } if (F.ek > 0) { F.ek -= dt; set(F.es, Math.max(0, Math.sin((0.5 - F.ek) * 25) * F.ek * 1.6)); }
       }
     }
-    // ----- Tomás, cara castaña y redonda (2026-12-25, blender/personajes6): la cara con sus huesos (mandíbula, labios, comisuras, cejas, párpados, cachetes y pelo) en models/tomas_v4 (Ultra) y tomas_v4l. Los huesos se mueven con las mismas señales de siempre; lo que un giro no alcanza a hacer queda como forma. Mientras no llega el archivo se ve la cara anterior (?cara=0 la deja) -----
+    // ----- Tomás, cara castaña y redonda (2026-12-25, blender/personajes6): la cara con sus huesos (mandíbula, labios, comisuras, cejas, párpados, cachetes y pelo) en models/tomas_v5 (Ultra) y tomas_v5l; desde el 2 ene 2027 es la cara 1B, el pillo (blender/tomas-caras). Los huesos se mueven con las mismas señales de siempre; lo que un giro no alcanza a hacer queda como forma. Mientras no llega el archivo se ve la cara anterior (?cara=0 la deja) -----
     const CAR4 = {
       no: new URLSearchParams(location.search).get('cara') === '0',
       pon(T) {
-        if (this.no || !NEWLOAD || !T.f5 || T.zor) return; const n = 'tomas_v4' + (quality >= 3 ? '' : 'l'), otro = 'tomas_v4' + (quality >= 3 ? 'l' : ''); if (T.cn === n) return;
+        if (this.no || !NEWLOAD || !T.f5 || T.zor) return; const n = 'tomas_v5' + (quality >= 3 ? '' : 'l'), otro = 'tomas_v5' + (quality >= 3 ? 'l' : ''); if (T.cn === n) return;
         if (NEW[n]) return this.viste(T, NEW[n], n); if (NEW[otro] && T.cn !== otro) this.viste(T, NEW[otro], otro);
-        if (!NEWP[n]) NEWLOAD(n); if (T.cw === n) return; T.cw = n; NEWP[n].then(() => { if (T.cw !== n) return; T.cw = null; if (NEW[n] && n === 'tomas_v4' + (quality >= 3 ? '' : 'l')) this.viste(T, NEW[n], n); });
+        if (!NEWP[n]) NEWLOAD(n); if (T.cw === n) return; T.cw = n; NEWP[n].then(() => { if (T.cw !== n) return; T.cw = null; if (NEW[n] && n === 'tomas_v5' + (quality >= 3 ? '' : 'l')) this.viste(T, NEW[n], n); });
       },
       viste(T, src, n) {
         try {
           const S0 = src.getObjectByName('cara4'), ca = src.getObjectByName('casco4'), oj = src.getObjectByName('ojo4'), U = src.userData, F = T.f5; if (!S0 || !S0.skeleton) return;
           if (!U.listo) {   // una vez por archivo: la luz que atraviesa la piel, los ojos húmedos y el tamaño para el descarte
             U.listo = 1; const m = S0.material; if (U.persona) zPiel(m, U); else {
-            m.emissiveMap = m.map; m.envMapIntensity = 0.35; if (REAL.on) { m.emissive.setRGB(0.085, 0.048, 0.04); m.roughness = 1; } else m.emissive.setRGB(0.20, 0.115, 0.095);
+            m.emissiveMap = m.map; m.envMapIntensity = 0.35; if (REAL.on) { m.emissive.setRGB(0.085, 0.048, 0.04); m.roughness = 1; } else m.emissive.setRGB(0.20, 0.115, 0.095); if (U.v5) { m.emissive.multiplyScalar(0.4); m.normalScale.set(0.45, 0.45); }
             // 2026-12-27 (realismo): antes la piel brillaba sola con su propia textura y la cara quedaba plana, de muñeco. Ahora la luz le entra por debajo (la sombra es rojiza) y el frío le pinta cachetes y nariz
             const ojo = new THREE.Vector3(U.ojo[0], U.ojo[1], U.ojo[2]);
-            m.onBeforeCompile = s => { s.uniforms.uFrio = REAL.frio; s.uniforms.uOjo4 = { value: ojo }; s.vertexShader = 'varying vec3 vC4;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vC4 = position;');
-              s.fragmentShader = 'uniform float uFrio; uniform vec3 uOjo4; varying vec3 vC4;\n' + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n float piel4 = smoothstep(0.75, 0.95, min(vColor.r, vColor.g));\n float mej4 = 1.0 - smoothstep(0.012, 0.05, distance(vec3(abs(vC4.x), vC4.y, vC4.z * 0.6), vec3(uOjo4.x + 0.014, uOjo4.y - 0.048, (uOjo4.z - 0.012) * 0.6)));\n float nar4 = 1.0 - smoothstep(0.008, 0.032, distance(vec3(vC4.x, vC4.y, vC4.z * 0.6), vec3(0.0, uOjo4.y - 0.050, (uOjo4.z - 0.068) * 0.6)));\n vec3 frio4 = mix(vec3(1.0), vec3(1.04, 0.71, 0.69), clamp(mej4 * 0.62 + nar4 * 0.75, 0.0, 1.0) * uFrio * piel4); diffuseColor.rgb *= frio4;')
+            m.onBeforeCompile = s => { s.uniforms.uFrio = REAL.frio; s.uniforms.uK4 = { value: U.v5 ? 0.22 : 1 }; s.uniforms.uL4 = { value: U.v5 ? new THREE.Vector3(0.17, 0.075, 0.042) : new THREE.Vector3(0.30, 0.085, 0.04) }; s.uniforms.uT4 = { value: U.v5 ? new THREE.Vector3(1.0, 0.83, 0.67) : new THREE.Vector3(1, 1, 1) }; s.uniforms.uOjo4 = { value: ojo }; s.vertexShader = 'varying vec3 vC4;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vC4 = position;');
+              s.fragmentShader = 'uniform float uFrio, uK4; uniform vec3 uT4, uL4; uniform vec3 uOjo4; varying vec3 vC4;\n' + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n float piel4 = smoothstep(0.75, 0.95, min(vColor.r, vColor.g));\n float mej4 = 1.0 - smoothstep(0.012, 0.05, distance(vec3(abs(vC4.x), vC4.y, vC4.z * 0.6), vec3(uOjo4.x + 0.014, uOjo4.y - 0.048, (uOjo4.z - 0.012) * 0.6)));\n float nar4 = 1.0 - smoothstep(0.008, 0.032, distance(vec3(vC4.x, vC4.y, vC4.z * 0.6), vec3(0.0, uOjo4.y - 0.050, (uOjo4.z - 0.068) * 0.6)));\n vec3 frio4 = mix(vec3(1.0), vec3(1.04, 0.71, 0.69), clamp(mej4 * 0.62 + nar4 * 0.75, 0.0, 1.0) * uFrio * uK4 * piel4) * mix(vec3(1.0), uT4, piel4); diffuseColor.rgb *= frio4;')
                 .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= vColor.rgb * frio4;')
-                .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n #if NUM_DIR_LIGHTS > 0\n { float nl4 = dot(geometry.normal, directionalLights[0].direction), w4 = max(0.0, (nl4 + 0.45) / 1.45) - max(0.0, nl4); reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * vec3(0.30, 0.085, 0.04) * w4 * piel4; }\n #endif'); };
+                .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n #if NUM_DIR_LIGHTS > 0\n { float nl4 = dot(geometry.normal, directionalLights[0].direction), w4 = max(0.0, (nl4 + 0.45) / 1.45) - max(0.0, nl4); reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * uL4 * w4 * piel4; }\n #endif'); };
             m.customProgramCacheKey = () => 'cara4r'; }   // el pelo y el forro llevan color propio: no brillan
             if (m.map) m.map.anisotropy = 4;
             U.om = m.clone(); U.om.skinning = U.om.morphTargets = false; U.om.normalMap = U.om.roughnessMap = U.om.metalnessMap = U.om.emissiveMap = null; U.om.emissive.setRGB(0, 0, 0); U.om.roughness = 0.07; U.om.metalness = 0; U.om.envMapIntensity = 1;
@@ -18953,6 +19000,11 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
             if (H && !T.zc) { T.hd.remove(H); T.zc = [new THREE.Mesh(ca.geometry, U.cm), new THREE.Mesh(le.geometry, U.lm)]; T.zc.forEach((o, i) => { o.castShadow = !T.lite && !i; T.hd.add(o); }); } else if (T.zc) { T.zc[0].geometry = ca.geometry; T.zc[0].material = U.cm; T.zc[1].geometry = le.geometry; T.zc[1].material = U.lm; }
           } else if (H && ca) { H.geometry = ca.geometry; if (!U.cm) { U.cm = H.material.clone(); U.cm.name = 'casco4'; U.cm.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n if (!gl_FrontFacing) diffuseColor.rgb = vec3(0.010, 0.016, 0.045);'); }; U.cm.customProgramCacheKey = () => 'casco4'; } H.material = U.cm; }   // el casco por dentro es forro oscuro: de lado asomaba la cáscara blanca
       const d = M.morphTargetDictionary, I = M.morphTargetInfluences;
+          for (const o of T.ex5 || []) T.hd.remove(o); T.ex5 = []; T.aro5 = null;
+          const pe = src.getObjectByName('pelo4'), ao = src.getObjectByName('aro4');   // pelo de mechones y aro del cuello, aparte de la piel
+          if (pe) { const pm = pe.material; if (!pm.userData.ok) { pm.userData.ok = 1; pm.vertexColors = true; pm.side = THREE.DoubleSide; pm.envMapIntensity = 0.2; pm.roughness = 0.8; if (pm.map) pm.map.anisotropy = 4; pm.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 geometryNormal = normal;').replace('#include <aomap_fragment>', '#include <aomap_fragment>\n reflectedLight.directSpecular *= 0.45; reflectedLight.indirectSpecular *= 0.25;'); }; pm.customProgramCacheKey = () => 'pelo5'; }
+            const H5 = new THREE.SkinnedMesh(pe.geometry, pm); H5.name = 'pelo4'; H5.userData.fc = 1; H5.castShadow = !T.lite; H5.frustumCulled = false; T.hd.add(H5); H5.bind(M.skeleton, new THREE.Matrix4()); T.ex5.push(H5); }
+          if (ao) { if (!U.am) U.am = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, side: THREE.DoubleSide }); const A5 = T.aro5 = new THREE.Mesh(ao.geometry, U.am); A5.userData.fc = 1; T.hd.add(A5); T.ex5.push(A5); }
           F.M = M; F.h = h; F.a = U.ang; F.cj = U.ceja; F.set = (k, v) => { const i = d[k]; if (i != null) I[i] = v < 0 ? 0 : v > 1.3 ? 1.3 : v; };
           [F.eR, F.eL].forEach((e, i) => { e.geometry = oj.geometry; e.material = U.om; e.position.set(U.ojo[0] * (i ? -1 : 1), U.ojo[1], U.ojo[2]); }); F.mid.copy(F.eR.position).add(F.eL.position).multiplyScalar(0.5); ZAD.sinAro(T);
         } catch (e) { console.warn('cara de Tomás', e); }
@@ -19014,10 +19066,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         return (this.polarG[k_] = g); },
       // con la manga puesta, el aro viejo (pegado a la cabeza) sobra: al mirar abajo se salía por encima de la chaqueta
       sinAro(T) {
-        const M = T.f5 && T.f5.M, g = M && M.geometry, u = g && g.attributes.uv; if (!T.za || !T.za.polar || !u || !g.index || M.name !== 'cara4' || g.userData.aro0 || (T.cn || '').indexOf('tomas_v4')) return;
-        if (!g.userData.sinAro) { const k = u.array instanceof Uint16Array ? 1 / 65535 : 1, I = g.index.array, J = [], X = i => u.getX(i) * k, Y = i => u.getY(i) * k, aro = i => X(i) > 0.918 && X(i) < 0.988 && Y(i) > 0.762 && Y(i) < 0.868; for (let t = 0; t < I.length; t += 3) if (!(aro(I[t]) && aro(I[t + 1]) && aro(I[t + 2]))) J.push(I[t], I[t + 1], I[t + 2]);
-          const n = new THREE.BufferGeometry(); for (const a in g.attributes) n.setAttribute(a, g.attributes[a]); n.morphAttributes = g.morphAttributes; n.morphTargetsRelative = g.morphTargetsRelative; n.boundingSphere = g.boundingSphere; n.boundingBox = g.boundingBox; n.setIndex(new THREE.BufferAttribute(new I.constructor(J), 1)); n.userData.aro0 = I.length - J.length; g.userData.sinAro = n; }
-        M.geometry = g.userData.sinAro; },
+        if (T.aro5) T.aro5.visible = !(T.za && T.za.polar); return;
+      },
       all: [], v: new THREE.Vector3(), q: new THREE.Quaternion(), q2: new THREE.Quaternion(), dn: new THREE.Vector3(0, -1, 0), nat: new THREE.Vector3(0, -Math.cos(1.35), Math.sin(1.35)), id: new THREE.Quaternion(),
       // etapa de la historia: 1 campeón (hasta que se sabe que rompió la medalla), 2 campeón oscuro, 3 venganza (desde cx0). Acepta el número o el id de la escena
       de(e) { if (e >= 1 && e <= 3) return e | 0; if (e === 'intro' || e === 'mem' || e === 'c1') { if (e === 'c1') try { const n = 'zorro_t2' + (quality >= 3 ? '' : 'l'); if (NEWLOAD && !NEW[n] && !NEWP[n]) NEWLOAD(n); } catch (_) {} return 1; } if (e === 'tj_glaciar') return 1;   // en la escena de la medalla sigue de campeón (antes cambiaba de traje a mitad de la escena, cuando terminaba de cargar) y queda listo el siguiente
@@ -19055,6 +19105,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
           if (T.zp && !T.lite) { const med = md ? CAR4.JUNTAS.findIndex(q => q[1] === 'cue') : -1; Z.polar = new THREE.SkinnedMesh(this.polar(names.indexOf('pec'), med < 0 ? names.indexOf('cue') : names.length + med, names.indexOf('cab')), this.polarM); Z.polar.name = 'polarCuello'; Z.polar.frustumCulled = false; T.g.add(Z.polar); Z.polar.bind(sk.skeleton, new THREE.Matrix4()); this.sinAro(T); }
           const put = (k, par) => { const o = src.getObjectByName(k), m = new THREE.Mesh(o.geometry, o.material); m.castShadow = !T.lite; par.add(m); return m; };
           T.poles = ['R', 'L'].map(s => { const m = put('pole' + s, T.bWr[s]); m.position.set(0, -0.085, 0); return m; }); T.skis = ['R', 'L'].map(s => put('ski' + s, T.g)); T.skis.forEach((o, i) => o.position.set((i ? -1 : 1) * 0.13, 0, -0.2)); Z.pl = 1.11; if (!T.zor) { Z.pl = 0.86; for (const o of T.poles) o.scale.y = 0.775; for (const o of T.skis) o.scale.set(0.95, 1, 0.8); }   // bastones y esquís a la medida de un niño
+          Z.mano = src.getObjectByName('mano') || null; if (Z.mano) { T.poles.forEach((o, i) => { o.scale.y = 1; o.position.set((i ? 1 : -1) * 0.03025, -0.0748, 0); }); for (const o of T.skis) o.scale.set(1, 1, 1); Z.an += 0.03; }   // el equipo nuevo de Tomás ya viene a su tamaño: el bastón pasa por dentro del puño y la bota va parada en la fijación
           // casco del mismo color que el traje: es la textura del equipo de la cabeza, pintada otra vez
           if (src.userData.persona) { CAR4.viste(T, src, n); return; }
           const hm = T.hd.children.find(o => o.isMesh && o !== T.f5.M && o !== T.f5.eR && o !== T.f5.eL && !o.userData.fc); if (hm) { if (!Z.hm) Z.hm = hm.material; const k = src.getObjectByName('casco'); if (k) { hm.material = Z.hm.clone(); hm.material.map = k.material.map; } else hm.material = Z.hm; } if (T.zp) CAR4.pon(T);
@@ -19332,6 +19383,28 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const m = new THREE.SkinnedMesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.75, skinning: true })); m.add(root); m.updateMatrixWorld(true); m.bind(new THREE.Skeleton(huesos)); m.frustumCulled = false; m.scale.setScalar(esc);
       return { m, dedos, pulgar, sd, c: [0.55, 0.55, 0.45, 0.35] };
     }
+    // Tomás: el mismo guante de su traje, abierto, con los huesos de arriba metidos en la malla (2027-01-02)
+    function guanteMalla(sd, src, mat) {
+      const E = 1.1, L = [0.95, 1.05, 1, 0.84], ZD = [-0.0315, -0.0105, 0.0105, 0.0305], g0 = src.geometry, root = new THREE.Bone(), huesos = [root], pr = [-0.014 * E, -0.016 * E, -0.04 * E];
+      const dedo = (x, y, z, rest, l1) => { const a = new THREE.Bone(), b = new THREE.Bone(); a.position.set(x, y, z); a.rotation.x = rest; b.position.set(0, -l1, 0); root.add(a); a.add(b); huesos.push(a, b); return [a, b]; };
+      const dedos = ZD.map((z, i) => dedo(0, -0.057 * E, z * E, 0, 0.033 * L[i] * E)), pulgar = dedo(pr[0] * sd, pr[1], pr[2], 0.75, 0.032 * E);
+      let g = g0.userData['mano' + sd];
+      if (!g) {
+        const P_ = g0.attributes.position, N = g0.attributes.normal, n = P_.count, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), paso = (a, b, x) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
+        for (let i = 0; i < n; i++) {
+          const x = P_.getX(i), y = P_.getY(i), z = P_.getZ(i); pos.set([x * sd, y, z], i * 3); nor.set([N.getX(i) * sd, N.getY(i), N.getZ(i)], i * 3);
+          const yp = Math.max(-0.05 * E, Math.min(0.05, y)), zp = Math.max(-0.027 * E, Math.min(0.027 * E, z)); let mejor = Math.hypot(x, y - yp, z - zp) - 0.0165 * E, b = 0, t = 0, l = 1;
+          for (let k = 0; k < 4; k++) { const tt = -0.057 * E - y, tc = Math.max(0, Math.min(0.07 * L[k] * E, tt)), d = Math.hypot(x, y + 0.057 * E + tc, z - ZD[k] * E) - 0.0146 * E; if (d < mejor || (tt > 0 && b === 0)) { mejor = d; b = 1 + k * 2; t = tt; l = 0.033 * L[k] * E; } }
+          { const dy = y - pr[1], dz = z - pr[2], tt = -dy * 0.7317 - dz * 0.6816, tc = Math.max(0, Math.min(0.045 * E, tt)), d = Math.hypot(x - pr[0], dy + tc * 0.7317, dz + tc * 0.6816) - 0.0166 * E; if (tt > -0.004 && z < -0.036 * E && d < mejor) { b = 9; t = tt; l = 0.032 * E; } }
+          if (!b) { sw[i * 4] = 1; continue; }
+          const w1 = paso(-0.010, 0.009, t), w2 = paso(l - 0.008, l + 0.008, t); si.set([0, b, b + 1, 0], i * 4); sw.set([1 - w1, w1 * (1 - w2), w1 * w2, 0], i * 4);
+        }
+        g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('uv', g0.attributes.uv); if (g0.attributes.color) g.setAttribute('color', g0.attributes.color); g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+        const ix = Array.from(g0.index.array); if (sd < 0) for (let i = 0; i < ix.length; i += 3) { const q = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = q; } g.setIndex(ix); g.userData.r = 1; g0.userData['mano' + sd] = g;
+      }
+      const m = new THREE.SkinnedMesh(g, mat); m.add(root); m.updateMatrixWorld(true); m.bind(new THREE.Skeleton(huesos)); m.frustumCulled = false;
+      return { m, dedos, pulgar, sd, c: [0.55, 0.55, 0.45, 0.35], comp: 1 };
+    }
     // esconde los vértices del guante del modelo (se juntan en la muñeca) y devuelve su color promedio
     function sinManos(sk, muñecas) {
       const g = sk.geometry; if (g.userData.nm) return g.userData.nm;
@@ -19350,13 +19423,13 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     const GUANTE_TOM = new THREE.Color(0.68, 0.33, 0.012);   // el amarillo del guante de su traje (el promedio salía café)
     function manos(T, dt) {
       const Z = T.za, sk = Z && Z.sk; if (!sk || !T.bWr) return;
-      if (!sk.geometry.userData.orig) { const n = sinManos(sk, [T.bWr.R, T.bWr.L]); sk.geometry = n.g2; sinGuantes(T); T.guantes = ['R', 'L'].map((s, i) => { const G = guante(i ? -1 : 1, /^tomas/.test(T.zn || '') ? GUANTE_TOM : n.color, T.zor ? 0.95 : 0.9); G.m.castShadow = !T.lite; if (/^tomas/.test(T.zn || '')) G.m.material.name = 'guante_tom'; T.bWr[s].add(G.m); return G; }); }
+      if (!sk.geometry.userData.orig) { const n = sinManos(sk, [T.bWr.R, T.bWr.L]); sk.geometry = n.g2; sinGuantes(T); T.guantes = ['R', 'L'].map((s, i) => { const G = Z.mano ? guanteMalla(i ? -1 : 1, Z.mano, sk.material) : guante(i ? -1 : 1, /^tomas/.test(T.zn || '') ? GUANTE_TOM : n.color, T.zor ? 0.95 : 0.9); G.m.castShadow = !T.lite; if (!G.comp && /^tomas/.test(T.zn || '')) G.m.material.name = 'guante_tom'; T.bWr[s].add(G.m); return G; }); }
       const want = CURL[T.forma] || CURL.relax, k = 1 - Math.exp(-dt * 13);
       for (const G of T.guantes) { for (let i = 0; i < 4; i++) G.c[i] += (want[i] - G.c[i]) * k; const sd = G.sd;
         G.dedos.forEach((d, i) => { const c = G.c[i ? 1 : 0] * (1 + i * 0.04); d[0].rotation.z = -sd * c * 0.85; d[1].rotation.z = -sd * c; d[0].rotation.x = T.forma === 'open' ? (i - 1.5) * 0.11 : 0; });
         G.pulgar[0].rotation.x = G.c[2]; G.pulgar[0].rotation.z = -sd * G.c[3] * 0.6; G.pulgar[1].rotation.z = -sd * G.c[3]; }
     }
-    const sinGuantes = T => { if (T.guantes) { for (const G of T.guantes) { if (G.m.parent) G.m.parent.remove(G.m); G.m.geometry.dispose(); G.m.material.dispose(); G.m.skeleton.dispose(); } T.guantes = null; } };
+    const sinGuantes = T => { if (T.guantes) { for (const G of T.guantes) { if (G.m.parent) G.m.parent.remove(G.m); if (!G.comp) { G.m.geometry.dispose(); G.m.material.dispose(); } G.m.skeleton.dispose(); } T.guantes = null; } };
     function soltar(T) { if (!T) return; T.act = null; T.forma = null; T.vel = null; T.resp = null; T.clave = null; sinGuantes(T); const sk = T.za && T.za.sk; if (sk && sk.geometry.userData.orig) sk.geometry = sk.geometry.userData.orig; }
     // 2026-12-25 (Willy: «movimientos humanos reales»): valor que se queda quieto y salta a otro (mirar a un punto y después a otro, cargar el peso en una pierna y cambiar)
     const escalon = (t, per, sd) => { const k = Math.floor(t / per), f = t / per - k, h = i => { const x = Math.sin((i + sd) * 127.1) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; }, u = Math.max(0, Math.min(1, (f * per - (per - 0.3)) / 0.3)); return h(k) + (h(k + 1) - h(k)) * u * u * (3 - 2 * u); };
@@ -19708,7 +19781,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     // radio de cada parte del cuerpo (unidades del modelo); los pies se miden aparte
     const APOYO = [['pv', 0.13], ['cin', 0.14], ['pec', 0.15], ['cab', 0.13, 0.1], ['knR', 0.07], ['knL', 0.07], ['muR', 0.04], ['muL', 0.04]];
     function atrSuelo(T) {   // nada del cuerpo bajo la nieve (agachado, sentado o tendido en pendiente): se sube la cadera lo que falte
-      const Z = T.za, G = Z.G, pv = T.pv; if (T.atrY === pv.position.y) pv.position.y -= T.atrL;   // si nadie volvió a posar, se descuenta lo de antes
+      const Z = T.za, G = Z.G, pv = T.pv; if (T.tmY != null && T.tmY === pv.position.y) pv.position.y = T.tmB; T.tmY = null; if (T.atrY === pv.position.y) pv.position.y -= T.atrL;   // si nadie volvió a posar, se descuenta lo de antes
       T.atrL = 0; T.atrY = null; if (P_sit(T)) return;
       T.g.updateWorldMatrix(true, true); const ws = T.g.getWorldScale(nv2).x; let falta = 0;
       for (const [k, r, up] of APOYO) { const o = G[k]; if (!o) continue; if (up) nv.set(0, up, 0).applyMatrix4(o.matrixWorld); else nv.setFromMatrixPosition(o.matrixWorld); falta = Math.max(falta, nieve(nv.x, nv.z) + r * ws - nv.y); }
@@ -19752,6 +19825,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         if (T.rfk) { atrRafa(T, dt); continue; }
         let A = T.atr; if (!A || A.sk !== T.za.sk) A = T.atr = atrArma(T);
         atrSuelo(T); atrEsquis(T);
+        if (T.za.mano && !T.carv) { let m = 0; for (const o of T.skis) m += o.visible && o.userData.atrY != null ? o.userData.atrL / 2 : 0; m -= T.atrL || 0; if (m > 0.002) { T.tmB = T.pv.position.y; T.tmY = T.pv.position.y = T.tmB + m; T.pv.updateWorldMatrix(false, true); } }   // las botas suben con los esquís: antes quedaban metidas en la tabla
         T.g.getWorldQuaternion(A.q); ATR.mundo(A.caps, T.g, A.b, A.restMQ); const ws = T.g.getWorldScale(nv).x;
         for (const M of A.arm) ATR.brazo(A.caps, M, A.q, ws, dt);
         T.poles.forEach((po, i) => { if (!po.visible) return; const M = A.arm[i], tl = M && puntaBaston(po); if (tl) ATR.baston(A.caps, po, po, tl, M.s, M.tip, A.q, ws, dt); });

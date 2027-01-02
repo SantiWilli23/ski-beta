@@ -1,5 +1,10 @@
 # Cambios
 
+## 2027-01-02 · Tomás: cara nueva (la 1B, el pillo) y equipo nuevo (Willy eligió «La b»)
+
+- Cara nueva: cara larga, mentón fino, ojos verdes, pecas suaves, pelo de mechones y dientes de niño con encías. Habla, pestañea, ríe, se asusta y se pone triste con los mismos huesos de antes.
+- Esquís con su nombre y fijaciones, bastones que pasan por la mano, guantes amarillos con costuras y botas que calzan en la fijación.
+- En Ultra y en Baja.
 ## 2027-01-02 · Ideas nuevas, tandas 4 y 5: capítulo 2 y vida al borde de la pista (pedido de Willy)
 
 - La pisanieves que te persigue ahora se ve atrás tuyo todo el rato, empujando nieve con la pala; antes quedaba fuera de la cámara.
