@@ -381,7 +381,7 @@ Lista: 13 ideas y detalles chicos. Cada tanda se prueba en la nube con piloto au
 - La mano se mide desde el pecho (viaja con él); en los agarres sigue al esquí de verdad (`GRB`). Al acercarse a la nieve las poses se sueltan solas.
 - Caída: `LD` absorbe según el golpe (`landHit`) y el tiempo en el aire; un esquí queda adelante y el tronco se va a un lado y vuelve, más si llegaste cruzado (`airErrL`).
 - Girando, el eje del cuerpo se recuesta (`p.oax`, en `flipG`) y se endereza antes de caer; el mortal va más rápido encogido. Solo se ve: física, puntos y tolerancia de aterrizaje iguales.
-- Portada: `img/portada/portada.mp4`, mudo, se pide después de la foto y se corta al elegir modo. Con «menos movimiento», ahorro de datos o si no llega, queda la foto. Filmado dentro del juego (calidad Ultra desde 2027-01-02, hora dorada).
+- Portada: `img/portada/portada.mp4`, mudo, se pide después de la foto y se corta al elegir modo. Con «menos movimiento», ahorro de datos o si no llega, queda la foto. Filmado dentro del juego (calidad automática, hora dorada).
 - Rareza sin tocar: en Normal, Mayús+W y Mayús+S (Safety, Stalefish) además hacen un mortal.
 - Sin probar: a mano, con control, fluidez en un PC.
 - Cámara en el aire: `zA` arrima la cámara en los saltos de verdad (Cerca 8,2 a 6,7 m, Normal 12,3 a 9,4, Lejos 16,6 a 11,8) y al caer vuelve sola. Las distancias en la nieve (`CAMK_T`) no cambian.
@@ -400,9 +400,10 @@ Lista: 13 ideas y detalles chicos. Cada tanda se prueba en la nube con piloto au
 ## Aire, cielo y montaña (2027-01-02, Willy: «un gran Pilis de gráficos al aire y al cielo y montaña», primero portada)
 - Cielo: degradado más hondo (`brightSky`), nubes con volumen y sombra propia más velo de cirros (`cloudsReal`), bruma por distancia y altura en el bloque de niebla (desde 350 m, no cambia lo que tienes cerca).
 - Montaña: `MT_RIB` (costillas y canales que bajan con la pendiente, dos proyecciones verticales). Lo usan los cerros lejanos (`farShade`) y la roca del dominio (`domRock`, solo a más de 35 m y en pendiente). La pendiente de las costillas va precalculada en el canal azul de `mtRuido()`.
+- 2027-01-02, segunda pasada: nubes más blandas, roca cercana con grano y sombra arriba-abajo, cornisas lejanas sin dibujar (parecían rayas blancas).
 - En un paredón la nieve no se sostiene (`rkM`): si vuelve la nieve ahí, en sombra se ve un manchón negro.
-- Vale igual en Ultra y Baja (mismo texto de shader, sin interruptores). Medido en la nube sin tarjeta de video, cuadro fijo: cerca de 1/6 más lento que antes. En un PC o teléfono de verdad no está medido.
-- Portada regrabada (calidad Ultra, mismos cuatro saltos). La nieve, las pistas y las flechitas no se tocaron.
+- Vale igual en Ultra y Baja (mismo texto de shader, sin interruptores). Medido en la nube sin tarjeta de video, cuadro fijo: entre 1/5 y 1/4 más lento que antes. En un PC o teléfono de verdad no está medido.
+- Portada regrabada (calidad automática, como la original, mismos cuatro saltos; en Ultra la sombra sale más pálida). La nieve, las pistas y las flechitas no se tocaron.
 
 ## Rivales al nivel del clásico (2027-01-02, Willy: «2 si»)
 - Martina, Isidora, Pancho y Benja (carreras de Libre) ya no son muñecos de bolas: `models/rival_a..d` (Ultra, 1,3 a 1,8 MB) y `rival_al..dl` (Baja, 0,6 a 0,8 MB, con la malla de lejos adentro). Armados con las piezas del clásico en `blender/rivales` (LEEME): otro cuerpo, ropa, cara, pelo, esquís y bastones. Colores pensados para no confundirlos contigo (Pancho pasó de naranja a mostaza); la barra de la carrera usa los mismos (`BOTS`).
