@@ -11750,7 +11750,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
 
   // ---------- torres v2 y cables de 8 lados ----------
   // ancho mínimo del cable en pantalla: el radio crece con la distancia hasta ~0,6 px (uPx = tamaño de un píxel a 1 m de la cámara)
-  const CABPX = { value: 0.001 };
+  const CABPX = { value: 0.001 }, CABLES = [];   // dentro de la nube los cables escriben profundidad: sin eso recibían la niebla del cielo y las sillas quedaban colgando de nada
   const cableNormal = (() => {
     const W = 32, H = 64, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), im = g.createImageData(W, H);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {   // 6 torones helicoidales: u da la vuelta al cable, v avanza a lo largo
@@ -11760,7 +11760,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
   })();
   function cableMat(m) {
     m.normalMap = cableNormal; m.normalScale = new THREE.Vector2(0.9, 0.9);
-    m.transparent = true; m.depthWrite = false;   // de lejos el cable se aclara hacia la bruma y se vuelve translúcido (antes: línea negra gruesa)
+    CABLES.push(m); m.transparent = true; m.depthWrite = false;   // de lejos el cable se aclara hacia la bruma y se vuelve translúcido (antes: línea negra gruesa)
     m.onBeforeCompile = sh => { sh.uniforms.uPx = CABPX;
       sh.vertexShader = 'uniform float uPx;\nvarying float vCabD;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n{ float dd = length((modelViewMatrix * vec4(transformed, 1.0)).xyz); vCabD = dd; transformed += normalize(normal) * max(0.0, uPx * dd * 0.34 - 0.04); }');
       sh.fragmentShader = 'varying float vCabD;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n{ float fr = smoothstep(90.0, 650.0, vCabD); float hz = clamp(dot(gl_FragColor.rgb, vec3(0.33)) * 0.0 + 0.62, 0.0, 1.0);\n#ifdef USE_FOG\n gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(gl_FragColor.rgb, fogColor, 0.7), fr);\n#else\n gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(hz), fr * 0.6);\n#endif\n gl_FragColor.a *= mix(1.0, 0.3, fr) * (1.0 - smoothstep(900.0, 2200.0, vCabD) * 0.8); }'); };
@@ -12759,6 +12759,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
       C.marT = dom && wxName === 'mar' ? 1 : 0; if (C.marT && !mar) marArma(); C.marK += Math.max(-dt / 3, Math.min(dt / 3, C.marT - C.marK)); if (mar) mar.visible = C.marK > 0.01 && C.mar < 0.995;
       const tp = C.marK > 0 ? C.top(v3.x, v3.z) : C.MAR, bajo = tp - v3.y, dn = C.marK * smr(-6, 44, bajo), V = C.vol;
       V.on = !!mar && C.marK > 0.01 && dom && !!composer && !PASO && bajo > -110; if (V.paso) { V.paso.enabled = V.on && !(quality >= 2 && composerU); if (V.paso.enabled) V.prof(); }
+      if (V.cab !== !!V.on) { V.cab = !!V.on; for (const m of CABLES) m.depthWrite = V.cab; }
       if (V.on) { const k = Math.min(1.1, C.sk * 1.07); V.den = C.marK * 0.032; V.b = 1 + 0.3 * C.mar; V.cs.copy(C.sc).lerp(_BL, 0.3).multiplyScalar(1.3 * k); V.ch.setRGB(0.46, 0.60, 0.84).multiplyScalar(0.35 + 0.65 * k); MU.uCer.value = C.marK * smr(-110, -60, bajo); } else if (MU) MU.uCer.value = 0;
       C.den = C.marK * 0.021 * (0.22 + 0.78 * smr(-34, 24, bajo)); { const c = fogReal.color, l = 0.3 * c.r + 0.59 * c.g + 0.11 * c.b; NUBF[0] = tp + 6; NUBF[1] += ((C.marK > 0.01 && dom && !V.on ? C.den : 0) - NUBF[1]) * (V.on ? 1 : 1 - Math.exp(-dt * 1.5)); if (NUBF[1] < 1e-5) NUBF[1] = 0; NUBF[2] = (0.95 * Math.min(1, 0.2 + sun.intensity / 3)) * (1 - dn) + l * 1.12 * dn; }   // uNubF queda solo para cuando no hay pase de pantalla
       if (jir) { const k = V.on ? 0 : C.marK * smr(-26, 6, bajo) * (1 - smr(85, 130, bajo)); jir.visible = k > 0.02; JU.uK.value = k; JU.uTp.value = tp; }
@@ -17397,7 +17398,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         const dx = ru.tx[k] * 0.75 + ru.tz[k] * sg * 0.66, dz = ru.tz[k] * 0.75 - ru.tx[k] * sg * 0.66, yaw = Math.atan2(-dx, -dz); posa(x, z, yaw, ALT - 0.05, 0.85); une(gC, x, z); meter(x, z, 1.0); sitio.push([x, z, 24, 0, 1.3, 1.5, yaw]); if (nc % 2 === 0) { const b = BOCA_.clone().applyMatrix4(o.matrix), d = new V(0, Math.sin(ALZA), -Math.cos(ALZA)).transformDirection(o.matrix); ori.push(b); dire.push(d); } nc++; } });
       // motos de patrulla junto a la llegada de las sillas y a la salida de algunas pistas; una lleva la camilla
       const pat = []; let nm = 0; for (let n = 0; n < lifts.length && nm < 8; n++) { const L = lifts[n], T = L.T[n % 4 ? 0 : L.T.length - 1], T2 = L.T[n % 4 ? 1 : L.T.length - 2], lx = T[0] - T2[0], lz = T[1] - T2[1], l = Math.hypot(lx, lz) || 1;
-        if (sitio.some(q => q[3] === 1 && (q[0] - T[0]) ** 2 + (q[1] - T[1]) ** 2 < 62500)) continue; for (let c = 0; c < 48; c++) { const ra = 11 + (c >> 3) * 4, an = (c % 8 + 0.5 + (c >> 3) * 0.37) * Math.PI / 4, a = Math.cos(an) * ra, b = Math.sin(an) * ra; const x = T[0] + lx / l * a - lz / l * b, z = T[1] + lz / l * a + lx / l * b; if (!libre(x, z, 0.5)) continue; const yaw = Math.atan2(-lx, -lz) + 0.5 * (b > 0 ? 1 : -1); posa(x, z, yaw, ALT); une(gM[nm % 3 === 1 ? 1 : 0], x, z); meter(x, z, 1.1); sitio.push([x, z, 9, 1, 0.75, 1.9, yaw]);
+        if (sitio.some(q => q[3] === 1 && (q[0] - T[0]) ** 2 + (q[1] - T[1]) ** 2 < 62500)) continue; for (let c = 0; c < 48; c++) { const ra = 17 + (c >> 3) * 4, an = (c % 8 + 0.5 + (c >> 3) * 0.37) * Math.PI / 4, a = Math.cos(an) * ra, b = Math.sin(an) * ra; const x = T[0] + lx / l * a - lz / l * b, z = T[1] + lz / l * a + lx / l * b; if (!libre(x, z, 0.5) || lifts.some(q => [q.A0, q.B0].some(e => e && Math.hypot(e.x - x, e.z - z) < 20))) continue; const yaw = Math.atan2(-lx, -lz)   /* lejos de donde haces la fila y de donde te bajas */ + 0.5 * (b > 0 ? 1 : -1); posa(x, z, yaw, ALT); une(gM[nm % 3 === 1 ? 1 : 0], x, z); meter(x, z, 1.1); sitio.push([x, z, 9, 1, 0.75, 1.9, yaw]);
           const cs = Math.cos(yaw), sn = Math.sin(yaw); pat.push([x + cs * 1.5, z - sn * 1.5, yaw + 2.2]); nm++; break; } }
       // escuela: una fila de niños detrás de la profe, haciendo eses entre conos por un lado de una pista fácil
       const ESC = []; for (const nombre of ['Cuando', 'Prado', 'Polka']) { const ru = prin.find(q => q.n === nombre); if (!ru || ESC.length > 1) continue; const paso = Math.hypot(ru.xs[1] - ru.xs[0], ru.zs[1] - ru.zs[0]) || 4, L = Math.round(74 / paso); let b = -1, bp = 9;
