@@ -60,6 +60,8 @@ sk=np.median(co[den&(fe[...,0]<.05)],0); nk=e4((510,586),(70,20))[...,None]; co=
 # alrededor del ojo: sin el brillo blanco del párpado ni los cortes de color de la foto
 for c_ in((390,424),(634,420)): k_=e4(c_,(84,17))[...,None]; co=co*(1-k_)+k_*(np.minimum(LU(co),LU(sk)*.97)/np.maximum(LU(co),.01))[...,None]*(co*.4+.6*LU(co)[...,None]*sk/LU(sk))
 ar_=np.clip(e4((390,452),(104,62))+e4((634,447),(104,62)),0,1)*(1-np.clip(e4((390,449),(66,24))+e4((634,445),(66,24)),0,1)); ar_=ar_[...,None]; co=co*(1-ar_)+gb3(co,9)*ar_
+# el color parejo: lo gris verdoso sobre el labio y la pera toma el tono de la piel
+k_=((1-fe[...,0])*(.55+.45*np.clip(e4((512,628),(110,24))+e4((512,735),(110,45)),0,1)))[...,None]; co=co*(1-k_)+LU(co)[...,None]*sk/LU(sk)*k_
 # tono
 piel_c=gl/LU(gl); TO={1:np.array([1.0,.955,.90]),2:np.array([.97,.90,.82]),3:np.array([.86,.745,.64])}[D]; co=co*TO
 CH={1:.48,2:.10,3:.10}[D]; rub=np.clip(np.exp(-(((xx-330)/78)**2+((yy-590)/58)**2))+np.exp(-(((xx-706)/78)**2+((yy-587)/58)**2))+.55*np.exp(-(((xx-510)/40)**2+((yy-570)/28)**2)),0,1)[...,None]*(1-qu); co=co*(1-rub*CH*np.array([.05,.62,.60]))
