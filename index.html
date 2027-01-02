@@ -12507,6 +12507,103 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     C.empuja = (p, dt) => { if (C.raf < 0.05 || window.__clx && window.__clx.E && window.__clx.E.on || DOM.ride || p.fallT > 0) return; const k = C.raf * 1.25 * Math.min(1, p.v / 8) * (p.air ? 0.6 : 1) * dt; p.x += C.dx * k; p.z += C.dz * k; };
     return C;
   })();
+  // ---------- pisanieves (2027-01-02, idea 8 de la revisión) ----------
+  // Hecha por partes unidas: carrocería, metal y vidrio son una malla cada una; lo que se mueve (oruga, ruedas, fresa, nieve de la pala) va instanciado. Unos 11 dibujos, antes eran 90 cajas.
+  // Mira hacia -z, tamaño real (4,2 m de ancho, 9 de largo con pala y fresa). PISA.mk() da la máquina animada; PISA.quieta() las geometrías para estacionarlas instanciadas.
+  const PISA = (() => {
+    const lin = h => new THREE.Color(h).convertSRGBToLinear();
+    const ROJO = 0xb5160f, NEG = 0x15171a, GRIS = 0x3a3e45, ALU = 0xaab0b8, NIEVE = 0xf3f6fb, AMA = 0xe8a60c;
+    const pz = (g, hex) => { if (g.index) g = g.toNonIndexed(); g.deleteAttribute('uv'); g.deleteAttribute('uv2'); g.computeVertexNormals(); const c = lin(hex), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.morphAttributes = {}; g.clearGroups(); return g; };
+    const suave = g => g;   // los cilindros conservan sus normales
+    const ci = (r, h, x, y, z, hex, eje, r2, seg) => { let g = new THREE.CylinderGeometry(r2 == null ? r : r2, r, h, seg || 18); if (eje === 'x') g.rotateZ(Math.PI / 2); else if (eje === 'z') g.rotateX(Math.PI / 2); g.translate(x, y, z); g = g.toNonIndexed(); const nm = g.attributes.normal.clone(); g = pz(g, hex); g.setAttribute('normal', nm); return suave(g); };
+    const ex = (pts, w, b, x, hex, hueco) => { const s = new THREE.Shape(pts.map(p => new THREE.Vector2(p[0], p[1]))); if (hueco) s.holes.push(new THREE.Path(hueco.map(p => new THREE.Vector2(p[0], p[1])))); const g = new THREE.ExtrudeGeometry(s, { depth: Math.max(0.001, w - 2 * b), bevelEnabled: b > 0, bevelSize: b, bevelThickness: b, bevelOffset: -b, bevelSegments: 2, curveSegments: 6, steps: 1 }); g.translate(0, 0, -(w - 2 * b) / 2); g.rotateY(-Math.PI / 2); g.translate(x, 0, 0); return pz(g, hex); };
+    const bx = (w, h, d, x, y, z, hex, rx, ry, rz) => { const b = Math.min(0.04, w * 0.2, h * 0.2, d * 0.2), g = ex([[-d / 2, -h / 2], [d / 2, -h / 2], [d / 2, h / 2], [-d / 2, h / 2]], w, b, 0, hex); if (rx) g.rotateX(rx); if (ry) g.rotateY(ry); if (rz) g.rotateZ(rz); g.translate(x, y, z); return g; };
+    const tubo = (a, b, r, hex) => { const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = B.clone().sub(A), g = ci(r, d.length(), 0, 0, 0, hex, 'y', null, 10); g.applyMatrix4(new THREE.Matrix4().compose(A.add(B).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()), new THREE.Vector3(1, 1, 1))); return g; };
+    const nv = (x, y, z, sx, sy, sz) => { const g = new THREE.IcosahedronGeometry(1, 2), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const a = p.getX(i), b = p.getY(i), c = p.getZ(i), k = 1 + 0.16 * Math.sin(a * 5 + x * 9) * Math.cos(c * 4 + z * 7) + 0.07 * Math.sin(b * 11 + a * 8); p.setXYZ(i, a * k * sx + x, Math.max(-0.02, b) * k * sy + y, c * k * sz + z); } return pz(g, NIEVE); };
+    const une = l => THREE.BufferGeometryUtils.mergeBufferGeometries(l);
+    // recorrido de la oruga, de costado: [z, y] en sentido de la marcha
+    const ORX = 1.42, ORW = 1.36, LZ = [];
+    { const arco = (cz, cy, r, a0, a1, n) => { for (let i = 0; i <= n; i++) { const a = (a0 + (a1 - a0) * i / n) * Math.PI / 180; LZ.push([cz + Math.cos(a) * r, cy + Math.sin(a) * r]); } }; for (let i = 0; i <= 8; i++) LZ.push([-1.72 + 3.4 * i / 8, 0.05]); arco(2.2, 0.76, 0.58, -68, 92, 9); LZ.push([0, 1.2]); arco(-2.25, 0.66, 0.5, 88, 245, 9); }
+    const LC = [0]; for (let i = 1; i <= LZ.length; i++) { const a = LZ[i - 1], b = LZ[i % LZ.length]; LC.push(LC[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1])); } const LT = LC[LZ.length];
+    const enLazo = s => { s = ((s % LT) + LT) % LT; let i = 0; while (i < LZ.length - 1 && LC[i + 1] < s) i++; const a = LZ[i], b = LZ[(i + 1) % LZ.length], k = (s - LC[i]) / (LC[i + 1] - LC[i] || 1); return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, Math.atan2(b[1] - a[1], b[0] - a[0])]; };
+    const RUE = []; for (const sd of [1, -1]) { for (let i = 0; i < 5; i++) RUE.push([sd * ORX, 0.37, -1.5 + 0.75 * i, 0.3]); RUE.push([sd * ORX, 0.76, 2.2, 0.53], [sd * ORX, 0.66, -2.25, 0.45]); }
+    const NB = 46;
+    let G = null;
+    function geos() {
+      if (G) return G;
+      const C = [], M = [], V = [], K = [], P = [], F = [];   // carrocería, metal, vidrio, luces, pala, fresa
+      // orugas: la banda de goma (los travesaños van aparte)
+      const den = LZ.map((p, i) => { const a = LZ[(i + LZ.length - 1) % LZ.length], b = LZ[(i + 1) % LZ.length], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [p[0] - dy / l * 0.07, p[1] + dx / l * 0.07]; });
+      for (const sd of [1, -1]) { C.push(ex(LZ, ORW, 0, sd * ORX, NEG, den)); C.push(bx(0.5, 0.42, 4.1, sd * ORX, 0.66, 0, 0x202328)); 
+        C.push(ex([[-2.9, 0.98], [-2.72, 1.24], [-2.2, 1.37], [2.3, 1.42], [2.78, 1.3], [3.0, 1.02], [2.92, 1.0], [2.7, 1.24], [2.3, 1.34], [-2.18, 1.29], [-2.66, 1.17], [-2.82, 0.95]], ORW + 0.06, 0.02, sd * ORX, ROJO));   // guardabarro curvo
+        C.push(bx(0.34, 0.06, 0.7, sd * 1.95, 1.05, -1.3, GRIS), bx(0.3, 0.06, 0.6, sd * 1.75, 1.62, -1.15, GRIS)); C.push(nv(sd * ORX, 1.38, 1.6, 0.5, 0.11, 0.7), nv(sd * 1.5, 1.33, -2.1, 0.42, 0.08, 0.45)); }
+      C.push(bx(1.5, 0.62, 5.2, 0, 0.72, 0, GRIS));                                               // chasis entre las orugas
+      // cabina adelantada: panza roja, vidrio grande inclinado y techo con visera
+      C.push(ex([[-2.62, 1.16], [-2.78, 1.42], [-2.72, 1.72], [-2.5, 1.9], [0.12, 1.9], [0.2, 1.1], [-2.3, 1.02]], 2.34, 0.09, 0, ROJO));
+      C.push(ex([[-2.2, 1.5], [0.05, 1.5], [0.05, 1.56], [-2.2, 1.56]], 2.0, 0, 0, NEG));
+      const pv = [[-2.5, 1.88], [-1.62, 3.2], [0.02, 3.24], [0.12, 1.88]]; V.push(ex(pv, 2.2, 0.05, 0, 0x0c1620));
+      for (const sx of [1.1, -1.1]) { const pr = (a, b, w) => { const dz = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dz, dy); C.push(bx(0.1, w, l, sx, (a[1] + b[1]) / 2, (a[0] + b[0]) / 2, NEG, -Math.atan2(dy, dz))); }; pr(pv[0], pv[1], 0.13); pr([-0.86, 1.88], [-0.78, 3.22], 0.1); pr([0.07, 1.88], [-0.02, 3.24], 0.15); C.push(bx(0.06, 0.05, 0.3, sx * 1.045, 1.98, -0.62, ALU), bx(0.02, 0.02, 1.5, sx * 1.07, 1.5, -1.6, 0x6d0c08), bx(0.02, 0.95, 0.02, sx * 1.07, 1.42, -0.84, 0x6d0c08)); }
+      C.push(ex([[-1.95, 3.2], [-1.9, 3.3], [-1.5, 3.4], [0.1, 3.42], [0.26, 3.34], [0.22, 3.18], [-1.6, 3.16]], 2.42, 0.05, 0, ROJO)); C.push(nv(0.35, 3.4, -0.5, 0.62, 0.1, 0.55));
+      C.push(bx(0.04, 0.9, 0.04, 0.45, 2.45, -2.13, NEG, 0.59, 0, 0.35), bx(0.04, 0.9, 0.04, -0.5, 2.45, -2.13, NEG, 0.59, 0, 0.35));   // limpiaparabrisas
+      // adentro: asiento, tablero, palanca
+      C.push(bx(0.62, 0.16, 0.6, 0, 1.78, -0.72, 0x23262c), bx(0.6, 0.95, 0.16, 0, 2.2, -0.36, 0x23262c, 0.14), bx(0.4, 0.26, 0.12, 0, 2.78, -0.28, 0x23262c), bx(1.7, 0.3, 0.42, 0, 1.96, -2.0, 0x1b1d21, -0.25), bx(0.34, 0.24, 0.05, -0.5, 2.2, -1.86, 0x0a2236, -0.35)); C.push(ci(0.03, 0.5, 0.42, 2.0, -1.15, NEG, 'y', null, 8));
+      // motor atrás: capó con rejillas, tubo, baranda y cabrestante
+      C.push(ex([[0.28, 1.1], [0.28, 2.06], [0.5, 2.2], [1.9, 2.1], [2.42, 1.86], [2.5, 1.1]], 2.2, 0.08, 0, ROJO)); for (const sx of [1.11, -1.11]) for (let i = 0; i < 6; i++) C.push(bx(0.03, 0.05, 1.15, sx, 1.42 + i * 0.1, 1.2, NEG));
+      for (let i = 0; i < 7; i++) C.push(bx(1.5, 0.045, 0.05, 0, 1.3 + i * 0.085, 2.5, NEG, 0.05)); C.push(nv(-0.4, 2.14, 1.0, 0.6, 0.14, 0.55), nv(0.45, 2.1, 1.7, 0.4, 0.1, 0.3));
+      M.push(ci(0.085, 1.15, 0.92, 2.72, 0.5, 0x6f757d, 'y'), ci(0.13, 0.55, 0.92, 2.5, 0.5, 0x4d5259, 'y')); M.push(tubo([1.0, 2.1, 0.34], [1.0, 3.0, 0.34], 0.035, NEG), tubo([-1.0, 2.1, 0.34], [-1.0, 3.0, 0.34], 0.035, NEG), tubo([-1.0, 3.0, 0.34], [1.0, 3.0, 0.34], 0.035, NEG), tubo([-1.0, 2.1, 2.1], [-1.0, 2.5, 2.1], 0.03, NEG), tubo([1.0, 2.1, 2.1], [1.0, 2.5, 2.1], 0.03, NEG), tubo([-1.0, 2.5, 2.1], [1.0, 2.5, 2.1], 0.03, NEG));
+      for (const sx of [1, -1]) { M.push(tubo([sx * 1.1, 3.0, -1.7], [sx * 1.62, 2.95, -2.05], 0.028, NEG)); C.push(bx(0.24, 0.46, 0.08, sx * 1.68, 2.78, -2.07, NEG)); V.push(bx(0.2, 0.4, 0.02, sx * 1.68, 2.78, -2.02, 0x9fb2c4)); }
+      // luces: cuatro arriba, dos abajo, rojas y de trabajo atrás
+      for (const sx of [-0.95, -0.55, 0.55, 0.95]) { C.push(bx(0.26, 0.2, 0.16, sx, 3.5, -1.72, NEG)); K.push(bx(0.2, 0.14, 0.03, sx, 3.5, -1.81, 0xfff4cf)); }
+      for (const sx of [-0.86, 0.86]) { C.push(bx(0.36, 0.24, 0.1, sx, 1.52, -2.74, NEG)); K.push(bx(0.28, 0.16, 0.03, sx, 1.52, -2.8, 0xfff4cf), bx(0.26, 0.1, 0.03, sx, 1.62, 2.53, 0xd81a10), bx(0.16, 0.1, 0.03, sx * 0.9, 3.28, 0.27, 0xfff4cf)); }
+      // pala: cuchara curva con alas, dientes, brazos y pistones (el origen es la bisagra, para que suba y baje)
+      { const cur = (x0, x1, y0, ry, z0) => { const o = [], n = 7; for (let i = 0; i <= n; i++) { const a = -0.55 + 1.35 * i / n; o.push([-Math.cos(a) * 0.72 + 0.72, Math.sin(a) * 0.72 + 0.4]); } const e = o.map(p => [p[0] + 0.05, p[1]]).reverse(), g = ex(o.concat(e), x1 - x0, 0.01, 0, 0x8c939c); g.rotateY(ry || 0); g.translate((x0 + x1) / 2, y0, z0); return g; };
+        P.push(cur(-2.05, 2.05, 0.22, 0, -1.55)); for (const sx of [1, -1]) P.push(cur(-0.36, 0.36, 0.22, sx * 0.5, -1.64).translate(sx * 2.33, 0, 0));
+        for (let i = 0; i < 19; i++) P.push(bx(0.12, 0.16, 0.03, -2.05 + i * 0.228, 0.2, -1.42, 0xc3c8ce, 0.5));
+        for (const sx of [1, -1]) P.push(bx(0.16, 0.2, 1.75, sx * 0.62, 0.52, -0.72, GRIS, 0.1), tubo([sx * 0.95, 0.98, -0.2], [sx * 0.95, 0.72, -1.25], 0.05, 0xd5dade), tubo([sx * 0.95, 1.02, 0.05], [sx * 0.95, 0.86, -0.7], 0.085, NEG)); P.push(bx(1.9, 0.24, 0.2, 0, 0.6, -1.36, GRIS)); P.push(tubo([-2.0, 1.0, -1.46], [2.0, 1.0, -1.46], 0.045, AMA)); }
+      // atrás: brazo, tapa y peine de la fresa
+      C.push(bx(0.34, 0.24, 1.0, 0.45, 0.78, 3.0, GRIS, 0.16), bx(0.34, 0.24, 1.0, -0.45, 0.78, 3.0, GRIS, 0.16)); C.push(ex([[3.3, 0.5], [3.36, 0.8], [3.62, 0.94], [3.98, 0.82], [4.2, 0.42], [4.5, 0.08], [4.44, 0.05], [4.12, 0.36], [3.92, 0.72], [3.62, 0.84], [3.44, 0.74], [3.4, 0.5]], 4.5, 0.01, 0, NEG)); C.push(bx(4.5, 0.06, 0.08, 0, 0.86, 3.9, AMA)); C.push(nv(-0.9, 0.9, 3.66, 0.9, 0.1, 0.16), nv(1.2, 0.9, 3.66, 0.6, 0.08, 0.15));
+      for (let i = 0; i < 45; i++) C.push(bx(0.05, 0.03, 0.34, -2.2 + i * 0.1, 0.13, 4.34, 0x2b2e33, 0.78));
+      F.push(ci(0.13, 4.3, 0, 0, 0, GRIS, 'x', null, 10)); for (let i = 0; i < 40; i++) { const a = i * 2.4; F.push(bx(0.05, 0.14, 0.05, -2.1 + i * 0.108, Math.cos(a) * 0.19, Math.sin(a) * 0.19, ALU, a)); }
+      // barra de la oruga y rueda (se repiten instanciadas)
+      const barra = une([bx(ORW + 0.08, 0.075, 0.07, 0, -0.035, 0, ALU), bx(ORW * 0.9, 0.05, 0.13, 0, 0.01, 0, 0x777d85)]);
+      const rl = [ci(1, 1.02, 0, 0, 0, 0x1b1d20, 'x', null, 22)]; for (const sx of [1, -1]) { rl.push(ci(0.72, 0.03, sx * 0.53, 0, 0, 0x9aa1a9, 'x', null, 20), ci(0.24, 0.07, sx * 0.54, 0, 0, GRIS, 'x', null, 10)); for (let i = 0; i < 5; i++) { const a = i * 1.2566; rl.push(ci(0.14, 0.034, sx * 0.532, Math.cos(a) * 0.46, Math.sin(a) * 0.46, NEG, 'x', null, 8)); } }
+      return (G = { C: une(C), M: une(M), V: une(V), K: une(K), P: une(P), F: une(F), barra, rueda: une(rl) });
+    }
+    let MT = null; const mats = () => MT || (MT = { C: new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.42, metalness: 0.05 }), M: new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.4, metalness: 0.55 }),
+      V: new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.5, envMapIntensity: 1.5 }), K: new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true }), N: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }) });
+    const o3 = new THREE.Object3D(), EJE = new THREE.Vector3(1, 0, 0);
+    // o.conductor: pone a alguien sencillo al volante (en la persecución va Zorro de verdad)
+    function mk(o) {
+      const q = geos(), m = mats(), g = new THREE.Group(), u = g.userData, pon = (geo, mat, som) => { const x = new THREE.Mesh(geo, mat); x.castShadow = som !== false; x.receiveShadow = true; x.userData.pasoSkip = true; g.add(x); return x; };
+      pon(q.C, m.C); pon(q.M, m.M); u.pala = pon(q.P, m.M); u.pala.position.set(0, 0.02, -2.75); u.fresa = pon(q.F, m.M, false); u.fresa.position.set(0, 0.36, 3.7); pon(q.K, m.K, false); const v = pon(q.V, m.V, false); v.renderOrder = 3;
+      const im = (geo, mat, n) => { const x = new THREE.InstancedMesh(geo, mat, n); x.instanceMatrix.setUsage(THREE.DynamicDrawUsage); x.frustumCulled = false; x.castShadow = false; x.receiveShadow = true; x.userData.pasoSkip = true; g.add(x); return x; };
+      u.bar = im(q.barra, m.M, NB * 2); u.rue = im(q.rueda, m.C, RUE.length); u.nie = im(new THREE.IcosahedronGeometry(1, 1), m.N, 60); u.np = []; for (let i = 0; i < 60; i++) u.np.push([(Math.random() * 2 - 1) * 2.2, Math.random() * 6.28, 0.07 + Math.random() * Math.random() * 0.24, Math.random() * 6.28, 0.3 + Math.random() * 0.34]);
+      const bz = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.2, 14), new THREE.MeshBasicMaterial({ color: 0xffa21f })); bz.position.set(-0.75, 3.56, -0.1); bz.userData.pasoSkip = true; g.add(bz); u.beacon = bz;
+      const con = new THREE.Mesh(new THREE.ConeGeometry(4.2, 20, 20, 1, true).translate(0, -10, 0).rotateX(Math.PI / 2 - 0.1), new THREE.MeshBasicMaterial({ color: 0xfff1c0, transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })); con.position.set(0, 3.3, -1.9); con.visible = false; con.userData.pasoSkip = true; g.add(con); u.con = con;
+      const sm = new THREE.SpriteMaterial({ map: puffTex, color: 0x8b9199, transparent: true, opacity: 0.3, depthWrite: false }); u.hum = []; for (let i = 0; i < 5; i++) { const s = new THREE.Sprite(sm.clone()); s.userData.pasoSkip = true; g.add(s); u.hum.push({ o: s, ph: i / 5 }); }
+      if (o && o.conductor) { const c = une([ex([[-0.16, 0], [0.16, 0.02], [0.12, 0.62], [-0.1, 0.62]], 0.46, 0.06, 0, 0x2e1f52).translate(0, 1.86, -0.62), ci(0.07, 0.5, 0.26, 2.2, -0.86, 0x2e1f52, 'z', null, 8), ci(0.07, 0.5, -0.26, 2.2, -0.86, 0x2e1f52, 'z', null, 8), pz(new THREE.SphereGeometry(0.17, 16, 12).translate(0, 2.68, -0.66), 0x1c1c26), bx(0.26, 0.11, 0.06, 0, 2.68, -0.81, 0x6d2fb0)]); pon(c, m.C, false); }
+      anim(g, 0.001, 0); return g;
+    }
+    // v en m/s ya en la escala de la máquina
+    function anim(g, dt, v) {
+      const u = g.userData; if (!u.bar) return; u.t = (u.t || 0) + dt; u.s = (u.s || 0) + (v || 0) * dt; const k = Math.min(1, (v || 0) / 4);
+      for (let i = 0; i < NB * 2; i++) { const q = enLazo(i % NB * LT / NB + u.s); o3.position.set(i < NB ? ORX : -ORX, q[1], q[0]); o3.rotation.set(-q[2], 0, 0); o3.scale.set(1, 1, 1); o3.updateMatrix(); u.bar.setMatrixAt(i, o3.matrix); } u.bar.instanceMatrix.needsUpdate = true;
+      RUE.forEach((r, i) => { o3.position.set(r[0], r[1], r[2]); o3.rotation.set(-u.s / r[3], 0, 0); o3.scale.set(1, r[3], r[3]); o3.updateMatrix(); u.rue.setMatrixAt(i, o3.matrix); }); u.rue.instanceMatrix.needsUpdate = true;
+      u.pala.rotation.x = Math.sin(u.t * 1.3) * 0.025 * (0.3 + k); u.pala.position.y = 0.02 + Math.sin(u.t * 1.3) * 0.03; u.fresa.rotation.x = -u.t * 14 * k;
+      // la nieve se enrolla delante de la pala
+      for (let i = 0; i < 60; i++) { const n = u.np[i], a = n[1] - u.s * 1.5 / n[4]; o3.position.set(n[0], 0.3 + n[4] * 0.9 + Math.sin(a) * n[4] * 0.8, -4.62 - Math.cos(a) * n[4]); o3.rotation.set(a, n[3], n[3] * 2); o3.scale.setScalar(n[2] * (0.35 + 0.65 * k)); o3.updateMatrix(); u.nie.setMatrixAt(i, o3.matrix); } u.nie.instanceMatrix.needsUpdate = true;
+      u.beacon.visible = (u.t * 3.6 | 0) % 2 === 0; u.con.visible = nightU.value > 0.2;
+      for (const q of u.hum) { q.ph = (q.ph + dt * 0.5) % 1; q.o.position.set(0.92 + Math.sin(q.ph * 5 + u.t) * 0.08, 3.35 + q.ph * 1.5, 0.5 + q.ph * (0.6 + k * 2.6)); q.o.scale.setScalar(0.25 + q.ph * 1.3); q.o.material.opacity = 0.34 * (1 - q.ph) * (0.4 + 0.6 * k); }
+      g.rotation.z += Math.sin(u.t * 26) * 0.003 * k; g.rotation.x += Math.sin(u.t * 19) * 0.0025 * k;
+    }
+    // nieve que tira por atrás y por los costados: x, z, rumbo (dx, dz) y escala
+    function nieve(x, z, dx, dz, esc, dt, v) { const k = Math.min(1, v / 7); for (const sd of [1, -1, 0]) { if (Math.random() > 26 * dt * k) continue; const at = sd ? 2.4 : 4.3, lx = sd ? sd * 1.9 : (Math.random() - 0.5) * 4; emitSpray(x - dx * at * esc - dz * lx * esc, z - dz * at * esc + dx * lx * esc, -dx * (1 + v * 0.16) + (Math.random() - 0.5), -dz * (1 + v * 0.16) + (Math.random() - 0.5), sd ? 2 : 4, sd ? 0.9 : 1.5); } }
+    // para dejarlas estacionadas: todo junto en tres geometrías (carrocería con ruedas, metal con oruga y pala, vidrio)
+    let Q = null; function quieta() { if (Q) return Q; const q = geos(), C = [q.C, q.K], M = [q.M, q.P.clone().translate(0, 0, -2.75), q.F.clone().translate(0, 0.36, 3.7)]; for (let i = 0; i < NB * 2; i++) { const p = enLazo(i % NB * LT / NB); o3.position.set(i < NB ? ORX : -ORX, p[1], p[0]); o3.rotation.set(-p[2], 0, 0); o3.scale.set(1, 1, 1); o3.updateMatrix(); M.push(q.barra.clone().applyMatrix4(o3.matrix)); }
+      RUE.forEach(r => { o3.position.set(r[0], r[1], r[2]); o3.rotation.set(r[2], 0, 0); o3.scale.set(1, r[3], r[3]); o3.updateMatrix(); C.push(q.rueda.clone().applyMatrix4(o3.matrix)); }); return (Q = { C: une(C), M: une(M), V: q.V }); }
+    return { mk, anim, nieve, quieta, mats };
+  })();
+  window.__pisa = PISA;
   window.__setTOD = n => { clearInterval(todTm); todFade = null; todName = TOD[n] !== undefined ? n : 'mediodia'; try { localStorage.setItem('skiTOD', todName); } catch (e) {} applyMode(MODE, false); };
   function applyMode(mode, save) {
     MODE = 'real';   // el estilo estilizado se eliminó: siempre hiperrealista
@@ -16895,13 +16992,11 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       });
       parts.forEach((gs, k) => { if (!gs.length) return; const me = new THREE.Mesh(THREE.BufferGeometryUtils.mergeBufferGeometries(gs), mats[k]); me.castShadow = me.receiveShadow = true; DOM.group.add(me); });
       // pisanieves estacionadas (una sola malla instanciada)
-      { const pinta = (w, h, d, x, y, z, hex) => { const g = new THREE.BoxGeometry(w, h, d).translate(x, y, z), c = new THREE.Color(hex).convertSRGBToLinear(), k = g.attributes.position.count, a = new Float32Array(k * 3); for (let i = 0; i < k; i++) a.set([c.r, c.g, c.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
-        const gp = THREE.BufferGeometryUtils.mergeBufferGeometries([pinta(0.8, 0.7, 4.2, 1.45, 0.35, 0, 0x1c1e22), pinta(0.8, 0.7, 4.2, -1.45, 0.35, 0, 0x1c1e22), pinta(3.3, 0.55, 3.5, 0, 0.95, -0.1, 0xc22a1c), pinta(2.3, 0.75, 1.9, 0, 1.6, 0.2, 0xc22a1c), pinta(2.25, 0.8, 1.8, 0, 2.37, 0.2, 0x22303f), pinta(2.4, 0.14, 2, 0, 2.84, 0.2, 0xc22a1c), pinta(1.6, 0.5, 1, 0, 1.45, -1.3, 0x8f1d13),
-          pinta(4.8, 0.85, 0.22, 0, 0.55, 2.75, 0x8b9098), pinta(0.16, 0.16, 1, 1, 0.7, 2.2, 0x33363c), pinta(0.16, 0.16, 1, -1, 0.7, 2.2, 0x33363c), pinta(4.5, 0.4, 0.75, 0, 0.3, -2.7, 0x33363c)]);
+      {
         const P = [[-566, 852, 1.75], [-562, 866, 1.65], [-558, 880, 1.8], [-418, 738, -2.3]].filter(q => !onRun(q[0], q[1], 4));
-        const m = new THREE.MeshLambertMaterial({ vertexColors: true }), im = new THREE.InstancedMesh(gp, m, Math.max(1, P.length)), o = new THREE.Object3D(), up = new THREE.Vector3(0, 1, 0), nv = new THREE.Vector3(), q2 = new THREE.Quaternion();
-        P.forEach(([x, z, yaw], i) => { nv.set(dH(x - 2, z) - dH(x + 2, z), 4, dH(x, z - 2) - dH(x, z + 2)).normalize(); o.position.set(x, dH(x, z) + 0.05, z); o.quaternion.setFromUnitVectors(up, nv).multiply(q2.setFromAxisAngle(up, yaw)); o.updateMatrix(); im.setMatrixAt(i, o.matrix); caja(x, z, yaw, 2.4, 3); sitios.push([x, z, 4]); });
-        im.frustumCulled = false; im.castShadow = true; DOM.group.add(im); DOM.mats.push({ o: im, styl: m }); }
+        const q = PISA.quieta(), mt = PISA.mats(), IM = ['C', 'M', 'V'].map(n => { const im = new THREE.InstancedMesh(q[n], mt[n], Math.max(1, P.length)); im.castShadow = n !== 'V'; im.receiveShadow = true; im.userData.pasoSkip = true; DOM.group.add(im); return im; }), o = new THREE.Object3D(), up = new THREE.Vector3(0, 1, 0), nv = new THREE.Vector3(), q2 = new THREE.Quaternion();
+        P.forEach(([x, z, yaw], i) => { nv.set(dH(x - 2, z) - dH(x + 2, z), 4, dH(x, z - 2) - dH(x, z + 2)).normalize(); o.position.set(x, dH(x, z) + 0.05, z); o.quaternion.setFromUnitVectors(up, nv).multiply(q2.setFromAxisAngle(up, yaw + Math.PI)); o.updateMatrix(); IM.forEach(im => im.setMatrixAt(i, o.matrix)); caja(x, z, yaw, 2.3, 4.4); sitios.push([x, z, 5]); });
+        IM.forEach(im => { im.frustumCulled = false; im.count = P.length; }); }
       // gente en la villa: en la terraza delante de cada hotel
       DOM.villaGente = []; for (const [hx, hz] of HOT) for (let k = 0; k < 6; k++) { const x = hx - 14 - vr() * 9, z = hz + (vr() - 0.5) * 26; if (!onRun(x, z, 2) && !sitios.some(v => Math.hypot(v[0] - x, v[1] - z) < v[2] * 0.75)) { DOM.villaGente.push([x, z, vr() * 6.28]); meter(x, z, 0.5, 0.5, { x, z, s: 0.05 }); } }
       DOM.villa = sitios;
@@ -21061,63 +21156,19 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         go: '¡Ahí va la nieve! ¡Baja sin parar y agáchate (W)! No te frenes ni te caigas.', ok: '¡Lo lograste! La nieve se frenó atrás. Zorro lo soltó a propósito: <b>Tomás cayó igual</b>. Sigue hasta abajo.', hit: 'La nieve te tapó. Vuelve a la cima de Momia: agáchate y no frenes.', give: 'Te tapó otra vez. Le queda menos nieve arriba, así que cada vez baja más lento: sube y sácatela de encima.' },
     };
 
-    // Pisanieves (2026-12-20): oruga, cabina de vidrio, pala frontal, rastra trasera, luces y baliza; Zorro lo maneja. ~7 m de largo. Mira hacia -z (la pala va adelante).
-    window.__mkCat = () => mkCat();
-    function mkCat() {
-      const g = new THREE.Group(), L = c => new THREE.MeshLambertMaterial({ color: c });
-      const red = L(0xc7261c), dark = L(0x22252b), yel = L(0xf0b21a), wht = L(0xeceff2), gry = L(0x6b727c), glass = new THREE.MeshLambertMaterial({ color: 0x2c4a6e, transparent: true, opacity: 0.42, emissive: 0x0a1624 }), lamp = new THREE.MeshBasicMaterial({ color: 0xfff3b8 }), amb = new THREE.MeshBasicMaterial({ color: 0xffa21f });
-      const bx = (w, h, d, x, y, z, m, rx, rz) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); if (rx) o.rotation.x = rx; if (rz) o.rotation.z = rz; o.castShadow = true; g.add(o); return o; };
-      const cy = (r, h, x, y, z, m, rz) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 14), m); o.position.set(x, y, z); o.rotation.z = rz == null ? Math.PI / 2 : rz; o.castShadow = true; g.add(o); return o; };
-      for (const sd of [1, -1]) {   // orugas: banda, rodillos y tacos
-        bx(1.0, 0.95, 5.0, sd * 1.5, 0.62, 0, dark); cy(0.62, 1.0, sd * 1.5, 0.62, 2.5, dark); cy(0.62, 1.0, sd * 1.5, 0.62, -2.5, dark);
-        for (let i = -6; i <= 6; i++) { const cl = bx(1.08, 0.1, 0.16, sd * 1.5, 0.05 + 0.02, i * 0.42, gry); (g.userData.cl || (g.userData.cl = [])).push({ o: cl, z0: i * 0.42, y: cl.position.y }); }   // tacos de la oruga: se animan al avanzar
-        for (const z of [-1.8, 0, 1.8]) cy(0.34, 1.05, sd * 1.5, 0.62, z, gry);
-        bx(1.04, 0.22, 5.6, sd * 1.5, 1.2, 0, red);   // guardabarro
-      }
-      bx(2.6, 1.0, 4.4, 0, 1.55, 0.2, red);                    // chasis
-      bx(2.4, 0.75, 1.9, 0, 1.4, -2.55, red, 0.12);             // capó inclinado
-      bx(2.62, 0.16, 4.4, 0, 1.12, 0.2, wht);                   // franja blanca
-      bx(2.3, 1.75, 2.3, 0, 2.85, 0.75, glass);                 // cabina
-      bx(2.55, 0.16, 2.55, 0, 3.78, 0.75, red);                 // techo
-      for (const sx of [1, -1]) for (const sz of [-1, 1]) bx(0.13, 1.75, 0.13, sx * 1.15, 2.85, 0.75 + sz * 1.15, red);
-      bx(2.1, 0.55, 0.12, 0, 3.55, -0.45, dark);                // parasol delantero
-      for (const sx of [0.8, -0.8]) { bx(0.34, 0.24, 0.16, sx, 3.62, -0.55, lamp); bx(0.3, 0.26, 0.14, sx * 1.1, 1.75, -3.45, lamp); }   // faros
-      const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.2, 0.3, 10), amb); beacon.position.set(0, 3.99, 0.95); g.add(beacon); g.userData.beacon = beacon;
-      // pala frontal amarilla con brazos, y rastra trasera
-      g.userData.blade = bx(4.1, 1.15, 0.22, 0, 0.95, -4.15, yel, -0.22); bx(4.2, 0.12, 0.35, 0, 0.42, -4.3, gry);
-      for (const sx of [1, -1]) { bx(0.18, 0.18, 2.0, sx * 0.95, 0.85, -3.3, gry, 0.08); bx(0.24, 1.1, 0.8, sx * 2.05, 0.95, -4.05, yel); }
-      bx(3.4, 0.55, 0.7, 0, 0.75, 3.35, dark); bx(3.3, 0.14, 0.9, 0, 0.35, 3.65, yel);
-      // conos de luz delante (suaves, aditivos)
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(2.6, 16, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff1b0, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); cone.visible = false;   /* de día el haz del foco se veía como una cúpula blanca encima de la máquina */
-      cone.rotation.x = -Math.PI / 2; cone.position.set(0, 1.9, -12); g.add(cone);
-      // 2026-12-21 (mejora del modelo): barra de luces en el techo, escape con humo, espejos, luces traseras rojas y enganche
-      bx(1.7, 0.14, 0.32, 0, 4.12, 0.15, dark); for (const sx of [-0.65, -0.22, 0.22, 0.65]) bx(0.3, 0.16, 0.26, sx, 4.22, 0.15, amb);
-      cy(0.12, 1.1, 1.0, 4.3, 1.55, dark, 0); bx(0.36, 0.1, 0.36, 1.0, 4.88, 1.55, dark);
-      for (const sx of [1.5, -1.5]) { bx(0.1, 0.5, 0.34, sx * 0.8, 3.0, -0.55, dark); bx(0.28, 0.22, 0.08, sx * 0.97, 3.45, -0.35, dark); }
-      for (const sx of [-1, 1]) bx(0.34, 0.2, 0.12, sx, 1.7, 3.1, new THREE.MeshBasicMaterial({ color: 0xff2a1a }));
-      bx(0.5, 0.4, 0.5, 0, 0.95, 3.9, gry);
-      g.userData.sm = []; for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(new THREE.SphereGeometry(0.34, 7, 5), new THREE.MeshBasicMaterial({ color: 0xcfd6dd, transparent: true, opacity: 0.4, depthWrite: false })); m.position.set(1.0, 5.0, 1.55); g.add(m); g.userData.sm.push({ o: m, ph: i / 6 }); }
-      g.visible = false; return g;
-    }
-    // 2026-12-21: animación del pisanieves: la oruga gira, el motor vibra, la pala sube y baja, el humo sale del escape (v = velocidad en m/s)
-    function animCat(c, dt, v) {
-      const u = c.userData; if (!u.cl) return; u.t = (u.t || 0) + dt; u.off = (u.off || 0) + (v || 0) * dt / 1.5;
-      const span = 5.46; for (const q of u.cl) { let z = ((q.z0 + u.off + span / 2) % span + span) % span - span / 2; q.o.position.z = -z; q.o.position.y = q.y + (Math.abs(z) > 2.2 ? -0.05 * (Math.abs(z) - 2.2) * 6 : 0); }
-      const k = Math.min(1, (v || 0) / 4); c.rotation.z += Math.sin(u.t * 26) * 0.004 * k; c.rotation.x += Math.sin(u.t * 19) * 0.003 * k;
-      if (u.blade) { u.blade.position.y = 0.95 + Math.sin(u.t * 1.6) * 0.05 * (0.4 + k); u.blade.rotation.x = -0.22 + Math.sin(u.t * 1.6) * 0.025; }
-      for (const q of u.sm) { q.ph = (q.ph + dt * 0.55) % 1; q.o.position.set(1.0 - q.ph * 1.6, 5.0 + q.ph * 2.4, 1.55 + q.ph * 3.2); q.o.scale.setScalar(0.6 + q.ph * 1.6); q.o.material.opacity = 0.42 * (1 - q.ph); }
-    }
+    const ECAT = 1.25;   // escala de la máquina en la persecución
+    window.__mkCat = () => PISA.mk({ conductor: true });   // el modelo está en PISA
     function build() {
       if (E.im) return; const g = new THREE.SphereGeometry(1, 7, 5), m = new THREE.MeshBasicMaterial({ color: 0xf2f7ff, transparent: true, opacity: 0.92 });
       E.im = new THREE.InstancedMesh(g, m, N); E.im.frustumCulled = false; E.im.visible = false; DOM.group.add(E.im);
-      E.cat = mkCat(); E.cat.scale.setScalar(1.5); DOM.group.add(E.cat); E.lb = new THREE.PerspectiveCamera(); E.cm = { k: 0, act: false };
-      { const z = CUT.mkTomas({ j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 }, true, 0); z.g.rotation.order = 'YXZ'; z.g.position.set(0, 2.1, 0.95); z.g.rotation.y = Math.PI; z.g.scale.multiplyScalar(0.78); E.cat.add(z.g); z.g.visible = true; E.zor = z; E.zcur = Object.assign({}, CUT.P0); }
+      E.cat = PISA.mk(); E.cat.visible = false; E.cat.scale.setScalar(ECAT); DOM.group.add(E.cat); E.lb = new THREE.PerspectiveCamera(); E.cm = { k: 0, act: false };
+      { const z = CUT.mkTomas({ j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 }, true, 0); z.g.rotation.order = 'YXZ'; z.g.position.set(0, 1.5, -0.72); z.g.rotation.y = Math.PI; z.g.scale.multiplyScalar(0.84); E.cat.add(z.g); z.g.visible = true; E.zor = z; E.zcur = Object.assign({}, CUT.P0); }
       E.hud = document.createElement('div'); E.hud.id = 'pnWarn'; E.hud.style.cssText = 'position:fixed;top:92px;left:50%;transform:translateX(-50%);z-index:7;padding:6px 16px;border-radius:12px;background:rgba(190,25,20,.9);color:#fff;font:800 20px/1.1 var(--ui);letter-spacing:.06em;display:none;pointer-events:none;box-shadow:0 3px 12px rgba(0,0,0,.4)'; document.body.appendChild(E.hud);
       for (let i = 0; i < N; i++) E.ph.push({ u: Math.random() * 2 - 1, d: Math.pow(Math.random(), 1.4) * 34, s: 2.2 + Math.random() * 4.2, w: Math.random() * 6.28, y: Math.random() * 3.5 });
     }
     function at(r, s) { const c = r.cum; let lo = 0, hi = r.N; while (lo < hi - 1) { const m = (lo + hi) >> 1; if (c[m] <= s) lo = m; else hi = m; } return lo; }
     function draw(r, a) {   // a = escala/opacidad 0..1
-      const m = E.im; m.visible = a > 0.01; if (!m.visible) return; m.material.opacity = 0.92 * Math.min(1, a * 1.5);
+      const m = E.im; m.visible = a > 0.01 && !(E.cf && E.cf.k === 'pn'); if (!m.visible) return; m.material.opacity = 0.92 * Math.min(1, a * 1.5);
       const pn = !!(E.cf && E.cf.k === 'pn');   // pisanieves: solo una estela de nieve que sale de la rastra, no una pared
       for (let i = 0; i < N; i++) { const q = E.ph[i], s = Math.max(0, E.sf - (pn ? 4 + q.d * 0.5 : q.d)), k = at(r, s), hw = (r.hws ? r.hws[k] : 14) + 5, lat = pn ? (E.lat || 0) + q.u * 3.2 + Math.sin(E.t * 2.2 + q.w) * 0.6 : q.u * hw + Math.sin(E.t * 2.2 + q.w) * 1.2;
         const x = r.xs[k] + r.tz[k] * lat, z = r.zs[k] - r.tx[k] * lat, y = dH(x, z) + (pn ? 0.8 : 1.4) + q.y * (pn ? 0.35 : 0.5) + Math.sin(E.t * 3 + q.w) * 0.4, sc = q.s * (1.3 - q.d / 90) * a * (pn ? 0.24 : 1);
@@ -21130,7 +21181,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const c = E.cat; if (!c) return; c.visible = vis; if (!vis) return;
       const k = at(r, E.sf), lat = E.lat || 0, x = r.xs[k] + r.tz[k] * lat, z = r.zs[k] - r.tx[k] * lat, tx = r.tx[k], tz = r.tz[k], sl = (dH(x + tx * 2.5, z + tz * 2.5) - dH(x - tx * 2.5, z - tz * 2.5)) / 5;
       c.position.set(x, dH(x, z), z); c.rotation.order = 'YXZ'; c.rotation.set(Math.atan(sl), Math.atan2(-tx, -tz), 0);
-      const bc = c.userData.beacon; if (bc) bc.visible = ((performance.now() / 260) | 0) % 2 === 0; animCat(c, dt, E.cf ? E.cf.v0 + 4 : 12);
+      const vc = E.cf ? E.cf.v0 + 4 : 12; PISA.anim(c, dt, vc / ECAT); PISA.nieve(x, z, tx, tz, ECAT, dt, vc);
       if (E.zor) { CUT.applyPose(CUT.GEST.sit(performance.now() / 1000), dt, E.zor, E.zcur); for (const o of E.zor.skis) o.visible = false; if (E.zor.bl) E.zor.bl.visible = false; if (!E.zl || E.zl <= 0) { E.zl = 2.5 + Math.random() * 2; CUT.face(E.zor, Math.random() < 0.7 ? 'cheeky' : 'happy', 1.8); } E.zl -= dt; }
     }
     // 2026-12-22 (pedido de Willy): en la persecución del pisanieves la cámara se aleja hacia atrás y arriba. Sigue mirando cuesta abajo (ves por dónde esquías),
@@ -21140,9 +21191,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       const r = E.ru; if (!r) return; const n = near(r, p), tx = r.tx[n.bi], tz = r.tz[n.bi], h = p.h || 0;
       let fx = tx * 0.65 + Math.sin(h) * 0.35, fz = tz * 0.65 - Math.cos(h) * 0.35; const fl = Math.hypot(fx, fz) || 1; fx /= fl; fz /= fl;   // dirección suave: pista + tu rumbo
       if (c.d === 0 || c.d === undefined) { c.d = 9; c.fx = fx; c.fz = fz; }
-      const gap = Math.max(0, n.s - E.sf), want = Math.min(23, Math.max(14, gap + 8)), a = 1 - Math.exp(-dt * 2); c.d += (want - c.d) * a; c.fx += (fx - c.fx) * a; c.fz += (fz - c.fz) * a;
-      const L = Math.hypot(c.fx, c.fz) || 1, ux = c.fx / L, uz = c.fz / L, side = 9, X = p.x - ux * c.d - uz * side, Z = p.z - uz * c.d + ux * side;
-      const py = dH(p.x, p.z), Y = Math.max(dH(X, Z) + 9, dS(X, Z) + 3, py + 10 + c.d * 0.42), lx = p.x + ux * 7, lz = p.z + uz * 7, lb = E.lb;
+      const gap = Math.max(0, n.s - E.sf), want = Math.min(23, Math.max(14, gap + 8)), a = 1 - Math.exp(-dt * 2), poff = (p.x - r.xs[n.bi]) * r.tz[n.bi] - (p.z - r.zs[n.bi]) * r.tx[n.bi], dl = (E.lat || 0) - poff; if (Math.abs(dl) > 2) c.ld = dl > 0 ? 1 : -1; c.sd = (c.sd == null ? c.ld || 1 : c.sd) + ((c.ld || 1) - (c.sd == null ? c.ld || 1 : c.sd)) * (1 - Math.exp(-dt * 1.1)); c.d += (want - c.d) * a; c.fx += (fx - c.fx) * a; c.fz += (fz - c.fz) * a;
+      const L = Math.hypot(c.fx, c.fz) || 1, ux = c.fx / L, uz = c.fz / L, side = 9 * c.sd, X = p.x - ux * c.d - uz * side, Z = p.z - uz * c.d + ux * side;
+      const py = dH(p.x, p.z), Y = Math.max(dH(X, Z) + 9, dS(X, Z) + 3, py + 10 + c.d * 0.42, E.cat && E.cat.visible && Math.hypot(E.cat.position.x - X, E.cat.position.z - Z) < 13 ? E.cat.position.y + 10 : -1e9), lx = p.x + ux * 7, lz = p.z + uz * 7, lb = E.lb;
       lb.position.set(X, Y, Z); lb.up.set(0, 1, 0); lb.lookAt(lx, dH(lx, lz) + 0.5, lz); lb.updateMatrixWorld();
       const k = c.k * c.k * (3 - 2 * c.k); camera.position.lerp(lb.position, k); camQ.copy(camera.quaternion).slerp(lb.quaternion, k); camera.quaternion.copy(camQ); camera.fov += (58 - camera.fov) * k; camera.updateProjectionMatrix();
     }
@@ -21199,7 +21250,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     function cutCat(x, z, dx, dz, dt, sp_) {
       if (x == null) { if (E.cat && E.cutOn) { E.cat.visible = false; E.cutOn = false; } return; }
       build(); const c = E.cat; if (!c) return; E.cutOn = true; c.visible = true; c.position.set(x, dH(x, z), z); c.rotation.order = 'YXZ'; c.rotation.set(0, Math.atan2(-dx, -dz), 0);
-      const bc = c.userData.beacon; if (bc) bc.visible = ((performance.now() / 260) | 0) % 2 === 0; animCat(c, dt || 0.016, Math.hypot(dx, dz) > 0.01 && sp_ ? sp_ : 6);
+      { const vc = Math.hypot(dx, dz) > 0.01 && sp_ ? sp_ : 6, l = Math.hypot(dx, dz) || 1, sl = (dH(x + dx / l * 3, z + dz / l * 3) - dH(x - dx / l * 3, z - dz / l * 3)) / 6; c.rotation.x = Math.atan(sl); PISA.anim(c, dt || 0.016, vc / ECAT); PISA.nieve(x, z, dx / l, dz / l, ECAT, dt || 0.016, vc); }
       if (E.zor) { CUT.applyPose(CUT.GEST.sit(performance.now() / 1000), dt || 0.016, E.zor, E.zcur); for (const o of E.zor.skis) o.visible = false; if (E.zor.bl) E.zor.bl.visible = false; }
     }
     return { tick, E, hide, camFx, cutCat };
@@ -30399,9 +30450,9 @@ body.photoOn #photoUI{display:block}
     // el pisanieves pasa por encima de la trenza, de arriba hacia abajo, y la nieve queda lisa detrás
     function catFuera() { SC.cat = null; if (SC.catG) SC.catG.visible = false; }
     function catTick(dt) {
-      const k = SC.cat, a = TR.pt[0]; k.t += dt; if (!SC.catG && window.__mkCat) { SC.catG = window.__mkCat(); SC.catG.scale.setScalar(1.35); DOM.group.add(SC.catG); } const G = SC.catG; if (!G || a.length < 12) return;
+      const k = SC.cat, a = TR.pt[0]; k.t += dt; if (!SC.catG && window.__mkCat) { SC.catG = window.__mkCat(); SC.catG.scale.setScalar(1.15); DOM.group.add(SC.catG); } const G = SC.catG; if (!G || a.length < 12) return;
       const paso = Math.hypot(a[1][0] - a[0][0], a[1][1] - a[0][1]) || 1.7, f = clamp(a.length * 0.5 - 40 / paso + k.t * 9.5 / paso, 0, a.length - 1.01), i = Math.floor(f), u = f - i, m = j => { let x = 0, z = 0, n = 0; for (let q = Math.max(0, j - 7); q <= Math.min(a.length - 1, j + 7); q++) { const b = TR.pt[1][Math.min(q, TR.pt[1].length - 1)]; x += a[q][0] + b[0]; z += a[q][1] + b[1]; n += 2; } return [x / n, z / n]; }, A = m(i), B = m(Math.min(a.length - 1, i + 1)), C = m(Math.min(a.length - 1, i + 4)), x = A[0] + (B[0] - A[0]) * u, z = A[1] + (B[1] - A[1]) * u;
-      G.visible = true; G.position.set(x, dH(x, z), z); G.rotation.set(0, Math.atan2(-(C[0] - A[0]), -(C[1] - A[1])), 0); (G.userData.cl || []).forEach(c => { c.o.position.z = ((c.z0 + k.t * 5 + 2.7) % 5.4) - 2.7; }); if (Math.random() < 0.6) emitSpray(x, z, 0, 0, 5, 1.8);
+      G.visible = true; G.position.set(x, dH(x, z), z); G.rotation.set(0, Math.atan2(-(C[0] - A[0]), -(C[1] - A[1])), 0); { const ex_ = C[0] - A[0], ez_ = C[1] - A[1], el_ = Math.hypot(ex_, ez_) || 1; PISA.anim(G, dt, 9.5 / 1.15); PISA.nieve(x, z, ex_ / el_, ez_ / el_, 1.15, dt, 9.5); }
       TR.m.forEach((q, n) => { if (q) { const N = Math.max(0, Math.min(TRN, TR.pt[n].length) - 1); q.geometry.setDrawRange(Math.min(N, i) * 12, Math.max(0, N - i) * 12); } });
     }
     function finCharla() {
