@@ -371,7 +371,9 @@ Lista: 13 ideas y detalles chicos. Cada tanda se prueba en la nube con piloto au
 - La mano se mide desde el pecho (viaja con él); en los agarres sigue al esquí de verdad (`GRB`). Al acercarse a la nieve las poses se sueltan solas.
 - Caída: `LD` absorbe según el golpe (`landHit`) y el tiempo en el aire; un esquí queda adelante y el tronco se va a un lado y vuelve, más si llegaste cruzado (`airErrL`).
 - Girando, el eje del cuerpo se recuesta (`p.oax`, en `flipG`) y se endereza antes de caer; el mortal va más rápido encogido. Solo se ve: física, puntos y tolerancia de aterrizaje iguales.
-- Cámara en el aire: se aleja menos y se atrasa menos (en un salto de 1,7 s, 5,9 m al final; antes 7,1 m).
 - Portada: `img/portada/portada.mp4`, mudo, se pide después de la foto y se corta al elegir modo. Con «menos movimiento», ahorro de datos o si no llega, queda la foto. Filmado dentro del juego (calidad automática, hora dorada).
 - Rareza sin tocar: en Normal, Mayús+W y Mayús+S (Safety, Stalefish) además hacen un mortal.
 - Sin probar: a mano, con control, fluidez en un PC. Los personajes de la historia siguen con sus saltos de antes.
+- Cámara en el aire: `zA` arrima la cámara en los saltos de verdad (Cerca 8,2 a 6,7 m, Normal 12,3 a 9,4, Lejos 16,6 a 11,8) y al caer vuelve sola. Las distancias en la nieve (`CAMK_T`) no cambian.
+- Al caer: `limitBone` de las piernas usa un tope más suelto los primeros 0,4 s (`JP.lt`); con el normal la rodilla no alcanzaba a doblarse y el esquí se enterraba unos cuadros.
+- Portada: `img/portada/portada.mp4` pesa 3,6 MB, se pide después de la foto y se corta al elegir modo. Carga y costo por paso iguales a main en la nube (12 s y 1,6 ms).
