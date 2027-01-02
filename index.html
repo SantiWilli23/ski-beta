@@ -7347,15 +7347,15 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
     m.onBeforeCompile = function (sh, r) {
       if (prev) prev.call(this, sh, r);
       Object.assign(sh.uniforms, U);
-      sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vBp; varying vec3 vBn; uniform float uDeco; uniform float uPart;\n' + DECO_GLSL.slice(DECO_GLSL.indexOf('float dkH'), DECO_GLSL.indexOf('float dkB(')) + 'void main() {')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\n vBp = position; vBn = normal; if ((uDeco == 3.0 || uDeco == 5.0 || uDeco == 6.0) && uPart == 6.0) transformed += vec3(0.0, -0.098, 0.004) * (1.0 - smoothstep(-0.15, -0.02, position.z)); if (uDeco == 4.0 && uPart == 6.0) transformed += vec3(0.0, -0.098, 0.004);');
+      sh.vertexShader = sh.vertexShader.replace('void main() {', (part === 6 ? 'attribute float _sale;\n' : '#define _sale 0.0\n') + 'varying vec3 vBp; varying vec3 vBn; uniform float uDeco; uniform float uPart;\n' + DECO_GLSL.slice(DECO_GLSL.indexOf('float dkH'), DECO_GLSL.indexOf('float dkB(')) + 'void main() {')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n vBp = position; vBn = normal; if (uPart == 6.0 && uDeco > 2.5 && uDeco < 6.5) transformed.xz -= normalize(transformed.xz - vec2(0.0, -0.115)) * _sale; if ((uDeco == 3.0 || uDeco == 5.0 || uDeco == 6.0) && uPart == 6.0) transformed += vec3(0.0, -0.098, 0.004) * (1.0 - smoothstep(-0.15, -0.02, position.z)); if (uDeco == 4.0 && uPart == 6.0) transformed += vec3(0.0, -0.098, 0.004);');
       sh.uniforms.uHiel = hielUni(m); sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC; sh.uniforms.uHielX = HIELX; sh.uniforms.uHielY = HIELY; sh.uniforms.uHielF = HIELF; sh.uniforms.uHielD = HIELD;
       sh.fragmentShader = sh.fragmentShader.replace('void main() {', DECO_GLSL + HIEL_GLSL + 'void main() {')
         .replace('#include <color_fragment>', '#include <color_fragment>\n if ((uDeco > 0.0 || uEsp > 0.0) && uPart < 6.5) diffuseColor.rgb = dkPaint(diffuseColor.rgb);\n if (uHielM < 1.5 && uHiel.x > 0.0 && (uPart < 2.5 || uPart == 4.0)) diffuseColor.rgb = hiPinta(diffuseColor.rgb, vBp, vBn, 0.0);')
         .replace('#include <normal_fragment_maps>', HIEL_NORMAL('vBp', 'vBn', 'uPart < 5.5 || (uPart > 6.5 && vBp.y < 1.1) ? 1.0 : 0.0'))
         .replace('#include <tonemapping_fragment>', HIEL_GRIS);
     };
-    m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + 'deco'; };
+    m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + (part === 6 ? 'decoG' : 'deco'); };
     m.needsUpdate = true;
   }
   // ---------- MATERIA (2026-12-25, Willy, punto 14 del realismo: «faltan materiales y texturas»): tela, cuero y piel con relieve de verdad ----------
@@ -7493,7 +7493,7 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       let x = P.getX(i), y = P.getY(i), z = P.getZ(i), nx = N.getX(i), ny = N.getY(i), nz = N.getZ(i);
       if (nm === 'PantCuff') { P.setXYZ(i, x + nx * 0.007, y, z + nz * 0.007); continue; }
       // cuello alto
-      const cu = sm(1.165, 1.2, y) * (1 - sm(0.11, 0.14, Math.abs(x)));
+      const cu = sm(1.165, 1.2, y) * (1 - sm(1.3, 1.34, y)) * (1 - sm(0.11, 0.14, Math.abs(x)));   // hasta el cuello: más arriba empujaba 1 cm los nervios de la correa de las antiparras
       if (cu > 0) { const rz = z + 0.035, L = Math.hypot(x, rz) || 1; x += x / L * 0.010 * cu; z += rz / L * 0.010 * cu; }
       // bajo de la chaqueta
       const ba = (1 - sm(0.845, 0.875, y)) * (1 - sm(0.19, 0.215, Math.abs(x)));
@@ -7571,12 +7571,12 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       else if (nm === 'Skin') mat.envMapIntensity = 0.5;
       else mat.envMapIntensity = 0.35;
       if (nm === 'GoggleFrame') mat.normalScale.multiplyScalar(0.35);   // el relieve horneado deja granitos en el casco y en la goma de las antiparras
-      if (nm === 'Helmet' || nm === 'HelmetRidge') { mat.roughness = 0.78; mat.clearcoat = 0.05; mat.clearcoatRoughness = 0.7; mat.envMapIntensity = 0.3; mat.normalScale.multiplyScalar(0.3); }   // casco de plástico mate (con el barniz se veía celeste y espejado)
+      if (nm === 'Helmet' || nm === 'HelmetRidge') { mat.roughness = 0.78; mat.clearcoat = 0.05; mat.clearcoatRoughness = 0.7; mat.envMapIntensity = 0.3; mat.normalScale.multiplyScalar(0.15); }   // casco de plástico mate (con el barniz se veía celeste y espejado)
       if (nm === 'Boots') { mat.envMapIntensity = 1; mat.clearcoat = 0.3; mat.clearcoatRoughness = 0.3; mat.roughness = 0.22; mat.color.setHex(0xE6E8EC).convertSRGBToLinear(); }
       if (nm === 'BootSole') { mat.color.setHex(0x18181A).convertSRGBToLinear(); mat.roughness = 0.85; mat.roughnessMap = null; }
       if (nm === 'Metal') { mat.color.setHex(0xB0B5BC).convertSRGBToLinear(); mat.metalness = 0.9; mat.roughness = 0.32; }   // hebillas de aluminio
       if (nm === 'Collar') { mat.roughness = 0.9; mat.roughnessMap = null; mat.normalScale.multiplyScalar(0.6); }   // buff de microfibra, mate
-      if (nm === 'GoggleFrame') { mat.clearcoat = 0.35; mat.envMapIntensity = 0.65; }
+      if (nm === 'GoggleFrame') { mat.clearcoat = 0.12; mat.clearcoatRoughness = 0.35; mat.roughness = 0.62; mat.envMapIntensity = 0.55; }   // goma: con más brillo parecía metal
       if (/^Glove/.test(nm)) { mat.roughnessMap = null; mat.roughness = 0.55; mat.envMapIntensity = 0.45; mat.normalScale.multiplyScalar(0.5); }   // cuero mate, sin chispas
       if (nm === 'Skin') { mat.roughness = 0.55; mat.color.multiply(new THREE.Color(0.86, 0.72, 0.64)); mat.envMapIntensity = 0.3; }   // rubor, labios, barba y cejas ya vienen en el color de vértice
       if (nm === 'Eye') { mat.roughness = 0.12; mat.clearcoat = 1; mat.clearcoatRoughness = 0.03; mat.envMapIntensity = 0.6; }   // ojo húmedo
@@ -9261,7 +9261,8 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         // las antiparras van bajadas a la cara (shader, uDeco 5): se anotan donde quedan de verdad para que ni la capucha ni sus plumas las crucen
         const gaf = [];
         for (const nm of ['GoggleFrame', 'GoggleLens']) { const P = get(nm).geometry.attributes.position;
-          for (let i = 0; i < P.count; i++) { const z = P.getZ(i), w = 1 - sm_(-0.15, -0.02, z); gaf.push(V(P.getX(i), P.getY(i) - 0.098 * w, z + 0.004 * w)); } }
+          const SA = get(nm).geometry.attributes._sale;   // sin lo que salieron para no cruzar el casco (_SALE): aquí van en la cara
+          for (let i = 0; i < P.count; i++) { const x0 = P.getX(i), z0 = P.getZ(i), f = 1 - (SA ? SA.getX(i) : 0) / (Math.hypot(x0, z0 + 0.115) || 1), z = (z0 + 0.115) * f - 0.115, w = 1 - sm_(-0.15, -0.02, z); gaf.push(V(x0 * f, P.getY(i) - 0.098 * w, z + 0.004 * w)); } }
         const toca_gaf = (q, d) => gaf.some(g => Math.abs(g.y - q.y) < d && g.distanceToSquared(q) < d * d);
         const punto = (a, t) => { const y0 = bajo(a), y = y0 + (top - y0) * Math.sin(t * Math.PI / 2), h = (y - cy) / ry, k = y > cy ? Math.sqrt(Math.max(0, 1 - h * h)) : 1 - (cy - y) * 0.55;
           let r = 1; const px = Math.sin(a) * rx * k, pz = -Math.cos(a) * rz * k, R = Math.hypot(px, pz);
@@ -9565,7 +9566,8 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       try {
         const face = FACE_RE.test([].concat(o.material)[0].name || '') || FACE_RE.test(o.name.replace(/^(NewBody|V3)_/, ''));
         if (TORSO_RE.test([].concat(o.material)[0].name || '') || TORSO_RE.test(o.name.replace(/^(NewBody|V3)_/, ''))) return;   // espalda y pecho: siempre completos (la cámara los ve todo el rato)
-        const lo = slimIndex(g, face ? 0.15 : 0.4, face ? 0.02 : 0.004);
+        const gaf = o.name === 'V3_GoggleFrame' ? 0.002 : o.name === 'V3_Strap' ? 0.0004 : 0;   // marco y correa de las antiparras: son tiras de 2 mm de alto y con el error normal (hasta 9 mm) el casco asomaba por ellas
+        const lo = gaf ? slimIndex(g, 0.4, gaf) : slimIndex(g, face ? 0.15 : 0.4, face ? 0.02 : 0.004);
         if (face) SLIM.faces.push({ g, o, full: g.index, lo, cur: 0 }); else g.setIndex(lo);
       } catch (e) { console.warn('esquiador liviano', o.name, e && e.message); }
     });
@@ -10702,6 +10704,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
   const LUZ = (() => {
     const on = !/[?&]luz=0/.test(location.search), NC = 11, NS = 13;   // 11 cápsulas de cuerpo + 2 de esquís (solo para la nieve)
     const capA = [], capB = []; for (let i = 0; i < NS; i++) { capA.push(new THREE.Vector4(0, -9999, 0, 0.001)); capB.push(new THREE.Vector4(0, -9999, 0, 0.001)); }
+    const LENT = window.__lenT = { value: new THREE.Vector4(1, 1, 1, 0) };   // color del horizonte de la hora y cuánto tiñe el reflejo de las antiparras (lo pone applyTOD)
     const U = { uLzK: { value: 1 }, uLzQ: { value: 1 }, uLzL: { value: new THREE.Vector3(0, 1, 0) }, uLzSol: { value: new THREE.Color() }, uLzC: { value: new THREE.Vector3(0, -9999, 0) }, uCapA: { value: capA }, uCapB: { value: capB } };
     const CAPG = `
 uniform vec4 uCapA[${NS}]; uniform vec4 uCapB[${NS}];
@@ -10769,7 +10772,8 @@ if (uLzK > 0.0) {
   if (uLzT > 1.5 && uLzT < 2.5) {   // antiparras espejo: se ven el cielo, los cerros y la nieve, y el sol como un punto
     vec3 rw = inverseTransformDirection(reflect(-lzV, lzN), viewMatrix);
     vec3 cielo = mix(vec3(0.55, 0.68, 0.92), vec3(0.05, 0.16, 0.50), smoothstep(0.05, 0.75, rw.y));
-    vec3 refl = mix(vec3(0.62, 0.66, 0.74), cielo, smoothstep(-0.12, 0.06, rw.y));
+    cielo *= mix(vec3(1.0), mix(mix(vec3(1.0), uLenT.rgb, 0.35), uLenT.rgb * vec3(2.3, 1.75, 1.15), 1.0 - smoothstep(0.0, 0.55, rw.y)), uLenT.w);   // con el sol bajo el cielo reflejado se entibia desde el horizonte
+    vec3 refl = mix(vec3(0.62, 0.66, 0.74) * mix(vec3(1.0), uLenT.rgb * vec3(1.15, 1.5, 1.9), uLenT.w * 0.7), cielo, smoothstep(-0.12, 0.06, rw.y));
     refl = mix(refl, vec3(0.07, 0.09, 0.14), (1.0 - smoothstep(0.0, 0.11, abs(rw.y - 0.05 - 0.022 * sin(atan(rw.z, rw.x) * 5.0) - 0.012 * sin(atan(rw.z, rw.x) * 13.0)))) * 0.6);
     refl *= mix(vec3(1.5, 0.82, 0.36), vec3(0.55, 0.95, 1.45), smoothstep(-0.35, 0.45, lzNw.y * 1.4 + rw.y * 0.3));
     float lzR = pow(max(0.0, dot(reflect(-lzV, lzN), lzL)), 90.0);
@@ -10925,12 +10929,12 @@ if (uLzM > 0.5 && uLzK > 0.0) {
       m.onBeforeCompile = function (sh, r) {
         if (prev) prev.call(this, sh, r);
         if (!sh.fragmentShader.includes('#include <aomap_fragment>')) return;
-        Object.assign(sh.uniforms, U); sh.uniforms.uLzT = T; sh.uniforms.uLzM = M; sh.uniforms.uLzG = G;
+        Object.assign(sh.uniforms, U); sh.uniforms.uLzT = T; sh.uniforms.uLenT = LENT; sh.uniforms.uLzM = M; sh.uniforms.uLzG = G;
         if (M.value && sh.fragmentShader.includes('#include <lights_physical_fragment>') && sh.fragmentShader.includes('#include <normal_fragment_maps>')) {
           sh.vertexShader = 'varying vec3 vLzB; varying vec3 vLzBn;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vLzB = position; vLzBn = normal;');
           sh.fragmentShader = sh.fragmentShader.replace('void main() {', SUP + 'void main() {').replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n if (uLzK > 0.0) normal = lzBulto(normal, lzAlto());').replace('#include <lights_physical_fragment>', PINTA + '#include <lights_physical_fragment>');
         }
-        sh.uniforms.uLzH = H; sh.fragmentShader = 'uniform float uLzH; uniform float uLzK; uniform float uLzQ; uniform float uLzT; uniform vec3 uLzL; uniform vec3 uLzSol; uniform vec3 uLzC;\n' + CAPG + sh.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + FRAG);
+        sh.uniforms.uLzH = H; sh.fragmentShader = 'uniform vec4 uLenT; uniform float uLzH; uniform float uLzK; uniform float uLzQ; uniform float uLzT; uniform vec3 uLzL; uniform vec3 uLzSol; uniform vec3 uLzC;\n' + CAPG + sh.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + FRAG);
       };
       m.customProgramCacheKey = function () { return (pk ? pk.call(this) : '') + 'lz' + (M.value ? 's' : ''); }; m.needsUpdate = true;
     };
@@ -12191,7 +12195,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     rim.color.setHex(0xfff1dc).lerp(t.rim, t.rimMix);
     SHLOW.value = dom ? smr(24 * Math.PI / 180, 11 * Math.PI / 180, t.el) * smr(0.36, 0.85, t.sunK) : 0;
     if (real) renderer.toneMappingExposure = REAL_EXP * t.exp * (FOTO ? 1 - 0.35 * Math.max(0, Math.min(1, (t.sunK - 0.5) / 0.45)) : 1);   // con sol, menos exposición: la nieve salía quemada, sin textura (nublado y de noche como antes)
-    nightU.value = Math.max(0, Math.min(1.6, (1 / t.exp - 1.05) * 2.2));
+    nightU.value = Math.max(0, Math.min(1.6, (1 / t.exp - 1.05) * 2.2)); if (window.__lenT) window.__lenT.value.set(t.horT[0], t.horT[1], t.horT[2], t.horK * (1 - t.skyK));
     try { if (grade) { grade.uniforms.hiT.value.fromArray(t.hi); grade.uniforms.loT.value.fromArray(t.lo); grade.uniforms.sat.value = lookOf()[1] * t.sat; } } catch (e) {}   // grade se crea más abajo
     try { for (const pm of [spray.material, flakes.material, dustMat, wdMat, drift.material]) pm.color.setScalar((real ? 1.7 : 1) * t.part); } catch (e) {}   // de noche los copos no brillan como de día
     sun.shadow.radius = (real ? 2 : 3) * t.soft;   // paso 6: con el sol bajo, sombras largas y de borde más suave
@@ -22421,7 +22425,7 @@ pon(SP, neg, T.pv, 0, 0.06, 0.005, 0.2, 0.2, 0.145); pon(SP, neg, T.pv, 0, -0.07
         if (casco) { const Pc = casco.geometry.attributes.position, Ic = casco.geometry.attributes.skinIndex, Wc = casco.geometry.attributes.skinWeight, bb = new THREE.Box3().setFromBufferAttribute(Pc), cz = (bb.min.z + bb.max.z) / 2, cx = (bb.min.x + bb.max.x) / 2, r_ = {};
           for (let i = 0; i < Pc.count; i++) { const x = Pc.getX(i), y = Pc.getY(i), z = Pc.getZ(i), de = z < cz + 0.035, a = Math.atan2(x - cx, cz - z); if (de && Math.abs(a) > 0.95) continue;
             const k = de ? 'f' + Math.floor(a * 13) : Math.floor(a * 7), v = de ? y - Math.hypot(x - cx, z - cz) * 0.7 : y; if (!r_[k] || v < r_[k][0]) r_[k] = [v, i]; }
-          for (const k in r_) { const i = r_[k][1], de = k[0] === 'f', [s4, w4] = pesos(Ic, Wc, i); if (de && rnd() < 0.34) continue;   // sobre la frente cuelgan del canto de afuera y recién al final (boceto aprobado)
+          for (const k in r_) { const i = r_[k][1], de = k[0] === 'f', [s4, w4] = pesos(Ic, Wc, i); if (de && rnd() < 0.34) continue; if (!de && [-1, 1].some(d => r_[+k + d] && r_[+k + d][0] < Pc.getY(i) - 0.03)) { rnd(); rnd(); continue; }   // un tramo sin borde dejaba uno colgando en mitad del casco. Sobre la frente cuelgan del canto de afuera y recién al final (boceto aprobado)
             pica([Pc.getX(i) + (de ? (rnd() - 0.5) * 0.007 : 0), Pc.getY(i) + (de ? 0.001 : 0), Pc.getZ(i)], s4, w4, de ? 0.0035 + 0.0125 * Math.pow(rnd(), 1.7) : 0.006 + 0.01 * rnd(), (de ? 1.3 : 1.15) + rnd() * (de ? 0.2 : 0.3), de ? 0.55 : 0.75); } }
         const hb = sh.skeleton.bones.findIndex(b => b.name === 'Head');
         if (hb >= 0) for (let i = 0; i < 17; i++) { const a = (i - 8) / 8 + (rnd() - 0.5) * 0.09, L_ = 0.003 + 0.013 * Math.pow(rnd(), 1.8); pica([a * 0.05, 1.229 + a * a * 0.026 + rnd() * 0.004, -0.212 + a * a * 0.04 + rnd() * 0.006], [hb, 0, 0, 0], [1, 0, 0, 0], L_, 1.1 + rnd() * 0.35, 0.42 + rnd() * 0.16); }
