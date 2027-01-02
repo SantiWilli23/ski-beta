@@ -2190,6 +2190,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
       </nav>
       <div class="pbtns">
         <button id="pResume">Continuar</button>
+        <button class="ghost" id="pRace" style="display:none">Reiniciar carrera</button>
         <button class="ghost" id="pRestart">Reiniciar bajada</button>
         <button class="ghost" id="pReplay">Ver repetición (V)</button>
         <button class="ghost" id="pLib">Libreta de trucos</button>
@@ -14951,6 +14952,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     setPlaying(!on && (state === 'playing' || state === 'count'));
     if (on) {
       $('pRestart').textContent = DOM.on ? 'Volver a la base' : 'Reiniciar bajada';
+      $('pRace').style.display = window.__libre && window.__libre.race ? '' : 'none';
       fillPauseCtl(); domProgPause(); tabGo('pause', TABS.pause);
     }
     if (!on) { last = performance.now(); slowAcc = slowN = 0; }   // al volver no hay un salto de tiempo
@@ -14970,6 +14972,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
   $('pLib').onclick = () => { if (window.__libreta) window.__libreta.open(); };
   $('pReplay').onclick = () => { setPause(false); if (!RP.canOpen() || !RP.open()) { if (DOM.on) domHint('Aún no hay nada que repetir: esquía un poco primero', 4); } };
   $('rReplay').onclick = () => { if (RP.canOpen()) RP.open(); };
+  $('pRace').onclick = () => { setPause(false); if (window.__libre && window.__libre.restart) window.__libre.restart(); };
   $('pRestart').onclick = () => { setPause(false); if (DOM.on) domRespawn(); else reset(true); };
   document.querySelectorAll('[data-diff]').forEach(el => el.onclick = () => { setDiff(el.dataset.diff, true); syncPauseUI(); });
   document.querySelectorAll('#pQual button').forEach(b => b.onclick = () => { setQualityMode(b.dataset.q); syncPauseUI(); });
@@ -24660,10 +24663,21 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
   // estrellas de una bajada difícil (Momia): puntos = velocidad + trucos (+300 si no te caes); 1★ terminar, 2★ ≥ 800, 3★ ≥ 1400. Se puede repetir al terminar
   const STAR_2 = 800, STAR_3 = 1400;
   const starCalc = (sc, nf) => { const pts = sc.total + (nf ? 0 : 300); return { pts, n: pts >= STAR_3 ? 3 : pts >= STAR_2 ? 2 : 1 }; };
+  // Jugabilidad vuelta 3: hay pistas que parten contra una estación (Momia: el muro de Andes Express queda 10 m más allá de la salida y los bots lo atravesaban).
+  // La salida se corre hasta el primer tramo de 26 m sin nada sólido.
+  function salidaLibre(g) {
+    runKey(g); const C = g.cum, L = C[g.N];
+    const en = s => { let i = 0; while (i < g.N - 1 && C[i + 1] < s) i++; const f = (s - C[i]) / Math.max(0.01, C[i + 1] - C[i]); return [g.xs[i] + (g.xs[i + 1] - g.xs[i]) * f, g.zs[i] + (g.zs[i + 1] - g.zs[i]) * f, i]; };
+    const solido = (x, z) => { const kx = Math.floor(x / 20), kz = Math.floor(z / 20); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const q of (DOM.rocks && DOM.rocks.get((kz + a) * 10000 + kx + b)) || []) {
+      if (q.hw) { if (laneOpen(x, z)) continue; const dx = x - q.x, dz = z - q.z; if (Math.abs(dx * q.cs - dz * q.sn) < q.hw + 1 && Math.abs(dx * q.sn + dz * q.cs) < q.hd + 1) return true; } else if (Math.hypot(x - q.x, z - q.z) < q.s * 1.1 + 1) return true; } return false; };
+    let libre = 0;
+    for (let s = 0; s < Math.min(110, L * 0.2); s += 1.5) { const q = en(s); if (solido(q[0], q[1])) libre = s + 1.5; else if (s - libre >= 26) break; }
+    const a = en(libre), b = en(Math.min(L, libre + 12)); return { s: libre, i: a[2], x: a[0], z: a[1], h: Math.atan2(b[0] - a[0], -(b[1] - a[1])) };
+  }
   function goRunStart(g) {
     const p = DOM.p; if (!g || !p || DOM.ride || DOM.big || DOM.shop) return false;
-    const x = g.xs[0], z = g.zs[0];
-    Object.assign(p, { x, z, h: Math.atan2(g.xs[4] - g.xs[0], -(g.zs[4] - g.zs[0])), v: 0, lean: 0, pivot: 0, wedge: 0, skid: 0, tuck: 0, fallT: 0, cam: null, air: false, vy: 0, yy: dH(x, z), spin: 0, jumpReq: 0, airT: 0, cL: 0, cR: 0, effort: 0 });
+    const S0 = salidaLibre(g), x = S0.x, z = S0.z; DOM.s0 = S0;
+    Object.assign(p, { x, z, h: S0.h, v: 0, lean: 0, pivot: 0, wedge: 0, skid: 0, tuck: 0, fallT: 0, cam: null, air: false, vy: 0, yy: dH(x, z), spin: 0, jumpReq: 0, airT: 0, cL: 0, cR: 0, effort: 0 });
     DOM.trk = null; snapCam = true; SND.ui('tp'); return true;
   }
   function repHide() { const e = $('repCard'); if (e) e.style.display = 'none'; DOM.rep = null; }
@@ -24788,7 +24802,8 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
   // ---------- FANTASMAS PARA CAZAR y COPA CÓNDOR DEL DÍA (2026-12-21) ----------
   // Tiempo de referencia por pista (s, tramo cronometrado 8 % → 97 %), medido con un bot que baja limpio por el centro (ver docs/copa-fantasmas.md).
   // De aquí salen los fantasmas bronce/plata y los rivales de la Copa. Si cambia el terreno o la física de pista, se vuelve a medir.
-  const REF_T = { 'Pirca': 36, 'Twist': 27, 'Polka': 25, 'La Oficina': 27, 'Retorno Bajo': 73, 'Cuando': 69, 'Tango 1': 40, 'Cascada': 24, 'Eclipse': 35, 'Can Can': 18, 'Shake': 38, 'Sol': 123, 'Sol 1': 127, 'Retorno Medio': 50, 'Adrenalina': 30, 'Lazo': 99, 'Momia': 38, 'Vals': 230, 'Snow Park': 34 };
+  // Jugabilidad vuelta 3: medidos con el mismo piloto en todas las pistas (esquiando normal, ~65 km/h). Antes unas salían regaladas (Cuando) y otras casi imposibles (Polka, La Oficina).
+  const REF_T = { 'Pirca': 39, 'Twist': 27, 'Polka': 33, 'La Oficina': 31.5, 'Retorno Bajo': 73, 'Cuando': 64, 'Tango 1': 41, 'Cascada': 30, 'Eclipse': 32, 'Can Can': 20.5, 'Shake': 41, 'Sol': 123, 'Sol 1': 127, 'Retorno Medio': 59, 'Adrenalina': 31, 'Lazo': 99, 'Momia': 38, 'Vals': 230, 'Snow Park': 34 };
   const refT = ru => { runKey(ru); return REF_T[ru.n] || ru.cum[ru.N] * 0.89 / 13; };
   const huntRuns = () => domImportant().filter(domCountable).sort((a, b) => a.n.localeCompare(b.n, 'es'));
   const lsJson = k => { try { const o = JSON.parse(localStorage.getItem(k) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } };
@@ -27087,7 +27102,7 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
     try { localStorage.setItem('skiGM', 'libre'); } catch (e) {}
     PSN.setGm('libre');
     // en Libre los modos se eligen en el mundo, no en el menú
-    { const c = document.createElement('style'); c.textContent = 'body.libre .mTabs button[data-tab="online"]{display:none!important}body.libre .mCard:has(.gmodes){display:none}body.libreRace #runT,body.libreRace #psHud{display:none!important}body.libre #lgGoal,body.libre #lgMark,body.libre #encSay,body.libre #budSay{display:none!important}'
+    { const c = document.createElement('style'); c.textContent = 'body.libre .mTabs button[data-tab="online"]{display:none!important}body.libre .mCard:has(.gmodes){display:none}body.libreRace #runT,body.libreRace #psHud,body.libreRace #repCard,body.libreRace #mdCard,body.libreRace:not(.libreDuelo) #trickRes{display:none!important}body.libre #lgGoal,body.libre #lgMark,body.libre #encSay,body.libre #budSay{display:none!important}'
         + '#libreInfo{margin:0 0 10px}#libreP{position:fixed;inset:0;z-index:46;overflow-y:auto;overflow-x:hidden;background:#eef4fa;color:#10223d;font:600 14px/1.45 var(--ui,system-ui);animation:stIn .35s ease both}#libreP.hide{display:none}'
         + '#libreP *{box-sizing:border-box}#libreP .stTop{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px clamp(14px,4vw,40px);background:rgba(11,27,51,.94);color:#fff}#libreP .stLogo{margin-right:auto;display:flex;align-items:center;gap:10px;font:800 17px var(--num,system-ui);letter-spacing:.08em;text-transform:uppercase}#libreP .stLogo i{width:26px;height:22px;background:#ff5a36;clip-path:polygon(50% 0,100% 100%,0 100%)}'
         + '#libreP button{cursor:pointer;font:inherit;color:inherit;border:0;background:none;text-align:left}#libreP button:focus-visible,#libreP button.padf{outline:3px solid #ff5a36;outline-offset:2px}'
@@ -27105,7 +27120,7 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
         + '#libreP .anim .stCard,#libreP .anim .stBtns{animation:stUp .45s ease both}#libreP .anim .stCard:nth-child(2){animation-delay:.06s}#libreP .anim .stCard:nth-child(3){animation-delay:.12s}#libreP .anim .stCard:nth-child(4){animation-delay:.18s}#libreP .anim .stCard:nth-child(5){animation-delay:.24s}#libreP .anim .stCard:nth-child(n+6){animation-delay:.3s}'
         + '#libreP .stConf{position:absolute;inset:0;z-index:1;pointer-events:none;overflow:hidden}#libreP .stConf i{position:absolute;top:-16px;width:9px;height:14px;animation:stFall 2.6s linear infinite}'
         + '@keyframes stIn{from{opacity:0;transform:scale(1.03)}to{opacity:1;transform:none}}@keyframes stUp{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}@keyframes stKen{from{transform:scale(1.02)}to{transform:scale(1.14) translate(-2%,-2%)}}@keyframes stSnow{from{background-position:0 0,0 0,0 0}to{background-position:90px 140px,-60px 280px,30px 140px}}@keyframes stFall{to{transform:translateY(420px) rotate(540deg)}}@media(prefers-reduced-motion:reduce){#libreP *{animation:none!important;transition:none!important}}@media(max-width:560px){#libreP .stGrid{grid-template-columns:1fr 1fr}#libreP .stImg{height:92px}}'
-        + '#libreHud{position:fixed;left:50%;top:84px;transform:translateX(-50%);z-index:8;display:none;text-align:center;padding:8px 18px;border-radius:12px;background:rgba(8,18,40,.84);border:1.5px solid rgba(255,255,255,.3);color:#fff;font:700 14px/1.35 var(--ui,system-ui);pointer-events:none;white-space:nowrap}#libreHud b{font-size:26px;display:block;line-height:1.1}'
+        + '#libreHud{position:fixed;left:50%;top:84px;transform:translateX(-50%);z-index:8;display:none;text-align:center;padding:8px 18px;border-radius:12px;background:rgba(8,18,40,.84);border:1.5px solid rgba(255,255,255,.3);color:#fff;font:700 14px/1.35 var(--ui,system-ui);pointer-events:none;white-space:nowrap}#libreHud b{font-size:26px;display:block;line-height:1.1}#libreHud .lbBar{position:relative;width:240px;height:6px;margin:7px auto 3px;border-radius:3px;background:rgba(255,255,255,.22)}#libreHud .lbBar i{position:absolute;top:-2px;width:10px;height:10px;margin-left:-5px;border-radius:50%;border:1px solid #fff;box-sizing:border-box}#libreHud .lbBar i.yo{top:-4px;width:14px;height:14px;margin-left:-7px;background:#fff;border:3px solid #ff5a36}html.tel #libreHud{top:6px;padding:4px 12px;font-size:12px}html.tel #libreHud b{font-size:19px}html.tel #libreHud .lbBar{width:170px;margin:5px auto 2px}'
         + '#libreTip{position:fixed;left:50%;bottom:104px;transform:translateX(-50%);z-index:8;display:none;padding:7px 16px;border-radius:30px;background:rgba(8,18,40,.84);border:1.5px solid #3fd17f;color:#fff;font:700 14px/1.3 var(--ui,system-ui);white-space:nowrap;pointer-events:none}';
       document.head.appendChild(c);
       const info = document.createElement('section'); info.className = 'mCard'; info.id = 'libreInfo'; info.innerHTML = '<div class="mLbl">Modo Libre</div><p style="margin:0">Sales con nivel máximo. Las carreras con bots, el escape, la Copa y tus récords están en las <b>estaciones</b> de la montaña: hay una al lado tuyo al empezar y otra en la salida de cada pista principal.</p>';
@@ -27239,10 +27254,10 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
     const seg = () => '<div class="seg3">' + LVLS.map((l, i) => '<button type="button" data-l="lvl:' + i + '" class="' + (i === F.lvl ? 'on' : '') + '">Bots ' + l[0].toLowerCase() + '</button>').join('') + '</div>';
     function menu(h) {
       F.hut = h; const ru = h.run, r = ru && recs()[ru.n], mejor = n => (recs()[n] || {}).best;
-      const carreras = ru ? grid([card('race:' + ru.n, 'carrera', 'Carrera rápida', 'Tú contra 3 bots' + (r && r.best ? ' · tu récord ' + fm(r.best) : ''), 'BOTS'), card('sala:' + ru.n, 'hero', 'Sala online', 'Se juntan 5 bots y bajan todos', 'CON BOTS'), card('rank:' + ru.n, 'silla', 'Ranking de la pista', 'Tu tiempo contra los bots'), card('duelo', 'trucos', 'Duelo de trucos', 'En el Snow Park, contra bots', 'BOTS')])
+      const carreras = ru ? grid([card('race:' + ru.n, 'carrera', 'Carrera rápida', 'Tú contra 3 bots · ' + ['★', '★', '★'].map((q, i) => r && (r.st & (1 << i)) ? '★' : '☆').join('') + (r && r.best ? ' · tu récord ' + fm(r.best) : ''), 'BOTS'), card('sala:' + ru.n, 'hero', 'Sala online', 'Se juntan 5 bots y bajan todos', 'CON BOTS'), card('rank:' + ru.n, 'silla', 'Ranking de la pista', 'Tu tiempo contra los bots'), card('duelo', 'trucos', 'Duelo de trucos', 'En el Snow Park, contra bots', 'BOTS')])
         : grid(PISTAS.map(n => huntRuns().find(q => q.n === n)).filter(Boolean).slice(0, 6).map((q, i) => card('sala:' + q.n, ['carrera', 'slalom', 'freeride', 'silla', 'hero', 'escape'][i], q.n, 'Sala de 5 bots' + (mejor(q.n) ? ' · récord ' + fm(mejor(q.n)) : ''), 'CARRERA')));
       panel({ id: 'home', img: 'hero', kick: 'Modo Libre · nivel máximo', title: h.central ? 'Estación Central' : 'Estación ' + ru.n, sub: h.central ? 'Desde aquí parte todo: carreras, desafíos, tus récords y el viaje a las otras estaciones.' : 'La estación de la salida de ' + ru.n + '. Mientras no haya online de verdad, los rivales son bots.',
-        body: '<h3>' + (ru ? 'Con bots en ' + ru.n : 'Carreras con bots') + '</h3>' + seg() + carreras
+        body: '<h3>' + (ru ? 'Con bots en ' + ru.n : 'Carreras con bots') + '</h3>' + seg() + '<p>Los bots corren según tu mejor marca en la pista. Gánales en los tres niveles para juntar las tres estrellas. Para reiniciar una carrera: Pausa y «Reiniciar carrera»' + (window.__tel || (window.__pad && window.__pad.st && window.__pad.st.used) ? '' : ', o Enter dos veces') + '.</p>' + carreras
           + '<h3>Desafíos</h3>' + grid([card('copa', 'copa', 'Copa Cóndor de hoy', '3 pruebas contra 5 bots', 'HOY'), card('escape', 'escape', 'Escape', 'Desde la cima, con un perseguidor')].concat(h.central ? [card('duelo', 'trucos', 'Duelo de trucos', 'En el Snow Park, contra bots', 'BOTS'), card('gm:candonga', 'hero', 'Sesión de parque', '5 bajadas por Candonga'), card('gm:slalom', 'slalom', 'Slalom', 'Baja la pista que quieras'), card('gm:freeride', 'freeride', 'Freeride', '3 líneas fuera de pista'), card('gm:patrulla', 'patrulla', 'Patrulla de rescate', 'Baja al herido en trineo'), card('gm:ciclo', 'silla', 'Contrarreloj de andarivel', 'Sube y elige tu ruta')] : []))
           + btns([bt('recs', 'Tus récords', 'Pistas, carreras y saltos'), h.central ? bt('viajar', 'Ir a otra estación', (F.huts.length - 1) + ' en las salidas de pista') : bt('ir:0', 'Volver a la central'), bt('x', 'Salir a esquiar', 'Esc')]) });
     }
@@ -27281,9 +27296,10 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
       if (!goRunStart(ru)) return; DOM.md = null; DOM.runRes = null; runHud('');
       const L = ru.cum[ru.N], p = DOM.p, mult = LVLS[F.lvl][1];
       const bots = BOTS.slice(0, n).map((b, i) => ({ i, n: b[0], t: kind === 'duelo' ? 75 : refOf(ru) * mult * PACE[(i + (F.rot | 0)) % PACE.length] * (0.985 + Math.random() * 0.03), lane: (i % 2 ? -1 : 1) * (1 + (i >> 1)), s: 0, off: (i % 2 ? -1 : 1) * (1 + (i >> 1)) * 2.4, tl: (i % 2 ? -1 : 1) * (1 + (i >> 1)) * 2.4, tt: 3 + Math.random() * 3, sal: Math.random() * 1.8, v: 0, lv: 0, st: '', ts: 0, choq: 3, def: 0, emp: 0, cub: 0, pts: Math.round((900 + 450 * i + Math.random() * 500) * [0.6, 1, 1.5][F.lvl] / 10) * 10 })); F.rot = (F.rot | 0) + 1;
-      document.body.classList.add('libreRace');
+      document.body.classList.add('libreRace'); document.body.classList.toggle('libreDuelo', kind === 'duelo'); repHide();
       if (kind !== 'duelo') for (const b of bots) b.vn = L * 0.96 / Math.max(5, b.t * 0.925 - 1.4);
-      F.race = { ru, L, kind, bots, P: kind === 'duelo' ? null : perfil(ru), gcd: 0, reb: 0, avT: 0, cd: 3.2, t: 0, x: p.x, z: p.z, h: p.h, i: 0, off: 0, pts0: p.trickScore || 0, done: false };
+      const s0 = (DOM.s0 && DOM.s0.s) || 0; for (const b of bots) b.s = s0;
+      F.race = { ru, L, kind, bots, P: kind === 'duelo' ? null : perfil(ru), gcd: 0, reb: 0, avT: 0, cd: 3.2, t: 0, x: p.x, z: p.z, h: p.h, i: (DOM.s0 && DOM.s0.i) || 0, off: 0, pts0: p.trickScore || 0, done: false, cu: [], salio: 0, wp: true };
       for (const b of bots) { const a = actor(b.i); a.T.sk = null; }
     }
     // ---- RIVALES DE VERDAD (2027-01-01, idea 1 de la revisión): antes cada bot iba en un riel a velocidad fija y tú les pasabas por dentro. Ahora cada uno tiene su manera de correr (GEN), frena en las curvas, elige línea,
@@ -27299,12 +27315,14 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
     }
     function posAt0(ru, s, off, o) { const c = ru.cum; s = cl_(s, 0, c[ru.N]); let lo = 0, hi = ru.N; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (c[m] <= s) lo = m; else hi = m; } const f = (s - c[lo]) / Math.max(0.01, c[hi] - c[lo]); o.x = ru.xs[lo] + (ru.xs[hi] - ru.xs[lo]) * f + ru.tz[lo] * off; o.z = ru.zs[lo] + (ru.zs[hi] - ru.zs[lo]) * f - ru.tx[lo] * off; o.hw = ru.hws ? ru.hws[lo] : 12; o.tx = ru.tx[lo]; o.tz = ru.tz[lo]; return o; }
     const avisaR = (R, t, s) => { R.av = t; R.avT = s || 1.6; };
+    // cómo se llama cada acción según con qué juegas: teclado, control o dedos
+    const tecla = (kb, pad, tel) => window.__tel ? tel : window.__pad && window.__pad.st && window.__pad.st.used ? window.__pad.gl(pad) : kb;
     function botCae(R, b, por) { if (b.st === 'suelo') return; b.st = 'suelo'; b.ts = 0; b.dur = 2.1 + Math.random() * 1.2; b.caidas = (b.caidas | 0) + 1; if (b.cerca || por) avisaR(R, por || b.n + ' se cayó'); if (b.cerca) try { SND.thud(); } catch (e) {} const q = posAt0(R.ru, b.s, b.off, {}); try { emitSpray(q.x, q.z, 0, 0, b.cerca ? 40 : 14, 1.8); } catch (e) {} }
     function rivales(dt, p, R, mine, lat) {
       const P = R.P, L = R.L, LF = L * 0.96, nerv = [1.5, 1, 0.6][F.lvl], tu = R.cd <= 0 && !p.air && !(p.fallT > 0); let reb = 0;
       for (const b of R.bots) {
         const G = GEN[b.i], ds = b.s - mine, dl = b.off - lat, j = Math.min(P.n, b.s / 10 | 0), c0 = P.c[j]; b.cerca = Math.abs(ds) < 60; b.choq -= dt; b.def -= dt; b.emp -= dt;
-        if (ds < -2 && ds > -16 && b.v > p.v && !R.dijoZ && R.t > 5 && !(R.avT > 0)) { R.dijoZ = 1; const g = window.__pad && window.__pad.st && window.__pad.st.used ? window.__pad.gl(2) : 'Z'; avisaR(R, 'Te viene alcanzando ' + b.n + ': ' + g + ' mira atrás', 2.6); }
+        if (ds < -2 && ds > -16 && b.v > p.v && !R.dijoZ && R.t > 5 && !(R.avT > 0)) { R.dijoZ = 1; avisaR(R, 'Te viene alcanzando ' + b.n + ': ' + tecla('Z', 2, 'ATRÁS') + ' mira atrás', 2.6); }
         if (b.fin) { b.v = Math.max(0, b.v - 6 * dt); b.s = Math.min(L, b.s + b.v * dt); continue; }
         if (b.st === 'suelo') { b.ts += dt; b.v = Math.max(0, b.v - 11 * dt); b.s += b.v * dt; if (b.ts > b.dur) { b.st = ''; b.v = 2; b.par = 1.2; } continue; }
         // velocidad: la suya, la curva que viene y lo que le pasa
@@ -27340,15 +27358,21 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
       if (R.avT > 0) R.avT -= dt;
     }
     function quit(msg) { if (!F.race) return; try { if (window.__nieve) window.__nieve.fuera(); } catch (e) {} RIVC.l.length = 0; F.race = null; document.body.classList.remove('libreRace'); hideBots(); hud(''); if (msg) domHint(msg, 5); }
+    // una estrella por nivel de bots ganado en cada pista (vuelta 3): un motivo para volver a correrla
+    const estrellas = st => LVLS.map((l, i) => l[0] + ' ' + ((st || 0) & (1 << i) ? '★' : '☆')).join(' · ');
     function finish(timeUp) {
       const R = F.race; if (!R) return; const ru = R.ru, r = recs(); R.done = true;
       if (R.kind === 'duelo') { const mine = Math.round(Math.max(0, (DOM.p.trickScore || 0) - R.pts0)), rows = R.bots.map(b => ({ n: b.n + ' (bot)', s: b.pts })).concat({ n: 'Tú', s: mine, me: true }).sort((a, b) => b.s - a.s), pos = rows.findIndex(q => q.me) + 1;
         if (mine > (r.duelo || 0)) r.duelo = mine; lsSet('skiLibre1', r); quit();
         panel({ id: 'fin', img: 'hero', kick: 'Duelo de trucos', title: pos === 1 ? '¡Ganaste!' : 'Quedaste ' + pos + 'º', conf: pos === 1, body: '<h3>Puntajes</h3>' + table(rows.map(q => ({ n: q.n, v: q.s.toLocaleString('es-CL') + ' pts', me: q.me }))) + btns([bt('duelo', 'Revancha'), bt('x', 'Seguir esquiando')]) }); return; }
       const t = R.t, rows = R.bots.map(b => ({ n: b.n + ' (bot)', t: b.fin || R.t + Math.max(0.05, (R.L * 0.96 - b.s) / Math.max(7, b.vn * 0.97)) + (b.st === 'suelo' ? 2 : 0) })); if (!timeUp) rows.push({ n: 'Tú', t, me: true }); rows.sort((a, b) => a.t - b.t); if (timeUp) rows.push({ n: 'Tú', t: null, me: true });
-      const pos = rows.findIndex(q => q.me) + 1, e = r[ru.n] || (r[ru.n] = { best: 0, wins: 0, races: 0 }); e.races++; const nb = !timeUp && (!e.best || t < e.best); if (nb) e.best = +t.toFixed(2); if (!timeUp && pos === 1) e.wins++; lsSet('skiLibre1', r);
-      const kind = R.kind, n = R.bots.length; quit();
-      panel({ id: 'fin', img: 'hero', kick: 'Carrera en ' + ru.n + (nb ? ' · ¡récord tuyo!' : e.best ? ' · tu récord ' + fm(e.best) : ''), title: timeUp ? 'No llegaste' : pos === 1 ? '¡Ganaste!' : 'Llegaste ' + pos + 'º', conf: pos === 1 && !timeUp, body: '<h3>Resultado</h3>' + table(rows.map(q => ({ n: q.n, v: q.t == null ? '—' : fm(q.t), me: q.me }))) + btns([bt((kind === 'sala' ? 'sala:' : 'race:') + ru.n, 'Revancha', 'Desde arriba'), bt('x', 'Seguir esquiando')]) });
+      const pos = rows.findIndex(q => q.me) + 1, e = r[ru.n] || (r[ru.n] = { best: 0, wins: 0, races: 0 }), n3 = R.bots.length >= 3; e.races++; const nb = !timeUp && (!e.best || t < e.best); if (nb) e.best = +t.toFixed(2); if (!timeUp && pos === 1) { e.wins++; if (n3) e.st = (e.st || 0) | (1 << F.lvl); } lsSet('skiLibre1', r);
+      const kind = R.kind, n = R.bots.length, cu = R.cu, seg2 = x => x.toFixed(2).replace('.', ',') + ' s';
+      const dif = timeUp ? '' : pos === 1 ? (rows[1] ? 'Le ganaste a ' + rows[1].n.replace(' (bot)', '') + ' por ' + seg2(rows[1].t - t) : '') : 'A ' + seg2(t - rows[0].t) + ' de ' + rows[0].n.replace(' (bot)', '');
+      const parc = !timeUp && cu.length === 3 ? ' · tu puesto al 25, 50 y 75 %: ' + cu.map(q => q + 'º').join(', ') : '';
+      const gano = !timeUp && pos === 1, sigue = gano && F.lvl < 2 && !((e.st || 0) & (1 << (F.lvl + 1)));
+      quit();
+      panel({ id: 'fin', img: 'hero', kick: 'Carrera en ' + ru.n + (nb ? ' · ¡récord tuyo!' : e.best ? ' · tu récord ' + fm(e.best) : ''), title: timeUp ? 'No llegaste' : pos === 1 ? '¡Ganaste!' : 'Llegaste ' + pos + 'º', sub: dif + parc, conf: pos === 1 && !timeUp, body: '<h3>Resultado</h3>' + table(rows.map(q => ({ n: q.n, v: q.t == null ? '—' : fm(q.t), me: q.me }))) + '<h3>Estrellas en ' + ru.n + '</h3><p>' + estrellas(e.st) + '</p>' + btns([...(sigue ? [bt('sube:' + ru.n, 'Ahora en ' + LVLS[F.lvl + 1][0], 'La siguiente estrella')] : []), bt((kind === 'sala' ? 'sala:' : 'race:') + ru.n, 'Revancha', 'Desde arriba'), bt('x', 'Seguir esquiando')]) });
     }
     box.addEventListener('click', e => { const b = e.target.closest('button[data-l]'); if (!b) return; e.stopPropagation(); const [a, v] = b.dataset.l.split(':'), run = v && huntRuns().find(q => q.n === v); try { SND.ui('cp'); } catch (_) {}
       if (a === 'x') { clearInterval(F.salaT); close(); }
@@ -27356,6 +27380,7 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
       else if ((a === 'recs' || a === 'viajar') && (clearInterval(F.salaT), false)) {}
       else if (a === 'lvl') { F.lvl = +v; menu(F.hut); }
       else if (a === 'race') start(run, 3, 'race');
+      else if (a === 'sube') { F.lvl = Math.min(2, F.lvl + 1); start(run, 3, 'race'); }
       else if (a === 'sala') sala(run, 5);
       else if (a === 'duelo') { const pk = park(); if (pk) start(pk, 3, 'duelo'); }
       else if (a === 'rank') rank(run);
@@ -27376,7 +27401,7 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
         const bs = [...box.querySelectorAll('button')], i = bs.indexOf(document.activeElement), d = ['ArrowRight', 'ArrowDown', 'KeyD', 'KeyS'].includes(e.code) ? 1 : ['ArrowLeft', 'ArrowUp', 'KeyA', 'KeyW'].includes(e.code) ? -1 : 0;
         if (d && bs.length) { e.preventDefault(); bs[(Math.max(0, i) + d + bs.length) % bs.length].focus(); } else if (['Enter', 'NumpadEnter', 'Space'].includes(e.code)) { e.preventDefault(); if (!e.repeat && i >= 0) bs[i].click(); } return; }
       if (F.near && !F.race && (e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); menu(F.near); return; }
-      if (F.race) { if (e.code === 'Escape') return; if (['Enter', 'NumpadEnter', 'Backspace'].includes(e.code)) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) domHint('En carrera no se repite ni se rebobina · Esc pausa', 3); } }
+      if (F.race) { if (e.code === 'Escape') return; if (['Enter', 'NumpadEnter', 'Backspace'].includes(e.code)) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) { if (e.code === 'Backspace') domHint('En carrera no se rebobina · para partir de nuevo: Pausa y «Reiniciar carrera»', 3); else if (performance.now() - (F.race.ent || -1e9) < 2500) F.restart(); else { F.race.ent = performance.now(); domHint('Aprieta Enter otra vez para reiniciar la carrera', 2.5); } } } }
     }, true);
     F.tick = p => {   // casitas: aparecen, se anuncian y se abren al parar en la puerta
       if (--F.q > 0) return; F.q = 4; if (!build()) return;
@@ -27402,6 +27427,8 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
       let ahead = 0; const o = {}, a2 = {}, riel = R.kind === 'duelo'; RIVC.l.length = 0;
       { const i = Math.min(ru.N - 1, R.i), al = (p.x - ru.xs[i]) * ru.tx[i] + (p.z - ru.zs[i]) * ru.tz[i]; R.me = Math.max(0, mine + cl_(al, -30, 30)); R.lat = (p.x - ru.xs[i]) * ru.tz[i] - (p.z - ru.zs[i]) * ru.tx[i]; }
       if (!riel && R.cd <= 0) rivales(dt, p, R, R.me, R.lat);
+      // salida (vuelta 3): apretar AVANZAR justo en el «¡Ya!» empuja; tenerlo apretado desde antes no da nada
+      if (!riel) { const w = !!keys.KeyW; if (R.cd <= 0 && !R.salio) { if (w && !R.wp && R.t <= 0.35) { R.salio = 1; p.v += 4.5; avisaR(R, '¡Salida perfecta!', 1.8); try { SND.ui('cp'); } catch (e) {} } else if (R.t > 0.35) R.salio = 1; } R.wp = w; }
       for (const b of R.bots) {
         const A = actor(b.i); let K;
         if (riel) { const T = refT(ru) * PACE[b.i] * 1.15, v = L / Math.max(5, T - 1.6), tt = R.cd > 0 ? 0 : R.t; b.s = Math.min(L, v * (tt - 1.6 * (1 - Math.exp(-tt / 1.6)))); posAt(ru, b.s, b.lane, o); posAt(ru, b.s + 3, b.lane, a2); }
@@ -27415,10 +27442,15 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
       }
       if (R.kind === 'duelo') { const got = Math.max(0, Math.round((p.trickScore || 0) - R.pts0)), f = Math.min(1, R.t / 45), top = Math.max(...R.bots.map(b => Math.round(b.pts * Math.floor(f * 6) / 6)));
         if (R.cd > 0) hud('<b>' + Math.ceil(R.cd) + '</b>Duelo de trucos'); else { hud('<b>' + got.toLocaleString('es-CL') + ' pts</b>El mejor bot va en ' + top.toLocaleString('es-CL') + ' · quedan ' + Math.max(0, Math.ceil(75 - R.t)) + ' s'); if (R.t >= 75 || (mine >= L * 0.95 && !p.air)) finish(false); } return; }
-      if (R.cd > 0) { hud('<b>' + Math.ceil(R.cd) + '</b>' + ru.n + ' · contra ' + R.bots.length + ' bots'); return; }
-      hud('<b>' + (ahead + 1) + 'º de ' + (R.bots.length + 1) + '</b>' + (R.t < 0.8 ? '¡Ya!' : fm(R.t) + ' · faltan ' + Math.max(0, Math.round(L - mine)) + ' m' + (riel ? '' : R.avT > 0 ? '<br><span style="color:#ffd23a">' + R.av + '</span>' : R.reb > 0.45 ? '<br><span style="color:#8fe3ff">Rebufo: sal por el lado y pásalo</span>' : R.gcd <= 0 && R.t < 9 ? '<br>' + (window.__tel ? 'NIEVE' : 'G') + ': tira nieve al de adelante' : '')));
+      if (R.cd > 0) { hud('<b>' + Math.ceil(R.cd) + '</b>' + ru.n + ' · contra ' + R.bots.length + ' bots<br><span style="color:#ffd23a">Aprieta ' + tecla('W', 7, '▲ AVANZAR') + ' justo en el «¡Ya!»</span>'); return; }
+      const meta = L * 0.96, pc = q => Math.max(0, Math.min(100, q / meta * 100)).toFixed(1); while (R.cu.length < 3 && R.me >= meta * (R.cu.length + 1) / 4) R.cu.push(ahead + 1);
+      let del = null, atr = null; for (const b of R.bots) { const d = b.s - R.me; if (d > 0) { if (!del || d < del.d) del = { d, n: b.n }; } else if (!atr || -d < atr.d) atr = { d: -d, n: b.n }; }
+      const dist = del ? del.n + ' va ' + Math.max(1, Math.round(del.d)) + ' m adelante' : atr ? 'Le llevas ' + Math.max(1, Math.round(atr.d)) + ' m a ' + atr.n : '';
+      const barra = '<div class="lbBar">' + R.bots.map(b => '<i style="left:' + pc(b.s) + '%;background:#' + BOTS[b.i][1].toString(16).padStart(6, '0') + '"></i>').join('') + '<i class="yo" style="left:' + pc(R.me) + '%"></i></div>' + dist;
+      hud('<b>' + (ahead + 1) + 'º de ' + (R.bots.length + 1) + '</b>' + (R.t < 0.8 ? '¡Ya!' : fm(R.t) + ' · faltan ' + Math.max(0, Math.round(L - mine)) + ' m' + (riel ? '' : R.avT > 0 ? '<br><span style="color:#ffd23a">' + R.av + '</span>' : R.reb > 0.45 ? '<br><span style="color:#8fe3ff">Rebufo: sal por el lado y pásalo</span>' : R.gcd <= 0 && R.t < 9 ? '<br>' + tecla('G', 3, 'NIEVE') + ': tira nieve al de adelante' : '') + barra));
       if (mine >= L * 0.96) finish(false); else if (R.t > refT(ru) * 3 + 40) finish(true);
     };
+    F.restart = () => { const R = F.race; if (R) start(R.ru, R.bots.length, R.kind); };
     F.menu = menu; F.start = (n, k, kind) => start(huntRuns().find(q => q.n === n), k || 3, kind || 'race'); F.quit = quit; F.build = build;
     return F;
   })();
@@ -30029,7 +30061,7 @@ body.photoOn #photoUI{display:block}
     let bPress = false; bGo.addEventListener('pointerdown', e => { e.preventDefault(); bPress = true; });
     function bola(ax, ay, az, meta, fin) { let b = bolas.find(q => !q.on); if (!b) { b = { m: new THREE.Mesh(bolaG, bolaM) }; DOM.group.add(b.m); bolas.push(b); } Object.assign(b, { on: true, t: 0, ax, ay, az, meta, fin, T: 0.5 }); b.m.visible = true; try { SND.whoosh(); } catch (_) {} }
     function bolasTick(dt) { for (const b of bolas) if (b.on) { b.t += dt; const u = Math.min(1, b.t / b.T), q = b.meta(); b.m.position.set(b.ax + (q.x - b.ax) * u, b.ay + (q.y - b.ay) * u + Math.sin(Math.PI * u) * 1.4, b.az + (q.z - b.az) * u); if (u >= 1) { b.on = false; b.m.visible = false; try { emitSpray(q.x, q.z, 0, 0, 26, 1.8); } catch (_) {} b.fin(); } } }
-    window.__nieve = { tick: dt => bolasTick(dt), fuera: () => bolasFuera(), btn: (on, no) => { bGo.style.display = on ? 'block' : 'none'; bGo.style.opacity = no ? 0.55 : 1; }, pide: () => { const b = bPress; bPress = false; return b; }, bola: (x, y, z, m, f, T) => { bola(x, y, z, m, f); const b = bolas.find(q => q.on && q.t === 0 && q.fin === f); if (b && T) b.T = T; } };
+    window.__nieve = { tick: dt => bolasTick(dt), fuera: () => bolasFuera(), btn: (on, no) => { bGo.style.display = on ? 'block' : 'none'; bGo.style.filter = no ? 'saturate(.35) brightness(.65)' : ''; }, pide: () => { const b = bPress; bPress = false; return b; }, bola: (x, y, z, m, f, T) => { bola(x, y, z, m, f); const b = bolas.find(q => q.on && q.t === 0 && q.fin === f); if (b && T) b.T = T; } };
     const bolasFuera = () => { for (const b of bolas) { b.on = false; b.m.visible = false; } bGo.style.display = 'none'; bPress = false; };
     // apenas termina la promesa, los últimos metros de «Cuando» son la carrera del yeti
     function yeti(p) {
@@ -31714,7 +31746,9 @@ body.photoOn #photoUI{display:block}
       if (c.tagName === 'SELECT' && dx) { c.selectedIndex = Math.max(0, Math.min(c.options.length - 1, c.selectedIndex + dx)); c.dispatchEvent(new Event('change', { bubbles: true })); return; }
       const r0 = c.getBoundingClientRect(), cx0 = r0.left + r0.width / 2, cy0 = r0.top + r0.height / 2;
       let best = null, bs = 1e9;
-      for (const e of list) { if (e === c) continue; const r = e.getBoundingClientRect(), x = r.left + r.width / 2 - cx0, y = r.top + r.height / 2 - cy0;
+      // en la tira de abajo de la pausa, izquierda y derecha se quedan en la tira: con control no se llegaba a «Volver a la base» desde «Continuar»
+      const tira = dx && c.closest && c.closest('.pbtns'), de = tira ? list.filter(e => tira.contains(e)) : list;
+      for (const e of de) { if (e === c) continue; const r = e.getBoundingClientRect(), x = r.left + r.width / 2 - cx0, y = r.top + r.height / 2 - cy0;
         const al = x * dx + y * dy, pe = Math.abs(x * dy - y * dx); if (al < 3) continue;
         const s = al + pe * 2.5; if (s < bs) { bs = s; best = e; } }
       if (best) setFocus(best);
