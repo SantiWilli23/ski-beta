@@ -12671,9 +12671,11 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     C.VOLM = 'float nubZ(float d, mat4 P) { return P[3][2] / (d * 2.0 - 1.0 + P[2][2]); }';   // distancia hacia adelante
     C.VOLG = `uniform sampler2D tNub; uniform vec2 nubPx; uniform float nubK; uniform mat4 nubP;
         ` + C.VOLM + `
-        vec3 nubMez(vec3 c, sampler2D tD, vec2 u) { if (nubK < 0.5) return c; float z = nubZ(texture2D(tD, u).r, nubP); vec2 g = u / nubPx - 0.5, b = floor(g), f = g - b; vec4 a = vec4(0.0); float W = 0.0;
-          for (int i = 0; i < 4; i++) { vec2 o = vec2(i == 1 || i == 3 ? 1.0 : 0.0, i > 1 ? 1.0 : 0.0), q = (b + o + 0.5) * nubPx; float zq = nubZ(texture2D(tD, q).r, nubP), w = ((o.x > 0.5 ? f.x : 1.0 - f.x) * (o.y > 0.5 ? f.y : 1.0 - f.y) + 0.002) / (0.02 + abs(zq - z) / z); a += texture2D(tNub, q) * w; W += w; }
-          a /= W; return c * a.a + a.rgb; }`;
+        vec3 nubMez(vec3 c, sampler2D tD, vec2 u) { if (nubK < 0.5) return c; float z = nubZ(texture2D(tD, u).r, nubP); vec2 g = u / nubPx - 0.5, b = floor(g), f = g - b; vec4 a = vec4(0.0); float W = 0.0, zn = 0.0;
+          for (int i = 0; i < 4; i++) { vec2 o = vec2(i == 1 || i == 3 ? 1.0 : 0.0, i > 1 ? 1.0 : 0.0), q = (b + o + 0.5) * nubPx; float zq = nubZ(texture2D(tD, q).r, nubP), w = ((o.x > 0.5 ? f.x : 1.0 - f.x) * (o.y > 0.5 ? f.y : 1.0 - f.y) + 0.002) / (0.02 + abs(zq - z) / z); a += texture2D(tNub, q) * w; W += w; zn += min(zq, 430.0) * w; }
+          a /= W; zn /= W;   // lo delgado (cable, torre) cae entre las muestras de media resolución y recibía la niebla del fondo: desaparecía antes que la silla. Se le quita la parte que queda detrás
+          if (zn > z * 1.15) { float T = clamp(a.a, 0.001, 0.999), T2 = pow(T, clamp((z - 5.0) / (zn - 5.0), 0.0, 1.0)); a = vec4(a.rgb * (1.0 - T2) / (1.0 - T), T2); }
+          return c * a.a + a.rgb; }`;
     C.VOLF = NUBE + C.VOLM + `varying vec2 vUv; uniform sampler2D tDepth; uniform mat4 uP, uW; uniform float uPas, uDen, uB; uniform vec3 uSol, uCs, uCh;
         float ru(vec3 p, float l) { return textureLod(uN, (p.xz + p.y * vec2(0.9, -0.6)) / 170.0 + uT * vec2(0.0045, 0.0015), l).b * 0.62 + textureLod(uN, (p.xz + p.y * vec2(-1.1, 0.8)) / 47.0 + uT * vec2(0.014, 0.006), l + 0.6).b * 0.38; }
         float ba(vec2 f) { vec2 a = mod(floor(f), 4.0), b = floor(a / 2.0), c = mod(a, 2.0); float e = c.x * 2.0 + c.y * 3.0 - 4.0 * c.x * c.y, g = b.x * 2.0 + b.y * 3.0 - 4.0 * b.x * b.y; return (e * 4.0 + g + 0.5) / 16.0; }
@@ -21660,15 +21662,18 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     // 2026-12-22 (pedido de Willy): en la persecución del pisanieves la cámara se aleja hacia atrás y arriba. Sigue mirando cuesta abajo (ves por dónde esquías),
     // la máquina entra por abajo del plano cuando se te acerca, y si vas muy rápido se va quedando atrás hasta salir de cuadro.
     function camFx(dt, p) {
-      const c = E.cm; if (!c) return; c.k += ((c.act ? 1 : 0) - c.k) * (1 - Math.exp(-dt * 1.8)); if (c.k < 0.004) { c.k = 0; c.d = 0; return; }
+      const c = E.cm; if (!c) return; c.k += ((c.act ? 1 : 0) - c.k) * (1 - Math.exp(-dt * 1.8)); if (c.k < 0.004) { c.k = 0; c.d = 0; c.ex = null; return; }
       const r = E.ru; if (!r) return; const n = near(r, p), tx = r.tx[n.bi], tz = r.tz[n.bi], h = p.h || 0;
       let fx = tx * 0.65 + Math.sin(h) * 0.35, fz = tz * 0.65 - Math.cos(h) * 0.35; const fl = Math.hypot(fx, fz) || 1; fx /= fl; fz /= fl;   // dirección suave: pista + tu rumbo
       if (c.d === 0 || c.d === undefined) { c.d = 9; c.fx = fx; c.fz = fz; }
       const gap = Math.max(0, n.s - E.sf), want = gap > 30 ? 23 : Math.min(39, Math.max(15, gap + 13.5)), a = 1 - Math.exp(-dt * 2), poff = (p.x - r.xs[n.bi]) * r.tz[n.bi] - (p.z - r.zs[n.bi]) * r.tx[n.bi], dl = (E.lat || 0) - poff; if (Math.abs(dl) > 2) c.ld = dl > 0 ? 1 : -1; c.sd = (c.sd == null ? c.ld || 1 : c.sd) + ((c.ld || 1) - (c.sd == null ? c.ld || 1 : c.sd)) * (1 - Math.exp(-dt * 1.1)); c.d += (want - c.d) * a; c.fx += (fx - c.fx) * a; c.fz += (fz - c.fz) * a;
-      const L = Math.hypot(c.fx, c.fz) || 1, ux = c.fx / L, uz = c.fz / L, side = 9 * c.sd, X = p.x - ux * c.d - uz * side, Z = p.z - uz * c.d + ux * side;
+      const L = Math.hypot(c.fx, c.fz) || 1, ux = c.fx / L, uz = c.fz / L;
+      // que la máquina entre entera, también en teléfono y con la pantalla angosta: si se sale por un lado, la cámara se corre hacia ella
+      { if (c.ex == null) c.ex = 6 * c.sd; let falta_ = 0; if (E.cat && E.cat.visible && gap < 34) { const q = (c.v3 || (c.v3 = new THREE.Vector3())).copy(E.cat.position).applyMatrix4((c.m4 || (c.m4 = new THREE.Matrix4())).copy(E.lb.matrixWorld).invert()), dz = -q.z; if (dz > 3) { const med = dz * Math.tan(camera.fov * Math.PI / 360) * camera.aspect; if (Math.abs(q.x) > 1.5) c.lado = Math.sign(q.x); falta_ = q.x - (c.lado || -1) * Math.max(0, Math.min(med * 0.5, med - 4.2)); } } c.ex = Math.max(-14, Math.min(14, c.ex + falta_ * 1.6 * (1 - Math.exp(-dt * 3)))); }
+      const side = c.ex, X = p.x - ux * c.d - uz * side, Z = p.z - uz * c.d + ux * side;
       const py = dH(p.x, p.z), Y = Math.max(dH(X, Z) + 9, dS(X, Z) + 3, py + 10 + Math.min(c.d, 20) * 0.42 - Math.max(0, c.d - 20) * 0.16, E.cat && E.cat.visible && Math.hypot(E.cat.position.x - X, E.cat.position.z - Z) < 13 ? E.cat.position.y + 10 : -1e9), lx = p.x + ux * 7, lz = p.z + uz * 7, lb = E.lb;
       lb.position.set(X, Y, Z); lb.up.set(0, 1, 0); lb.lookAt(lx, dH(lx, lz) + 0.5, lz); lb.updateMatrixWorld();
-      const k = c.k * c.k * (3 - 2 * c.k); camera.position.lerp(lb.position, k); camQ.copy(camera.quaternion).slerp(lb.quaternion, k); camera.quaternion.copy(camQ); camera.fov += (58 - 16 * smr(19, 34, c.d) - camera.fov) * k; camera.updateProjectionMatrix();   // 2027-01-02: con la máquina a menos de 30 m la cámara se va detrás de ella, con más acercamiento, para que se vea que te persigue
+      const k = c.k * c.k * (3 - 2 * c.k); camera.position.lerp(lb.position, k); camQ.copy(camera.quaternion).slerp(lb.quaternion, k); camera.quaternion.copy(camQ); camera.fov += ((58 - 16 * smr(19, 34, c.d)) * (camera.aspect < 1 ? 1.28 : 1) - camera.fov) * k; camera.updateProjectionMatrix();   // 2027-01-02: con la máquina a menos de 30 m la cámara se va detrás de ella, con más acercamiento, para que se vea que te persigue
     }
     function tick(dt, p) {
       const sx = PROG.d.sx, okP = p && Number.isFinite(p.x), cf = CFG[sx];
