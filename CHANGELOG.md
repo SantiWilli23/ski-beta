@@ -3,7 +3,7 @@
 ## 2027-01-01 · El mar de nubes, rehecho (Willy: «no me gustó», «mejora cómo se ve»)
 
 - Las nubes tienen volumen: crestas con luz, hoyos en sombra y bordes que se deshacen contra los cerros, que ahora asoman entre medio. Se mueven lento y cambian de color hacia el horizonte.
-- Al bajar te metes de a poco, con jirones cruzando la pista. Adentro la luz es pareja, sin sombras duras, y la niebla tapa solo lo que está dentro de la nube.
+- Entrar a la nube y estar adentro, rehecho de nuevo (Willy: «el adentro y el entrando se siguen viendo mal»): ya no es un velo gris sobre toda la pantalla. Te metes en bancos de niebla con huecos y bordes, lo que tienes cerca se ve nítido, y adentro la nieve queda clara y se funde con el blanco. La nieve que levantas ya no sale café.
 
 ## 2027-01-01 · Ideas nuevas, tanda 3: nieve, clima y mar de nubes (pedido de Willy)
 
