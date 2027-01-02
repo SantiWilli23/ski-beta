@@ -359,6 +359,11 @@ Lista: 13 ideas y detalles chicos. Cada tanda se prueba en la nube con piloto au
 - `__clima`, `__setWX('mar')` y `?compila=0` (sin azar al entrar a Libre) para probar.
 - Para fotos de prueba entre cuadros: subir `renderer.info.render.frame` antes de dibujar, si no el esqueleto queda con los huesos del cuadro anterior y el esquiador no sale.
 
+## Tomás al nivel del clásico (2027-01-01, Willy: «la diferencia entre el personaje de el clásico, el tú, con Tomás es mucha»)
+- Ropa nueva en `tomas_t1` (Ultra, 861 KB, antes 711; 103 mil triángulos, antes 52 mil) y `tomas_t1l` (Baja, 375 KB, antes 254; 27 mil, antes 14 mil): parka acolchada, pantalón ancho que cae sobre la bota, cierre entero, costuras, bolsillos. Cara, cabeza, casco, colores y estrellas iguales. Se hace con `blender/personajes7`.
+- `LUZ`: Tomás tiene sus propias cápsulas (`UT`, el Tomás visible más cercano a la cámara): sombra propia, huecos y sombra de contacto en la nieve (`sm2`), que reemplaza la mancha redonda. Materia 9.8: nylon, cordura donde el mapa viene áspero, plástico en botas y esquís; el casco ya recibe la misma luz.
+- `skiActor` (todos los que esquían): rodillas que absorben baches, piernas por separado, tronco y manos con la velocidad. La ropa de Tomás vibra con el aire (`uTomV`). Parado, los esquís siguen a las botas al cambiar el peso.
+- Medido en la nube sin gráfica, cuadro con Tomás: en escena 936 a 970 ms (+4 %), muy de cerca 1.049 a 1.164 (+11 %). Willy pidió no frenar mejoras por peso. Sin probar: PC real, control, la historia entera.
 ## Distancias de cámara (2027-01-01, Willy)
 - `CAMK_T`: Cerca 1,6 · Normal 2,6 · Lejos 3,9 veces la distancia base. Se guarda en `skiCamD2`; `skiCamD` (nombres de antes) se lee una vez y se corre un lugar para que nadie cambie de vista sin querer.
 - `s` es lo mínimo que queda sobre la nieve, `DOM.camAb` abre la cámara en unos 2 s al bajarse del andarivel (desde más atrás quedaba adentro de la estación), y las rocas grandes se pasan por encima. En el salto lo que se aleja tiene tope.

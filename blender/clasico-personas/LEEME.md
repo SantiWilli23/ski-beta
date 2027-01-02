@@ -16,3 +16,5 @@ Willy eligió la cara de la primera fase del boceto helado como cara por defecto
 3. El color de cada pelo de la barba sale del atlas (`matBarba` en index.html). Necesita numpy, scipy, opencv y `node/` con gltf-transform y sharp.
 4. Repaso del 2027-01-01: `proyecta.py` también pinta párpados, patillas hasta el casco y nuca en hebras, rehace las pestañas (se mueven con el párpado) y esconde las tarjetas de pelo, que asomaban como puntas negras. El párpado solo se pinta sobre y > 1,345: el gesto de pestañear también mueve la comisura y borraba el bigote.
 5. `../esquiador7/sobras.mjs` (después de `correa.mjs`) saca del cuerpo las piezas sueltas de V3_Strap que salían de guantes, bolsillos y botas. Si ya no están, no cambia nada.
+6. `../esquiador7/antiparras.mjs` (después de `sobras.mjs`, una sola vez por modelo) saca la lente y el marco de las antiparras de dentro del casco y hace de nuevo la correa. Lo que movió queda en `_SALE`, para que los trajes con las antiparras bajadas lo deshagan en el shader (`suitDeco`).
+   El juego simplifica las mallas al cargar (`slimSkier`): si una pieza fina sale rota en el juego pero no en el modelo, mirar ahí primero.
