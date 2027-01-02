@@ -1,5 +1,16 @@
 # Cambios
 
+## 2027-01-02 · Tomás: cara nueva (la 1B, el pillo) y equipo nuevo (Willy eligió «La b»)
+
+- Cara nueva: cara larga, mentón fino, ojos verdes, pecas suaves, pelo de mechones y dientes de niño con encías. Habla, pestañea, ríe, se asusta y se pone triste con los mismos huesos de antes.
+- Esquís con su nombre y fijaciones, bastones que pasan por la mano, guantes amarillos con costuras y botas que calzan en la fijación.
+- En Ultra y en Baja.
+
+## 2027-01-01 · El mar de nubes, rehecho (Willy: «no me gustó», «mejora cómo se ve»)
+
+- Las nubes tienen volumen: crestas con luz, hoyos en sombra y bordes que se deshacen contra los cerros, que ahora asoman entre medio. Se mueven lento y cambian de color hacia el horizonte.
+- Entrar a la nube y estar adentro, rehecho de nuevo (Willy: «el adentro y el entrando se siguen viendo mal»): ya no es un velo gris sobre toda la pantalla. Te metes en bancos de niebla con huecos y bordes, lo que tienes cerca se ve nítido, y adentro la nieve queda clara y se funde con el blanco. La nieve que levantas ya no sale café.
+
 ## 2027-01-01 · Ideas nuevas, tanda 3: nieve, clima y mar de nubes (pedido de Willy)
 
 - Los copos son muchos más y se estiran según qué tan rápido vas. Cuando nieva el cielo se tapa, y la pista se va cubriendo de nieve nueva.

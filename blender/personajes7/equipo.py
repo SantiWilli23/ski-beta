@@ -189,7 +189,7 @@ def pinta_bota(p,nn):
     ra=np.abs(ruido(p*np.array([1,6,.8]),85,51,2)); sc=ss(.035,.0,ra)*ss(.2,.7,ruido(p,22,52))*ss(.16,.05,y); ton*=1-.30*sc; H-=.0003*sc; ru=ru+.22*sc     # rayones
     mg=.5+.5*ruido(p,20,53); ton*=.90+.12*mg; ru=np.clip(ru+.10*(mg-.5),.2,.9); nv=ss(.55,.85,.5+.5*ruido(p,75,54))*(ss(.055,.018,y)*.75+.55*ss(.5,.9,nn[:,1])*ss(.12,.06,y)); c=c*(ton*(1-nv))[:,None]+nv[:,None]*lin([.86,.89,.94]); ru=ru*(1-nv)+.85*nv; return c,H,ru
 Qb=P[us].copy(); Qb[:,0]=abs(Qb[:,0]); Nb=N[us].copy(); Nb[~der,0]*=-1; Tb=r[Ty]; td=der[Tb[:,0]]; fn=np.cross(Qb[Tb[:,1]]-Qb[Tb[:,0]],Qb[Tb[:,2]]-Qb[Tb[:,0]]); inv=(fn*Nb[Tb[:,0]]).sum(1)<0; Td=np.where(inv[:,None],Tb[:,::-1],Tb)
-ids,uvb,Tn=cartas(Qb,Td,ESC_B,giro=((1,1),(1,-1))); dd=td; hornea(Qb[ids],Nb[ids],uvb,Tn[dd],pinta_bota); Tn=np.where(inv[:,None],Tn[:,::-1],Tn); T=T[~mt]; cc=np.full((len(ids),4),255.); cc[:,:3]=255*ao[ids][:,None]; suma(P[us][ids],N[us][ids],uvb,cc,W[us][ids],Tn)
+ids,uvb,Tn=cartas(Qb,Td,ESC_B,giro=((1,1),(1,-1))); dd=np.ones(len(td),bool); hornea(Qb[ids],Nb[ids],uvb,Tn[dd],pinta_bota); Tn=np.where(inv[:,None],Tn[:,::-1],Tn); T=T[~mt]; cc=np.full((len(ids),4),255.); cc[:,:3]=255*ao[ids][:,None]; suma(P[us][ids],N[us][ids],uvb,cc,W[us][ids],Tn)
 # ================================================= sombra propia de los guantes
 import com
 ao=com.sombra(P,N,T,h=.005,R=.06)
