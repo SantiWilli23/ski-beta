@@ -12364,11 +12364,13 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
       fragmentShader: `uniform vec3 uLuz; varying vec3 vQ; varying float vA;
         #include <fog_pars_fragment>
         void main() { float d = length(vec2(vQ.x, max(0.0, vQ.y - vQ.z) + min(0.0, vQ.y))), a = vA * smoothstep(1.0, 0.25, d); if (a < 0.01) discard; gl_FragColor = vec4(uLuz, a);
+        vec3 cl = gl_FragColor.rgb;
         #include <fog_fragment>
+        gl_FragColor.rgb = mix(cl, gl_FragColor.rgb, 0.35);   // con la tormenta cerrada los copos de cerca se siguen viendo
         }` }));
     cop.frustumCulled = false; cop.visible = false; cop.renderOrder = 6; cop.userData.pasoSkip = true; scene.add(cop);
     const v2 = new THREE.Vector2(), v3 = new THREE.Vector3();
-    cop.onBeforeRender = (r, _s, cam) => { cam.getWorldPosition(U.uCam.value); cam.getWorldDirection(v3); U.uCen.value.copy(U.uCam.value).addScaledVector(v3, 11); r.getSize(v2); U.uEsc.value = v2.y * 0.5 * r.getPixelRatio() / Math.tan((cam.fov || 60) * Math.PI / 360); luz(U.uLuz.value, fxU.uCol.value); };
+    cop.onBeforeRender = (r, _s, cam) => { cam.getWorldPosition(U.uCam.value); cam.getWorldDirection(v3); U.uCen.value.copy(U.uCam.value).addScaledVector(v3, 11); r.getSize(v2); U.uEsc.value = v2.y * 0.5 * r.getPixelRatio() / Math.tan((cam.fov || 60) * Math.PI / 360); luz(U.uLuz.value, Math.max(1.3, fxU.uCol.value)); { const c = U.uLuz.value, m = Math.max(c.r, c.g, c.b); if (m < 1.15) c.multiplyScalar(1.15 / Math.max(0.05, m)); } };
     // ---- cortinas de nieve al ras que levanta la ráfaga
     const NC = 110, cg = new THREE.InstancedBufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); cg.setIndex([0, 1, 2, 0, 2, 3]);
     const cP = new Float32Array(NC * 4); for (let i = 0; i < NC; i++) cP.set([(Math.random() - 0.5) * 70, -999, (Math.random() - 0.5) * 70, Math.random()], i * 4);
@@ -12430,7 +12432,8 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     }
     C.marK = 0;
     // mezcla sobre la hora del día: cielo tapado cuando nieva, blanco adentro de la nube
-    C.mezcla = p => { if (C.nub > 0.01 && p.skyK < 0.8) p = todLerp(p, todParams('nublado'), C.nub); if (C.mar > 0.01) { const q = todParams('nublado'); q.exp = 0.98; q.sky.setHex(0x99a3b1); q.skyK = 1; q.cov = -0.6; q.fog.setHex(0xc3ccd8); q.mix = 1; p = todLerp(p, q, C.mar); } return p; };
+    C.mezcla = p => { if (C.nub > 0.01 && p.skyK < 0.8) p = todLerp(p, todParams('nublado'), C.nub); if (C.mar > 0.01) { const q = todParams('nublado'); q.exp = 0.98; q.sky.setHex(0x99a3b1); q.skyK = 1; q.cov = -0.6; q.fog.setHex(0xc3ccd8); q.mix = 1; p = todLerp(p, q, C.mar); }
+      const tk = Math.min(1, window.__tormK || 0); if (tk > 0.01) { p = todLerp(p, p, 0); p.sky.lerp(new THREE.Color(0x7f8ea4), tk * 0.9); p.skyK = Math.max(p.skyK, tk); p.cov += (-0.6 - p.cov) * tk; } return p; };   // tormenta cerrada: el cielo se funde con la niebla (quedaba oscuro y los cerros claros, recortados)
     C.niebla = () => C.mar * C.den;   // densidad que suma la nube
     C.den = 0;
     C.clima = () => { C.nubT = wxName === 'ventisca' ? 1 : wxName === 'nevada' ? 0.88 : 0; };
@@ -12457,11 +12460,11 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
       C.marT = dom && wxName === 'mar' ? 1 : 0; if (C.marT && !mar) marArma(); C.marK += Math.max(-dt / 3, Math.min(dt / 3, C.marT - C.marK)); if (mar) mar.visible = C.marK > 0.01;
       const bajo = C.MAR - v3.y, dn = C.marK * smr(-10, 16, bajo); C.den = 0.0135 * (1 - 0.8 * smr(75, 120, bajo));   // adentro no se ve a más de unos 100 m; más abajo se sale de la nube y el día está gris
       C.nub += Math.max(-dt / 3.5, Math.min(dt / 3.5, C.nubT - C.nub)); C.mar = dn;
-      const m = Math.round(C.nub * 60) + Math.round(dn * 60) * 100 + Math.round(C.den * 4000) * 10000; if (m !== C.up) { C.up = m; relight(); }
+      const m = Math.round(C.nub * 60) + Math.round(dn * 60) * 100 + Math.round(C.den * 4000) * 10000 + Math.round((window.__tormK || 0) * 30) * 1e7; if (m !== C.up) { C.up = m; relight(); }
     };
-    C.aviso = () => { const p = DOM.p; if (!p || DOM.ride || p.air || !(p.v > 3) || C.n >= 3) return; C.n++; const l = C.dx * Math.cos(p.h) + C.dz * Math.sin(p.h); domHint('Viene una ráfaga: te va a correr hacia la ' + (l > 0 ? 'derecha' : 'izquierda'), 3); };
-    // empuja un poco al que va esquiando (parado, en andarivel o en escena no)
-    C.empuja = (p, dt) => { if (C.raf < 0.05 || DOM.ride || p.fallT > 0) return; const k = C.raf * 1.25 * Math.min(1, p.v / 8) * (p.air ? 0.6 : 1) * dt; p.x += C.dx * k; p.z += C.dz * k; };
+    C.aviso = () => { const p = DOM.p; if (!p || window.__clx && window.__clx.E && window.__clx.E.on || DOM.ride || p.air || !(p.v > 3) || C.n >= 3) return; C.n++; const l = C.dx * Math.cos(p.h) + C.dz * Math.sin(p.h); domHint('Viene una ráfaga: te va a correr hacia la ' + (l > 0 ? 'derecha' : 'izquierda'), 3); };
+    // empuja un poco al que va esquiando (parado, en andarivel, en escena o contra Zorro no)
+    C.empuja = (p, dt) => { if (C.raf < 0.05 || window.__clx && window.__clx.E && window.__clx.E.on || DOM.ride || p.fallT > 0) return; const k = C.raf * 1.25 * Math.min(1, p.v / 8) * (p.air ? 0.6 : 1) * dt; p.x += C.dx * k; p.z += C.dz * k; };
     return C;
   })();
   window.__setTOD = n => { clearInterval(todTm); todFade = null; todName = TOD[n] !== undefined ? n : 'mediodia'; try { localStorage.setItem('skiTOD', todName); } catch (e) {} applyMode(MODE, false); };

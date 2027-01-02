@@ -1,5 +1,12 @@
 # Cambios
 
+## 2027-01-01 · Ideas nuevas, tanda 3: nieve, clima y mar de nubes (pedido de Willy)
+
+- Los copos son muchos más y se estiran según qué tan rápido vas. Cuando nieva el cielo se tapa, y la pista se va cubriendo de nieve nueva.
+- Ráfagas en la nevada y la ventisca: levantan nieve del suelo y te corren un poco.
+- Mar de nubes: el valle tapado, y si bajas te metes en la nube. Sale algunas mañanas en Libre, en el menú de clima y en la mañana del final de la historia.
+- En la tormenta contra Zorro el cielo se funde con la niebla, antes los cerros se veían recortados.
+
 ## 2027-01-01 · Ideas nuevas, tanda 2: rivales de verdad (pedido de Willy)
 
 - Los rivales ya no van pegados a su línea: cada uno maneja distinto, frena en las curvas, se equivoca, se cae, te tapa el paso y te empuja. Si los sigues de cerca en recta agarras rebufo.
