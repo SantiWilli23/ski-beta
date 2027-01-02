@@ -406,7 +406,7 @@ Lista: 13 ideas y detalles chicos. Cada tanda se prueba en la nube con piloto au
 - Montaña: `MT_RIB` (costillas y canales que bajan con la pendiente, dos proyecciones verticales). Lo usan los cerros lejanos (`farShade`) y la roca del dominio (`domRock`, solo a más de 35 m y en pendiente). La pendiente de las costillas va precalculada en el canal azul de `mtRuido()`.
 - 2027-01-02, segunda pasada: nubes más blandas, roca cercana con grano y sombra arriba-abajo, cornisas lejanas sin dibujar (parecían rayas blancas).
 - En un paredón la nieve no se sostiene (`rkM`): si vuelve la nieve ahí, en sombra se ve un manchón negro.
-- Vale igual en Ultra y Baja (mismo texto de shader, sin interruptores). Medido en la nube sin tarjeta de video, cuadro fijo: entre 1/5 y 1/4 más lento que antes. En un PC o teléfono de verdad no está medido.
+- Vale igual en Ultra y Baja (mismo texto de shader, sin interruptores). Medido en la nube sin tarjeta de video, cuadro fijo: cerca de 1/6 más lento que antes de estos cambios (medidas con ±10 % de ruido). En un PC o teléfono de verdad no está medido.
 - Portada regrabada (calidad automática, como la original, mismos cuatro saltos; en Ultra la sombra sale más pálida). La nieve, las pistas y las flechitas no se tocaron.
 
 ## Rivales al nivel del clásico (2027-01-02, Willy: «2 si»)
