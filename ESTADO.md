@@ -368,3 +368,15 @@ Lista: 13 ideas y detalles chicos. Cada tanda se prueba en la nube con piloto au
 - `CAMK_T`: Cerca 1,6 · Normal 2,6 · Lejos 3,9 veces la distancia base. Se guarda en `skiCamD2`; `skiCamD` (nombres de antes) se lee una vez y se corre un lugar para que nadie cambie de vista sin querer.
 - `s` es lo mínimo que queda sobre la nieve, `DOM.camAb` abre la cámara en unos 2 s al bajarse del andarivel (desde más atrás quedaba adentro de la estación), y las rocas grandes se pasan por encima. En el salto lo que se aleja tiene tope.
 - Medido en Cuando: mismas llamadas de dibujo y triángulos en las tres (unas 230 y 1,6 millones).
+
+## Saltos con cuerpo propio y portada en video (2027-01-01, Willy: «hagas las animaciones de los saltos mas realistas porque son todos muy iguales» y «mejoralo siguiendo por el mismo camino con talvez animaciones de saltos»)
+- Antes todos los saltos usaban el mismo encogido y solo cambiaba hacia dónde giraba. Ahora cada uno tiene su pose en `makeSkierAnim`: tabla `AP` (salto corto, grande, cruzado, giro, giro cerrado, mortal atrás estirado, doble agrupado, mortal adelante en bolita, lateral, truco terminado, antes de caer) y `AP2` (agarres y poses con teclas). `JP` decide cuánto de cada una según tiempo en el aire, giro y lo que falta para la nieve. Las poses van escritas hacia la derecha y se reflejan. Un salto sin truco va alternando abierto, cruzado y encogido, a un lado y al otro.
+- La mano se mide desde el pecho (viaja con él); en los agarres sigue al esquí de verdad (`GRB`). Al acercarse a la nieve las poses se sueltan solas.
+- Caída: `LD` absorbe según el golpe (`landHit`) y el tiempo en el aire; un esquí queda adelante y el tronco se va a un lado y vuelve, más si llegaste cruzado (`airErrL`).
+- Girando, el eje del cuerpo se recuesta (`p.oax`, en `flipG`) y se endereza antes de caer; el mortal va más rápido encogido. Solo se ve: física, puntos y tolerancia de aterrizaje iguales.
+- Portada: `img/portada/portada.mp4`, mudo, se pide después de la foto y se corta al elegir modo. Con «menos movimiento», ahorro de datos o si no llega, queda la foto. Filmado dentro del juego (calidad automática, hora dorada).
+- Rareza sin tocar: en Normal, Mayús+W y Mayús+S (Safety, Stalefish) además hacen un mortal.
+- Sin probar: a mano, con control, fluidez en un PC. Los personajes de la historia siguen con sus saltos de antes.
+- Cámara en el aire: `zA` arrima la cámara en los saltos de verdad (Cerca 8,2 a 6,7 m, Normal 12,3 a 9,4, Lejos 16,6 a 11,8) y al caer vuelve sola. Las distancias en la nieve (`CAMK_T`) no cambian.
+- Al caer: `limitBone` de las piernas usa un tope más suelto los primeros 0,4 s (`JP.lt`); con el normal la rodilla no alcanzaba a doblarse y el esquí se enterraba unos cuadros.
+- Portada: `img/portada/portada.mp4` pesa 3,6 MB, se pide después de la foto y se corta al elegir modo. Carga y costo por paso iguales a main en la nube (12 s y 1,6 ms).
