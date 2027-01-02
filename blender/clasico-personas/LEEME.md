@@ -18,3 +18,4 @@ Willy eligió la cara de la primera fase del boceto helado como cara por defecto
 5. `../esquiador7/sobras.mjs` (después de `correa.mjs`) saca del cuerpo las piezas sueltas de V3_Strap que salían de guantes, bolsillos y botas. Si ya no están, no cambia nada.
 6. `../esquiador7/antiparras.mjs` (después de `sobras.mjs`, una sola vez por modelo) saca la lente y el marco de las antiparras de dentro del casco y hace de nuevo la correa. Lo que movió queda en `_SALE`, para que los trajes con las antiparras bajadas lo deshagan en el shader (`suitDeco`).
    El juego simplifica las mallas al cargar (`slimSkier`): si una pieza fina sale rota en el juego pero no en el modelo, mirar ahí primero.
+   La base de la correa queda marcada con `_SALE` = -0.05: Copa y Cóndor la esconden y usan la suya (`correaGaf` en index.html), hecha sobre su propio casco.

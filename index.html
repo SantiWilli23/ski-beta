@@ -7471,7 +7471,7 @@ vec3 hiPinta(vec3 c, vec3 p, vec3 n, float piel){
       if (prev) prev.call(this, sh, r);
       Object.assign(sh.uniforms, U);
       sh.vertexShader = sh.vertexShader.replace('void main() {', (part === 6 ? 'attribute float _sale;\n' : '#define _sale 0.0\n') + 'varying vec3 vBp; varying vec3 vBn; uniform float uDeco; uniform float uPart;\n' + DECO_GLSL.slice(DECO_GLSL.indexOf('float dkH'), DECO_GLSL.indexOf('float dkB(')) + 'void main() {')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\n vBp = position; vBn = normal; if (uPart == 6.0 && uDeco > 2.5 && uDeco < 6.5) transformed.xz -= normalize(transformed.xz - vec2(0.0, -0.115)) * _sale; if ((uDeco == 3.0 || uDeco == 5.0 || uDeco == 6.0) && uPart == 6.0) transformed += vec3(0.0, -0.098, 0.004) * (1.0 - smoothstep(-0.15, -0.02, position.z)); if (uDeco == 4.0 && uPart == 6.0) transformed += vec3(0.0, -0.098, 0.004);');
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n vBp = position; vBn = normal; if (uPart == 6.0 && uDeco > 2.5 && uDeco < 6.5) { transformed.xz -= normalize(transformed.xz - vec2(0.0, -0.115)) * max(_sale, 0.0); } if ((uDeco == 3.0 || uDeco == 5.0 || uDeco == 6.0) && uPart == 6.0) transformed += vec3(0.0, -0.098, 0.004) * (1.0 - smoothstep(-0.15, -0.02, position.z)); if (uDeco == 4.0 && uPart == 6.0) transformed += vec3(0.0, -0.098, 0.004); if (uPart == 6.0 && _sale < -0.02 && (uDeco == 3.0 || uDeco == 5.0)) transformed = vec3(0.0, 1.42, -0.1);');   // Copa y Cóndor traen su propia correa (correaGaf)
       sh.uniforms.uHiel = hielUni(m); sh.uniforms.uHielM = HIELM; sh.uniforms.uHielT = HIELT; sh.uniforms.uHielC = HIELC; sh.uniforms.uHielX = HIELX; sh.uniforms.uHielY = HIELY; sh.uniforms.uHielF = HIELF; sh.uniforms.uHielD = HIELD;
       sh.fragmentShader = sh.fragmentShader.replace('void main() {', DECO_GLSL + HIEL_GLSL + 'void main() {')
         .replace('#include <color_fragment>', '#include <color_fragment>\n if ((uDeco > 0.0 || uEsp > 0.0) && uPart < 6.5) diffuseColor.rgb = dkPaint(diffuseColor.rgb);\n if (uHielM < 1.5 && uHiel.x > 0.0 && (uPart < 2.5 || uPart == 4.0)) diffuseColor.rgb = hiPinta(diffuseColor.rgb, vBp, vBn, 0.0);')
@@ -8845,6 +8845,14 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
       const ids = rows.map(r => r.map(([p, c, h]) => vert(p, c, wOf(h))));   // piezas que se doblan (cinturón, correas): cada punto con los pesos de abajo
       for (let a = 0; a + 1 < ids.length; a++) for (let b = 0; b + 1 < ids[a].length; b++) idx.push(ids[a][b], ids[a + 1][b], ids[a][b + 1], ids[a][b + 1], ids[a + 1][b], ids[a + 1][b + 1]);
     };
+    // correa de las antiparras bajadas a la cara: sale del broche y rodea el casco del traje pegada a él. sobre(a, y) da el punto del casco en ese ángulo y altura
+    const correaGaf = (sobre, cz, color, sk, franja = 0) => {   // franja: cuánto sobresale la cinta del centro de atrás
+      const sm_ = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, N = 60, A0 = 1.35, L = Math.PI - A0, c0 = lin(color), c1 = lin(color).multiplyScalar(0.55), rows = [], medio = [];
+      const perfil = [[-1, -0.003, 0], [-1, 0.0016, 0], [-0.94, 0.0026, 0], [-0.74, 0.0026, 1], [-0.66, 0.0040, 0], [-0.54, 0.0040, 0], [-0.46, 0.0026, 1], [-0.25, 0.0026, 1], [-0.16, 0.0042, 0], [0.16, 0.0042, 0], [0.25, 0.0026, 1], [0.46, 0.0026, 1], [0.54, 0.0040, 0], [0.66, 0.0040, 0], [0.74, 0.0026, 1], [0.94, 0.0026, 0], [1, 0.0016, 0], [1, -0.003, 0]];
+      for (let i = 0; i <= N; i++) { const a = A0 + 2 * L * i / N, q = Math.min(a, 2 * Math.PI - a), u = (q - A0) / L, ym = 1.3565 + 0.034 * sm_(0, 0.75, u), w = 1 - sm_(0.03, 0.2, u), row = [];
+        for (const [v, h, k] of perfil) { const y = ym + v * 0.0165, p = sobre(a, y), dx = p.x, dz = p.z - cz, R = Math.hypot(dx, dz) || 1, r = R + (Math.max(R, 0.1315) - R) * w + h + 0.0008 + franja * (1 - sm_(0.24, 0.55, Math.PI - q)); row.push([V(dx / R * r, y, cz + dz / R * r), k ? c1 : c0]); }
+        rows.push(row); medio.push(row[2][0], row[9][0], row[15][0]); }
+      grid(rows, sk); return medio; };
     // tira que sigue puntos [posición, ancho, lado]
     const band = (pts, color, sk) => grid(pts.map(([p, side, w]) => [[p.clone().addScaledVector(side, -w / 2), lin(color)], [p.clone().addScaledVector(side, w / 2), lin(color)]]), sk);
     const tubo = (pts, r, color, sk, N = 24) => { const cv = new THREE.CatmullRomCurve3(pts), fr = cv.computeFrenetFrames(N, false), rows = [];
@@ -9051,6 +9059,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
           for (let j = 0; j <= 32; j++) { const t = j / 32, a = t <= 0.5 ? 0 : Math.PI, q = punto(a, t <= 0.5 ? t * 2 : (1 - t) * 2);
             cinta.push([x0, (x0 + x1) / 2, x1].map(x => [V(x, cy + (q.y - cy) * k, cz + (q.z - cz) * k), lin(col)])); }
           grid(cinta, HD); }
+        correaGaf((a, y) => { const b = a > Math.PI ? a - 2 * Math.PI : a, y0 = bajo(b), t = Math.asin(Math.max(0, Math.min(1, (y - y0) / (top - y0)))) * 2 / Math.PI; return punto(b, t); }, cz, 0x1a1d27, HD, 0.0098);
         // mentonera maciza unida al casco, con tres ranuras y barra de rejilla
         const barba = [], MU = 36, MV = 6;
         for (let j = 0; j <= MV; j++) { const t = j / MV, row = [];
@@ -9377,7 +9386,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         const gaf = [];
         for (const nm of ['GoggleFrame', 'GoggleLens']) { const P = get(nm).geometry.attributes.position;
           const SA = get(nm).geometry.attributes._sale;   // sin lo que salieron para no cruzar el casco (_SALE): aquí van en la cara
-          for (let i = 0; i < P.count; i++) { const x0 = P.getX(i), z0 = P.getZ(i), f = 1 - (SA ? SA.getX(i) : 0) / (Math.hypot(x0, z0 + 0.115) || 1), z = (z0 + 0.115) * f - 0.115, w = 1 - sm_(-0.15, -0.02, z); gaf.push(V(x0 * f, P.getY(i) - 0.098 * w, z + 0.004 * w)); } }
+          for (let i = 0; i < P.count; i++) { if (SA && SA.getX(i) < -0.02) continue; const x0 = P.getX(i), z0 = P.getZ(i), f = 1 - (SA ? SA.getX(i) : 0) / (Math.hypot(x0, z0 + 0.115) || 1), z = (z0 + 0.115) * f - 0.115, w = 1 - sm_(-0.15, -0.02, z); gaf.push(V(x0 * f, P.getY(i) - 0.098 * w, z + 0.004 * w)); } }
         const toca_gaf = (q, d) => gaf.some(g => Math.abs(g.y - q.y) < d && g.distanceToSquared(q) < d * d);
         const punto = (a, t) => { const y0 = bajo(a), y = y0 + (top - y0) * Math.sin(t * Math.PI / 2), h = (y - cy) / ry, k = y > cy ? Math.sqrt(Math.max(0, 1 - h * h)) : 1 - (cy - y) * 0.55;
           let r = 1; const px = Math.sin(a) * rx * k, pz = -Math.cos(a) * rz * k, R = Math.hypot(px, pz);
@@ -9387,6 +9396,7 @@ vec3 brRot(vec3 v, vec3 a, float q){ float c = cos(q), s = sin(q); return v * c 
         const rows = [], NU = 48, NV = 12;
         for (let j = 0; j <= NV; j++) { const ring = []; for (let i = 0; i <= NU; i++) { const q = punto(i / NU * Math.PI * 2 - Math.PI, j / NV); ring.push([q, lin(NEGRO).lerp(lin(0x6e4b55), calva(q))]); } rows.push(ring); }
         grid(rows, HD);
+        gaf.push(...correaGaf((a, y) => { const b = a > Math.PI ? a - 2 * Math.PI : a, y0 = bajo(b), t = Math.asin(Math.max(0, Math.min(1, (y - y0) / (top - y0)))) * 2 / Math.PI; return punto(b, t); }, cz, 0x1a1820, HD));
         for (let i = 0; i < 750; i++) { const a = (azar(i, 41) - 0.5) * Math.PI * 2, t = Math.sqrt(azar(i, 42)) * 0.93, q = punto(a, t); if (calva(q) > 0.25) continue;
           const n = q.clone().sub(V(0, 1.405, cz)).normalize(), k = azar(i, 43), baja = V(q.x * 0.6, q.z < cz - 0.02 && q.y < 1.5 ? 0.3 : -0.8, 1.0), largo = baja.clone().normalize().multiplyScalar(0.045);
           if (toca_gaf(q, 0.02) || toca_gaf(q.clone().add(largo), 0.02) || toca_gaf(q.clone().addScaledVector(largo, 0.5), 0.02)) continue;
