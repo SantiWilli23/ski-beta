@@ -391,3 +391,11 @@ Lista: 13 ideas y detalles chicos. Cada tanda se prueba en la nube con piloto au
 - Tomás de guía busca las rampas cercanas que le quedan en el camino (`BUD.steerLead`). En la Línea, «copia mi truco» usa `SAL.parado`: Zorro salta de verdad antes de que lo copies.
 - Para probar: `__skiActor`, `__SAL`, `__bud`.
 - Sin probar: a mano y en un PC de verdad.
+
+## Rivales al nivel del clásico (2027-01-02, Willy: «2 si»)
+- Martina, Isidora, Pancho y Benja (carreras de Libre) ya no son muñecos de bolas: `models/rival_a..d` (Ultra, 1,3 a 1,8 MB) y `rival_al..dl` (Baja, 0,6 a 0,8 MB, con la malla de lejos adentro). Armados con las piezas del clásico en `blender/rivales` (LEEME): otro cuerpo, ropa, cara, pelo, esquís y bastones. Colores pensados para no confundirlos contigo (Pancho pasó de naranja a mostaza); la barra de la carrera usa los mismos (`BOTS`).
+- `RIVM` (justo antes de LIBRE) los baja 5 s después de entrar a Libre, los arma con los huesos de siempre (`T.za`, así `applyPose`, `skiActor`, caídas y anti-traspaso los mueven igual) y elige malla por distancia: Ultra hasta 17 m, la de Baja hasta 47 m, después la de lejos (10 mil triángulos). Si el modelo no ha llegado se ve el muñeco y se cambia al tiro. `?riv=0` vuelve a los muñecos.
+- Un solo shader para los cuatro: MATERIA + LUZ, con la materia por vértice (alfa del color = tipo, tabla `TIPO`). Si se cambia el texto de los shaders de MATERIA o LUZ, mirar los `pon(...)` de `RIVM.material`: avisan por consola «rival: falta …» si ya no encuentran lo que reemplazan.
+- Cada uno tiene sus cápsulas (sombra propia y contacto en la nieve, los 4 más cercanos) y sombra del sol (la hace la malla de lejos). `T.sync` endereza la cabeza al esquiar y mueve trenza y colas.
+- Las arrugas (`aCan`) se calculan de a 5 mil puntos para no pegar tirones.
+- Medido en la nube sin gráfica, con los cuatro a la vista contra sin ellos: Ultra +4 %, Baja +10 % por cuadro. Zorro no se tocó. Sin probar: PC real, teléfono, control.
