@@ -2190,6 +2190,7 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
       </nav>
       <div class="pbtns">
         <button id="pResume">Continuar</button>
+        <button class="ghost" id="pRace" style="display:none">Reiniciar carrera</button>
         <button class="ghost" id="pRestart">Reiniciar bajada</button>
         <button class="ghost" id="pReplay">Ver repetición (V)</button>
         <button class="ghost" id="pLib">Libreta de trucos</button>
@@ -8086,15 +8087,59 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
             diffuseColor.rgb = c * s_; }`); };
         m.customProgramCacheKey = () => 'zorrocarrera' + at; m.needsUpdate = true; return m;
       }
-  // piel de Zorro: brillo rojizo suave donde es piel; ojos y dientes sin él
-  function zPiel(m) {
-        m.emissive.setRGB(0.085, 0.045, 0.035); m.emissiveMap = m.map; m.envMapIntensity = 0.35; m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= vColor.rgb * (1.0 - step(0.8535, vUv.y));'); }; m.customProgramCacheKey = () => 'caraz'; if (m.map) m.map.anisotropy = 8;
+  // Piel de Zorro (2026-01-02, cara 3 que eligió Willy): la textura sale de la foto de la cara del Clásico, al tono de Zorro (blender/zorro8). Nada de brillo propio: poros y grano finos, brillo que cambia según la zona,
+  // luz roja que atraviesa la piel donde empieza la sombra, frío en nariz y cachetes, y sin la raya blanca de la «envoltura» en párpados, labios y aletas de la nariz. Dientes y boca por dentro quedan a la sombra.
+  function zPiel(m, U) {
+        const O = (U && U.ojo) || [0.050, 0.218, -0.146], oj = { value: new THREE.Vector3(O[0], O[1], O[2]) }, nin = { value: U && U.nino ? 1 : 0 };
+        m.emissive.setRGB(0, 0, 0); m.emissiveMap = null; m.roughness = 0.60; m.metalness = 0; m.envMapIntensity = 0.30; m.side = THREE.DoubleSide; m.extensions = Object.assign(m.extensions || {}, { derivatives: true }); if (m.map) m.map.anisotropy = 8;
+        m.onBeforeCompile = s => {
+          s.uniforms.uOjZ = oj; s.uniforms.uNinZ = nin; s.uniforms.uFrio = REAL.frio;
+          s.vertexShader = 'varying vec3 vPz;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vPz = position;');
+          s.fragmentShader = `varying vec3 vPz; uniform vec3 uOjZ; uniform float uNinZ, uFrio; float zS = 0.0, zLab = 0.0, zNar = 0.0, zBoca = 0.0, zPes = 0.0;
+            float zpH(vec3 p) { p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+            float zpN(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(zpH(i), zpH(i + vec3(1, 0, 0)), f.x), mix(zpH(i + vec3(0, 1, 0)), zpH(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(zpH(i + vec3(0, 0, 1)), zpH(i + vec3(1, 0, 1)), f.x), mix(zpH(i + vec3(0, 1, 1)), zpH(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+            ` + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+            { float fr = step(0.8535, vUv.y); zS = smoothstep(0.72, 0.95, min(vColor.r, vColor.g)) * (1.0 - fr); if (zS > 0.5 && !gl_FrontFacing) discard;
+              zBoca = fr * step(0.277, vUv.x) * step(vUv.x, 0.861) * (1.0 - step(0.5, vUv.x) * step(vUv.x, 0.752)); zPes = fr * step(0.861, vUv.x) * (1.0 - step(0.929, vUv.x));
+              vec3 q = vPz - vec3(0.0, uOjZ.y, 0.0); float ax = abs(q.x);
+              zNar = (1.0 - smoothstep(0.010, 0.034, distance(vec2(ax, q.y), vec2(0.0, -0.074)))) * step(vPz.z, -0.14);
+              float mej = 1.0 - smoothstep(0.012, 0.050, distance(vec2(ax, q.y), vec2(uOjZ.x + 0.016, -0.062)));
+              zLab = (1.0 - smoothstep(0.65, 1.05, length(vec2(q.x / 0.040, (q.y + 0.134) / 0.014)))) * step(vPz.z, -0.14);
+              float a = zpN(vPz * 60.0), b = zpN(vPz * 170.0 + 7.0), c = zpN(vPz * 480.0 + 3.0), d = zpN(vPz * 900.0 + 1.0);
+              vec3 k = 1.0 + vec3(0.05, -0.02, -0.03) * (a - 0.5) * 2.0 + (b - 0.5) * 0.10 + (c - 0.5) * 0.10 * (1.0 - 0.4 * uNinZ);
+              k *= 1.0 - 0.16 * smoothstep(0.66, 0.86, d) * (0.4 + 0.6 * max(zNar, mej)) * (1.0 - 0.6 * uNinZ);   // poros
+              k *= mix(vec3(1.0), vec3(1.10, 0.80, 0.76), clamp(mej * 0.55 + zNar * 0.70, 0.0, 1.0) * (0.35 + 0.65 * uFrio) * (0.75 + 0.5 * b));
+              k *= 1.0 - zLab * 0.20 * smoothstep(0.35, 0.8, zpN(vec3(vPz.x * 820.0, vPz.y * 110.0, 1.0)));
+              diffuseColor.rgb *= mix(vec3(1.0), k, zS); }`)
+            .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+            { float t = zpN(vPz * 75.0 + 11.0), p = zpN(vPz * 620.0 + 2.0), fre = smoothstep(0.050, 0.110, vPz.y - uOjZ.y) * (1.0 - smoothstep(0.03, 0.09, abs(vPz.x)));
+              roughnessFactor = mix(0.78, clamp(0.62 - 0.15 * zNar - 0.10 * fre + (t - 0.5) * 0.24 + (p - 0.5) * 0.30, 0.32, 0.95), zS); roughnessFactor = mix(roughnessFactor, 0.42 + 0.25 * p, zLab * zS); }`)
+            .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+            { float cerca = 1.0 - smoothstep(0.0009, 0.0038, length(fwidth(vPz)));
+              if (cerca * zS > 0.01) {
+                float h = (zpN(vPz * 430.0) * 0.55 + zpN(vPz * 900.0 + 9.0) * 0.45) * 0.00075 * (1.0 + 0.5 * zNar) * (1.0 - 0.55 * uNinZ) + zpN(vPz * 120.0 + 4.0) * 0.0006 + dot(texture2D(map, vUv).rgb, vec3(0.33)) * 0.0012 + zLab * zpN(vec3(vPz.x * 620.0, vPz.y * 90.0, 3.0)) * 0.0009;
+                vec3 zx = dFdx(-vViewPosition), zy = dFdy(-vViewPosition), a = cross(zy, normal), b = cross(normal, zx); float det = dot(zx, a);
+                normal = normalize(abs(det) * normal - sign(det) * (dFdx(h) * a + dFdy(h) * b) * cerca * zS * 0.34);
+              } }`)
+            .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+            { float nv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), q = mix(0.03, 0.80, smoothstep(0.10, 0.75, nv)); if (!gl_FrontFacing) q = 0.05; q = mix(q * 0.5, q, zS) * (1.0 - zBoca) * (1.0 - zPes);
+              reflectedLight.directSpecular *= q; reflectedLight.indirectSpecular *= q; float osc = (1.0 - zBoca * mix(0.90, 0.72, step(vUv.x, 0.5))) * (1.0 - 0.8 * zPes); reflectedLight.directDiffuse *= osc; reflectedLight.indirectDiffuse *= osc * mix(1.0, 1.65, zS);   /* la nieve le devuelve luz: a la sombra la cara quedaba casi negra */ if (zBoca > 0.5 && vUv.x < 0.5) reflectedLight.indirectDiffuse *= vec3(1.0, 0.86, 0.70);
+              #if NUM_DIR_LIGHTS > 0
+              float nl = dot(geometry.normal, directionalLights[0].direction), w = max(0.0, (nl + 0.40) / 1.40) - max(0.0, nl); reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * vec3(0.20, 0.055, 0.028) * w * zS;
+              #endif
+            }`); };
+        m.customProgramCacheKey = () => 'caraz3';
       }
+  // Zorro a los catorce (2026-01-02): models/zorro_n y zorro_nl traen solo la cara y el ojo (la misma cara, más niña y sin cicatrices); cuerpo, casco y esquís son los de zorro_p. zNino('') o zNino('l') devuelve el conjunto, o null mientras no llega (se ve la cara de siempre)
+  const ZN = {}, zNino = q => {
+    const b = NEW['zorro_p' + q] || NEW.zorro_pl || NEW.zorro_p, k = NEW['zorro_n' + q]; if (!ZPER || !b || !k) return null; if (ZN[q] && ZN[q].b === b) return ZN[q];
+    return ZN[q] = { b, getObjectByName: n => k.getObjectByName(n) || b.getObjectByName(n), userData: Object.assign(k.userData, { persona: 1, nino: 1 }) }; },
+    zNinoPide = q => { const n = 'zorro_n' + q; if (!ZPER || !NEWLOAD) return Promise.resolve(); if (!NEWP[n]) NEWLOAD(n); return NEWP[n]; };
   // Zorro como esquiador del jugador (2026-12-26): el mismo cuerpo de las escenas, llevado a la pose de reposo del esquiador, y su cabeza en el hueso Head. Se ve siempre que el traje puesto es 'zorro'.
   // window.__zorroM.wear(true|false) lo pone y lo saca (lo usan las misiones en que juegas como él)
   const ZORM = (() => {
     const S = { src: null, pieces: null, on: false, prev: null, w: null };
-    const n0 = () => 'zorro_p' + (quality >= 3 ? '' : 'l'), src = () => ZPER ? NEW[n0()] || NEW.zorro_p || NEW.zorro_pl || null : null;
+    const n0 = () => 'zorro_p' + (quality >= 3 ? '' : 'l'), src = () => ZPER ? (S.nino && zNino(quality >= 3 ? '' : 'l')) || NEW[n0()] || NEW.zorro_p || NEW.zorro_pl || null : null;
     const DE = { pv: 'Pelvis', cin: 'Spine', pec: 'Chest', cue: 'Neck', cab: 'Head' }, HIJO = { pv: 'cin', cin: 'pec', pec: 'cue', cue: 'cab' };
     for (const [z, k] of [['R', 'L'], ['L', 'R']]) { Object.assign(DE, { ['cl' + z]: 'Clavicle' + k, ['sh' + z]: 'UpperArm' + k, ['el' + z]: 'Forearm' + k, ['mu' + z]: 'Hand' + k, ['hp' + z]: 'Thigh' + k, ['kn' + z]: 'Shin' + k, ['ft' + z]: 'Foot' + k }); Object.assign(HIJO, { ['cl' + z]: 'sh' + z, ['sh' + z]: 'el' + z, ['el' + z]: 'mu' + z, ['hp' + z]: 'kn' + z, ['kn' + z]: 'ft' + z }); }   // su lado R está en x+, igual que los huesos «L» del esquiador
     const K = 0.76, CAB = 0.76;   // alto del esquiador frente al personaje, y tamaño de la cabeza de Zorro sobre su cuerpo
@@ -8125,7 +8170,7 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       const cu = new THREE.SkinnedMesh(g2, mb); cu.name = 'ZP_cuerpo'; cu.bind(sk, new THREE.Matrix4()); cu.castShadow = cu.receiveShadow = true; cu.frustumCulled = false; cu.userData.v3 = cu.userData.noSlim = true; body.add(cu);
       // cabeza: cara, casco, lente y ojos quietos, colgados del hueso
       const hb = sk.bones[BI.Head], cg = new THREE.Group(), ob = k => s.getObjectByName(k), pz = (o, m) => { const e = new THREE.Mesh(o.geometry, m); e.castShadow = true; e.receiveShadow = true; e.frustumCulled = false; e.userData.noSlim = true; cg.add(e); return e; };
-      const mc = ob('cara4').material.clone(); zPiel(mc); mc.skinning = true; mc.morphTargets = mc.morphNormals = false; const mk = ob('casco4').material.clone(); mk.envMapIntensity = 1; const ml = mk.clone(); ml.roughness = 0.08; ml.metalness = 0.45; ml.envMapIntensity = 1.2;
+      const mc = ob('cara4').material.clone(); zPiel(mc, U); mc.skinning = true; mc.morphTargets = mc.morphNormals = false; const mk = ob('casco4').material.clone(); mk.envMapIntensity = 1; const ml = mk.clone(); ml.roughness = 0.08; ml.metalness = 0.45; ml.envMapIntensity = 1.2;
       const mo = mc.clone(); mo.skinning = false; mo.normalMap = mo.roughnessMap = mo.metalnessMap = mo.emissiveMap = null; mo.emissive.setRGB(0, 0, 0); mo.roughness = 0.07; mo.metalness = 0; mo.envMapIntensity = 1;
       ajustaCara(s, { persona: 1, ojo: U.ojo, om: mo }, mc);
       {   // la cara lleva sus huesos: mueve la boca cuando habla (como Zorro, o como tú si es tu traje) y parpadea
@@ -8147,7 +8192,8 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       S.hg.scale.setScalar(1 / (S.hb.scale.x || 1)); for (const m of S.pieces) m.visible = true;
     }
     S.hd = { x: 0, y: 0, z: 0 };
-    function wear(f) { if (!ZPER) return false; if (f) { ZROTO.value = 0; if (!S.on) { S.on = true; S.prev = SKIN.id; } applySkin('zorro', false, true); return true; } if (S.on) { S.on = false; applySkin(S.prev || 'clasico', false, true); } return false; }
+    // edad < 16: la cara de los recuerdos
+    function wear(f, edad) { if (!ZPER) return false; S.nino = !!(f && edad && edad < 16); if (S.nino) { const q = quality >= 3 ? '' : 'l'; if (!NEW['zorro_n' + q]) zNinoPide(q).then(() => { if (S.nino && S.on && SKIN.id === 'zorro') applySkin('zorro', false, true); }); } if (f) { ZROTO.value = 0; if (!S.on) { S.on = true; S.prev = SKIN.id; } applySkin('zorro', false, true); return true; } if (S.on) { S.on = false; applySkin(S.prev || 'clasico', false, true); } return false; }
     return window.__zorroM = { wear, paint, S };
   })();
   // ---------- CARAS MÁS REALES (30 dic, Willy: «haz los modelos nuevos»): las mismas personas. Ojos a tamaño de verdad (el globo y los párpados se achican juntos), iris y córnea nuevos, piel con poros, brillo y labios, cejas de pelos ----------
@@ -8155,7 +8201,7 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
     try {
       const S0 = src.getObjectByName('cara4'), oj = src.getObjectByName('ojo4'); if (!S0 || !oj || !U || !U.ojo) return;
       const zorro = !!U.persona, esc = zorro ? 0.92 : 0.86, O = U.ojo, g = S0.geometry;
-      if (!g.userData.ojos) {
+      if (!zorro && !g.userData.ojos) {   // la cara de Zorro ya viene con los ojos a su tamaño
         g.userData.ojos = 1;
         const P = g.attributes.position, K = P.normalized && P.array instanceof Int16Array ? 32767 : 1, f = new Float32Array(P.count), cx = new Float32Array(P.count);
         for (let i = 0; i < P.count; i++) { const x = P.getX(i) / K, y = P.getY(i) / K, z = P.getZ(i) / K, sx = x >= 0 ? O[0] : -O[0], d = Math.hypot(x - sx, y - O[1], (z - O[2]) * 0.8), t = Math.max(0, Math.min(1, (d - 0.038) / 0.034)); f[i] = esc + (1 - esc) * t * t * (3 - 2 * t); cx[i] = sx; }
@@ -8166,7 +8212,7 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
         const E = oj.geometry; if (!E.userData.ojos) { E.userData.ojos = 1; const Q = E.attributes.position; for (let i = 0; i < Q.count; i++) Q.setXYZ(i, Math.round(Q.getX(i) * esc), Math.round(Q.getY(i) * esc), Math.round(Q.getZ(i) * esc)); Q.needsUpdate = true; }
       }
       const m = piel || S0.material;
-      if (!m.userData.pielReal) {
+      if (!zorro && !m.userData.pielReal) {   // la piel de Zorro es zPiel
         m.userData.pielReal = 1; m.extensions = Object.assign(m.extensions || {}, { derivatives: true });
         if (!zorro) { m.roughness = 0.68; m.envMapIntensity = 0.5; }
         const uO = { value: new THREE.Vector3(O[0], O[1], O[2]) }, uP = { value: zorro ? new THREE.Vector3(0.20, 0.085, 0.048) : new THREE.Vector3(0.52, 0.24, 0.15) };
@@ -8220,14 +8266,14 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       }
       // ojos: iris con fibras y borde oscuro, pupila, blanco que no es blanco, sombra del párpado y el reflejo del cielo en la córnea
       if (U.om && !U.om.userData.iris) {
-        U.om.userData.iris = 1; const iris = { value: zorro ? new THREE.Vector3(0.42, 0.19, 0.008) : new THREE.Vector3(0.115, 0.045, 0.012) };
+        U.om.userData.iris = 1; const iris = { value: zorro ? new THREE.Vector3(0.115, 0.058, 0.015) : new THREE.Vector3(0.115, 0.045, 0.012) };
         U.om.map = null; U.om.roughness = 0.04; U.om.envMapIntensity = 0.55; U.om.color.setRGB(1, 1, 1);
         U.om.onBeforeCompile = sh => {
           sh.uniforms.uIris = iris;
           sh.vertexShader = 'varying vec3 vOj;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vOj = normalize(position);');
           sh.fragmentShader = 'varying vec3 vOj; uniform vec3 uIris;\nfloat ojH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat ojN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ojH(i), ojH(i + vec2(1, 0)), f.x), mix(ojH(i + vec2(0, 1)), ojH(i + vec2(1, 1)), f.x), f.y); }\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
             { float th = acos(clamp(-vOj.z, -1.0, 1.0)), an = atan(vOj.y, vOj.x), R = 0.56;
-              vec3 blanco = vec3(0.56, 0.50, 0.47) * (0.92 + 0.14 * ojN(vOj.xy * 9.0));
+              vec3 blanco = ${zorro ? 'vec3(0.42, 0.375, 0.35)' : 'vec3(0.56, 0.50, 0.47)'} * (0.92 + 0.14 * ojN(vOj.xy * 9.0));
               blanco = mix(blanco, vec3(0.50, 0.24, 0.20), smoothstep(0.75, 1.3, th) * 0.75 + 0.3 * smoothstep(0.62, 0.8, ojN(vec2(an * 9.0, th * 4.0))) * smoothstep(0.7, 1.1, th));
               float fib = ojN(vec2(an * 16.0, th * 5.0)) * 0.6 + ojN(vec2(an * 34.0, th * 11.0)) * 0.4;
               vec3 ir = uIris * (0.45 + 1.25 * fib) + uIris * 1.3 * (1.0 - smoothstep(0.18, 0.34, th));   // cerca de la pupila, más claro
@@ -8237,9 +8283,9 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
               vec3 col = mix(ir, blanco, smoothstep(R - 0.025, R + 0.035, th));
               col *= 1.0 - 0.55 * smoothstep(0.02, 0.5, vOj.y);
               col *= 1.0 - 0.25 * smoothstep(0.7, 1.2, th);
-              diffuseColor.rgb = col; }`).replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb += vec3(1.2) * pow(max(dot(normal, normalize(vec3(0.24, 0.32, 0.92))), 0.0), 420.0);\n #include <tonemapping_fragment>');
+              diffuseColor.rgb = col${zorro ? ' * (0.50 + 0.28 * smoothstep(0.15, -0.35, vOj.y))' : ''}; }`).replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb += vec3(1.2) * pow(max(dot(normal, normalize(vec3(0.24, 0.32, 0.92))), 0.0), 420.0);\n #include <tonemapping_fragment>');
         };
-        U.om.customProgramCacheKey = () => 'ojoReal'; U.om.needsUpdate = true;
+        U.om.customProgramCacheKey = () => 'ojoReal' + (zorro ? 'Z' : ''); U.om.needsUpdate = true;
       }
     } catch (e) { console.warn('cara más real', e); }
   }
@@ -15000,6 +15046,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     setPlaying(!on && (state === 'playing' || state === 'count'));
     if (on) {
       $('pRestart').textContent = DOM.on ? 'Volver a la base' : 'Reiniciar bajada';
+      $('pRace').style.display = window.__libre && window.__libre.race ? '' : 'none';
       fillPauseCtl(); domProgPause(); tabGo('pause', TABS.pause);
     }
     if (!on) { last = performance.now(); slowAcc = slowN = 0; }   // al volver no hay un salto de tiempo
@@ -15019,6 +15066,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
   $('pLib').onclick = () => { if (window.__libreta) window.__libreta.open(); };
   $('pReplay').onclick = () => { setPause(false); if (!RP.canOpen() || !RP.open()) { if (DOM.on) domHint('Aún no hay nada que repetir: esquía un poco primero', 4); } };
   $('rReplay').onclick = () => { if (RP.canOpen()) RP.open(); };
+  $('pRace').onclick = () => { setPause(false); if (window.__libre && window.__libre.restart) window.__libre.restart(); };
   $('pRestart').onclick = () => { setPause(false); if (DOM.on) domRespawn(); else reset(true); };
   document.querySelectorAll('[data-diff]').forEach(el => el.onclick = () => { setDiff(el.dataset.diff, true); syncPauseUI(); });
   document.querySelectorAll('#pQual button').forEach(b => b.onclick = () => { setQualityMode(b.dataset.q); syncPauseUI(); });
@@ -18606,7 +18654,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         try {
           const S0 = src.getObjectByName('cara4'), ca = src.getObjectByName('casco4'), oj = src.getObjectByName('ojo4'), U = src.userData, F = T.f5; if (!S0 || !S0.skeleton) return;
           if (!U.listo) {   // una vez por archivo: la luz que atraviesa la piel, los ojos húmedos y el tamaño para el descarte
-            U.listo = 1; const m = S0.material; if (U.persona) zPiel(m); else {
+            U.listo = 1; const m = S0.material; if (U.persona) zPiel(m, U); else {
             m.emissiveMap = m.map; m.envMapIntensity = 0.35; if (REAL.on) { m.emissive.setRGB(0.085, 0.048, 0.04); m.roughness = 1; } else m.emissive.setRGB(0.20, 0.115, 0.095);
             // 2026-12-27 (realismo): antes la piel brillaba sola con su propia textura y la cara quedaba plana, de muñeco. Ahora la luz le entra por debajo (la sombra es rojiza) y el frío le pinta cachetes y nariz
             const ojo = new THREE.Vector3(U.ojo[0], U.ojo[1], U.ojo[2]);
@@ -18705,7 +18753,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         if (/^(cx|fin$)/.test(String(e))) return 3; if (e) return 2; const c = (PROG.d && PROG.d.cs) || {}; return c.cx1r || c.cx1s || c.cx1v ? 2 : c.cx0 ? 3 : c.c1 && (c.tj_glaciar || (PROG.d.sx | 0) > 2) ? 2 : 1; },
       precarga(e) { const n = 'zorro_t' + e + (quality >= 3 ? '' : 'l'); if (NEWLOAD && !NEW[n] && !NEWP[n]) NEWLOAD(n); },
       etapa(T, e) { if (!T || !(T.zor || T.zp)) return; T.ze = T.zor ? this.de(e) : 1; this.pon(T); },   // Tomás (zp) tiene un solo traje
+      nino(T, on) { if (!T || !T.zor || !!T.nino === !!on) return; T.nino = on ? 1 : 0; this.pon(T); },   // en los recuerdos de hace tres años lleva la cara de los catorce
       pon(T) {
+        if (T.zor && T.nino && ZPER && NEWLOAD) { const q = quality >= 3 ? '' : 'l', K = zNino(q); if (K) { if (T.zn !== 'zorro_n' + q) this.viste(T, K, 'zorro_n' + q); return; } if (T.zw !== 'n' + q) { T.zw = 'n' + q; Promise.all([zNinoPide(q), NEWP['zorro_p' + q] || NEWLOAD('zorro_p' + q)]).then(() => { if (T.zw === 'n' + q) T.zw = null; if (T.nino && NEW['zorro_n' + q]) this.pon(T); }); } }
         const e = T.ze, pre = T.zor && ZPER ? 'zorro_p' : (T.zp || 'zorro_t') + e, n = pre + (quality >= 3 ? '' : 'l'); if (T.zn === n || !NEWLOAD) return; const otro = pre + (quality >= 3 ? 'l' : '');
         if (!NEW[n] && NEW[otro] && T.zn !== otro) this.viste(T, NEW[otro], otro);
         if (NEW[n]) { this.viste(T, NEW[n], n); return; }
@@ -19233,7 +19283,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     for (const k in FACES) FACES[k] = Object.assign({ wk: 0, to: 0, gr: 0, pk: 0, hb: 0, sq: 0, bd: 0 }, FACES[k]);
     // Zorro, el rival: ceño fruncido y sonrisa torcida siempre; al reír o alegrarse, se burla
     const FZ = { laugh: 'smug', wow: 'angry', wink: 'smug', ask: 'n', think: 'n', happy: 'smug', cheeky: 'smug', proud: 'smug', worry: 'angry', scared: 'angry', pout: 'angry', focus: 'n', tongue: 'smug', firm: 'angry', tense: 'angry' };
-    const ZB = { serio: { bd: 0.7, lu: 0.46 }, n: { sk: 0.28, sm: 0, bd: 0.95, hb: 0.2, lu: 0.46 }, ask: { bd: 0.35, sk: 0.4 }, think: { bd: 0.5 }, smug: { bd: 0.65 }, laugh: { bd: 0.55, sk: 0.5 }, angry: { bd: 0.4 }, wow: {}, sad: { bd: 0.2 }, grit: { bd: 0.6 }, wink: { bd: 0.5 } };
+    const ZB = { serio: { bd: 0.7, lu: 0.46 }, n: { sk: 0.28, sm: 0, bd: 0.95, hb: 0.2, lu: 0.46 }, ask: { bd: 0.35, sk: 0.4 }, think: { bd: 0.5 }, smug: { bd: 0.65 }, laugh: { bd: 0.55, sk: 0.5 }, angry: { bd: ZPER ? 1.35 : 0.4, gr: ZPER ? 0.42 : 0 }, wow: {}, sad: { bd: 0.2 }, grit: { bd: 0.6 }, wink: { bd: 0.5 } };
     const FACZ = {}; for (const k in FACES) { const b = FZ[k] || k; FACZ[k] = Object.assign({}, FACES[b], ZB[b]); }
     // Tomás va sintiendo la tensión: 0 tierno, 1 desde que se sabe lo de la medalla, 2 desde que Zorro lo ataca y en todo el clímax; tras el final vuelve a 0. En 1 y 2 sonríe menos y deja las morisquetas
     const FT1 = { n: ['n', { sm: 0.06, bt: 0.06 }], tongue: ['n', { sm: 0.1 }], laugh: ['happy', { op: 0.35 }], wink: ['proud', {}], worry: ['tense', { sm: -0.65, gr: 0 }] }, FT2 = { n: ['firm', { bd: 0.45, bt: -0.12, pk: 0.05 }], happy: ['proud', { sm: 0.5 }], laugh: ['proud', { sm: 0.6 }], cheeky: ['firm', {}], wink: ['firm', {}], tongue: ['firm', {}], focus: ['firm', {}], proud: ['firm', { sm: 0.25, pk: 0 }], ask: ['tense', { gr: 0 }], think: ['tense', { gr: 0, sm: -0.4 }], worry: ['tense', {}], pout: ['tense', {}], wow: ['scared', {}] };
@@ -22447,7 +22497,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     // Va en esquís, como en todo el juego (su esquí morado es la pista del Recuerdo 4). Sin barba: en los recuerdos tiene catorce.
     const TB = { hid: [], bib: null };
     const ROPA = {
-      pon() { const m = window.__zorroM; E.mod = !!(m && m.wear && m.wear(true)); if (!E.mod) { applySkin('zorro', false, true); this.cara(true); } },
+      pon() { const m = window.__zorroM; E.mod = !!(m && m.wear && m.wear(true, (P[E.id] || {}).edad)); if (!E.mod) { applySkin('zorro', false, true); this.cara(true); } },
       ok: () => (E.mod ? true : SKIN.id === 'zorro'),
       saca() { if (E.mod) { try { window.__zorroM.wear(false); } catch (_) {} } this.cara(false); this.bib(null); E.mod = false; },
       cara(on) { for (const o of TB.hid) o.visible = o.userData.zv; TB.hid = []; if (on) for (const m of [skierStyl, skierReal]) if (m) m.traverse(o => { if (o.isMesh && ([].concat(o.material)[0] || {}).name === 'NicoBarba') { o.userData.zv = o.visible; TB.hid.push(o); o.visible = false; } }); },
@@ -24790,10 +24840,21 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
   // estrellas de una bajada difícil (Momia): puntos = velocidad + trucos (+300 si no te caes); 1★ terminar, 2★ ≥ 800, 3★ ≥ 1400. Se puede repetir al terminar
   const STAR_2 = 800, STAR_3 = 1400;
   const starCalc = (sc, nf) => { const pts = sc.total + (nf ? 0 : 300); return { pts, n: pts >= STAR_3 ? 3 : pts >= STAR_2 ? 2 : 1 }; };
+  // Jugabilidad vuelta 3: hay pistas que parten contra una estación (Momia: el muro de Andes Express queda 10 m más allá de la salida y los bots lo atravesaban).
+  // La salida se corre hasta el primer tramo de 26 m sin nada sólido.
+  function salidaLibre(g) {
+    runKey(g); const C = g.cum, L = C[g.N];
+    const en = s => { let i = 0; while (i < g.N - 1 && C[i + 1] < s) i++; const f = (s - C[i]) / Math.max(0.01, C[i + 1] - C[i]); return [g.xs[i] + (g.xs[i + 1] - g.xs[i]) * f, g.zs[i] + (g.zs[i + 1] - g.zs[i]) * f, i]; };
+    const solido = (x, z) => { const kx = Math.floor(x / 20), kz = Math.floor(z / 20); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const q of (DOM.rocks && DOM.rocks.get((kz + a) * 10000 + kx + b)) || []) {
+      if (q.hw) { if (laneOpen(x, z)) continue; const dx = x - q.x, dz = z - q.z; if (Math.abs(dx * q.cs - dz * q.sn) < q.hw + 1 && Math.abs(dx * q.sn + dz * q.cs) < q.hd + 1) return true; } else if (Math.hypot(x - q.x, z - q.z) < q.s * 1.1 + 1) return true; } return false; };
+    let libre = 0;
+    for (let s = 0; s < Math.min(110, L * 0.2); s += 1.5) { const q = en(s); if (solido(q[0], q[1])) libre = s + 1.5; else if (s - libre >= 26) break; }
+    const a = en(libre), b = en(Math.min(L, libre + 12)); return { s: libre, i: a[2], x: a[0], z: a[1], h: Math.atan2(b[0] - a[0], -(b[1] - a[1])) };
+  }
   function goRunStart(g) {
     const p = DOM.p; if (!g || !p || DOM.ride || DOM.big || DOM.shop) return false;
-    const x = g.xs[0], z = g.zs[0];
-    Object.assign(p, { x, z, h: Math.atan2(g.xs[4] - g.xs[0], -(g.zs[4] - g.zs[0])), v: 0, lean: 0, pivot: 0, wedge: 0, skid: 0, tuck: 0, fallT: 0, cam: null, air: false, vy: 0, yy: dH(x, z), spin: 0, jumpReq: 0, airT: 0, cL: 0, cR: 0, effort: 0 });
+    const S0 = salidaLibre(g), x = S0.x, z = S0.z; DOM.s0 = S0;
+    Object.assign(p, { x, z, h: S0.h, v: 0, lean: 0, pivot: 0, wedge: 0, skid: 0, tuck: 0, fallT: 0, cam: null, air: false, vy: 0, yy: dH(x, z), spin: 0, jumpReq: 0, airT: 0, cL: 0, cR: 0, effort: 0 });
     DOM.trk = null; snapCam = true; SND.ui('tp'); return true;
   }
   function repHide() { const e = $('repCard'); if (e) e.style.display = 'none'; DOM.rep = null; }
@@ -24918,7 +24979,8 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
   // ---------- FANTASMAS PARA CAZAR y COPA CÓNDOR DEL DÍA (2026-12-21) ----------
   // Tiempo de referencia por pista (s, tramo cronometrado 8 % → 97 %), medido con un bot que baja limpio por el centro (ver docs/copa-fantasmas.md).
   // De aquí salen los fantasmas bronce/plata y los rivales de la Copa. Si cambia el terreno o la física de pista, se vuelve a medir.
-  const REF_T = { 'Pirca': 36, 'Twist': 27, 'Polka': 25, 'La Oficina': 27, 'Retorno Bajo': 73, 'Cuando': 69, 'Tango 1': 40, 'Cascada': 24, 'Eclipse': 35, 'Can Can': 18, 'Shake': 38, 'Sol': 123, 'Sol 1': 127, 'Retorno Medio': 50, 'Adrenalina': 30, 'Lazo': 99, 'Momia': 38, 'Vals': 230, 'Snow Park': 34 };
+  // Jugabilidad vuelta 3: medidos con el mismo piloto en todas las pistas (esquiando normal, ~65 km/h). Antes unas salían regaladas (Cuando) y otras casi imposibles (Polka, La Oficina).
+  const REF_T = { 'Pirca': 39, 'Twist': 27, 'Polka': 33, 'La Oficina': 31.5, 'Retorno Bajo': 73, 'Cuando': 64, 'Tango 1': 41, 'Cascada': 30, 'Eclipse': 32, 'Can Can': 20.5, 'Shake': 41, 'Sol': 123, 'Sol 1': 127, 'Retorno Medio': 59, 'Adrenalina': 31, 'Lazo': 99, 'Momia': 38, 'Vals': 230, 'Snow Park': 34 };
   const refT = ru => { runKey(ru); return REF_T[ru.n] || ru.cum[ru.N] * 0.89 / 13; };
   const huntRuns = () => domImportant().filter(domCountable).sort((a, b) => a.n.localeCompare(b.n, 'es'));
   const lsJson = k => { try { const o = JSON.parse(localStorage.getItem(k) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } };
@@ -27217,7 +27279,7 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
     try { localStorage.setItem('skiGM', 'libre'); } catch (e) {}
     PSN.setGm('libre');
     // en Libre los modos se eligen en el mundo, no en el menú
-    { const c = document.createElement('style'); c.textContent = 'body.libre .mTabs button[data-tab="online"]{display:none!important}body.libre .mCard:has(.gmodes){display:none}body.libreRace #runT,body.libreRace #psHud{display:none!important}body.libre #lgGoal,body.libre #lgMark,body.libre #encSay,body.libre #budSay{display:none!important}'
+    { const c = document.createElement('style'); c.textContent = 'body.libre .mTabs button[data-tab="online"]{display:none!important}body.libre .mCard:has(.gmodes){display:none}body.libreRace #runT,body.libreRace #psHud,body.libreRace #repCard,body.libreRace #mdCard,body.libreRace:not(.libreDuelo) #trickRes{display:none!important}body.libre #lgGoal,body.libre #lgMark,body.libre #encSay,body.libre #budSay{display:none!important}'
         + '#libreInfo{margin:0 0 10px}#libreP{position:fixed;inset:0;z-index:46;overflow-y:auto;overflow-x:hidden;background:#eef4fa;color:#10223d;font:600 14px/1.45 var(--ui,system-ui);animation:stIn .35s ease both}#libreP.hide{display:none}'
         + '#libreP *{box-sizing:border-box}#libreP .stTop{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px clamp(14px,4vw,40px);background:rgba(11,27,51,.94);color:#fff}#libreP .stLogo{margin-right:auto;display:flex;align-items:center;gap:10px;font:800 17px var(--num,system-ui);letter-spacing:.08em;text-transform:uppercase}#libreP .stLogo i{width:26px;height:22px;background:#ff5a36;clip-path:polygon(50% 0,100% 100%,0 100%)}'
         + '#libreP button{cursor:pointer;font:inherit;color:inherit;border:0;background:none;text-align:left}#libreP button:focus-visible,#libreP button.padf{outline:3px solid #ff5a36;outline-offset:2px}'
@@ -27235,7 +27297,7 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
         + '#libreP .anim .stCard,#libreP .anim .stBtns{animation:stUp .45s ease both}#libreP .anim .stCard:nth-child(2){animation-delay:.06s}#libreP .anim .stCard:nth-child(3){animation-delay:.12s}#libreP .anim .stCard:nth-child(4){animation-delay:.18s}#libreP .anim .stCard:nth-child(5){animation-delay:.24s}#libreP .anim .stCard:nth-child(n+6){animation-delay:.3s}'
         + '#libreP .stConf{position:absolute;inset:0;z-index:1;pointer-events:none;overflow:hidden}#libreP .stConf i{position:absolute;top:-16px;width:9px;height:14px;animation:stFall 2.6s linear infinite}'
         + '@keyframes stIn{from{opacity:0;transform:scale(1.03)}to{opacity:1;transform:none}}@keyframes stUp{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}@keyframes stKen{from{transform:scale(1.02)}to{transform:scale(1.14) translate(-2%,-2%)}}@keyframes stSnow{from{background-position:0 0,0 0,0 0}to{background-position:90px 140px,-60px 280px,30px 140px}}@keyframes stFall{to{transform:translateY(420px) rotate(540deg)}}@media(prefers-reduced-motion:reduce){#libreP *{animation:none!important;transition:none!important}}@media(max-width:560px){#libreP .stGrid{grid-template-columns:1fr 1fr}#libreP .stImg{height:92px}}'
-        + '#libreHud{position:fixed;left:50%;top:84px;transform:translateX(-50%);z-index:8;display:none;text-align:center;padding:8px 18px;border-radius:12px;background:rgba(8,18,40,.84);border:1.5px solid rgba(255,255,255,.3);color:#fff;font:700 14px/1.35 var(--ui,system-ui);pointer-events:none;white-space:nowrap}#libreHud b{font-size:26px;display:block;line-height:1.1}'
+        + '#libreHud{position:fixed;left:50%;top:84px;transform:translateX(-50%);z-index:8;display:none;text-align:center;padding:8px 18px;border-radius:12px;background:rgba(8,18,40,.84);border:1.5px solid rgba(255,255,255,.3);color:#fff;font:700 14px/1.35 var(--ui,system-ui);pointer-events:none;white-space:nowrap}#libreHud b{font-size:26px;display:block;line-height:1.1}#libreHud .lbBar{position:relative;width:240px;height:6px;margin:7px auto 3px;border-radius:3px;background:rgba(255,255,255,.22)}#libreHud .lbBar i{position:absolute;top:-2px;width:10px;height:10px;margin-left:-5px;border-radius:50%;border:1px solid #fff;box-sizing:border-box}#libreHud .lbBar i.yo{top:-4px;width:14px;height:14px;margin-left:-7px;background:#fff;border:3px solid #ff5a36}html.tel #libreHud{top:6px;padding:4px 12px;font-size:12px}html.tel #libreHud b{font-size:19px}html.tel #libreHud .lbBar{width:170px;margin:5px auto 2px}'
         + '#libreTip{position:fixed;left:50%;bottom:104px;transform:translateX(-50%);z-index:8;display:none;padding:7px 16px;border-radius:30px;background:rgba(8,18,40,.84);border:1.5px solid #3fd17f;color:#fff;font:700 14px/1.3 var(--ui,system-ui);white-space:nowrap;pointer-events:none}';
       document.head.appendChild(c);
       const info = document.createElement('section'); info.className = 'mCard'; info.id = 'libreInfo'; info.innerHTML = '<div class="mLbl">Modo Libre</div><p style="margin:0">Sales con nivel máximo. Las carreras con bots, el escape, la Copa y tus récords están en las <b>estaciones</b> de la montaña: hay una al lado tuyo al empezar y otra en la salida de cada pista principal.</p>';
@@ -27369,10 +27431,10 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
     const seg = () => '<div class="seg3">' + LVLS.map((l, i) => '<button type="button" data-l="lvl:' + i + '" class="' + (i === F.lvl ? 'on' : '') + '">Bots ' + l[0].toLowerCase() + '</button>').join('') + '</div>';
     function menu(h) {
       F.hut = h; const ru = h.run, r = ru && recs()[ru.n], mejor = n => (recs()[n] || {}).best;
-      const carreras = ru ? grid([card('race:' + ru.n, 'carrera', 'Carrera rápida', 'Tú contra 3 bots' + (r && r.best ? ' · tu récord ' + fm(r.best) : ''), 'BOTS'), card('sala:' + ru.n, 'hero', 'Sala online', 'Se juntan 5 bots y bajan todos', 'CON BOTS'), card('rank:' + ru.n, 'silla', 'Ranking de la pista', 'Tu tiempo contra los bots'), card('duelo', 'trucos', 'Duelo de trucos', 'En el Snow Park, contra bots', 'BOTS')])
+      const carreras = ru ? grid([card('race:' + ru.n, 'carrera', 'Carrera rápida', 'Tú contra 3 bots · ' + ['★', '★', '★'].map((q, i) => r && (r.st & (1 << i)) ? '★' : '☆').join('') + (r && r.best ? ' · tu récord ' + fm(r.best) : ''), 'BOTS'), card('sala:' + ru.n, 'hero', 'Sala online', 'Se juntan 5 bots y bajan todos', 'CON BOTS'), card('rank:' + ru.n, 'silla', 'Ranking de la pista', 'Tu tiempo contra los bots'), card('duelo', 'trucos', 'Duelo de trucos', 'En el Snow Park, contra bots', 'BOTS')])
         : grid(PISTAS.map(n => huntRuns().find(q => q.n === n)).filter(Boolean).slice(0, 6).map((q, i) => card('sala:' + q.n, ['carrera', 'slalom', 'freeride', 'silla', 'hero', 'escape'][i], q.n, 'Sala de 5 bots' + (mejor(q.n) ? ' · récord ' + fm(mejor(q.n)) : ''), 'CARRERA')));
       panel({ id: 'home', img: 'hero', kick: 'Modo Libre · nivel máximo', title: h.central ? 'Estación Central' : 'Estación ' + ru.n, sub: h.central ? 'Desde aquí parte todo: carreras, desafíos, tus récords y el viaje a las otras estaciones.' : 'La estación de la salida de ' + ru.n + '. Mientras no haya online de verdad, los rivales son bots.',
-        body: '<h3>' + (ru ? 'Con bots en ' + ru.n : 'Carreras con bots') + '</h3>' + seg() + carreras
+        body: '<h3>' + (ru ? 'Con bots en ' + ru.n : 'Carreras con bots') + '</h3>' + seg() + '<p>Los bots corren según tu mejor marca en la pista. Gánales en los tres niveles para juntar las tres estrellas. Para reiniciar una carrera: Pausa y «Reiniciar carrera»' + (window.__tel || (window.__pad && window.__pad.st && window.__pad.st.used) ? '' : ', o Enter dos veces') + '.</p>' + carreras
           + '<h3>Desafíos</h3>' + grid([card('copa', 'copa', 'Copa Cóndor de hoy', '3 pruebas contra 5 bots', 'HOY'), card('escape', 'escape', 'Escape', 'Desde la cima, con un perseguidor')].concat(h.central ? [card('duelo', 'trucos', 'Duelo de trucos', 'En el Snow Park, contra bots', 'BOTS'), card('gm:candonga', 'hero', 'Sesión de parque', '5 bajadas por Candonga'), card('gm:slalom', 'slalom', 'Slalom', 'Baja la pista que quieras'), card('gm:freeride', 'freeride', 'Freeride', '3 líneas fuera de pista'), card('gm:patrulla', 'patrulla', 'Patrulla de rescate', 'Baja al herido en trineo'), card('gm:ciclo', 'silla', 'Contrarreloj de andarivel', 'Sube y elige tu ruta')] : []))
           + btns([bt('recs', 'Tus récords', 'Pistas, carreras y saltos'), h.central ? bt('viajar', 'Ir a otra estación', (F.huts.length - 1) + ' en las salidas de pista') : bt('ir:0', 'Volver a la central'), bt('x', 'Salir a esquiar', 'Esc')]) });
     }
@@ -27411,9 +27473,10 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
       if (!goRunStart(ru)) return; DOM.md = null; DOM.runRes = null; runHud('');
       const L = ru.cum[ru.N], p = DOM.p, mult = LVLS[F.lvl][1];
       const bots = BOTS.slice(0, n).map((b, i) => ({ i, n: b[0], t: kind === 'duelo' ? 75 : refOf(ru) * mult * PACE[(i + (F.rot | 0)) % PACE.length] * (0.985 + Math.random() * 0.03), lane: (i % 2 ? -1 : 1) * (1 + (i >> 1)), s: 0, off: (i % 2 ? -1 : 1) * (1 + (i >> 1)) * 2.4, tl: (i % 2 ? -1 : 1) * (1 + (i >> 1)) * 2.4, tt: 3 + Math.random() * 3, sal: Math.random() * 1.8, v: 0, lv: 0, st: '', ts: 0, choq: 3, def: 0, emp: 0, cub: 0, pts: Math.round((900 + 450 * i + Math.random() * 500) * [0.6, 1, 1.5][F.lvl] / 10) * 10 })); F.rot = (F.rot | 0) + 1;
-      document.body.classList.add('libreRace');
+      document.body.classList.add('libreRace'); document.body.classList.toggle('libreDuelo', kind === 'duelo'); repHide();
       if (kind !== 'duelo') for (const b of bots) b.vn = L * 0.96 / Math.max(5, b.t * 0.925 - 1.4);
-      F.race = { ru, L, kind, bots, P: kind === 'duelo' ? null : perfil(ru), gcd: 0, reb: 0, avT: 0, cd: 3.2, t: 0, x: p.x, z: p.z, h: p.h, i: 0, off: 0, pts0: p.trickScore || 0, done: false };
+      const s0 = (DOM.s0 && DOM.s0.s) || 0; for (const b of bots) b.s = s0;
+      F.race = { ru, L, kind, bots, P: kind === 'duelo' ? null : perfil(ru), gcd: 0, reb: 0, avT: 0, cd: 3.2, t: 0, x: p.x, z: p.z, h: p.h, i: (DOM.s0 && DOM.s0.i) || 0, off: 0, pts0: p.trickScore || 0, done: false, cu: [], salio: 0, wp: true };
       for (const b of bots) { const a = actor(b.i); a.T.sk = null; }
     }
     // ---- RIVALES DE VERDAD (2027-01-01, idea 1 de la revisión): antes cada bot iba en un riel a velocidad fija y tú les pasabas por dentro. Ahora cada uno tiene su manera de correr (GEN), frena en las curvas, elige línea,
@@ -27429,12 +27492,14 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
     }
     function posAt0(ru, s, off, o) { const c = ru.cum; s = cl_(s, 0, c[ru.N]); let lo = 0, hi = ru.N; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (c[m] <= s) lo = m; else hi = m; } const f = (s - c[lo]) / Math.max(0.01, c[hi] - c[lo]); o.x = ru.xs[lo] + (ru.xs[hi] - ru.xs[lo]) * f + ru.tz[lo] * off; o.z = ru.zs[lo] + (ru.zs[hi] - ru.zs[lo]) * f - ru.tx[lo] * off; o.hw = ru.hws ? ru.hws[lo] : 12; o.tx = ru.tx[lo]; o.tz = ru.tz[lo]; return o; }
     const avisaR = (R, t, s) => { R.av = t; R.avT = s || 1.6; };
+    // cómo se llama cada acción según con qué juegas: teclado, control o dedos
+    const tecla = (kb, pad, tel) => window.__tel ? tel : window.__pad && window.__pad.st && window.__pad.st.used ? window.__pad.gl(pad) : kb;
     function botCae(R, b, por) { if (b.st === 'suelo') return; b.st = 'suelo'; b.ts = 0; b.dur = 2.1 + Math.random() * 1.2; b.caidas = (b.caidas | 0) + 1; if (b.cerca || por) avisaR(R, por || b.n + ' se cayó'); if (b.cerca) try { SND.thud(); } catch (e) {} const q = posAt0(R.ru, b.s, b.off, {}); try { emitSpray(q.x, q.z, 0, 0, b.cerca ? 40 : 14, 1.8); } catch (e) {} }
     function rivales(dt, p, R, mine, lat) {
       const P = R.P, L = R.L, LF = L * 0.96, nerv = [1.5, 1, 0.6][F.lvl], tu = R.cd <= 0 && !p.air && !(p.fallT > 0); let reb = 0;
       for (const b of R.bots) {
         const G = GEN[b.i], ds = b.s - mine, dl = b.off - lat, j = Math.min(P.n, b.s / 10 | 0), c0 = P.c[j]; b.cerca = Math.abs(ds) < 60; b.choq -= dt; b.def -= dt; b.emp -= dt;
-        if (ds < -2 && ds > -16 && b.v > p.v && !R.dijoZ && R.t > 5 && !(R.avT > 0)) { R.dijoZ = 1; const g = window.__pad && window.__pad.st && window.__pad.st.used ? window.__pad.gl(2) : 'Z'; avisaR(R, 'Te viene alcanzando ' + b.n + ': ' + g + ' mira atrás', 2.6); }
+        if (ds < -2 && ds > -16 && b.v > p.v && !R.dijoZ && R.t > 5 && !(R.avT > 0)) { R.dijoZ = 1; avisaR(R, 'Te viene alcanzando ' + b.n + ': ' + tecla('Z', 2, 'ATRÁS') + ' mira atrás', 2.6); }
         if (b.fin) { b.v = Math.max(0, b.v - 6 * dt); b.s = Math.min(L, b.s + b.v * dt); continue; }
         if (b.st === 'suelo') { b.ts += dt; b.v = Math.max(0, b.v - 11 * dt); b.s += b.v * dt; if (b.ts > b.dur) { b.st = ''; b.v = 2; b.par = 1.2; } continue; }
         // velocidad: la suya, la curva que viene y lo que le pasa
@@ -27470,15 +27535,21 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
       if (R.avT > 0) R.avT -= dt;
     }
     function quit(msg) { if (!F.race) return; try { if (window.__nieve) window.__nieve.fuera(); } catch (e) {} RIVC.l.length = 0; F.race = null; document.body.classList.remove('libreRace'); hideBots(); hud(''); if (msg) domHint(msg, 5); }
+    // una estrella por nivel de bots ganado en cada pista (vuelta 3): un motivo para volver a correrla
+    const estrellas = st => LVLS.map((l, i) => l[0] + ' ' + ((st || 0) & (1 << i) ? '★' : '☆')).join(' · ');
     function finish(timeUp) {
       const R = F.race; if (!R) return; const ru = R.ru, r = recs(); R.done = true;
       if (R.kind === 'duelo') { const mine = Math.round(Math.max(0, (DOM.p.trickScore || 0) - R.pts0)), rows = R.bots.map(b => ({ n: b.n + ' (bot)', s: b.pts })).concat({ n: 'Tú', s: mine, me: true }).sort((a, b) => b.s - a.s), pos = rows.findIndex(q => q.me) + 1;
         if (mine > (r.duelo || 0)) r.duelo = mine; lsSet('skiLibre1', r); quit();
         panel({ id: 'fin', img: 'hero', kick: 'Duelo de trucos', title: pos === 1 ? '¡Ganaste!' : 'Quedaste ' + pos + 'º', conf: pos === 1, body: '<h3>Puntajes</h3>' + table(rows.map(q => ({ n: q.n, v: q.s.toLocaleString('es-CL') + ' pts', me: q.me }))) + btns([bt('duelo', 'Revancha'), bt('x', 'Seguir esquiando')]) }); return; }
       const t = R.t, rows = R.bots.map(b => ({ n: b.n + ' (bot)', t: b.fin || R.t + Math.max(0.05, (R.L * 0.96 - b.s) / Math.max(7, b.vn * 0.97)) + (b.st === 'suelo' ? 2 : 0) })); if (!timeUp) rows.push({ n: 'Tú', t, me: true }); rows.sort((a, b) => a.t - b.t); if (timeUp) rows.push({ n: 'Tú', t: null, me: true });
-      const pos = rows.findIndex(q => q.me) + 1, e = r[ru.n] || (r[ru.n] = { best: 0, wins: 0, races: 0 }); e.races++; const nb = !timeUp && (!e.best || t < e.best); if (nb) e.best = +t.toFixed(2); if (!timeUp && pos === 1) e.wins++; lsSet('skiLibre1', r);
-      const kind = R.kind, n = R.bots.length; quit();
-      panel({ id: 'fin', img: 'hero', kick: 'Carrera en ' + ru.n + (nb ? ' · ¡récord tuyo!' : e.best ? ' · tu récord ' + fm(e.best) : ''), title: timeUp ? 'No llegaste' : pos === 1 ? '¡Ganaste!' : 'Llegaste ' + pos + 'º', conf: pos === 1 && !timeUp, body: '<h3>Resultado</h3>' + table(rows.map(q => ({ n: q.n, v: q.t == null ? '—' : fm(q.t), me: q.me }))) + btns([bt((kind === 'sala' ? 'sala:' : 'race:') + ru.n, 'Revancha', 'Desde arriba'), bt('x', 'Seguir esquiando')]) });
+      const pos = rows.findIndex(q => q.me) + 1, e = r[ru.n] || (r[ru.n] = { best: 0, wins: 0, races: 0 }), n3 = R.bots.length >= 3; e.races++; const nb = !timeUp && (!e.best || t < e.best); if (nb) e.best = +t.toFixed(2); if (!timeUp && pos === 1) { e.wins++; if (n3) e.st = (e.st || 0) | (1 << F.lvl); } lsSet('skiLibre1', r);
+      const kind = R.kind, n = R.bots.length, cu = R.cu, seg2 = x => x.toFixed(2).replace('.', ',') + ' s';
+      const dif = timeUp ? '' : pos === 1 ? (rows[1] ? 'Le ganaste a ' + rows[1].n.replace(' (bot)', '') + ' por ' + seg2(rows[1].t - t) : '') : 'A ' + seg2(t - rows[0].t) + ' de ' + rows[0].n.replace(' (bot)', '');
+      const parc = !timeUp && cu.length === 3 ? ' · tu puesto al 25, 50 y 75 %: ' + cu.map(q => q + 'º').join(', ') : '';
+      const gano = !timeUp && pos === 1, sigue = gano && F.lvl < 2 && !((e.st || 0) & (1 << (F.lvl + 1)));
+      quit();
+      panel({ id: 'fin', img: 'hero', kick: 'Carrera en ' + ru.n + (nb ? ' · ¡récord tuyo!' : e.best ? ' · tu récord ' + fm(e.best) : ''), title: timeUp ? 'No llegaste' : pos === 1 ? '¡Ganaste!' : 'Llegaste ' + pos + 'º', sub: dif + parc, conf: pos === 1 && !timeUp, body: '<h3>Resultado</h3>' + table(rows.map(q => ({ n: q.n, v: q.t == null ? '—' : fm(q.t), me: q.me }))) + '<h3>Estrellas en ' + ru.n + '</h3><p>' + estrellas(e.st) + '</p>' + btns([...(sigue ? [bt('sube:' + ru.n, 'Ahora en ' + LVLS[F.lvl + 1][0], 'La siguiente estrella')] : []), bt((kind === 'sala' ? 'sala:' : 'race:') + ru.n, 'Revancha', 'Desde arriba'), bt('x', 'Seguir esquiando')]) });
     }
     box.addEventListener('click', e => { const b = e.target.closest('button[data-l]'); if (!b) return; e.stopPropagation(); const [a, v] = b.dataset.l.split(':'), run = v && huntRuns().find(q => q.n === v); try { SND.ui('cp'); } catch (_) {}
       if (a === 'x') { clearInterval(F.salaT); close(); }
@@ -27486,6 +27557,7 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
       else if ((a === 'recs' || a === 'viajar') && (clearInterval(F.salaT), false)) {}
       else if (a === 'lvl') { F.lvl = +v; menu(F.hut); }
       else if (a === 'race') start(run, 3, 'race');
+      else if (a === 'sube') { F.lvl = Math.min(2, F.lvl + 1); start(run, 3, 'race'); }
       else if (a === 'sala') sala(run, 5);
       else if (a === 'duelo') { const pk = park(); if (pk) start(pk, 3, 'duelo'); }
       else if (a === 'rank') rank(run);
@@ -27506,7 +27578,7 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
         const bs = [...box.querySelectorAll('button')], i = bs.indexOf(document.activeElement), d = ['ArrowRight', 'ArrowDown', 'KeyD', 'KeyS'].includes(e.code) ? 1 : ['ArrowLeft', 'ArrowUp', 'KeyA', 'KeyW'].includes(e.code) ? -1 : 0;
         if (d && bs.length) { e.preventDefault(); bs[(Math.max(0, i) + d + bs.length) % bs.length].focus(); } else if (['Enter', 'NumpadEnter', 'Space'].includes(e.code)) { e.preventDefault(); if (!e.repeat && i >= 0) bs[i].click(); } return; }
       if (F.near && !F.race && (e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); menu(F.near); return; }
-      if (F.race) { if (e.code === 'Escape') return; if (['Enter', 'NumpadEnter', 'Backspace'].includes(e.code)) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) domHint('En carrera no se repite ni se rebobina · Esc pausa', 3); } }
+      if (F.race) { if (e.code === 'Escape') return; if (['Enter', 'NumpadEnter', 'Backspace'].includes(e.code)) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) { if (e.code === 'Backspace') domHint('En carrera no se rebobina · para partir de nuevo: Pausa y «Reiniciar carrera»', 3); else if (performance.now() - (F.race.ent || -1e9) < 2500) F.restart(); else { F.race.ent = performance.now(); domHint('Aprieta Enter otra vez para reiniciar la carrera', 2.5); } } } }
     }, true);
     F.tick = p => {   // casitas: aparecen, se anuncian y se abren al parar en la puerta
       if (--F.q > 0) return; F.q = 4; if (!build()) return;
@@ -27532,6 +27604,8 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
       let ahead = 0; const o = {}, a2 = {}, riel = R.kind === 'duelo'; RIVC.l.length = 0;
       { const i = Math.min(ru.N - 1, R.i), al = (p.x - ru.xs[i]) * ru.tx[i] + (p.z - ru.zs[i]) * ru.tz[i]; R.me = Math.max(0, mine + cl_(al, -30, 30)); R.lat = (p.x - ru.xs[i]) * ru.tz[i] - (p.z - ru.zs[i]) * ru.tx[i]; }
       if (!riel && R.cd <= 0) rivales(dt, p, R, R.me, R.lat);
+      // salida (vuelta 3): apretar AVANZAR justo en el «¡Ya!» empuja; tenerlo apretado desde antes no da nada
+      if (!riel) { const w = !!keys.KeyW; if (R.cd <= 0 && !R.salio) { if (w && !R.wp && R.t <= 0.35) { R.salio = 1; p.v += 4.5; avisaR(R, '¡Salida perfecta!', 1.8); try { SND.ui('cp'); } catch (e) {} } else if (R.t > 0.35) R.salio = 1; } R.wp = w; }
       for (const b of R.bots) {
         const A = actor(b.i); let K;
         if (riel) { const T = refT(ru) * PACE[b.i] * 1.15, v = L / Math.max(5, T - 1.6), tt = R.cd > 0 ? 0 : R.t; b.s = Math.min(L, v * (tt - 1.6 * (1 - Math.exp(-tt / 1.6)))); posAt(ru, b.s, b.lane, o); posAt(ru, b.s + 3, b.lane, a2); }
@@ -27545,10 +27619,15 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
       }
       if (R.kind === 'duelo') { const got = Math.max(0, Math.round((p.trickScore || 0) - R.pts0)), f = Math.min(1, R.t / 45), top = Math.max(...R.bots.map(b => Math.round(b.pts * Math.floor(f * 6) / 6)));
         if (R.cd > 0) hud('<b>' + Math.ceil(R.cd) + '</b>Duelo de trucos'); else { hud('<b>' + got.toLocaleString('es-CL') + ' pts</b>El mejor bot va en ' + top.toLocaleString('es-CL') + ' · quedan ' + Math.max(0, Math.ceil(75 - R.t)) + ' s'); if (R.t >= 75 || (mine >= L * 0.95 && !p.air)) finish(false); } return; }
-      if (R.cd > 0) { hud('<b>' + Math.ceil(R.cd) + '</b>' + ru.n + ' · contra ' + R.bots.length + ' bots'); return; }
-      hud('<b>' + (ahead + 1) + 'º de ' + (R.bots.length + 1) + '</b>' + (R.t < 0.8 ? '¡Ya!' : fm(R.t) + ' · faltan ' + Math.max(0, Math.round(L - mine)) + ' m' + (riel ? '' : R.avT > 0 ? '<br><span style="color:#ffd23a">' + R.av + '</span>' : R.reb > 0.45 ? '<br><span style="color:#8fe3ff">Rebufo: sal por el lado y pásalo</span>' : R.gcd <= 0 && R.t < 9 ? '<br>' + (window.__tel ? 'NIEVE' : 'G') + ': tira nieve al de adelante' : '')));
+      if (R.cd > 0) { hud('<b>' + Math.ceil(R.cd) + '</b>' + ru.n + ' · contra ' + R.bots.length + ' bots<br><span style="color:#ffd23a">Aprieta ' + tecla('W', 7, '▲ AVANZAR') + ' justo en el «¡Ya!»</span>'); return; }
+      const meta = L * 0.96, pc = q => Math.max(0, Math.min(100, q / meta * 100)).toFixed(1); while (R.cu.length < 3 && R.me >= meta * (R.cu.length + 1) / 4) R.cu.push(ahead + 1);
+      let del = null, atr = null; for (const b of R.bots) { const d = b.s - R.me; if (d > 0) { if (!del || d < del.d) del = { d, n: b.n }; } else if (!atr || -d < atr.d) atr = { d: -d, n: b.n }; }
+      const dist = del ? del.n + ' va ' + Math.max(1, Math.round(del.d)) + ' m adelante' : atr ? 'Le llevas ' + Math.max(1, Math.round(atr.d)) + ' m a ' + atr.n : '';
+      const barra = '<div class="lbBar">' + R.bots.map(b => '<i style="left:' + pc(b.s) + '%;background:#' + BOTS[b.i][1].toString(16).padStart(6, '0') + '"></i>').join('') + '<i class="yo" style="left:' + pc(R.me) + '%"></i></div>' + dist;
+      hud('<b>' + (ahead + 1) + 'º de ' + (R.bots.length + 1) + '</b>' + (R.t < 0.8 ? '¡Ya!' : fm(R.t) + ' · faltan ' + Math.max(0, Math.round(L - mine)) + ' m' + (riel ? '' : R.avT > 0 ? '<br><span style="color:#ffd23a">' + R.av + '</span>' : R.reb > 0.45 ? '<br><span style="color:#8fe3ff">Rebufo: sal por el lado y pásalo</span>' : R.gcd <= 0 && R.t < 9 ? '<br>' + tecla('G', 3, 'NIEVE') + ': tira nieve al de adelante' : '') + barra));
       if (mine >= L * 0.96) finish(false); else if (R.t > refT(ru) * 3 + 40) finish(true);
     };
+    F.restart = () => { const R = F.race; if (R) start(R.ru, R.bots.length, R.kind); };
     F.menu = menu; F.start = (n, k, kind) => start(huntRuns().find(q => q.n === n), k || 3, kind || 'race'); F.quit = quit; F.build = build;
     return F;
   })();
@@ -29058,7 +29137,7 @@ body.photoOn #photoUI{display:block}
       if (S.mode === 'tom') {
         if (tt > 2.2) say('t1', 'Yo. Tomás. La mejor persona chica de esta montaña.', 'TOMÁS'); if (f > 0.3) say('t2', '¡Mira cómo bajo! Ni los grandes van así.', 'TOMÁS');
         if (f > 0.66) say('t3', '¡Quítate, enano!', 'ZORRO'); setHint(tt < 6 ? ['A', 'D'] : [], tt < 6 ? 'Eres Tomás: baja Momia' : '');
-        if (f > 0.6) { if (!S.Z) { const T = CUT.mkTomas({ j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 }, true, 0); T.g.rotation.order = 'YXZ'; DOM.group.add(T.g); S.Z = T; }
+        if (f > 0.6) { if (S.Z) CUT.ZAD.nino(S.Z, 0); if (!S.Z) { const T = CUT.mkTomas({ j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 }, true, 0); T.g.rotation.order = 'YXZ'; DOM.group.add(T.g); S.Z = T; }
           const u = clamp((f - 0.6) / 0.22, 0, 1), j = Math.min(vr.N, i + 3 + Math.round((1 - u) * 3)), side = 12 * (1 - 2 * u), zx = vr.xs[j] - vr.tz[j] * side, zz = vr.zs[j] + vr.tx[j] * side; S.Z.g.visible = true; S.Z.g.position.set(zx, dH(zx, zz), zz); S.Z.g.rotation.y = Math.atan2(-vr.tx[j], -vr.tz[j]); }
         if (f >= 0.82 && !p.air) { S.crash = 0.001; p.fallT = 2.8; p.fallWhy = 'rock'; p.v = Math.max(p.v, 16); DOM.trauma = 1; DOM.hitStop = 0.1; setHint([], ''); say('tx', '¡Ay! ¡Me cerraste el paso!', 'TOMÁS'); }
         pushKeys(); return true;
@@ -29083,7 +29162,7 @@ body.photoOn #photoUI{display:block}
             const sx = -Math.cos(S.fall.h), sz = -Math.sin(S.fall.h); for (let k = 1; k <= 3; k++) surco({ x: S.fall.x + sx * k * 0.9, z: S.fall.z + sz * k * 0.9, h: S.fall.h + 1.2 }, 0);
             const hoyo = new THREE.Mesh(new THREE.CircleGeometry(1.3, 18), S.G.mat); hoyo.geometry.rotateX(-Math.PI / 2); const hx = S.fall.x + sx * 3, hz = S.fall.z + sz * 3; hoyo.position.set(hx, dH(hx, hz) + 0.05, hz); S.G.g.add(hoyo); }
           const ft = S.t - S.fT; if (ft < 0.8 && Math.random() < 0.5) try { emitSpray(S.fall.x - Math.cos(S.fall.h) * 2.6, S.fall.z - Math.sin(S.fall.h) * 2.6, 0, 0, 3, 1); } catch (_) {} }
-        if (f > 0.72) { if (!S.Z) S.Z = mk({ j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 }); const u = clamp((f - 0.72) / 0.12, 0, 1);
+        if (f > 0.72) { if (!S.Z) S.Z = mk({ j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 }); CUT.ZAD.nino(S.Z, 1); const u = clamp((f - 0.72) / 0.12, 0, 1);
           if (S.fell) { const e = sm01(Math.min(1, (S.t - S.fT) / 0.9)), a0 = at(s + 16, 0), a1 = at(vr.cum[i] + 30, -11); put(S.Z, { x: a0.x + (a1.x - a0.x) * e, z: a0.z + (a1.z - a0.z) * e, h: a1.h }); } else put(S.Z, at(s + 16, 12 * (1 - u))); }
         if (s > 150) say('p1', 'Aquí venía Rafa. Delante de mí.', 'TÚ'); if (s > vr.sEP - 80) say('p2', DEC.get('plomo') === 'cruzar' ? 'Ahora sí entramos. Pero juntos.' : 'Este es El Plomo. Aquí iba primera.', 'TOMÁS'); if (s > 60) say('pr', '¡Vamos, que El Plomo es mío!', 'RAFA (su voz)'); if (f > 0.84) say('p3', '¡Algo se le cruzó!', 'TÚ');
         setHint(s < 200 ? ['W'] : [], s < 200 ? 'Sigue las huellas de Rafa' : '');
@@ -30159,7 +30238,7 @@ body.photoOn #photoUI{display:block}
     let bPress = false; bGo.addEventListener('pointerdown', e => { e.preventDefault(); bPress = true; });
     function bola(ax, ay, az, meta, fin) { let b = bolas.find(q => !q.on); if (!b) { b = { m: new THREE.Mesh(bolaG, bolaM) }; DOM.group.add(b.m); bolas.push(b); } Object.assign(b, { on: true, t: 0, ax, ay, az, meta, fin, T: 0.5 }); b.m.visible = true; try { SND.whoosh(); } catch (_) {} }
     function bolasTick(dt) { for (const b of bolas) if (b.on) { b.t += dt; const u = Math.min(1, b.t / b.T), q = b.meta(); b.m.position.set(b.ax + (q.x - b.ax) * u, b.ay + (q.y - b.ay) * u + Math.sin(Math.PI * u) * 1.4, b.az + (q.z - b.az) * u); if (u >= 1) { b.on = false; b.m.visible = false; try { emitSpray(q.x, q.z, 0, 0, 26, 1.8); } catch (_) {} b.fin(); } } }
-    window.__nieve = { tick: dt => bolasTick(dt), fuera: () => bolasFuera(), btn: (on, no) => { bGo.style.display = on ? 'block' : 'none'; bGo.style.opacity = no ? 0.55 : 1; }, pide: () => { const b = bPress; bPress = false; return b; }, bola: (x, y, z, m, f, T) => { bola(x, y, z, m, f); const b = bolas.find(q => q.on && q.t === 0 && q.fin === f); if (b && T) b.T = T; } };
+    window.__nieve = { tick: dt => bolasTick(dt), fuera: () => bolasFuera(), btn: (on, no) => { bGo.style.display = on ? 'block' : 'none'; bGo.style.filter = no ? 'saturate(.35) brightness(.65)' : ''; }, pide: () => { const b = bPress; bPress = false; return b; }, bola: (x, y, z, m, f, T) => { bola(x, y, z, m, f); const b = bolas.find(q => q.on && q.t === 0 && q.fin === f); if (b && T) b.T = T; } };
     const bolasFuera = () => { for (const b of bolas) { b.on = false; b.m.visible = false; } bGo.style.display = 'none'; bPress = false; };
     // apenas termina la promesa, los últimos metros de «Cuando» son la carrera del yeti
     function yeti(p) {
@@ -31844,7 +31923,9 @@ body.photoOn #photoUI{display:block}
       if (c.tagName === 'SELECT' && dx) { c.selectedIndex = Math.max(0, Math.min(c.options.length - 1, c.selectedIndex + dx)); c.dispatchEvent(new Event('change', { bubbles: true })); return; }
       const r0 = c.getBoundingClientRect(), cx0 = r0.left + r0.width / 2, cy0 = r0.top + r0.height / 2;
       let best = null, bs = 1e9;
-      for (const e of list) { if (e === c) continue; const r = e.getBoundingClientRect(), x = r.left + r.width / 2 - cx0, y = r.top + r.height / 2 - cy0;
+      // en la tira de abajo de la pausa, izquierda y derecha se quedan en la tira: con control no se llegaba a «Volver a la base» desde «Continuar»
+      const tira = dx && c.closest && c.closest('.pbtns'), de = tira ? list.filter(e => tira.contains(e)) : list;
+      for (const e of de) { if (e === c) continue; const r = e.getBoundingClientRect(), x = r.left + r.width / 2 - cx0, y = r.top + r.height / 2 - cy0;
         const al = x * dx + y * dy, pe = Math.abs(x * dy - y * dx); if (al < 3) continue;
         const s = al + pe * 2.5; if (s < bs) { bs = s; best = e; } }
       if (best) setFocus(best);
