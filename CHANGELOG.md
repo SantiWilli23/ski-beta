@@ -1,5 +1,15 @@
 # Cambios
 
+## 2027-01-02 · Detalles chicos de la revisión (pedido de Willy)
+
+- La zanja de la cornisa tiene paredes de nieve cortada en capas y un fondo de bloques; Tomás va adelante mostrándote por dónde pasar.
+- La pisanieves que te persigue entra entera en la pantalla, también en teléfono.
+- Moto de patrulla y camilla con forma de verdad, lejos de las filas de las sillas.
+- Dentro de la nube el cable, la torre y las sillas se pierden juntos.
+- El cartel grande de salto ya no sale por lomas chicas, caerte en carrera no corta la bajada con la repetición, y en las carreras de Libre no se enciman los avisos.
+- Bastones de carrera curvados hacia atrás, Tomás con proporciones de niño en su recuerdo, y en el capítulo 2 no vuelve a explicarte cómo doblar y frenar.
+
+
 ## 2027-01-02 · Tomás: cara nueva (la 1B, el pillo) y equipo nuevo (Willy eligió «La b»)
 
 - Cara nueva: cara larga, mentón fino, ojos verdes, pecas suaves, pelo de mechones y dientes de niño con encías. Habla, pestañea, ríe, se asusta y se pone triste con los mismos huesos de antes.
