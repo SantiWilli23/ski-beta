@@ -2216,6 +2216,8 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
       <div class="pane hide" data-pane-of="pause" data-pane="ajustes">
         <nav class="tabs sTabs" data-tabs="pset" role="tablist" aria-label="Ajustes"><button data-tab="controles" class="on" role="tab">Controles</button><button data-tab="graficos" role="tab">Gráficos</button><button data-tab="sonido" role="tab">Sonido</button><button data-tab="acc" role="tab">Accesibilidad</button></nav>
         <div class="pane" data-pane-of="pset" data-pane="controles"><div class="cfgSec" style="margin-top:18px">Teclas</div>
+        <div class="cfgRow"><span class="cfgLbl">Manejo</span><div class="seg" role="radiogroup" aria-label="Manejo"><button data-mnj="1" role="radio">Nuevo</button><button data-mnj="0" role="radio">Como antes</button></div></div>
+        <div style="font-size:13px;opacity:.7;margin:-4px 0 8px">Nuevo (dificultad Normal): cambias de curva más rápido y con control el stick dobla según cuánto lo muevas.</div>
         <div id="pCtl"></div>
         <div class="padHelp hide"></div>
         <div class="cfgRow padRow hide"><span class="cfgLbl">Vibración del control</span><div class="seg" role="radiogroup" aria-label="Vibración del control"><button data-rum="1" role="radio">Sí</button><button data-rum="0" role="radio">No</button></div></div>
@@ -12886,7 +12888,9 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     loadBest(); showBest(); fillPauseCtl();
   }
   // la lista de controles de la pausa es una copia de la lista activa del menú
-  function fillPauseCtl() { const src = document.querySelector('#msg .ctl:not(.hide)'), dst = $('pCtl'); if (!src || !dst) return; const c = src.cloneNode(true); c.classList.remove('ctl', 'hide'); c.classList.add('pctl'); c.removeAttribute('data-for'); dst.innerHTML = ''; dst.appendChild(c); }
+  function fillPauseCtl() { const src = document.querySelector('#msg .ctl:not(.hide)'), dst = $('pCtl'); if (!src || !dst) return;
+    // Jugabilidad vuelta 4: en el teléfono la lista hablaba de teclas; ahí van los botones de la pantalla
+    if (window.__tel) { const h = dst.parentNode.querySelector('.cfgSec'); if (h) h.textContent = 'Botones'; dst.innerHTML = '<div class="pctl" style="font-size:14px;line-height:1.5"><p><b>Con ◀ ▶, AVANZAR, FRENO y SALTAR juegas todo.</b></p><ul style="margin:6px 0;padding-left:18px"><li>◀ ▶ doblar: desliza el dedo de uno al otro para cambiar de curva</li><li>▲ AVANZAR: empujar y agacharte · FRENO: frenar</li><li>SALTAR: mantén para más altura</li><li>SUBIR: andarivel · en el aire, agarrar el esquí</li><li>Habilidad del traje: toca su nombre abajo</li><li>ATRÁS: mirar atrás · MÁS: trucos, seguir y rescate · ❚❚ pausa</li></ul></div>'; return; } const c = src.cloneNode(true); c.classList.remove('ctl', 'hide'); c.classList.add('pctl'); c.removeAttribute('data-for'); dst.innerHTML = ''; dst.appendChild(c); }
   // el HUD solo se escribe cuando cambia el valor
   let _alt = '', _vig = '', _altDim = false;
   function setAlt(t) { if (t !== _alt) { _alt = t; $('sAlt').textContent = t; } }
@@ -26825,6 +26829,11 @@ SCENES.cx1r = { tgt: null, luz: 'alba',
   // ---------- FÍSICA DEL DOMINIO: todas las constantes juntas (PH) ----------
   // Avance: en plano no avanza solo; en pendiente avanza por gravedad (bajo ~2,5° la fricción estática lo deja quieto). W/↑ = agacharse (tuck): menos arrastre y algo más de gravedad efectiva.
   // Fuera de pista: cuesta más girar y, en nieve polvo, frena un poco (POW_FR, POW_DRAG). La costra y los caminos corren como la pisada.
+  // manejo nuevo (vuelta 4 de Jugabilidad); se guarda por equipo
+  const MNJ = { on: (() => { try { return localStorage.getItem('skiManejo') !== '0'; } catch (e) { return true; } })() };
+  { const pinta = () => document.querySelectorAll('[data-mnj]').forEach(b => b.classList.toggle('on', (b.dataset.mnj === '1') === MNJ.on));
+    document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-mnj]'); if (!b) return; MNJ.on = b.dataset.mnj === '1'; try { localStorage.setItem('skiManejo', MNJ.on ? '1' : '0'); } catch (_) {} pinta(); }); pinta(); }
+  window.__manejo = MNJ;
   const PH = {
     // Experta asistida (Pausa → Partida): dos ayudas que se apagan por separado (cuerpo automático y esquís con la mitad del desvío). skiAsst es la clave vieja, de cuando era una sola.
     asstB: (() => { try { return (localStorage.getItem('skiAsstB') || localStorage.getItem('skiAsst')) === '1'; } catch (e) { return false; } })(),
@@ -31162,11 +31171,14 @@ body.photoOn #photoUI{display:block}
     if (ctl && p.v > 2.5 && (p.edgeT || 0) < 0.05) { const R = DOM.sring || (DOM.sring = []); if (!R.length || DOM.rc - R[R.length - 1].t >= 0.5) { R.push({ x: p.x, z: p.z, h: p.h, t: DOM.rc, on: !!(nr && nr.on) }); if (R.length > 24) R.shift(); } }
     if (p.fallT > 0.3 && (K('KeyW') || K('Space') || K('KeyA') || K('KeyD') || K('ArrowUp')) && 2.8 - p.fallT > 0.9) p.fallT -= dt * 0.8;   // levantarse más rápido: con cualquier tecla de avance la caída dura ~la mitad
     if (ctl && !p.air && p.v < 0.4 && p.fallT <= 0 && !DOM.ride && (K('KeyS') || K('ArrowDown') && DIFF !== 'real')) { const bk = 1.6 * dt; p.x -= Math.sin(p.h) * bk; p.z += Math.cos(p.h) * bk; }   // parado (por ejemplo contra la estación): S da marcha atrás lenta para salir
-    const steer = ctl ? (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0) : 0, steerSki = ctl ? (K('ArrowRight') ? 1 : 0) - (K('ArrowLeft') ? 1 : 0) : 0;
+    // Jugabilidad vuelta 4 (solo Normal; «Como antes» en Pausa, Ajustes): con control el stick dobla según cuánto lo mueves, y al cambiar de lado el cuerpo vuelve al centro más rápido
+    const nuevo = DIFF !== 'real' && MNJ.on, palanca = nuevo && ctl && window.__pad && window.__pad.giro ? window.__pad.giro() : null;
+    const steer = ctl ? palanca !== null ? palanca : (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0) : 0, steerSki = ctl ? (K('ArrowRight') ? 1 : 0) - (K('ArrowLeft') ? 1 : 0) : 0;
     /* Willy 2026-12-23: si vienes con W (o ↑) apretada al despegar, no cuenta para el mortal hasta que la sueltes y la vuelvas a apretar */
     if (!p.air) { p.wDn = K('KeyW'); p.uDn = K('ArrowUp'); } else { if (!K('KeyW')) p.wDn = false; if (!K('ArrowUp')) p.uDn = false; }
     p.wedge = app(p.wedge, ctl && DIFF !== 'real' && (K('KeyC') || (K('KeyA') && K('KeyD'))) ? 1 : 0, 8); p.skid = app(p.skid, ctl && K('KeyS') ? 1 : 0, 5); p.tuck = app(p.tuck, (ctl || air) && K('KeyW') ? 1 : 0, 3);
-    p.lean = app(p.lean, steer, steer ? (sf.kind === 'groomed' ? 3.6 : sf.kind === 'powder' ? 2.1 : 2.7) : 4.5); p.pivot = app(p.pivot, steerSki, steerSki ? 3 : 7);
+    const cruza = nuevo && steer && p.lean * steer < 0, suelta = nuevo && p.lean * steer > 0 && Math.abs(steer) < Math.abs(p.lean);
+    p.lean = app(p.lean, cruza ? 0 : steer, cruza ? 7.5 : suelta ? 4.5 : steer ? (sf.kind === 'groomed' ? 3.6 : sf.kind === 'powder' ? 2.1 : 2.7) : 4.5); p.pivot = app(p.pivot, steerSki, steerSki ? 3 : 7);
     if (DIFF === 'real') {   // EXPERTA: cada punta por separado (A/D el esquí izquierdo, ←/→ el derecho); las dos al mismo lado = giro, juntas = cuña, abiertas = tijera
       const tL = ctl ? (K('KeyD') ? 1 : 0) - (K('KeyA') ? 1 : 0) : 0, tR = ctl ? (K('ArrowRight') ? 1 : 0) - (K('ArrowLeft') ? 1 : 0) : 0;
       const as = ctl && K('KeyC'), gL = tL ? tL * 0.5 : as ? PH.ASSIST_ANG : 0, gR = tR ? tR * 0.5 : as ? -PH.ASSIST_ANG : 0;   // C: cuña asistida (puntas hacia dentro, sin riesgo de juntarlas)
@@ -32058,7 +32070,7 @@ body.photoOn #photoUI{display:block}
       rumbleWatch(g);
     }
     requestAnimationFrame(tick);
-    window.__pad = { st, gl: i => GL[st.kind][i], axes: () => { const g = pick(); return g ? [...dz(g.axes[0] || 0, g.axes[1] || 0), ...dz(g.axes[2] || 0, g.axes[3] || 0)] : [0, 0, 0, 0]; }, down: i => { const g = pick(), x = g && g.buttons[i]; return !!x && (x.pressed || x.value > 0.4); }, eat() { pv.shareUsed = true; }, render: renderHelp, html, tx: s => st.used ? hintTx(s) : window.__tel && !st.on ? telTx(s) : s };
+    window.__pad = { st, gl: i => GL[st.kind][i], giro: () => { if (!st.used || (window.__split && window.__split.on && window.__split.pads < 2)) return null; const g = pick(); if (!g) return null; const x = dz(g.axes[2] || 0, g.axes[3] || 0)[0]; return Math.abs(x) < 0.02 ? null : Math.sign(x) * Math.pow(Math.min(1, Math.abs(x)), 1.4); }, axes: () => { const g = pick(); return g ? [...dz(g.axes[0] || 0, g.axes[1] || 0), ...dz(g.axes[2] || 0, g.axes[3] || 0)] : [0, 0, 0, 0]; }, down: i => { const g = pick(), x = g && g.buttons[i]; return !!x && (x.pressed || x.value > 0.4); }, eat() { pv.shareUsed = true; }, render: renderHelp, html, tx: s => st.used ? hintTx(s) : window.__tel && !st.on ? telTx(s) : s };
     function telTx(s) { return s.replace(/Retroceso( te| rebobina| vuelve)/g, 'REBOBINAR$1').replace(/\bT vuelve\b/, 'MÁS y RESCATE vuelve').replace(/\bEnter repite\b/, 'MÁS y SEGUIR repite').replace(/ · E = (.+)$/, ' · toca «$1»').replace(/Mantén W( o ↑)?/, 'Mantén AVANZAR').replace(/\bEspacio\b/g, 'SALTAR').replace(/([Pp]ulsa|[Aa]prieta|[Tt]oca) G\b/g, '$1 SUBIR').replace(/([Pp]ulsa|[Aa]prieta|[Tt]oca) M\b/g, '$1 MAPA').replace(/([Pp]ulsa|[Aa]prieta|[Tt]oca) F\b/g, '$1 MÁS y TALLER').replace(/([Pp]ulsa|[Aa]prieta|[Tt]oca) T\b/g, '$1 MÁS y RESCATE').replace(/Mantén R\b/g, 'Mantén MÁS y BASE').replace(/A\/D/g, '◀\uFE0E ▶\uFE0E').replace(/↑\/↓/g, 'AVANZAR y FRENO'); }
     function hintTx(s) {
       const g = GL[st.kind];
