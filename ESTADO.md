@@ -376,7 +376,16 @@ Lista: 13 ideas y detalles chicos. Cada tanda se prueba en la nube con piloto au
 - Girando, el eje del cuerpo se recuesta (`p.oax`, en `flipG`) y se endereza antes de caer; el mortal va más rápido encogido. Solo se ve: física, puntos y tolerancia de aterrizaje iguales.
 - Portada: `img/portada/portada.mp4`, mudo, se pide después de la foto y se corta al elegir modo. Con «menos movimiento», ahorro de datos o si no llega, queda la foto. Filmado dentro del juego (calidad automática, hora dorada).
 - Rareza sin tocar: en Normal, Mayús+W y Mayús+S (Safety, Stalefish) además hacen un mortal.
-- Sin probar: a mano, con control, fluidez en un PC. Los personajes de la historia siguen con sus saltos de antes.
+- Sin probar: a mano, con control, fluidez en un PC.
 - Cámara en el aire: `zA` arrima la cámara en los saltos de verdad (Cerca 8,2 a 6,7 m, Normal 12,3 a 9,4, Lejos 16,6 a 11,8) y al caer vuelve sola. Las distancias en la nieve (`CAMK_T`) no cambian.
 - Al caer: `limitBone` de las piernas usa un tope más suelto los primeros 0,4 s (`JP.lt`); con el normal la rodilla no alcanzaba a doblarse y el esquí se enterraba unos cuadros.
 - Portada: `img/portada/portada.mp4` pesa 3,6 MB, se pide después de la foto y se corta al elegir modo. Carga y costo por paso iguales a main en la nube (12 s y 1,6 ms).
+
+## Caídas distintas y saltos propios de Tomás y Zorro (2027-01-02, Willy: «1 si» a seguir con las caídas y los saltos de Tomás y Zorro)
+- **Tu caída** (`makeSkierAnim`): tablas `CAE` por tipo de truco (recto, abierto en telemark, giro, atrás, adelante, lado, agarre), `caeAlto` según la altura y `caeChueco` según con cuánto error de giro llegas (`airErrS`, con signo: se va la pierna de ese lado). Es solo animación: 48 saltos comparados con los de antes dan exactamente lo mismo (altura, tiempo, nombre, caerse o no).
+- **Jugar como Zorro o Tomás:** su piel lleva `anim.salto` (`'zorro'` o `'tomas'`) y usa los estilos de `EST`: Zorro cerrado y quieto, Tomás abierto y braceando.
+- **Los que esquían solos** (Tomás, Zorro, rivales, bots) pasan por `skiActor`. Antes iban pegados a la nieve; ahora, si el suelo se acaba debajo, vuelan con gravedad 9,81. Módulo `SAL`: 6 trucos de Tomás (brinco, águila, daffy, mochila, hélice, mortal atrás) y 6 de Zorro (traga, tabla, trompo, cork, bolita, japon). El truco sale solo en rampas de `DOM.kick`; en un lomo cualquiera hay a lo más un salto corto de 0,7 s. `T.est` (`'z'` o `'t'`) deja elegir el estilo de un bot.
+- No vuelan si la escena les pone una pose (`o.pose`) o pide `o.plano`. Si les cortan el salto a la mitad (se caen, los mueven), `applyPose` llama a `SAL.suelta`.
+- Tomás de guía busca las rampas cercanas que le quedan en el camino (`BUD.steerLead`). En la Línea, «copia mi truco» usa `SAL.parado`: Zorro salta de verdad antes de que lo copies.
+- Para probar: `__skiActor`, `__SAL`, `__bud`.
+- Sin probar: a mano y en un PC de verdad.
