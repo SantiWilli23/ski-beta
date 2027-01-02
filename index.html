@@ -4837,12 +4837,11 @@ float ruiN(vec2 p) { vec2 i = floor(p), f = p - i; return texture2DLodEXT(uRui, 
         vec2 p = vD.xz / (vD.y + 0.18) * 2.2 + vec2(time * 0.006, time * 0.002);
         vec2 w = vec2(fc(p * 1.7 + 4.0), fc(p * 1.7 + 11.5)) - 0.47;
         vec2 q = p + w * 0.75;
-        float d = fb(q) + 0.5 * fb(q * 2.7 + 3.1) - 0.64 + (fc(q * 9.0) - 0.47) * 0.16;
+        float d = fb(q) + 0.5 * fc(q * 2.7 + 3.1) - 0.625 + (fc(q * 9.0) - 0.47) * 0.16;
         float cov = smoothstep(0.105 - uCov, 0.33 - uCov * 0.4, d);
         float thick = smoothstep(0.06, 0.55, d);
-        vec2 sd2 = normalize(sunDir.xz + 1e-4) * 0.17;
-        float dS = fc(q + sd2) + 0.5 * fc((q + sd2) * 2.7 + 3.1) - 0.62;
-        float luz = clamp(0.62 + (d - dS) * 3.2, 0.0, 1.0);
+        float luz = 0.62;
+        if (cov > 0.0) { vec2 sd2 = normalize(sunDir.xz + 1e-4) * 0.17; luz = clamp(0.62 + (d - (fc(q + sd2) + 0.5 * fc((q + sd2) * 2.7 + 3.1) - 0.62)) * 3.2, 0.0, 1.0); }
         float sunAmt = pow(max(dot(vD, sunDir), 0.0), 6.0);
         vec3 lit = vec3(2.25, 2.14, 1.98), shade = vec3(0.62, 0.74, 0.98);
         vec3 c = mix(shade, lit, clamp(luz - thick * 0.22 + (1.0 - thick) * 0.25, 0.0, 1.0)) + vec3(1.0, 0.9, 0.75) * sunAmt * (1.0 - thick) * 0.6;
@@ -4850,8 +4849,8 @@ float ruiN(vec2 p) { vec2 i = floor(p), f = p - i; return texture2DLodEXT(uRui, 
         float a = cov * smoothstep(0.0, 0.12, vD.y) * mix(0.80, 0.96, thick);
         /* cirros: hebras estiradas, muy arriba */
         vec2 h = vD.xz / (vD.y + 0.32); h = vec2(h.x * 0.86 - h.y * 0.5, h.x * 0.5 + h.y * 0.86);
-        float hw = fc(h * 1.4 + 7.0);
-        float ci = smoothstep(0.50, 0.80, fc(vec2(h.x * 1.1 + hw * 0.9, h.y * 7.5 + hw * 2.2) + 2.3)) * smoothstep(0.36, 0.66, fc(h * 1.6 + 21.0));
+        float ci = smoothstep(0.36, 0.66, fc(h * 1.6 + 21.0));
+        if (ci > 0.0) { float hw = fc(h * 1.4 + 7.0); ci *= smoothstep(0.50, 0.80, fc(vec2(h.x * 1.1 + hw * 0.9, h.y * 7.5 + hw * 2.2) + 2.3)); }
         ci *= 0.38 * smoothstep(0.06, 0.3, vD.y) * (1.0 - min(1.0, uCov * 2.5));
         vec3 cc = vec3(1.75, 1.78, 1.86) + vec3(1.0, 0.9, 0.75) * sunAmt * 0.4;
         float at = a + ci * (1.0 - a);
@@ -16713,7 +16712,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
               vec3 rw = vRockW; float rs = 1.0 - normalize(vRockN).y;
               rkM = 0.0;
               float lejos = smoothstep(35.0, 140.0, length(vViewPosition)), lad = smoothstep(0.045, 0.15, rs);   // la pista donde esquías no cambia
-              vec3 rn = normalize(vRockN); vec4 r1 = mtRib(vRockW, rn, 380.0), r2 = mtRib(vRockW, rn, 140.0);   // sin «if»: leer texturas dentro de una rama dejaba manchones
+              vec4 r1 = vec4(0.0, 0.0, 0.0, 0.5), r2 = r1; if (lejos * lad > 0.001) { vec3 rn = normalize(vRockN); r1 = mtRib(vRockW, rn, 380.0); r2 = mtRib(vRockW, rn, 140.0); }
               float alto = mix(0.5, r1.a * 0.66 + r2.a * 0.34, lejos);
               rkGr = clamp((r1.xyz * 0.05 + r2.xyz * 0.016) * lad * lejos, -0.3, 0.3) * (1.0 - smoothstep(0.3, 0.6, rs));
               if (rs + (rkA - 0.5) * 0.09 + 0.101 + (alto - 0.5) * 0.2 > 0.17) {
@@ -16727,7 +16726,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
                   vec3 rc = mix(vec3(0.085, 0.096, 0.128), vec3(0.185, 0.188, 0.205), smoothstep(0.3, 0.72, me.g)) * (0.55 + 0.9 * gr) * (0.75 + 0.4 * mr.r) * (0.55 + 0.85 * alto);
                   /* vetas: capas finas casi horizontales, con hilos de nieve en las repisas */
                   float veta = texture2D(uMtT, vec2((rw.x - rw.z * 0.6) / 150.0, (rw.y + rw.x * 0.16) / 17.0 + mr.g * 0.3)).r;
-                  rc *= 0.72 + 0.52 * veta;
+                  rc *= (0.72 + 0.52 * veta) * vec3(0.86, 0.95, 1.14);   // piedra gris: con el sol de la tarde se veía café, como manchas pintadas
                   rc = max(rc, vec3(0.105, 0.112, 0.132) * (1.0 + 0.5 * smoothstep(0.22, 0.52, rs)));   // piso de la roca: en sombra, más oscuro que esto era un manchón negro liso
                   rc = mix(rc, vec3(0.55, 0.60, 0.70), smoothstep(0.76, 0.93, veta + (gr - 0.5) * 0.3) * 0.42);
                   float canal = smoothstep(0.7, 0.8, mr.r + (gr - 0.5) * 0.45 - (rs - 0.3) * 0.3);
@@ -17729,8 +17728,10 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       let ridge = 0, soft = 0, amp = 0.55, tot = 0;
       for (let o = 0; o < 4; o++) { const p = 8 << o, x = i / N * p, y = j / N * p; const r = 1 - Math.abs(vn(x, y, p, o + 1) * 2 - 1); ridge += r * r * amp; soft += vn(x, y, p, o + 11) * amp; tot += amp; amp *= 0.55; }
       const k = (j * N + i) * 4;
-      d[k] = Math.min(255, ridge / tot * 290); d[k + 1] = Math.max(0, Math.min(255, (soft / tot - 0.5) * 470 + 128)); d[k + 2] = vn(i / 4, j / 4, 128, 31) * 255; d[k + 3] = 255;
+      d[k] = Math.min(255, ridge / tot * 290); d[k + 1] = Math.max(0, Math.min(255, (soft / tot - 0.5) * 470 + 128)); d[k + 3] = 255;
     }
+    // azul = cuánto cambia el rojo 1/90 de textura más allá (la pendiente de las costillas), para no leer la textura dos veces en cada píxel
+    { const paso = N / 90, ent = Math.floor(paso), f = paso - ent; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const k = (j * N + i) * 4, a = d[(j * N + (i + ent) % N) * 4], b = d[(j * N + (i + ent + 1) % N) * 4]; d[k + 2] = Math.max(0, Math.min(255, Math.round((a + (b - a) * f - d[k]) * 0.5 + 127.5))); } }
     mtTex = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); mtTex.wrapS = mtTex.wrapT = THREE.RepeatWrapping; mtTex.magFilter = THREE.LinearFilter; mtTex.minFilter = THREE.LinearMipmapLinearFilter; mtTex.generateMipmaps = true; mtTex.anisotropy = 4; mtTex.needsUpdate = true;
     return mtTex;
   }
@@ -17740,10 +17741,8 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     vec2 a = n.xz * n.xz + 1e-4; a *= a; a *= a; a /= a.x + a.y;
     float w = texture2D(uMtT, p.xz / (L * 4.3) + 0.27, 2.0).g;
     vec2 ux = vec2(p.z / L + w * 0.09, p.y / (L * 4.2)), uz = vec2(p.x / L + w * 0.09 + 0.43, p.y / (L * 4.2) + 0.31);
-    const float e = 1.0 / 90.0;
-    float hx = texture2D(uMtT, ux, 0.8).r, hz = texture2D(uMtT, uz, 0.8).r;
-    float gx = texture2D(uMtT, uz + vec2(e, 0.0), 0.8).r - hz, gz = texture2D(uMtT, ux + vec2(e, 0.0), 0.8).r - hx;
-    return vec4(gx * a.y / e, 0.0, gz * a.x / e, hx * a.x + hz * a.y);
+    vec4 tx = texture2D(uMtT, ux, 0.8), tz = texture2D(uMtT, uz, 0.8);
+    return vec4((tz.b - 0.5) * 180.0 * a.y, 0.0, (tx.b - 0.5) * 180.0 * a.x, tx.r * a.x + tz.r * a.y);
   }`;
   const farShade = sh => {
     sh.uniforms.uMtT = { value: mtRuido() };
