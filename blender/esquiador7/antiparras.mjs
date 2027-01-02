@@ -1,0 +1,74 @@
+// Saca del casco la parte de abajo de la lente y del marco de las antiparras (estaba hasta 13 mm hundida: el casco la atravesaba por los dos lados).
+// Empuja lente y marco hacia fuera con un mismo campo suave, sin tocar los broches ni la correa. Cuánto se movió cada vértice queda en el atributo _SALE
+// (metros): los trajes que llevan las antiparras bajadas a la cara lo deshacen en el shader (suitDeco, index.html) y quedan con su forma de siempre.
+// También hace de nuevo la correa (base en V3_GoggleFrame y tres nervios en V3_Strap): los nervios se hundían a ratos en la base y quedaban rajas y puntas.
+// Va al final, después de sobras.mjs, UNA sola vez por modelo.   node antiparras.mjs models/skier_v5.wasm [salida]   (NODE_DIR = carpeta con @gltf-transform y draco3dgltf)
+import { createRequire } from 'module'; import path from 'path'; import fs from 'fs';
+const req = createRequire(path.resolve(process.env.NODE_DIR || process.env.HOME + '/.cache/ski-bench/gt') + '/'), imp = async n => import(req.resolve(n));
+const { NodeIO } = await imp('@gltf-transform/core'), { ALL_EXTENSIONS } = await imp('@gltf-transform/extensions'), F = await imp('@gltf-transform/functions'), d3 = (await imp('draco3dgltf')).default;
+const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'draco3d.encoder': await d3.createEncoderModule(), 'draco3d.decoder': await d3.createDecoderModule() });
+const [A, OUT = A] = process.argv.slice(2), doc = await io.read(A), prim = n => doc.getRoot().listMeshes().find(m => m.getName() === 'V3_' + n).listPrimitives()[0];
+if (prim('GoggleLens').getAttribute('_SALE')) { console.log('ya estaba hecho'); process.exit(1); }
+const CZ = -.115, LUZ = .0055, Y0 = 1.396, DY = .004, NY = 41, NA = 120, GR = Math.PI * 2 / NA;
+const tris = ns => ns.flatMap(k => { const h = prim(k), Q = h.getAttribute('POSITION'), I = h.getIndices().getArray(), T = []; for (let i = 0; i < I.length; i += 3) T.push([0, 1, 2].map(m => Q.getElement(I[i + m], []))); return T; });
+const radio = (T, y, az) => { const dx = Math.sin(az), dz = Math.cos(az); let best = -1;   // radio de la malla a esa altura y dirección desde el eje de la cabeza
+  for (const [a, b, c] of T) { if (Math.min(a[1], b[1], c[1]) > y || Math.max(a[1], b[1], c[1]) < y) continue; const e1 = b.map((x, k) => x - a[k]), e2 = c.map((x, k) => x - a[k]), h = [-dz * e2[1], dz * e2[0] - dx * e2[2], dx * e2[1]], det = e1[0] * h[0] + e1[1] * h[1] + e1[2] * h[2]; if (Math.abs(det) < 1e-12) continue;
+    const s = [-a[0], y - a[1], CZ - a[2]], u = (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]) / det; if (u < -1e-4 || u > 1.0001) continue; const q = [s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]], v = (dx * q[0] + dz * q[2]) / det; if (v < -1e-4 || u + v > 1.0001) continue; best = Math.max(best, (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det); } return best; };
+const TC = tris(['Helmet', 'HelmetRidge']), TL = tris(['GoggleLens']), C = [], L = [], D = [];
+for (let j = 0; j < NA; j++) for (let i = 0; i < NY; i++) { const y = Y0 + i * DY, az = j * GR; if (Math.cos(az) > .2) { C[i * NA + j] = L[i * NA + j] = -1; continue; } C[i * NA + j] = radio(TC, y, az); L[i * NA + j] = radio(TL, y, az); }
+const k = (i, j) => i * NA + ((j % NA) + NA) % NA;
+for (let j = 0; j < NA; j++) { let u = null; for (let i = NY - 1; i >= 0; i--) { const q = k(i, j), c = C[q], l = L[q]; D[q] = l < 0 ? (u === null ? 0 : u) : c < 0 ? 0 : .003 * Math.log1p(Math.exp(Math.min(40, (LUZ + .002 - (l - c)) / .003))); if (l >= 0) u = D[q]; } }
+{ let a = NA; for (let j = 0; j < NA; j++) if (L.some((l, q) => q % NA === j && l > 0)) a = Math.min(a, j);   // a los lados, donde ya no hay lente, sigue el último valor (queda detrás del broche)
+  for (let i = 0; i < NY; i++) for (let j = 0; j < NA; j++) if (!L.some((l, q) => q % NA === j && l > 0)) D[k(i, j)] = D[k(i, j < NA / 2 ? a : NA - a)]; }
+let E = D.map((_, q) => { const i = Math.floor(q / NA), j = q % NA; return Math.max(D[q], D[k(i, NA - j)]); });   // igual a los dos lados
+const suave = (X, s, di, dj) => X.map((_, q) => { const i = Math.floor(q / NA), j = q % NA; let a = 0, w = 0; for (let d = -Math.ceil(s * 3); d <= s * 3; d++) { const e = Math.exp(-d * d / (2 * s * s)), I = Math.max(0, Math.min(NY - 1, i + d * di)); a += X[k(I, j + d * dj)] * e; w += e; } return a / w; });
+E = suave(suave(E, 2, 1, 0), 2, 0, 1);
+const campo = (y, az) => { const fi = Math.max(0, Math.min(NY - 1.001, (y - Y0) / DY)), i = Math.floor(fi), t = fi - i, fj = ((az / GR) % NA + NA) % NA, j = Math.floor(fj), u = fj - j; return (E[k(i, j)] * (1 - u) + E[k(i, j + 1)] * u) * (1 - t) + (E[k(i + 1, j)] * (1 - u) + E[k(i + 1, j + 1)] * u) * t; };
+// --- piezas sueltas de una malla (por posición) y cómo quitarlas ---
+const islas = p => { const P = p.getAttribute('POSITION'), I = p.getIndices().getArray(), N = P.getCount(), par = new Int32Array(N).map((_, i) => i), id = new Map(), v = [], raiz = i => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
+  for (let i = 0; i < N; i++) { P.getElement(i, v); const q = v.map(x => Math.round(x * 1e5)).join(); if (id.has(q)) par[raiz(i)] = raiz(id.get(q)); else id.set(q, i); }
+  for (let i = 0; i < I.length; i += 3) { par[raiz(I[i])] = raiz(I[i + 1]); par[raiz(I[i + 1])] = raiz(I[i + 2]); }
+  const M = new Map(); for (const i of new Set(I)) { const r = raiz(i), b = M.get(r) || { a: [9, 9, 9], z: [-9, -9, -9], i, r }; P.getElement(i, v).forEach((x, k) => { b.a[k] = Math.min(b.a[k], x); b.z[k] = Math.max(b.z[k], x); }); M.set(r, b); } return { raiz, M: [...M.values()] }; };
+const cambia = (p, fuera, raiz, G, molde) => {   // quita las piezas «fuera», agrega la malla G (con uv, huesos y demás del vértice molde) y compacta
+  const I = p.getIndices().getArray(), T = []; for (let i = 0; i < I.length; i += 3) if (!fuera.has(raiz(I[i]))) T.push(I[i], I[i + 1], I[i + 2]);
+  const nu = new Map(), viejos = []; for (const i of T) if (!nu.has(i)) { nu.set(i, viejos.length); viejos.push(i); } const n0 = viejos.length, n1 = G.pos.length / 3;
+  for (const s of p.listSemantics()) { const at = p.getAttribute(s), e = at.getElementSize(), a = at.getArray(), q = new a.constructor((n0 + n1) * e); viejos.forEach((i, k) => { for (let c = 0; c < e; c++) q[k * e + c] = a[i * e + c]; });
+    for (let k = 0; k < n1; k++) for (let c = 0; c < e; c++) q[(n0 + k) * e + c] = s === 'POSITION' ? G.pos[k * 3 + c] : s === 'NORMAL' ? G.nor[k * 3 + c] : a[molde * e + c]; at.setArray(q); }
+  p.getIndices().setArray(new Uint16Array([...T.map(i => nu.get(i)), ...G.idx.map(i => i + n0)])); };
+// --- correa ---
+{ const pf = prim('GoggleFrame'), ps = prim('Strap'), fi = islas(pf), si = islas(ps), base = fi.M.find(b => b.z[2] > 0), nerv = si.M.filter(b => b.a[1] > 1.38 && b.z[2] > 0); if (!base || nerv.length !== 3) throw new Error('no encuentro la correa');
+  const P = pf.getAttribute('POSITION'), v = [], g = Math.PI / 180, sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const lo = [], hi = []; for (let a = 0; a <= 100; a += 4) { lo.push(9); hi.push(-9); } for (const i of new Set(pf.getIndices().getArray())) if (fi.raiz(i) === base.r) { const [x, y, z] = P.getElement(i, v), q = Math.min(25, Math.round(Math.abs(Math.atan2(x, z - CZ)) / g / 4)); lo[q] = Math.min(lo[q], y); hi[q] = Math.max(hi[q], y); }
+  const ajusta = Y => { const A = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], B = [0, 0, 0, 0]; Y.forEach((y, q) => { if (Math.abs(y) > 5) return; const t = q * 4 / 100, f = [1, t * t, t ** 4, t ** 6]; f.forEach((e, i) => { B[i] += e * y; f.forEach((h, j) => A[i][j] += e * h); }); });
+    for (let i = 0; i < 4; i++) { for (let r = 0; r < 4; r++) if (r !== i) { const m = A[r][i] / A[i][i]; for (let c = i; c < 4; c++) A[r][c] -= m * A[i][c]; B[r] -= m * B[i]; } } const K = B.map((b, i) => b / A[i][i]); return a => { const t = Math.abs(a) / g / 100; return K[0] + K[1] * t * t + K[2] * t ** 4 + K[3] * t ** 6; }; };
+  const yl = ajusta(lo), yh = ajusta(hi), NS = 52, AM = 101 * g, NV = 9, R = [];   // radio de apoyo: el casco (con su cresta) suavizado, tirante
+  for (let i = 0; i <= NS; i++) { const a = -AM + 2 * AM * i / NS, f = []; for (let j = 0; j < NV; j++) f.push(radio(TC, yl(a) + (yh(a) - yl(a)) * j / (NV - 1), a)); R.push(f); }
+  const dil = R.map((_, i) => R[0].map((_, j) => Math.max(...[-1, 0, 1].map(d => (R[i + d] || [])[j] ?? -1)))), gs = dil.map((_, i) => dil[0].map((_, j) => { let s = 0, w = 0; for (let d = -3; d <= 3; d++) for (let e = -2; e <= 2; e++) { const q = dil[i + d]; if (!q || q[j + e] == null) continue; const k = Math.exp(-d * d / 3 - e * e / 2); s += q[j + e] * k; w += k; } return Math.max(s / w, R[i][j] - .0006); }));
+  const sup = (i, t) => { const a = -AM + 2 * AM * i / NS, x = Math.max(0, Math.min(NV - 1.001, t * (NV - 1))), j = Math.floor(x), c = gs[i][j] * (1 - x + j) + gs[i][j + 1] * (x - j) + .0030, w = sm(79 * g, 98 * g, Math.abs(a)); return { a, y: yl(a) + (yh(a) - yl(a)) * t, r: c + (Math.max(c, .1305) - c) * w }; };
+  const tira = perfil => { const pos = [], idx = [], n = perfil.length; for (let i = 0; i <= NS; i++) for (const [t, h] of perfil) { const q = sup(i, t); pos.push(Math.sin(q.a) * (q.r + h), q.y, CZ + Math.cos(q.a) * (q.r + h)); }
+    for (let i = 0; i < NS; i++) for (let j = 0; j < n - 1; j++) { const a = i * n + j, b = a + 1, c = a + n, d = c + 1; idx.push(a, c, b, b, c, d); } return { pos, idx, n }; };
+  const junta = L => { const G = { pos: [], nor: [], idx: [] }; for (const t of L) { const o = G.pos.length / 3, N = new Float64Array(t.pos.length); for (let i = 0; i < t.idx.length; i += 3) { const [a, b, c] = t.idx.slice(i, i + 3).map(k => t.pos.slice(k * 3, k * 3 + 3)), e = b.map((x, k) => x - a[k]), f = c.map((x, k) => x - a[k]), m = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]]; for (let k = 0; k < 3; k++) for (let c = 0; c < 3; c++) N[t.idx[i + k] * 3 + c] += m[c]; }
+      for (let i = 0; i < N.length; i += 3) { const l = Math.hypot(N[i], N[i + 1], N[i + 2]) || 1; G.nor.push(N[i] / l, N[i + 1] / l, N[i + 2] / l); } G.pos.push(...t.pos); G.idx.push(...t.idx.map(k => k + o)); } return G; };
+  const nervio = (c, w) => tira([-1, -.72, -.3, .3, .72, 1].map(u => [c + u * w, u * u > .9 ? -.0006 : Math.abs(u) > .5 ? .0011 : .0017]));
+  const B = junta([tira([[.02, -.0035], [0, -.0022], [.0, -.0008], [.03, 0], ...[.2, .35, .49, .64, .8].map(t => [t, 0]), [.97, 0], [1, -.0008], [1, -.0022], [.98, -.0035]])]), K = junta([nervio(.2, .062), nervio(.49, .115), nervio(.78, .068)]);
+  const afuera = G => { let s = 0; for (let i = 0; i < G.pos.length; i += 3) s += G.nor[i] * G.pos[i] + G.nor[i + 2] * (G.pos[i + 2] - CZ); if (s < 0) { G.nor = G.nor.map(x => -x); for (let i = 0; i < G.idx.length; i += 3) [G.idx[i + 1], G.idx[i + 2]] = [G.idx[i + 2], G.idx[i + 1]]; } return G; };
+  cambia(pf, new Set([base.r]), fi.raiz, afuera(B), base.i); cambia(ps, new Set(nerv.map(b => b.r)), si.raiz, afuera(K), nerv[1].i); console.log('correa nueva:', B.idx.length / 3, '+', K.idx.length / 3, 'triángulos'); }
+const buf = prim('GoggleLens').getAttribute('POSITION').getBuffer();
+for (const n of ['GoggleLens', 'GoggleFrame']) { const p = prim(n), P = p.getAttribute('POSITION'), I = p.getIndices().getArray(), N = P.getCount(), par = new Int32Array(N).map((_, i) => i), id = new Map(), v = [], raiz = i => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
+  for (let i = 0; i < N; i++) { P.getElement(i, v); const q = v.map(x => Math.round(x * 1e5)).join(); if (id.has(q)) par[raiz(i)] = raiz(id.get(q)); else id.set(q, i); }
+  for (let i = 0; i < I.length; i += 3) { par[raiz(I[i])] = raiz(I[i + 1]); par[raiz(I[i + 1])] = raiz(I[i + 2]); }
+  const zm = new Map(); for (let i = 0; i < N; i++) { const r = raiz(i); zm.set(r, Math.min(zm.get(r) ?? 9, P.getElement(i, v)[2])); }
+  const Q = P.getArray().slice(), S = new Float32Array(N); let mx = 0, peor = 9;
+  for (let i = 0; i < N; i++) { if (zm.get(raiz(i)) > -.2) continue;   // broches y correa quedan donde están
+    const [x, y, z] = P.getElement(i, v), az = Math.atan2(x, z - CZ), d = campo(y, az); S[i] = d; Q[i * 3] = x + Math.sin(az) * d; Q[i * 3 + 2] = z + Math.cos(az) * d; mx = Math.max(mx, d);
+    if (n === 'GoggleLens') { const c = radio(TC, y, az); if (c > 0) peor = Math.min(peor, Math.hypot(x, z - CZ) + d - c); } }
+  if (n === 'GoggleFrame') {   // luz pareja en la goma: la normal de cada vértice es el promedio de las caras vecinas que miran parecido (antes salían manchas claras)
+    const J = p.getAttribute('NORMAL'), M = J.getArray().slice(), C = new Map(), key = i => [0, 1, 2].map(c => Math.round(Q[i * 3 + c] * 1e5)).join(), fac = J.getArray() instanceof Float32Array ? 1 : 0; if (!fac) throw new Error('normales comprimidas');
+    for (let i = 0; i < I.length; i += 3) { const [a, b, c] = [0, 1, 2].map(k => [0, 1, 2].map(m => Q[I[i + k] * 3 + m])), e = b.map((x, k) => x - a[k]), f = c.map((x, k) => x - a[k]), m = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]]; for (let k = 0; k < 3; k++) { const q = key(I[i + k]); if (!C.has(q)) C.set(q, []); C.get(q).push(m); } }
+    for (let v = 0; v < 3; v++) { const nu = M.slice(), ve = new Map(); for (let i = 0; i < N; i++) if (S[i]) { const o = M.slice(i * 3, i * 3 + 3), m = [0, 0, 0]; for (const f of C.get(key(i)) || []) { const l = Math.hypot(...f) || 1; if ((f[0] * o[0] + f[1] * o[1] + f[2] * o[2]) / l > .75) for (let c = 0; c < 3; c++) m[c] += f[c]; } const l = Math.hypot(...m); if (l > 1e-12) for (let c = 0; c < 3; c++) nu[i * 3 + c] = m[c] / l; } M.set(nu);
+      const V = Array.from({ length: N }, () => new Set()); for (let i = 0; i < I.length; i += 3) for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) { V[I[i + a]].add(I[i + b]); V[I[i + b]].add(I[i + a]); }
+      for (let i = 0; i < N; i++) if (S[i]) { const m = [0, 1, 2].map(c => nu[i * 3 + c] * 2); for (const j of V[i]) { const d = nu[i * 3] * nu[j * 3] + nu[i * 3 + 1] * nu[j * 3 + 1] + nu[i * 3 + 2] * nu[j * 3 + 2]; if (d > .9) for (let c = 0; c < 3; c++) m[c] += nu[j * 3 + c]; } const l = Math.hypot(...m) || 1; for (let c = 0; c < 3; c++) M[i * 3 + c] = m[c] / l; } }
+    J.setArray(M); }
+  P.setArray(Q); p.setAttribute('_SALE', doc.createAccessor().setType('SCALAR').setArray(S).setBuffer(buf)); console.log(n, 'sale hasta', (mx * 1000).toFixed(1), 'mm', peor < 9 ? '; luz mínima con el casco ' + (peor * 1000).toFixed(1) + ' mm' : ''); }
+await doc.transform(F.prune({ keepAttributes: true, keepLeaves: true, keepSolidTextures: true }), F.draco({ method: 'edgebreaker', quantizePosition: 14, quantizeNormal: 10, quantizeTexcoord: 13, quantizeColor: 8, quantizeGeneric: 12 }));
+const antes = fs.statSync(A).size; fs.writeFileSync(OUT, await io.writeBinary(doc)); console.log(path.basename(OUT), antes, '->', fs.statSync(OUT).size, 'bytes');
