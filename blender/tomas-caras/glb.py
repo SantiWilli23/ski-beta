@@ -17,7 +17,7 @@ def acc(a,ty,ct,norm=False,mm=False,tg=34962):
     ac.append(d); return len(ac)-1
 q16=lambda a:np.round(np.clip(a,-1,1)*32767).astype('<i2'); q8=lambda a:np.round(np.clip(a,-1,1)*127).astype('i1'); pad=lambda a:np.c_[a,np.zeros(len(a),a.dtype)]
 def malla(P,N,UV,C,T,skin=None,morph=None):
-    at=dict(POSITION=acc(pad(q16(P)),'VEC3',5122,True,True),NORMAL=acc(pad(q8(N)),'VEC3',5120,True),TEXCOORD_0=acc(np.round(np.clip(UV,0,1)*65535).astype('<u2'),'VEC2',5123,True),COLOR_0=acc(np.c_[np.clip(C,0,1)*255+.5,np.full(len(P),255)].astype('u1'),'VEC4',5121,True))
+    at=dict(POSITION=acc(pad(q16(P)),'VEC3',5122,True,True),NORMAL=acc(pad(q16(N)),'VEC3',5122,True),TEXCOORD_0=acc(np.round(np.clip(UV,0,1)*65535).astype('<u2'),'VEC2',5123,True),COLOR_0=acc(np.c_[np.clip(C,0,1)*255+.5,np.full(len(P),255)].astype('u1'),'VEC4',5121,True))
     if skin: at['JOINTS_0']=acc(skin[0].astype('u1'),'VEC4',5121); at['WEIGHTS_0']=acc(skin[1].astype('u1'),'VEC4',5121,True)
     pr=dict(attributes=at,indices=acc(T.astype('<u2' if len(P)<65536 else '<u4').ravel(),'SCALAR',5123 if len(P)<65536 else 5125,tg=34963),material=0); me=dict(primitives=[pr])
     if morph:
