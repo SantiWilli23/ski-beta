@@ -12,7 +12,7 @@ L={'eoR':((243,360),(335,460)),'eiR':((382,370),(446,465)),'esR':((320,349),(393
 'bR':((345,669),(402,663)),'bL':((565,671),(633,662)),'ls':((450,640),(513,660)),'st':((450,672),(513,678)),'li':((450,705),(513,696)),'men':((450,845),(520,828)),
 'o1R':((137,250),(253,385)),'o1L':((760,250),(762,385)),'o2R':((132,360),(247,452)),'o2L':((760,360),(779,452)),'o3R':((140,470),(262,530)),'o3L':((755,470),(771,530)),'o4R':((158,560),(272,590)),'o4L':((730,560),(762,590)),'o5R':((195,670),(289,668)),'o5L':((702,670),(740,668)),'o6R':((222,760),(350,750)),'o6L':((682,760),(674,750)),'o7R':((262,815),(417,800)),'o7L':((640,815),(602,800)),'f1R':((150,150),(258,330)),'f1L':((745,150),(760,330)),'f2':((450,60),(513,230)),'f2R':((185,60),(300,238)),'f2L':((715,60),(725,238)),'frente':((450,170),(513,330))}
 def tps(A,B,lam=.5):
-    A=np.array(A,float); B=np.array(B,float); n=len(A); r=lambda p:(lambda d:d*d*np.log(d+1e-9))(np.linalg.norm(p[:,None]-A[None],axis=2)); M=np.zeros((n+3,n+3)); M[:n,:n]=r(A)+lam*n*np.eye(n); M[:n,n]=1; M[:n,n+1:]=A; M[n,:n]=1; M[n+1:,:n]=A.T; w=np.linalg.solve(M,np.r_[B,np.zeros((3,2))]); return lambda p:r(p)@w[:n]+w[n]+p@w[n+1:]
+    A=np.array(A,float); B=np.array(B,float); n=len(A); r=lambda p:(lambda d:d*d*np.log(d+1e-9))(np.linalg.norm(p[:,None]-A[None],axis=2)); M=np.zeros((n+3,n+3)); M[:n,:n]=r(A)+lam*n*np.eye(n); M[:n,n]=1; M[:n,n+1:]=A; M[n,:n]=1; M[n+1:,:n]=A.T; w=np.linalg.solve(M,np.r_[B,np.zeros((3,2))]); return lambda p:r(p) @ w[:n]+w[n]+p @ w[n+1:]
 A=[v[0] for v in L.values()]; B=[v[1] for v in L.values()]; f=tps(A,B); q=img2(P0); ph=f(q); print('ajuste px',np.abs(f(np.array(A,float))-B).max(0).round(1))
 # profundidad: misma escala que de frente, con rasgos de niño (ceja y nariz con menos relieve, cachetes llenos)
 z=P0[:,2].copy(); esc=1.18; zs=-.19; Z=(z-(-.205))*esc*.96
@@ -40,13 +40,13 @@ ojos=np.maximum(np.exp(-(((xx-392)/78)**4+((yy-448)/40)**4)),np.exp(-(((xx-638)/
 pec={1:.22,2:0.,3:.10}[D]; a=med+(a0-med)*np.clip(quie+pec*(1-quie),0,1)
 # flequillo: la frente sigue hacia arriba con la piel que hay sobre las cejas
 fila=a[346:366].mean(0); k=np.ones(41)/41; fila=np.stack([np.convolve(np.pad(fila[:,c],20,'edge'),k,'valid') for c in range(3)],1); fila[:300]=fila[300]; fila[735:]=fila[735]; t=ss(372,350,yy)[...,None]; a=a*(1-t)+fila[None]*(1-.06*ss(340,200,yy))[...,None]*t
-lab=lin(a); lu=lab@[.2126,.7152,.0722]
+lab=lin(a); lu=lab @ [.2126,.7152,.0722]
 def bor(x,r): return np.asarray(Image.fromarray((x*60000).clip(0,65535).astype(np.int32).astype(np.float32),'F').filter(ImageFilter.GaussianBlur(r)) if 0 else gblur(x,r))
 def gblur(x,r):
     n=int(r*3); k=np.exp(-.5*(np.arange(-n,n+1)/r)**2); k/=k.sum(); y=np.apply_along_axis(lambda v:np.convolve(np.pad(v,n,'edge'),k,'valid'),0,x); return np.apply_along_axis(lambda v:np.convolve(np.pad(v,n,'edge'),k,'valid'),1,y)
 den=((xx>262)&(xx<762)&(yy>200)&(yy<822)); den&=(np.abs(xx-513)<np.interp(yy,[200,385,452,530,590,668,750,800,822],[240,246,250,240,232,214,160,92,40])); dm=gblur(den.astype(float),26)+1e-4; low=np.stack([gblur(lab[...,c]*den,26)/dm for c in range(3)],-1); espejo=low[:,::-1][:, (np.arange(1024)+1023-2*int(1023-513)-0).clip(0,1023)*0+np.clip(2*513-np.arange(1024),0,1023)] if 0 else low[:,np.clip(2*513-np.arange(1024),0,1023)]
-gl=np.median(low[den],0); obj=.5*(low+espejo); lo=obj@[.2126,.7152,.0722]; obj=obj*((gl@[.2126,.7152,.0722])/np.maximum(lo,.02))[...,None]**.80; co=lab*(obj/np.maximum(low,.01))*(1-.0*quie); co=np.where(quie>0.02,co*quie+co*(1-quie),co)
-LU=lambda c:c@np.array([.2126,.7152,.0722])
+gl=np.median(low[den],0); obj=.5*(low+espejo); lo=obj @ [.2126,.7152,.0722]; obj=obj*((gl @ [.2126,.7152,.0722])/np.maximum(lo,.02))[...,None]**.80; co=lab*(obj/np.maximum(low,.01))*(1-.0*quie); co=np.where(quie>0.02,co*quie+co*(1-quie),co)
+LU=lambda c:c @ np.array([.2126,.7152,.0722])
 for x0_ in (392,640): co=co*(1+.42*np.exp(-(((xx-x0_)/22)**2+((yy-632)/30)**2)))[...,None]
 base=co[600:640,300:360].reshape(-1,3).mean(0); 
 if D==1: co=co*np.array([1.0,.93,.86]); 
