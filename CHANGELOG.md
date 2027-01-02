@@ -1,5 +1,10 @@
 # Cambios
 
+## 2027-01-01 · El mar de nubes, rehecho (Willy: «no me gustó», «mejora cómo se ve»)
+
+- Las nubes tienen volumen: crestas con luz, hoyos en sombra y bordes que se deshacen contra los cerros, que ahora asoman entre medio. Se mueven lento y cambian de color hacia el horizonte.
+- Al bajar te metes de a poco, con jirones cruzando la pista. Adentro la luz es pareja, sin sombras duras, y la niebla tapa solo lo que está dentro de la nube.
+
 ## 2027-01-01 · Ideas nuevas, tanda 3: nieve, clima y mar de nubes (pedido de Willy)
 
 - Los copos son muchos más y se estiran según qué tan rápido vas. Cuando nieva el cielo se tapa, y la pista se va cubriendo de nieve nueva.

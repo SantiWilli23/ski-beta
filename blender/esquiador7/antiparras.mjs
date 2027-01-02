@@ -57,9 +57,10 @@ const buf = prim('GoggleLens').getAttribute('POSITION').getBuffer();
 for (const n of ['GoggleLens', 'GoggleFrame']) { const p = prim(n), P = p.getAttribute('POSITION'), I = p.getIndices().getArray(), N = P.getCount(), par = new Int32Array(N).map((_, i) => i), id = new Map(), v = [], raiz = i => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
   for (let i = 0; i < N; i++) { P.getElement(i, v); const q = v.map(x => Math.round(x * 1e5)).join(); if (id.has(q)) par[raiz(i)] = raiz(id.get(q)); else id.set(q, i); }
   for (let i = 0; i < I.length; i += 3) { par[raiz(I[i])] = raiz(I[i + 1]); par[raiz(I[i + 1])] = raiz(I[i + 2]); }
-  const zm = new Map(); for (let i = 0; i < N; i++) { const r = raiz(i); zm.set(r, Math.min(zm.get(r) ?? 9, P.getElement(i, v)[2])); }
+  const zm = new Map(), zM = new Map(); for (let i = 0; i < N; i++) { const r = raiz(i), z = P.getElement(i, v)[2]; zm.set(r, Math.min(zm.get(r) ?? 9, z)); zM.set(r, Math.max(zM.get(r) ?? -9, z)); }
   const Q = P.getArray().slice(), S = new Float32Array(N); let mx = 0, peor = 9;
-  for (let i = 0; i < N; i++) { if (zm.get(raiz(i)) > -.2) continue;   // broches y correa quedan donde están
+  for (let i = 0; i < N; i++) { if (zM.get(raiz(i)) > 0) S[i] = -.05;   // la base de la correa va marcada: Copa y Cóndor la esconden y traen la suya, hecha sobre su casco
+    if (zm.get(raiz(i)) > -.2) continue;   // broches y correa quedan donde están
     const [x, y, z] = P.getElement(i, v), az = Math.atan2(x, z - CZ), d = campo(y, az); S[i] = d; Q[i * 3] = x + Math.sin(az) * d; Q[i * 3 + 2] = z + Math.cos(az) * d; mx = Math.max(mx, d);
     if (n === 'GoggleLens') { const c = radio(TC, y, az); if (c > 0) peor = Math.min(peor, Math.hypot(x, z - CZ) + d - c); } }
   if (n === 'GoggleFrame') {   // luz pareja en la goma: la normal de cada vértice es el promedio de las caras vecinas que miran parecido (antes salían manchas claras)
