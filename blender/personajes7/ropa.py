@@ -32,17 +32,8 @@ def parte(T,sel):
     return np.concatenate([T[~sel],np.c_[t[:,0],ab,ca],np.c_[ab,t[:,1],bc],np.c_[ca,bc,t[:,2]],np.c_[ab,bc,ca]])
 tela=lambda:np.isin(pz[T[:,0]],[1,2,3])
 T=parte(T,tela())
-def solda(P,pz): _,w=np.unique(np.c_[np.round(P*2e4).astype(int),pz],axis=0,return_inverse=True); return w.ravel()
-def normales(P,T,w):
-    n=w.max()+1; a,b_,c=P[T[:,0]],P[T[:,1]],P[T[:,2]]; f=np.cross(b_-a,c-a); X=np.zeros((n,3))
-    for i in range(3): np.add.at(X,w[T[:,i]],f)
-    X=X[w]; return X/(np.linalg.norm(X,axis=1,keepdims=True)+1e-12)
 w=solda(P,pz); Nn=normales(P,T,w); s=np.sign((Nn*N).sum(1)); print('normales al revés',(s<0).mean().round(3))
 Ns=Nn.copy()    # normal suave de la tela para empujar parejo
-def alisa(X,T,w,k):
-    n=w.max()+1; Y=np.zeros((n,X.shape[1])); Y[w]=X; E=np.concatenate([w[T[:,[0,1]]],w[T[:,[1,2]]],w[T[:,[2,0]]]])
-    for _ in range(k): A=np.zeros_like(Y); c=np.zeros((n,1)); np.add.at(A,E[:,0],Y[E[:,1]]); np.add.at(A,E[:,1],Y[E[:,0]]); np.add.at(c,E[:,0],1); np.add.at(c,E[:,1],1); Y=(Y+A/np.maximum(c,1))/2
-    return Y[w]
 Ns=alisa(Ns,T,w,6 if U else 3); Ns/=np.linalg.norm(Ns,axis=1,keepdims=True)+1e-9
 # ------------------------------------------------ coordenadas de la prenda
 J=dict(sh=(.186,1.308,-.005),el=(.311,1.107,-.005),mu=(.404,.889,-.043)); J={k:np.array(v) for k,v in J.items()}
@@ -93,15 +84,6 @@ for i in range(0,len(A_),500):
 P0=P.copy(); P=P+D; print('movido máx',np.linalg.norm(D,axis=1).max().round(4))
 w=solda(P0,pz); Nf=normales(P,T,w); N2=N.copy(); m=np.isin(pz,[1,2,3,5]); N2[m]=Nf[m]*np.where(s[m]<0,-1,1)[:,None]
 # ------------------------------------------------ sombra propia por vértice (rayos contra una rejilla de 7 mm)
-def sombra(P,N,T,h=.007,R=.13,nr=40):
-    lo=P.min(0)-.05; dim=np.ceil((P.max(0)+.05-lo)/h).astype(int); V=np.zeros(dim,bool); rg=np.random.default_rng(1); a,b_,c=P[T[:,0]],P[T[:,1]],P[T[:,2]]; k=np.ceil(np.linalg.norm(np.cross(b_-a,c-a),axis=1)/h**2*1.5).astype(int).clip(1,60); t=np.repeat(np.arange(len(T)),k); u=rg.random((len(t),2)); f=u.sum(1)>1; u[f]=1-u[f]; X=a[t]+(b_-a)[t]*u[:,:1]+(c-a)[t]*u[:,1:]; i=((X-lo)/h).astype(int); V[tuple(i.T)]=1
-    d=rg.normal(size=(nr,3)); d/=np.linalg.norm(d,axis=1,keepdims=True); oc=np.zeros(len(P)); tot=np.zeros(len(P))
-    for e in d:
-        co=N @ e; e2=np.where(co[:,None]<0,e-2*co[:,None]*N,e); co=np.abs(co); hit=np.zeros(len(P)); viva=np.ones(len(P),bool)
-        for q in np.arange(2.3*h,R,h*.9):
-            i=((P+N*h*1.1+e2*q-lo)/h).astype(int); ok=((i>=0)&(i<dim)).all(1); v=np.zeros(len(P),bool); v[ok]=V[tuple(i[ok].T)]; n=v&viva; hit[n]=(1-q/R)**.6; viva&=~v
-        oc+=co*hit; tot+=co
-    return 1-oc/tot
 cuerpo=N2*np.where((N2*N).sum(1)<0,-1,1)[:,None]; ao=sombra(P,cuerpo,T); w2=solda(P0,pz); ao=alisa(ao[:,None],T,w2,1)[:,0]; print('ao',np.percentile(ao,[1,10,50,90]).round(2))
 k=.80+0*ao; C2=C.copy(); f=np.clip(ao/np.percentile(ao[np.isin(pz,[1,2,3])],70),0,1); f=1-(1-f)*np.where(np.isin(pz,[1,3]),.72,np.where((P[:,1]>.8)&(pz==0),.45,.85)); C2[:,:3]=np.clip(C[:,:3]*f[:,None],0,255)
 # ------------------------------------------------ texturas
@@ -147,6 +129,7 @@ def fondo(Z,med):
     Z[base&~M2]=med; return Z
 col,mr,nm=fondo(col,(.3,.1,.12)),fondo(mr,(1,.7,0)),fondo(nm,(.5,.5,1))
 sv=lambda Z,k,q,s=n:Image.fromarray((Z*255+.5).clip(0,255).astype(np.uint8)).resize((s,s),Image.LANCZOS if s!=n else 0).save(f'{O}/img{k}.webp',quality=q,method=6)
+np.save(f'{O}/tex.npy',(np.stack([col,nm,mr])*255+.5).clip(0,255).astype(np.uint8)); json.dump([iC,iN,iM],open(f'{O}/tex.json','w'))   # para equipo.py
 sv(col,iC,88 if U else 82); sv(nm,iN,90 if U else 86); sv(mr,iM,70,n//2)
 print('KB',[os.path.getsize(f'{O}/img{i}.webp')//1024 for i in range(3)])
 # ------------------------------------------------ salida
