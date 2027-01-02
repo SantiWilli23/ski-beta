@@ -1,5 +1,23 @@
 # Cambios
 
+## 2027-01-02 · Temporada en Libre y segunda manga de la Copa (ideas 10 y 11 de la revisión)
+
+- Libre tiene temporada: seis fechas en pistas y climas distintos (una de trucos en el Snow Park), puntos por lugar, los cinco rivales con su propia tabla y una final que vale doble. Se entra desde cualquier estación.
+- Mientras corres ves en qué lugar de la tabla quedarías. Hay 2 repeticiones por temporada y, si la ganas, la copa queda en la terraza de la Estación Central.
+- Segunda manga de la Copa Cóndor: después del final, el locutor cumple lo que prometió. Martina parte primera, tú partes al último y tienes que pasarlos a todos. Se puede dejar pasar, y no cambia el final.
+- Retrato de Zorro como persona en las tablas de la Copa y de la temporada, y uno tuyo.
+
+
+## 2027-01-02 · Detalles chicos de la revisión (pedido de Willy)
+
+- La zanja de la cornisa tiene paredes de nieve cortada en capas y un fondo de bloques; Tomás va adelante mostrándote por dónde pasar.
+- La pisanieves que te persigue entra entera en la pantalla, también en teléfono.
+- Moto de patrulla y camilla con forma de verdad, lejos de las filas de las sillas.
+- Dentro de la nube el cable, la torre y las sillas se pierden juntos.
+- El cartel grande de salto ya no sale por lomas chicas, caerte en carrera no corta la bajada con la repetición, y en las carreras de Libre no se enciman los avisos.
+- Bastones de carrera curvados hacia atrás, Tomás con proporciones de niño en su recuerdo, y en el capítulo 2 no vuelve a explicarte cómo doblar y frenar.
+
+
 ## 2027-01-02 · Tomás: cara nueva (la 1B, el pillo) y equipo nuevo (Willy eligió «La b»)
 
 - Cara nueva: cara larga, mentón fino, ojos verdes, pecas suaves, pelo de mechones y dientes de niño con encías. Habla, pestañea, ríe, se asusta y se pone triste con los mismos huesos de antes.
