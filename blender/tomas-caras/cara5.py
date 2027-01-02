@@ -55,7 +55,7 @@ hw_y=([200,330,385,452,530,590,668,750,800,826],[228,244,246,250,242,235,216,154
 cr=np.maximum(ob,1e-4)/np.maximum(LU(ob),1e-4)[...,None]; cg=np.median(cr[den],0); co=co*(1-qu*.5)*((cr*.35+cg*.65)/cr)+co*qu*.5
 bl=gb3(co,12); ex=np.clip(LU(co)/np.maximum(LU(bl),.01)-1.03,0,1)[...,None]*(1-qu); co=co*(1-ex*.9); hi=ss(.0,.35,LU(bl)/LU(gl)-1.06)[...,None]*(1-oj[...,None]); co=co*(1-hi)+bl*(LU(gl)*1.06/np.maximum(LU(bl),.01))[...,None]*hi
 # piel limpia: la sombra de los pliegues que venía en la foto se va; queda el detalle fino y una variación suave
-fe=np.clip(np.maximum.reduce([e4((390,447),(76,37)),e4((634,443),(76,38)),e4((513,677),(124,25)),e4((510,589),(66,15))]),0,1)[...,None]; plie=np.clip(e4((396,636),(30,40))+e4((640,632),(30,40))+e4((391,484),(60,12))+e4((634,480),(60,12)),0,1)[...,None]; det=np.clip(co/np.maximum(gb3(co,10),.01),.90,1.08); det=det*(1-plie)+np.clip(det,.97,1.03)*plie; sua=np.median(co[den&(fe[...,0]<.05)],0)*(np.maximum(gb3(co*den[...,None],70)/(gblur(den*1.,70)[...,None]+1e-4),.01)/gl)**.35; lim=sua*det; lim=lim*(1-.10*np.exp(-(((xx-512)/34)**2+((yy-622)/22)**2))[...,None]); co=co*fe+lim*(1-fe)
+fe=np.clip(np.maximum.reduce([e4((390,447),(76,37)),e4((634,443),(76,38)),e4((513,677),(124,25)),e4((510,589),(66,15))]),0,1)[...,None]; plie=np.clip(e4((396,636),(30,40))+e4((640,632),(30,40))+e4((391,484),(60,12))+e4((634,480),(60,12)),0,1)[...,None]; det=np.clip(co/np.maximum(gb3(co,10),.01),.955,1.035); det=det*(1-plie)+np.clip(det,.97,1.03)*plie; sua=np.median(co[den&(fe[...,0]<.05)],0)*(np.maximum(gb3(co*den[...,None],70)/(gblur(den*1.,70)[...,None]+1e-4),.01)/gl)**.35; lim=sua*det; lim=lim*(1-.10*np.exp(-(((xx-512)/34)**2+((yy-622)/22)**2))[...,None]); co=co*fe+lim*(1-fe)
 sk=np.median(co[den&(fe[...,0]<.05)],0); nk=e4((510,586),(70,20))[...,None]; co=co*(1-nk)+nk*np.maximum(co,.0)**.62*sk**.38
 # alrededor del ojo: sin el brillo blanco del párpado ni los cortes de color de la foto
 for c_ in((390,424),(634,420)): k_=e4(c_,(84,17))[...,None]; co=co*(1-k_)+k_*(np.minimum(LU(co),LU(sk)*.97)/np.maximum(LU(co),.01))[...,None]*(co*.4+.6*LU(co)[...,None]*sk/LU(sk))
@@ -64,10 +64,10 @@ ar_=np.clip(e4((390,452),(104,62))+e4((634,447),(104,62)),0,1)*(1-np.clip(e4((39
 k_=((1-fe[...,0])*(.55+.45*np.clip(e4((512,628),(110,24))+e4((512,735),(110,45)),0,1)))[...,None]; co=co*(1-k_)+LU(co)[...,None]*sk/LU(sk)*k_
 # tono
 piel_c=gl/LU(gl); TO={1:np.array([1.0,.955,.90]),2:np.array([.97,.90,.82]),3:np.array([.86,.745,.64])}[D]; co=co*TO
-CH={1:.48,2:.10,3:.10}[D]; rub=np.clip(np.exp(-(((xx-330)/78)**2+((yy-590)/58)**2))+np.exp(-(((xx-706)/78)**2+((yy-587)/58)**2))+.55*np.exp(-(((xx-510)/40)**2+((yy-570)/28)**2)),0,1)[...,None]*(1-qu); co=co*(1-rub*CH*np.array([.05,.62,.60]))
+CH={1:.48,2:.13,3:.10}[D]; rub=np.clip(np.exp(-(((xx-330)/78)**2+((yy-590)/58)**2))+np.exp(-(((xx-706)/78)**2+((yy-587)/58)**2))+.55*np.exp(-(((xx-510)/40)**2+((yy-570)/28)**2)),0,1)[...,None]*(1-qu); co=co*(1-rub*CH*np.array([.05,.62,.60]))
 def g2(x): return np.stack([np.asarray(Image.fromarray(x[...,c].astype(np.float32),'F').resize((W2,W2),Image.BICUBIC)) for c in range(x.shape[2])],-1)
 co2=g2(co).clip(0,1); q2=g2(qu)[...,0]; y2,x2=np.mgrid[0:W2,0:W2]/2.; rn=np.random.default_rng(1); nz=rn.normal(size=(W2,W2)); p1=gblur(nz,1.0); p1/=p1.std(); p2=gblur(nz[::-1],4); p2/=p2.std(); p3=gblur(rn.normal(size=(512,512)),5); p3/=p3.std(); p3=np.asarray(Image.fromarray(p3.astype(np.float32),'F').resize((W2,W2),Image.BICUBIC)); pr_=rn.random((W2,W2))>.9965; poro=gblur(pr_*1.,1.35); poro/=poro.max(); poro=np.clip(poro*1.6,0,1)*np.exp(-((x2-511)/95)**4-((y2-560)/75)**4)**.5
-p4=gblur(rn.normal(size=(512,512)),14); p4/=p4.std(); p4=np.asarray(Image.fromarray(p4.astype(np.float32),'F').resize((W2,W2),Image.BICUBIC)); co2*=(1+(1-.7*q2)*(.020*p1+.013*p2-.045*poro))[...,None]; co2*=1+np.stack([p3*.012+p4*.007,-p3*.009-p4*.009,-p3*.012-p4*.006],-1)*(1-q2)[...,None]
+p4=gblur(rn.normal(size=(512,512)),14); p4/=p4.std(); p4=np.asarray(Image.fromarray(p4.astype(np.float32),'F').resize((W2,W2),Image.BICUBIC)); co2*=(1+(1-.7*q2)*(.010*p1+.008*p2-.026*poro))[...,None]; co2*=1+np.stack([p3*.012+p4*.007,-p3*.009-p4*.009,-p3*.012-p4*.006],-1)*(1-q2)[...,None]
 def capa(dib,col,esc=4):
     global co2
     im=Image.new('L',(1024*esc,1024*esc),0); dib(ImageDraw.Draw(im),esc); m_=np.asarray(im.resize((W2,W2),Image.BOX)).astype(float)/255; co2=co2*(1-m_[...,None])+np.array(col)*m_[...,None]
@@ -118,11 +118,11 @@ z_=np.zeros((n,n,3),np.float32); z_[Ma]=slin(np.clip(c,0,1)); z_=dilata(z_,Ma,6)
 for _ in range(6): M2|=np.roll(M2,1,0)|np.roll(M2,-1,0)|np.roll(M2,1,1)|np.roll(M2,-1,1)
 at[M2]=z_[M2]; at[int(.853*n):,int(.69*n):]=(.20,.065,.06); Image.fromarray((at*255).clip(0,255).astype(np.uint8)).save(f'atlas{D}.png')
 # relieve fino
-h=LU(co2); h=gblur(h,1)-gblur(h,6); iy,ix=(pys*2).clip(0,W2-1).astype(int),(pxs*2).clip(0,W2-1).astype(int); hh=np.zeros((n,n)); hh[Ma]=(h/np.maximum(LU(co2),.05))[iy,ix]*.00016*np.interp(q2[iy,ix],[.3,.9],[0,1])+(.000010*p1+.000008*p2-.00007*poro)[iy,ix]; gy,gx=np.gradient(hh); nm=np.stack([-gx/.00017,gy/.00017,np.ones((n,n))],-1); nm[~Ma]=(0,0,1); nm/=np.linalg.norm(nm,axis=2,keepdims=True); Image.fromarray(((nm*.5+.5)*255).astype(np.uint8)).save(f'normal{D}.png')
+h=LU(co2); h=gblur(h,1)-gblur(h,6); iy,ix=(pys*2).clip(0,W2-1).astype(int),(pxs*2).clip(0,W2-1).astype(int); hh=np.zeros((n,n)); hh[Ma]=(h/np.maximum(LU(co2),.05))[iy,ix]*.00016*np.interp(q2[iy,ix],[.3,.9],[0,1])+((.000006*p1+.000004*p2-.00005*poro)[iy,ix])*(1-fue[:,0]); gy,gx=np.gradient(hh); nm=np.stack([-gx/.00017,gy/.00017,np.ones((n,n))],-1); nm[~Ma]=(0,0,1); nm/=np.linalg.norm(nm,axis=2,keepdims=True); Image.fromarray(((nm*.5+.5)*255).astype(np.uint8)).save(f'normal{D}.png')
 # rugosidad: frente, nariz y labios con más brillo que los cachetes
 rz=np.full((n,n),.66); ru=.66-.13*np.exp(-(((px-512)/120)**2+((py-300)/70)**2))-.15*np.exp(-(((px-510)/26)**2+((py-540)/60)**2))+.03*p2[iy,ix]+.05*poro[iy,ix]; lab_=np.exp(-(((px-514)/100)**4+((py-677)/20)**4)); ru=ru*(1-lab_)+.40*lab_; rz[Ma]=ru; rz=dilata(rz.astype(np.float32),Ma,6); rz[int(.853*n):,int(.69*n):]=.30
 at=np.asarray(Image.open(f'atlas{D}.png')).astype(float)/255
-for u0,c_ in ((.75,[.045,.012,.012]),(.80,[.52,.20,.19]),(.85,[.50,.165,.15]),(.90,[.95,.90,.80]),(.95,[1,1,1])): at[int(.87*n):int(.99*n),int((u0-.022)*n):int((u0+.022)*n)]=slin(np.array(c_))
+for u0,c_ in ((.75,[.66,.235,.215]),(.80,[.74,.33,.32]),(.85,[.50,.165,.15]),(.90,[.95,.90,.80]),(.95,[1,1,1])): at[int(.87*n):int(.99*n),int((u0-.022)*n):int((u0+.022)*n)]=slin(np.array(c_))
 rz[int(.87*n):int(.99*n),int(.93*n):]=.62; rz[int(.87*n):int(.99*n),int(.72*n):int(.775*n)]=.97; rz[int(.87*n):int(.99*n),int(.825*n):int(.875*n)]=.42
 Image.fromarray((at*255).clip(0,255).astype(np.uint8)).save('atlas5.png'); Image.fromarray((rz*255).clip(0,255).astype(np.uint8)).save('rug5.png')
 # ================= pelo: tarjetas con mechones pintados

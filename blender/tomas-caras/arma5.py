@@ -69,11 +69,11 @@ labs=lambda a=20:np.exp(-((Y-seam)/a)**2)*enb
 # abrir: las comisuras entran un poco, los cachetes se estiran y el labio de abajo se redondea
 m=M0()
 for sg,mc in((-1,MC[0]),(1,MC[1])): mv(m,g(mc,(44,46)),dx=-sg*15,dy=6); mv(m,g((512+sg*165,620),(60,70)),dx=-sg*5,dz=.0022)
-mv(m,labs(18)*~abajo*np.clip(1-u_**2,0,1),dy=-3); MF['op']=m
+mv(m,labs(18)*~abajo*np.clip(1-u_**2,0,1),dy=-4.5); MF['op']=m
 # sonrisa: comisuras afuera y arriba, cachetes llenos, pliegue suave y el ojo se achina
 m=M0()
 for sg,mc in((-1,MC[0]),(1,MC[1])): mv(m,g(mc,(46,34)),dx=sg*17,dy=-15,dz=.0030); mv(m,g((512+sg*158,600),(58,42)),dy=-9,dz=-.0060); mv(m,g((512+sg*142,655),(20,34)),dx=sg*3,dz=.0016); mv(m,g((512+sg*122,496),(52,13)),dy=-3.2)
-mv(m,labs(22)*np.exp(-(u_/.62)**2),dy=3.0,dz=.0014); MF['sm']=m
+mv(m,labs(22)*np.exp(-(u_/.62)**2)*abajo,dy=3.0,dz=.0014); mv(m,labs(24)*~abajo*np.clip(1-np.abs(u_)**3,0,1),dy=-4.5,dz=.0006); MF['sm']=m
 # pena: comisuras abajo, el labio de abajo sube y sale, mentón apretado
 m=M0()
 for sg,mc in((-1,MC[0]),(1,MC[1])): mv(m,g(mc,(44,34)),dx=-sg*6,dy=15); mv(m,g((512+sg*150,700),(36,40)),dy=4,dz=-.0014)
@@ -108,6 +108,12 @@ for s,sg in(('R',1),('L',-1)):
     for k in('sm','sk'): Q=P+MF[k]+gir; MF[k]=MF[k]+(afuera(Q,e,np.maximum(wt,alr*1.),.0012)-Q)
     r=P-e; cer=P+W['parpado'+s][:,None]*(r @ rot(-AU).T-r)+W['ojera'+s][:,None]*(r @ rot(AO).T-r); c0=cer; MF['bl'+s]=afuera(cer+RES[s],e,wt+(np.linalg.norm(RES[s],axis=1)>1e-4),.0009)-c0; print('empuje párpado mm',np.linalg.norm(MF['bl'+s],axis=1).max()*1e3)
 N=normales(P,T,w_)
+# piel de niño: la malla original trae un grano fino de adulto; se alisa la luz (las normales), menos en ojos, nariz y labios
+ng=int(w_.max())+1 if w_.ndim==1 else 0; Ew=np.unique(np.sort(np.concatenate([w_[T[:,[0,1]]],w_[T[:,[1,2]]],w_[T[:,[2,0]]]]),1),axis=0); Ng=np.zeros((ng,3)); Ng[w_]=N; fino=np.clip(g((390,452),(62,34),4)+g((634,447),(62,34),4)+g((514,672),(120,24),4)+g((510,580),(44,26),4),0,1)*fr; Kg=np.zeros(ng); Kg[w_]=1-fino; gr_=np.bincount(Ew.ravel(),minlength=ng)
+def alisa(V,n_):
+    for _ in range(n_): A=np.zeros_like(V); np.add.at(A,Ew[:,0],V[Ew[:,1]]); np.add.at(A,Ew[:,1],V[Ew[:,0]]); V=V+(A/np.maximum(gr_,1)[:,None]-V)*(.75*Kg)[:,None]
+    return V
+N2=alisa(Ng,6)[w_]; N2/=np.linalg.norm(N2,axis=1,keepdims=True)+1e-9; print('grano alisado, grados',np.degrees(np.arccos(np.clip((N*N2).sum(1),-1,1)))[piel].mean().round(2)); N=np.where(piel[:,None],N2,N)
 # ================= boca por dentro: saco, encías, dientes y lengua
 zl=P[piel&(np.abs(X-513)<9)&(np.abs(Y-669)<10)&~hondo][:,2].min(); print('labio',zl); ex=dict(P=[],N=[],UV=[],C=[],T=[],J=[],W=[],M=[]); oe=0; PAT=dict(osc=(.75,.93),len=(.80,.93),enc=(.85,.93),die=(.90,.93),bla=(.95,.93)); ib={k:i for i,k in enumerate(nom)}
 def pieza(p,t,pat,c,hueso,hacia=None,mor=None,nn=None):
@@ -131,15 +137,15 @@ def fila(anchos,y0,largos,zf,hueso,arriba,esc):
     for s_ in(-1,1):
         x=.35
         for i,(an,la) in enumerate(zip(anchos,largos)):
-            a_=np.linspace(-1,1,nd); b_=np.linspace(0,1,nd+2); A_,B2=np.meshgrid(a_,b_); cx_=x+an/2; x+=an+.25; an2=an*(1-.16*(1-B2)**1.5)*(1-.10*ss(.72,1,B2)*1.)     # angosto en la encía, esquinas redondas
+            a_=np.linspace(-1,1,nd); b_=np.linspace(0,1,nd+2); A_,B2=np.meshgrid(a_,b_); cx_=x+an/2; x+=an+.05; an2=an*(1-.16*(1-B2)**1.5)*(1-.10*ss(.72,1,B2)*1.)     # angosto en la encía, esquinas redondas
             pun=(np.abs(A_)**3.2)*(.10+.05*(i==0)); y_=y0+(1 if arriba else -1)*(B2*la*(1-pun*ss(.55,1,B2))+rg.normal()*.35); xx=514+s_*cx_+A_*an2/2+rg.normal()*.15
             bom=(1-np.abs(A_)**2.6)*.0021*esc*(.55+.45*np.sin(np.pi*np.clip(B2*.85+.1,0,1))); z_=zl+zf+arco(514-514+s_*cx_+A_*an2/2)-bom+.0012*ss(.75,1,B2)+rg.normal()*.00012
             c=(.72-.10*(1-ss(0,.30,B2))-.05*ss(.8,1,np.abs(A_)))*(1-.58*ss(18,66,cx_)); p_=np.stack([(CX-xx)*S,EY+(CYP-y_)*S,z_],-1); pieza(p_+[0,0,max(0,(atras(p_,.0035)-p_)[...,2].max())],0,'die',c.ravel(),hueso)
     xs=np.linspace(-78,78,29 if U_ else 15); v=np.linspace(0,1,7 if U_ else 4); A_,B2=np.meshgrid(xs,v); on=1.6*np.cos(A_*2*np.pi/(17.5 if arriba else 13)); y_=y0+(1 if arriba else -1)*(-26+30*B2+on*ss(.6,1,B2)); z_=zl+zf+arco(A_)+.0010-.0022*np.sin(np.pi*np.clip(B2,0,1)*.9); pieza(atras(np.stack([(CX-514-A_)*S,EY+(CYP-y_)*S,z_],-1),.0050),0,'enc',(.62*(1-.55*ss(20,72,np.abs(A_)))).ravel(),hueso)
-fila([17.5,14.5,15,14,14],650,[32,28.5,28.5,24,22],.0072,'cabeza',1,1.0)
-fila([11.5,12.5,14,14,14],716,[24,24,24,21,20],.0100,'mandibula',0,.8)
+fila([18,15,15.5,14.5,14.5],650,[34,31,31.5,27,24],.0072,'cabeza',1,1.0)
+fila([11.5,12.5,14,14,14],714,[27,27,27,24,22],.0100,'mandibula',0,.8)
 # saco oscuro: mitad de arriba quieta, la de abajo baja con la mandíbula
-nu,nv_=(25,17) if U_ else (15,11); a_=np.linspace(-np.pi/2,np.pi/2,nu); b_=np.linspace(-np.pi/2,np.pi/2,nv_); A_,B2=np.meshgrid(a_,b_); p=np.stack([-.0455*np.sin(A_)*np.cos(B2)**.5,EY+(CYP-676)*S+.0200*np.sin(B2),zl+.0125+.0035*(np.sin(A_))**2+.066*np.cos(A_)*np.cos(B2)],-1); p=atras(p,.0060); wm=ss(.25,-.25,np.sin(B2)); Wm=np.zeros(A_.shape+(18,)); Wm[...,ib['mandibula']]=wm; Wm[...,ib['cabeza']]=1-wm; pieza(p,0,'osc',(.55*(1-.5*np.cos(A_)*np.cos(B2))).ravel(),Wm,hacia=(np.array([0,EY+(CYP-676)*S,zl+.03])-p).reshape(-1,3))
+nu,nv_=(25,17) if U_ else (15,11); a_=np.linspace(-np.pi/2,np.pi/2,nu); b_=np.linspace(-np.pi/2,np.pi/2,nv_); A_,B2=np.meshgrid(a_,b_); p=np.stack([-.0455*np.sin(A_)*np.cos(B2)**.5,EY+(CYP-676)*S+.0200*np.sin(B2),zl+.0125+.0035*(np.sin(A_))**2+.066*np.cos(A_)*np.cos(B2)],-1); p=atras(p,.0060); wm=ss(.25,-.25,np.sin(B2)); Wm=np.zeros(A_.shape+(18,)); Wm[...,ib['mandibula']]=wm; Wm[...,ib['cabeza']]=1-wm; pieza(p,0,'osc',(.52-.42*ss(.10,.90,np.cos(A_)*np.cos(B2))).ravel(),Wm,hacia=(np.array([0,EY+(CYP-676)*S,zl+.03])-p).reshape(-1,3))
 # lengua
 nu,nv_=(13,15) if U_ else (9,9); A_,V=np.meshgrid(np.linspace(-1,1,nu),np.linspace(0,1,nv_)); an=.0225*np.sqrt(np.clip(1-(1-np.clip(V*1.02,0,1))**2.6,0,1)); an=an*(1-.10*V); sur=.0016*np.exp(-(A_/.16)**2); ylen=EY+(CYP-700)*S+.0015+.0075*np.sin(np.pi*np.clip(V*.9+.05,0,1))-.0050*np.abs(A_)**2.4-sur; p=np.stack([A_*an,ylen,zl+.0150+.046*V],-1); pv=1-V; pieza(p,0,'len',(.58-.22*V).ravel(),'mandibula',hacia=np.array([0,1,-.5]),mor={'to':np.stack([0*V,-.0035*pv**1.5-.010*pv**4,-.0300*pv**1.2],-1).reshape(-1,3),'op':np.zeros((V.size,3))})
 # fondo del ojo: tapa lo que queda entre el globo y los párpados en las puntas
