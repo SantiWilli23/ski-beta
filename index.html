@@ -8087,15 +8087,59 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
             diffuseColor.rgb = c * s_; }`); };
         m.customProgramCacheKey = () => 'zorrocarrera' + at; m.needsUpdate = true; return m;
       }
-  // piel de Zorro: brillo rojizo suave donde es piel; ojos y dientes sin él
-  function zPiel(m) {
-        m.emissive.setRGB(0.085, 0.045, 0.035); m.emissiveMap = m.map; m.envMapIntensity = 0.35; m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= vColor.rgb * (1.0 - step(0.8535, vUv.y));'); }; m.customProgramCacheKey = () => 'caraz'; if (m.map) m.map.anisotropy = 8;
+  // Piel de Zorro (2026-01-02, cara 3 que eligió Willy): la textura sale de la foto de la cara del Clásico, al tono de Zorro (blender/zorro8). Nada de brillo propio: poros y grano finos, brillo que cambia según la zona,
+  // luz roja que atraviesa la piel donde empieza la sombra, frío en nariz y cachetes, y sin la raya blanca de la «envoltura» en párpados, labios y aletas de la nariz. Dientes y boca por dentro quedan a la sombra.
+  function zPiel(m, U) {
+        const O = (U && U.ojo) || [0.050, 0.218, -0.146], oj = { value: new THREE.Vector3(O[0], O[1], O[2]) }, nin = { value: U && U.nino ? 1 : 0 };
+        m.emissive.setRGB(0, 0, 0); m.emissiveMap = null; m.roughness = 0.60; m.metalness = 0; m.envMapIntensity = 0.30; m.side = THREE.DoubleSide; m.extensions = Object.assign(m.extensions || {}, { derivatives: true }); if (m.map) m.map.anisotropy = 8;
+        m.onBeforeCompile = s => {
+          s.uniforms.uOjZ = oj; s.uniforms.uNinZ = nin; s.uniforms.uFrio = REAL.frio;
+          s.vertexShader = 'varying vec3 vPz;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vPz = position;');
+          s.fragmentShader = `varying vec3 vPz; uniform vec3 uOjZ; uniform float uNinZ, uFrio; float zS = 0.0, zLab = 0.0, zNar = 0.0, zBoca = 0.0, zPes = 0.0;
+            float zpH(vec3 p) { p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+            float zpN(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(zpH(i), zpH(i + vec3(1, 0, 0)), f.x), mix(zpH(i + vec3(0, 1, 0)), zpH(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(zpH(i + vec3(0, 0, 1)), zpH(i + vec3(1, 0, 1)), f.x), mix(zpH(i + vec3(0, 1, 1)), zpH(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+            ` + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+            { float fr = step(0.8535, vUv.y); zS = smoothstep(0.72, 0.95, min(vColor.r, vColor.g)) * (1.0 - fr); if (zS > 0.5 && !gl_FrontFacing) discard;
+              zBoca = fr * step(0.277, vUv.x) * step(vUv.x, 0.861) * (1.0 - step(0.5, vUv.x) * step(vUv.x, 0.752)); zPes = fr * step(0.861, vUv.x) * (1.0 - step(0.929, vUv.x));
+              vec3 q = vPz - vec3(0.0, uOjZ.y, 0.0); float ax = abs(q.x);
+              zNar = (1.0 - smoothstep(0.010, 0.034, distance(vec2(ax, q.y), vec2(0.0, -0.074)))) * step(vPz.z, -0.14);
+              float mej = 1.0 - smoothstep(0.012, 0.050, distance(vec2(ax, q.y), vec2(uOjZ.x + 0.016, -0.062)));
+              zLab = (1.0 - smoothstep(0.65, 1.05, length(vec2(q.x / 0.040, (q.y + 0.134) / 0.014)))) * step(vPz.z, -0.14);
+              float a = zpN(vPz * 60.0), b = zpN(vPz * 170.0 + 7.0), c = zpN(vPz * 480.0 + 3.0), d = zpN(vPz * 900.0 + 1.0);
+              vec3 k = 1.0 + vec3(0.05, -0.02, -0.03) * (a - 0.5) * 2.0 + (b - 0.5) * 0.10 + (c - 0.5) * 0.10 * (1.0 - 0.4 * uNinZ);
+              k *= 1.0 - 0.16 * smoothstep(0.66, 0.86, d) * (0.4 + 0.6 * max(zNar, mej)) * (1.0 - 0.6 * uNinZ);   // poros
+              k *= mix(vec3(1.0), vec3(1.10, 0.80, 0.76), clamp(mej * 0.55 + zNar * 0.70, 0.0, 1.0) * (0.35 + 0.65 * uFrio) * (0.75 + 0.5 * b));
+              k *= 1.0 - zLab * 0.20 * smoothstep(0.35, 0.8, zpN(vec3(vPz.x * 820.0, vPz.y * 110.0, 1.0)));
+              diffuseColor.rgb *= mix(vec3(1.0), k, zS); }`)
+            .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+            { float t = zpN(vPz * 75.0 + 11.0), p = zpN(vPz * 620.0 + 2.0), fre = smoothstep(0.050, 0.110, vPz.y - uOjZ.y) * (1.0 - smoothstep(0.03, 0.09, abs(vPz.x)));
+              roughnessFactor = mix(0.78, clamp(0.62 - 0.15 * zNar - 0.10 * fre + (t - 0.5) * 0.24 + (p - 0.5) * 0.30, 0.32, 0.95), zS); roughnessFactor = mix(roughnessFactor, 0.42 + 0.25 * p, zLab * zS); }`)
+            .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+            { float cerca = 1.0 - smoothstep(0.0009, 0.0038, length(fwidth(vPz)));
+              if (cerca * zS > 0.01) {
+                float h = (zpN(vPz * 430.0) * 0.55 + zpN(vPz * 900.0 + 9.0) * 0.45) * 0.00075 * (1.0 + 0.5 * zNar) * (1.0 - 0.55 * uNinZ) + zpN(vPz * 120.0 + 4.0) * 0.0006 + dot(texture2D(map, vUv).rgb, vec3(0.33)) * 0.0012 + zLab * zpN(vec3(vPz.x * 620.0, vPz.y * 90.0, 3.0)) * 0.0009;
+                vec3 zx = dFdx(-vViewPosition), zy = dFdy(-vViewPosition), a = cross(zy, normal), b = cross(normal, zx); float det = dot(zx, a);
+                normal = normalize(abs(det) * normal - sign(det) * (dFdx(h) * a + dFdy(h) * b) * cerca * zS * 0.34);
+              } }`)
+            .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+            { float nv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), q = mix(0.03, 0.80, smoothstep(0.10, 0.75, nv)); if (!gl_FrontFacing) q = 0.05; q = mix(q * 0.5, q, zS) * (1.0 - zBoca) * (1.0 - zPes);
+              reflectedLight.directSpecular *= q; reflectedLight.indirectSpecular *= q; float osc = (1.0 - zBoca * mix(0.90, 0.72, step(vUv.x, 0.5))) * (1.0 - 0.8 * zPes); reflectedLight.directDiffuse *= osc; reflectedLight.indirectDiffuse *= osc * mix(1.0, 1.65, zS);   /* la nieve le devuelve luz: a la sombra la cara quedaba casi negra */ if (zBoca > 0.5 && vUv.x < 0.5) reflectedLight.indirectDiffuse *= vec3(1.0, 0.86, 0.70);
+              #if NUM_DIR_LIGHTS > 0
+              float nl = dot(geometry.normal, directionalLights[0].direction), w = max(0.0, (nl + 0.40) / 1.40) - max(0.0, nl); reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * vec3(0.20, 0.055, 0.028) * w * zS;
+              #endif
+            }`); };
+        m.customProgramCacheKey = () => 'caraz3';
       }
+  // Zorro a los catorce (2026-01-02): models/zorro_n y zorro_nl traen solo la cara y el ojo (la misma cara, más niña y sin cicatrices); cuerpo, casco y esquís son los de zorro_p. zNino('') o zNino('l') devuelve el conjunto, o null mientras no llega (se ve la cara de siempre)
+  const ZN = {}, zNino = q => {
+    const b = NEW['zorro_p' + q] || NEW.zorro_pl || NEW.zorro_p, k = NEW['zorro_n' + q]; if (!ZPER || !b || !k) return null; if (ZN[q] && ZN[q].b === b) return ZN[q];
+    return ZN[q] = { b, getObjectByName: n => k.getObjectByName(n) || b.getObjectByName(n), userData: Object.assign(k.userData, { persona: 1, nino: 1 }) }; },
+    zNinoPide = q => { const n = 'zorro_n' + q; if (!ZPER || !NEWLOAD) return Promise.resolve(); if (!NEWP[n]) NEWLOAD(n); return NEWP[n]; };
   // Zorro como esquiador del jugador (2026-12-26): el mismo cuerpo de las escenas, llevado a la pose de reposo del esquiador, y su cabeza en el hueso Head. Se ve siempre que el traje puesto es 'zorro'.
   // window.__zorroM.wear(true|false) lo pone y lo saca (lo usan las misiones en que juegas como él)
   const ZORM = (() => {
     const S = { src: null, pieces: null, on: false, prev: null, w: null };
-    const n0 = () => 'zorro_p' + (quality >= 3 ? '' : 'l'), src = () => ZPER ? NEW[n0()] || NEW.zorro_p || NEW.zorro_pl || null : null;
+    const n0 = () => 'zorro_p' + (quality >= 3 ? '' : 'l'), src = () => ZPER ? (S.nino && zNino(quality >= 3 ? '' : 'l')) || NEW[n0()] || NEW.zorro_p || NEW.zorro_pl || null : null;
     const DE = { pv: 'Pelvis', cin: 'Spine', pec: 'Chest', cue: 'Neck', cab: 'Head' }, HIJO = { pv: 'cin', cin: 'pec', pec: 'cue', cue: 'cab' };
     for (const [z, k] of [['R', 'L'], ['L', 'R']]) { Object.assign(DE, { ['cl' + z]: 'Clavicle' + k, ['sh' + z]: 'UpperArm' + k, ['el' + z]: 'Forearm' + k, ['mu' + z]: 'Hand' + k, ['hp' + z]: 'Thigh' + k, ['kn' + z]: 'Shin' + k, ['ft' + z]: 'Foot' + k }); Object.assign(HIJO, { ['cl' + z]: 'sh' + z, ['sh' + z]: 'el' + z, ['el' + z]: 'mu' + z, ['hp' + z]: 'kn' + z, ['kn' + z]: 'ft' + z }); }   // su lado R está en x+, igual que los huesos «L» del esquiador
     const K = 0.76, CAB = 0.76;   // alto del esquiador frente al personaje, y tamaño de la cabeza de Zorro sobre su cuerpo
@@ -8126,7 +8170,7 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       const cu = new THREE.SkinnedMesh(g2, mb); cu.name = 'ZP_cuerpo'; cu.bind(sk, new THREE.Matrix4()); cu.castShadow = cu.receiveShadow = true; cu.frustumCulled = false; cu.userData.v3 = cu.userData.noSlim = true; body.add(cu);
       // cabeza: cara, casco, lente y ojos quietos, colgados del hueso
       const hb = sk.bones[BI.Head], cg = new THREE.Group(), ob = k => s.getObjectByName(k), pz = (o, m) => { const e = new THREE.Mesh(o.geometry, m); e.castShadow = true; e.receiveShadow = true; e.frustumCulled = false; e.userData.noSlim = true; cg.add(e); return e; };
-      const mc = ob('cara4').material.clone(); zPiel(mc); mc.skinning = true; mc.morphTargets = mc.morphNormals = false; const mk = ob('casco4').material.clone(); mk.envMapIntensity = 1; const ml = mk.clone(); ml.roughness = 0.08; ml.metalness = 0.45; ml.envMapIntensity = 1.2;
+      const mc = ob('cara4').material.clone(); zPiel(mc, U); mc.skinning = true; mc.morphTargets = mc.morphNormals = false; const mk = ob('casco4').material.clone(); mk.envMapIntensity = 1; const ml = mk.clone(); ml.roughness = 0.08; ml.metalness = 0.45; ml.envMapIntensity = 1.2;
       const mo = mc.clone(); mo.skinning = false; mo.normalMap = mo.roughnessMap = mo.metalnessMap = mo.emissiveMap = null; mo.emissive.setRGB(0, 0, 0); mo.roughness = 0.07; mo.metalness = 0; mo.envMapIntensity = 1;
       ajustaCara(s, { persona: 1, ojo: U.ojo, om: mo }, mc);
       {   // la cara lleva sus huesos: mueve la boca cuando habla (como Zorro, o como tú si es tu traje) y parpadea
@@ -8148,7 +8192,8 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       S.hg.scale.setScalar(1 / (S.hb.scale.x || 1)); for (const m of S.pieces) m.visible = true;
     }
     S.hd = { x: 0, y: 0, z: 0 };
-    function wear(f) { if (!ZPER) return false; if (f) { ZROTO.value = 0; if (!S.on) { S.on = true; S.prev = SKIN.id; } applySkin('zorro', false, true); return true; } if (S.on) { S.on = false; applySkin(S.prev || 'clasico', false, true); } return false; }
+    // edad < 16: la cara de los recuerdos
+    function wear(f, edad) { if (!ZPER) return false; S.nino = !!(f && edad && edad < 16); if (S.nino) { const q = quality >= 3 ? '' : 'l'; if (!NEW['zorro_n' + q]) zNinoPide(q).then(() => { if (S.nino && S.on && SKIN.id === 'zorro') applySkin('zorro', false, true); }); } if (f) { ZROTO.value = 0; if (!S.on) { S.on = true; S.prev = SKIN.id; } applySkin('zorro', false, true); return true; } if (S.on) { S.on = false; applySkin(S.prev || 'clasico', false, true); } return false; }
     return window.__zorroM = { wear, paint, S };
   })();
   // ---------- CARAS MÁS REALES (30 dic, Willy: «haz los modelos nuevos»): las mismas personas. Ojos a tamaño de verdad (el globo y los párpados se achican juntos), iris y córnea nuevos, piel con poros, brillo y labios, cejas de pelos ----------
@@ -8156,7 +8201,7 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
     try {
       const S0 = src.getObjectByName('cara4'), oj = src.getObjectByName('ojo4'); if (!S0 || !oj || !U || !U.ojo) return;
       const zorro = !!U.persona, esc = zorro ? 0.92 : 0.86, O = U.ojo, g = S0.geometry;
-      if (!g.userData.ojos) {
+      if (!zorro && !g.userData.ojos) {   // la cara de Zorro ya viene con los ojos a su tamaño
         g.userData.ojos = 1;
         const P = g.attributes.position, K = P.normalized && P.array instanceof Int16Array ? 32767 : 1, f = new Float32Array(P.count), cx = new Float32Array(P.count);
         for (let i = 0; i < P.count; i++) { const x = P.getX(i) / K, y = P.getY(i) / K, z = P.getZ(i) / K, sx = x >= 0 ? O[0] : -O[0], d = Math.hypot(x - sx, y - O[1], (z - O[2]) * 0.8), t = Math.max(0, Math.min(1, (d - 0.038) / 0.034)); f[i] = esc + (1 - esc) * t * t * (3 - 2 * t); cx[i] = sx; }
@@ -8167,7 +8212,7 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
         const E = oj.geometry; if (!E.userData.ojos) { E.userData.ojos = 1; const Q = E.attributes.position; for (let i = 0; i < Q.count; i++) Q.setXYZ(i, Math.round(Q.getX(i) * esc), Math.round(Q.getY(i) * esc), Math.round(Q.getZ(i) * esc)); Q.needsUpdate = true; }
       }
       const m = piel || S0.material;
-      if (!m.userData.pielReal) {
+      if (!zorro && !m.userData.pielReal) {   // la piel de Zorro es zPiel
         m.userData.pielReal = 1; m.extensions = Object.assign(m.extensions || {}, { derivatives: true });
         if (!zorro) { m.roughness = 0.68; m.envMapIntensity = 0.5; }
         const uO = { value: new THREE.Vector3(O[0], O[1], O[2]) }, uP = { value: zorro ? new THREE.Vector3(0.20, 0.085, 0.048) : new THREE.Vector3(0.52, 0.24, 0.15) };
@@ -8221,14 +8266,14 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
       }
       // ojos: iris con fibras y borde oscuro, pupila, blanco que no es blanco, sombra del párpado y el reflejo del cielo en la córnea
       if (U.om && !U.om.userData.iris) {
-        U.om.userData.iris = 1; const iris = { value: zorro ? new THREE.Vector3(0.42, 0.19, 0.008) : new THREE.Vector3(0.115, 0.045, 0.012) };
+        U.om.userData.iris = 1; const iris = { value: zorro ? new THREE.Vector3(0.115, 0.058, 0.015) : new THREE.Vector3(0.115, 0.045, 0.012) };
         U.om.map = null; U.om.roughness = 0.04; U.om.envMapIntensity = 0.55; U.om.color.setRGB(1, 1, 1);
         U.om.onBeforeCompile = sh => {
           sh.uniforms.uIris = iris;
           sh.vertexShader = 'varying vec3 vOj;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vOj = normalize(position);');
           sh.fragmentShader = 'varying vec3 vOj; uniform vec3 uIris;\nfloat ojH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat ojN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ojH(i), ojH(i + vec2(1, 0)), f.x), mix(ojH(i + vec2(0, 1)), ojH(i + vec2(1, 1)), f.x), f.y); }\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
             { float th = acos(clamp(-vOj.z, -1.0, 1.0)), an = atan(vOj.y, vOj.x), R = 0.56;
-              vec3 blanco = vec3(0.56, 0.50, 0.47) * (0.92 + 0.14 * ojN(vOj.xy * 9.0));
+              vec3 blanco = ${zorro ? 'vec3(0.42, 0.375, 0.35)' : 'vec3(0.56, 0.50, 0.47)'} * (0.92 + 0.14 * ojN(vOj.xy * 9.0));
               blanco = mix(blanco, vec3(0.50, 0.24, 0.20), smoothstep(0.75, 1.3, th) * 0.75 + 0.3 * smoothstep(0.62, 0.8, ojN(vec2(an * 9.0, th * 4.0))) * smoothstep(0.7, 1.1, th));
               float fib = ojN(vec2(an * 16.0, th * 5.0)) * 0.6 + ojN(vec2(an * 34.0, th * 11.0)) * 0.4;
               vec3 ir = uIris * (0.45 + 1.25 * fib) + uIris * 1.3 * (1.0 - smoothstep(0.18, 0.34, th));   // cerca de la pupila, más claro
@@ -8238,9 +8283,9 @@ vec3 mtNormal(vec3 N, vec2 dh, float cara) { vec3 p = -vViewPosition, sx = dFdx(
               vec3 col = mix(ir, blanco, smoothstep(R - 0.025, R + 0.035, th));
               col *= 1.0 - 0.55 * smoothstep(0.02, 0.5, vOj.y);
               col *= 1.0 - 0.25 * smoothstep(0.7, 1.2, th);
-              diffuseColor.rgb = col; }`).replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb += vec3(1.2) * pow(max(dot(normal, normalize(vec3(0.24, 0.32, 0.92))), 0.0), 420.0);\n #include <tonemapping_fragment>');
+              diffuseColor.rgb = col${zorro ? ' * (0.50 + 0.28 * smoothstep(0.15, -0.35, vOj.y))' : ''}; }`).replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb += vec3(1.2) * pow(max(dot(normal, normalize(vec3(0.24, 0.32, 0.92))), 0.0), 420.0);\n #include <tonemapping_fragment>');
         };
-        U.om.customProgramCacheKey = () => 'ojoReal'; U.om.needsUpdate = true;
+        U.om.customProgramCacheKey = () => 'ojoReal' + (zorro ? 'Z' : ''); U.om.needsUpdate = true;
       }
     } catch (e) { console.warn('cara más real', e); }
   }
@@ -18609,7 +18654,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         try {
           const S0 = src.getObjectByName('cara4'), ca = src.getObjectByName('casco4'), oj = src.getObjectByName('ojo4'), U = src.userData, F = T.f5; if (!S0 || !S0.skeleton) return;
           if (!U.listo) {   // una vez por archivo: la luz que atraviesa la piel, los ojos húmedos y el tamaño para el descarte
-            U.listo = 1; const m = S0.material; if (U.persona) zPiel(m); else {
+            U.listo = 1; const m = S0.material; if (U.persona) zPiel(m, U); else {
             m.emissiveMap = m.map; m.envMapIntensity = 0.35; if (REAL.on) { m.emissive.setRGB(0.085, 0.048, 0.04); m.roughness = 1; } else m.emissive.setRGB(0.20, 0.115, 0.095);
             // 2026-12-27 (realismo): antes la piel brillaba sola con su propia textura y la cara quedaba plana, de muñeco. Ahora la luz le entra por debajo (la sombra es rojiza) y el frío le pinta cachetes y nariz
             const ojo = new THREE.Vector3(U.ojo[0], U.ojo[1], U.ojo[2]);
@@ -18708,7 +18753,9 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
         if (/^(cx|fin$)/.test(String(e))) return 3; if (e) return 2; const c = (PROG.d && PROG.d.cs) || {}; return c.cx1r || c.cx1s || c.cx1v ? 2 : c.cx0 ? 3 : c.c1 && (c.tj_glaciar || (PROG.d.sx | 0) > 2) ? 2 : 1; },
       precarga(e) { const n = 'zorro_t' + e + (quality >= 3 ? '' : 'l'); if (NEWLOAD && !NEW[n] && !NEWP[n]) NEWLOAD(n); },
       etapa(T, e) { if (!T || !(T.zor || T.zp)) return; T.ze = T.zor ? this.de(e) : 1; this.pon(T); },   // Tomás (zp) tiene un solo traje
+      nino(T, on) { if (!T || !T.zor || !!T.nino === !!on) return; T.nino = on ? 1 : 0; this.pon(T); },   // en los recuerdos de hace tres años lleva la cara de los catorce
       pon(T) {
+        if (T.zor && T.nino && ZPER && NEWLOAD) { const q = quality >= 3 ? '' : 'l', K = zNino(q); if (K) { if (T.zn !== 'zorro_n' + q) this.viste(T, K, 'zorro_n' + q); return; } if (T.zw !== 'n' + q) { T.zw = 'n' + q; Promise.all([zNinoPide(q), NEWP['zorro_p' + q] || NEWLOAD('zorro_p' + q)]).then(() => { if (T.zw === 'n' + q) T.zw = null; if (T.nino && NEW['zorro_n' + q]) this.pon(T); }); } }
         const e = T.ze, pre = T.zor && ZPER ? 'zorro_p' : (T.zp || 'zorro_t') + e, n = pre + (quality >= 3 ? '' : 'l'); if (T.zn === n || !NEWLOAD) return; const otro = pre + (quality >= 3 ? 'l' : '');
         if (!NEW[n] && NEW[otro] && T.zn !== otro) this.viste(T, NEW[otro], otro);
         if (NEW[n]) { this.viste(T, NEW[n], n); return; }
@@ -19236,7 +19283,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     for (const k in FACES) FACES[k] = Object.assign({ wk: 0, to: 0, gr: 0, pk: 0, hb: 0, sq: 0, bd: 0 }, FACES[k]);
     // Zorro, el rival: ceño fruncido y sonrisa torcida siempre; al reír o alegrarse, se burla
     const FZ = { laugh: 'smug', wow: 'angry', wink: 'smug', ask: 'n', think: 'n', happy: 'smug', cheeky: 'smug', proud: 'smug', worry: 'angry', scared: 'angry', pout: 'angry', focus: 'n', tongue: 'smug', firm: 'angry', tense: 'angry' };
-    const ZB = { serio: { bd: 0.7, lu: 0.46 }, n: { sk: 0.28, sm: 0, bd: 0.95, hb: 0.2, lu: 0.46 }, ask: { bd: 0.35, sk: 0.4 }, think: { bd: 0.5 }, smug: { bd: 0.65 }, laugh: { bd: 0.55, sk: 0.5 }, angry: { bd: 0.4 }, wow: {}, sad: { bd: 0.2 }, grit: { bd: 0.6 }, wink: { bd: 0.5 } };
+    const ZB = { serio: { bd: 0.7, lu: 0.46 }, n: { sk: 0.28, sm: 0, bd: 0.95, hb: 0.2, lu: 0.46 }, ask: { bd: 0.35, sk: 0.4 }, think: { bd: 0.5 }, smug: { bd: 0.65 }, laugh: { bd: 0.55, sk: 0.5 }, angry: { bd: ZPER ? 1.35 : 0.4, gr: ZPER ? 0.42 : 0 }, wow: {}, sad: { bd: 0.2 }, grit: { bd: 0.6 }, wink: { bd: 0.5 } };
     const FACZ = {}; for (const k in FACES) { const b = FZ[k] || k; FACZ[k] = Object.assign({}, FACES[b], ZB[b]); }
     // Tomás va sintiendo la tensión: 0 tierno, 1 desde que se sabe lo de la medalla, 2 desde que Zorro lo ataca y en todo el clímax; tras el final vuelve a 0. En 1 y 2 sonríe menos y deja las morisquetas
     const FT1 = { n: ['n', { sm: 0.06, bt: 0.06 }], tongue: ['n', { sm: 0.1 }], laugh: ['happy', { op: 0.35 }], wink: ['proud', {}], worry: ['tense', { sm: -0.65, gr: 0 }] }, FT2 = { n: ['firm', { bd: 0.45, bt: -0.12, pk: 0.05 }], happy: ['proud', { sm: 0.5 }], laugh: ['proud', { sm: 0.6 }], cheeky: ['firm', {}], wink: ['firm', {}], tongue: ['firm', {}], focus: ['firm', {}], proud: ['firm', { sm: 0.25, pk: 0 }], ask: ['tense', { gr: 0 }], think: ['tense', { gr: 0, sm: -0.4 }], worry: ['tense', {}], pout: ['tense', {}], wow: ['scared', {}] };
@@ -22450,7 +22497,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     // Va en esquís, como en todo el juego (su esquí morado es la pista del Recuerdo 4). Sin barba: en los recuerdos tiene catorce.
     const TB = { hid: [], bib: null };
     const ROPA = {
-      pon() { const m = window.__zorroM; E.mod = !!(m && m.wear && m.wear(true)); if (!E.mod) { applySkin('zorro', false, true); this.cara(true); } },
+      pon() { const m = window.__zorroM; E.mod = !!(m && m.wear && m.wear(true, (P[E.id] || {}).edad)); if (!E.mod) { applySkin('zorro', false, true); this.cara(true); } },
       ok: () => (E.mod ? true : SKIN.id === 'zorro'),
       saca() { if (E.mod) { try { window.__zorroM.wear(false); } catch (_) {} } this.cara(false); this.bib(null); E.mod = false; },
       cara(on) { for (const o of TB.hid) o.visible = o.userData.zv; TB.hid = []; if (on) for (const m of [skierStyl, skierReal]) if (m) m.traverse(o => { if (o.isMesh && ([].concat(o.material)[0] || {}).name === 'NicoBarba') { o.userData.zv = o.visible; TB.hid.push(o); o.visible = false; } }); },
@@ -29090,7 +29137,7 @@ body.photoOn #photoUI{display:block}
       if (S.mode === 'tom') {
         if (tt > 2.2) say('t1', 'Yo. Tomás. La mejor persona chica de esta montaña.', 'TOMÁS'); if (f > 0.3) say('t2', '¡Mira cómo bajo! Ni los grandes van así.', 'TOMÁS');
         if (f > 0.66) say('t3', '¡Quítate, enano!', 'ZORRO'); setHint(tt < 6 ? ['A', 'D'] : [], tt < 6 ? 'Eres Tomás: baja Momia' : '');
-        if (f > 0.6) { if (!S.Z) { const T = CUT.mkTomas({ j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 }, true, 0); T.g.rotation.order = 'YXZ'; DOM.group.add(T.g); S.Z = T; }
+        if (f > 0.6) { if (S.Z) CUT.ZAD.nino(S.Z, 0); if (!S.Z) { const T = CUT.mkTomas({ j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 }, true, 0); T.g.rotation.order = 'YXZ'; DOM.group.add(T.g); S.Z = T; }
           const u = clamp((f - 0.6) / 0.22, 0, 1), j = Math.min(vr.N, i + 3 + Math.round((1 - u) * 3)), side = 12 * (1 - 2 * u), zx = vr.xs[j] - vr.tz[j] * side, zz = vr.zs[j] + vr.tx[j] * side; S.Z.g.visible = true; S.Z.g.position.set(zx, dH(zx, zz), zz); S.Z.g.rotation.y = Math.atan2(-vr.tx[j], -vr.tz[j]); }
         if (f >= 0.82 && !p.air) { S.crash = 0.001; p.fallT = 2.8; p.fallWhy = 'rock'; p.v = Math.max(p.v, 16); DOM.trauma = 1; DOM.hitStop = 0.1; setHint([], ''); say('tx', '¡Ay! ¡Me cerraste el paso!', 'TOMÁS'); }
         pushKeys(); return true;
@@ -29115,7 +29162,7 @@ body.photoOn #photoUI{display:block}
             const sx = -Math.cos(S.fall.h), sz = -Math.sin(S.fall.h); for (let k = 1; k <= 3; k++) surco({ x: S.fall.x + sx * k * 0.9, z: S.fall.z + sz * k * 0.9, h: S.fall.h + 1.2 }, 0);
             const hoyo = new THREE.Mesh(new THREE.CircleGeometry(1.3, 18), S.G.mat); hoyo.geometry.rotateX(-Math.PI / 2); const hx = S.fall.x + sx * 3, hz = S.fall.z + sz * 3; hoyo.position.set(hx, dH(hx, hz) + 0.05, hz); S.G.g.add(hoyo); }
           const ft = S.t - S.fT; if (ft < 0.8 && Math.random() < 0.5) try { emitSpray(S.fall.x - Math.cos(S.fall.h) * 2.6, S.fall.z - Math.sin(S.fall.h) * 2.6, 0, 0, 3, 1); } catch (_) {} }
-        if (f > 0.72) { if (!S.Z) S.Z = mk({ j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 }); const u = clamp((f - 0.72) / 0.12, 0, 1);
+        if (f > 0.72) { if (!S.Z) S.Z = mk({ j: 0x2e1f52, p: 0x14121c, h: 0x1c1c26, gl: 0xc15bff, sc: 0xc15bff, ears: 1 }); CUT.ZAD.nino(S.Z, 1); const u = clamp((f - 0.72) / 0.12, 0, 1);
           if (S.fell) { const e = sm01(Math.min(1, (S.t - S.fT) / 0.9)), a0 = at(s + 16, 0), a1 = at(vr.cum[i] + 30, -11); put(S.Z, { x: a0.x + (a1.x - a0.x) * e, z: a0.z + (a1.z - a0.z) * e, h: a1.h }); } else put(S.Z, at(s + 16, 12 * (1 - u))); }
         if (s > 150) say('p1', 'Aquí venía Rafa. Delante de mí.', 'TÚ'); if (s > vr.sEP - 80) say('p2', DEC.get('plomo') === 'cruzar' ? 'Ahora sí entramos. Pero juntos.' : 'Este es El Plomo. Aquí iba primera.', 'TOMÁS'); if (s > 60) say('pr', '¡Vamos, que El Plomo es mío!', 'RAFA (su voz)'); if (f > 0.84) say('p3', '¡Algo se le cruzó!', 'TÚ');
         setHint(s < 200 ? ['W'] : [], s < 200 ? 'Sigue las huellas de Rafa' : '');
