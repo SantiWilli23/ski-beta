@@ -2756,7 +2756,8 @@ try { if (navigator.serviceWorker && (/\.github\.io$/.test(location.hostname) ||
     ed('fog_vertex', 'fogDepth = - mvPosition.z;', 'fogDepth = - mvPosition.z; vFogY = cameraPosition.y + dot( mvPosition.xyz, viewMatrix[ 1 ].xyz );');
     ed('fog_pars_fragment', 'varying float fogDepth;', 'varying float fogDepth;\n\tvarying float vFogY;');
     ed('fog_fragment', 'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );',
-      '{ float fdy = clamp( vFogY - cameraPosition.y, -150.0, 150.0 ) * 0.006 + 0.001; fogFactor = 1.0 - pow( max( 1.0 - fogFactor, 0.0001 ), ( 1.0 - exp( - fdy ) ) / fdy );\n\t\tgl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor * mix( vec3( 1.0 ), vec3( 0.93, 0.97, 1.04 ), fogFactor ), fogFactor ); }');
+      '{ float fdy = clamp( vFogY - cameraPosition.y, -150.0, 150.0 ) * 0.006 + 0.001; fogFactor = 1.0 - pow( max( 1.0 - fogFactor, 0.0001 ), ( 1.0 - exp( - fdy ) ) / fdy );\n\t\tgl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor * mix( vec3( 1.0 ), vec3( 0.93, 0.97, 1.04 ), fogFactor ), fogFactor );\n' +
+      '#ifdef FOG_EXP2\n float aer = ( 1.0 - exp( -max( fogDepth - 350.0, 0.0 ) / 5200.0 ) ) * ( 0.30 + 0.70 * exp( -max( vFogY - cameraPosition.y + 220.0, 0.0 ) / 420.0 ) ) * 0.52; gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor * vec3( 0.90, 1.0, 1.12 ), aer );\n#endif\n }');
     // 2026-12-30: los cuatro niveles de calidad usan los MISMOS shaders. Antes, al subir o bajar solo de nivel (sombras sí o no, una luz o tres) se compilaban otra vez los ~80 de la montaña, justo al empezar a jugar.
     // Ahora las sombras se apagan con radio 0 y las luces de más con intensidad 0: la gráfica se salta ese cálculo, no cuesta
     ed('lights_fragment_begin', 'directLight.color *= all( bvec2( directLight.visible, receiveShadow ) ) ? getShadow( directionalShadowMap[ i ]', 'directLight.color *= ( receiveShadow && directionalLightShadow.shadowRadius > 0.0 ) ? getShadow( directionalShadowMap[ i ]');
@@ -4797,7 +4798,9 @@ float ruiN(vec2 p) { vec2 i = floor(p), f = p - i; return texture2DLodEXT(uRui, 
     // cielo de día despejado: azul intenso arriba y horizonte claro (el cielo físico solo quedaba gris con la exposición del juego)
     const brightSky = m => { Object.assign(m.uniforms, skyTint); m.fragmentShader = 'uniform vec3 uSkyC; uniform float uSkyK;\n' + m.fragmentShader.replace('gl_FragColor = vec4( retColor, 1.0 );',
       'gl_FragColor = vec4( retColor, 1.0 ); { vec3 dSky = normalize( vWorldPosition - cameraPosition ); float hS = max( dSky.y, 0.0 );' +
-      ' gl_FragColor.rgb = mix( gl_FragColor.rgb * 1.25, vec3( 0.13, 0.36, 0.92 ) * 1.25, smoothstep( -0.11, 0.22, hS ) * 0.92 * smoothstep( 0.0, 0.35, vSunDirection.y ) ) + vec3( 0.02, 0.04, 0.08 ) * ( 1.0 - smoothstep( 0.0, 0.12, hS ) );' +
+      ' vec3 azul = mix( vec3( 0.20, 0.46, 0.98 ), vec3( 0.025, 0.125, 0.60 ), smoothstep( 0.08, 0.62, hS ) );' +
+      ' gl_FragColor.rgb = mix( gl_FragColor.rgb * 1.25, azul * 1.25, smoothstep( -0.07, 0.27, hS ) * 0.93 * smoothstep( 0.0, 0.35, vSunDirection.y ) ) + vec3( 0.02, 0.04, 0.08 ) * ( 1.0 - smoothstep( 0.0, 0.12, hS ) );' +
+      ' gl_FragColor.rgb = mix( gl_FragColor.rgb, vec3( 0.80, 0.88, 1.02 ), ( 1.0 - smoothstep( 0.0, 0.13, hS ) ) * 0.42 * smoothstep( 0.0, 0.35, vSunDirection.y ) );' +
       ' float sd = max( dot( dSky, vSunDirection ), 0.0 ); gl_FragColor.rgb += vec3( 1.0, 0.8, 0.52 ) * ( pow( sd, 14.0 ) * 0.22 + pow( sd, 90.0 ) * 0.5 + pow( sd, 900.0 ) * 12.0 ); gl_FragColor.rgb *= 0.82; gl_FragColor.rgb = mix( gl_FragColor.rgb, uSkyC * ( 1.3 - 0.75 * smoothstep( 0.0, 0.6, hS ) ), uSkyK ); }'); m.needsUpdate = true; };
     skyReal = new THREE.Sky(); skyReal.scale.setScalar(420); setSky(skyReal); brightSky(skyReal.material); skyReal.frustumCulled = false; skyReal.renderOrder = 1000;
     SKYG.real.add(skyReal);
@@ -4815,18 +4818,32 @@ float ruiN(vec2 p) { vec2 i = floor(p), f = p - i; return texture2DLodEXT(uRui, 
     vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: RUIDO_GLSL + `varying vec3 vD; uniform vec3 sunDir; uniform float time, uCov; uniform vec3 uTint;
       float fb(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 6; i++) { s += a * ruiN(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return s; }
+      float fc(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * ruiN(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return s; }
+      /* 2026-12-31 (Willy: pulir el cielo): cúmulos con bordes deshechos y luz propia (el lado del sol claro, la panza en sombra) y un velo alto de cirros */
       void main(){
         if (vD.y < 0.0) discard;
         vec2 p = vD.xz / (vD.y + 0.18) * 2.2 + vec2(time * 0.006, time * 0.002);
-        float d = fb(p) + 0.5 * fb(p * 2.7 + 3.1) - 0.62;
-        float cov = smoothstep(0.08 - uCov, 0.5 - uCov * 0.5, d);
-        float thick = smoothstep(0.1, 0.9, d);
+        vec2 w = vec2(fc(p * 1.7 + 4.0), fc(p * 1.7 + 11.5)) - 0.47;
+        vec2 q = p + w * 0.75;
+        float d = fb(q) + 0.5 * fb(q * 2.7 + 3.1) - 0.64 + (fc(q * 9.0) - 0.47) * 0.16;
+        float cov = smoothstep(0.105 - uCov, 0.33 - uCov * 0.4, d);
+        float thick = smoothstep(0.06, 0.55, d);
+        vec2 sd2 = normalize(sunDir.xz + 1e-4) * 0.17;
+        float dS = fc(q + sd2) + 0.5 * fc((q + sd2) * 2.7 + 3.1) - 0.62;
+        float luz = clamp(0.62 + (d - dS) * 3.2, 0.0, 1.0);
         float sunAmt = pow(max(dot(vD, sunDir), 0.0), 6.0);
-        vec3 lit = vec3(2.1, 2.04, 1.95), shade = vec3(0.86, 0.96, 1.14);   /* antes salían grises, más oscuras que la nieve */
-        vec3 c = mix(lit, shade, thick * 0.65) + vec3(1.0, 0.9, 0.75) * sunAmt * (1.0 - thick) * 0.35;
-        cov *= mix(0.68, 1.0, min(1.0, uCov * 2.0));   // cielo despejado: nubes finas; tapado: densas
-        float a = cov * smoothstep(0.0, 0.12, vD.y) * 0.92;
-        gl_FragColor = vec4(c * uTint, a);
+        vec3 lit = vec3(2.25, 2.14, 1.98), shade = vec3(0.62, 0.74, 0.98);
+        vec3 c = mix(shade, lit, clamp(luz - thick * 0.22 + (1.0 - thick) * 0.25, 0.0, 1.0)) + vec3(1.0, 0.9, 0.75) * sunAmt * (1.0 - thick) * 0.6;
+        cov *= mix(0.78, 1.0, min(1.0, uCov * 2.0));   // cielo despejado: nubes finas; tapado: densas
+        float a = cov * smoothstep(0.0, 0.12, vD.y) * mix(0.80, 0.96, thick);
+        /* cirros: hebras estiradas, muy arriba */
+        vec2 h = vD.xz / (vD.y + 0.32); h = vec2(h.x * 0.86 - h.y * 0.5, h.x * 0.5 + h.y * 0.86);
+        float hw = fc(h * 1.4 + 7.0);
+        float ci = smoothstep(0.50, 0.80, fc(vec2(h.x * 1.1 + hw * 0.9, h.y * 7.5 + hw * 2.2) + 2.3)) * smoothstep(0.36, 0.66, fc(h * 1.6 + 21.0));
+        ci *= 0.38 * smoothstep(0.06, 0.3, vD.y) * (1.0 - min(1.0, uCov * 2.5));
+        vec3 cc = vec3(1.75, 1.78, 1.86) + vec3(1.0, 0.9, 0.75) * sunAmt * 0.4;
+        float at = a + ci * (1.0 - a);
+        gl_FragColor = vec4((c * a + cc * ci * (1.0 - a)) / max(at, 0.001) * uTint, at);
       }`
   }));
   cloudsReal.frustumCulled = false; cloudsReal.renderOrder = -1; SKYG.real.add(cloudsReal);
@@ -11382,7 +11399,7 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
     U.uDir.value.copy(DRW);
     const m = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, fog: true,
       vertexShader: 'uniform float uT; uniform float uK; uniform float uEsc; uniform vec2 uDir; attribute vec4 aR; attribute float aE; varying float vA; varying float vG;\n#include <fog_pars_vertex>\nvoid main(){ float v = fract(aR.x + uT * 0.055); float racha = 0.25 + 0.75 * pow(0.5 + 0.5 * sin(uT * 0.21 + aR.w) * sin(uT * 0.077 + aR.w * 1.7 + 1.0), 2.0);\n vec3 p = position; float lejos = pow(v, 1.25) * (55.0 + 70.0 * aR.z) * aE; p.xz += uDir * lejos + vec2(-uDir.y, uDir.x) * aR.y * (6.0 + 30.0 * v); p.y += (sin(v * 2.4) * (5.0 + 13.0 * aR.z) - 9.0 * v * v) * aE;\n vec4 mvPosition = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mvPosition; float s = mix(5.0, 30.0, v) * aE; gl_PointSize = min(s * uEsc / max(-mvPosition.z, 1.0), 180.0);\n vA = uK * racha * smoothstep(0.0, 0.08, v) * pow(1.0 - v, 1.2) * 0.55 * smoothstep(40.0, 160.0, -mvPosition.z); vG = aR.w + aR.x * 40.0;\n#include <fog_vertex>\n }',
-      fragmentShader: 'uniform vec3 uLuz; varying float vA; varying float vG;\n#include <fog_pars_fragment>\nvoid main(){ vec2 q = gl_PointCoord - 0.5; float c = cos(vG), s = sin(vG); q = mat2(c, -s, s, c) * q; float d = length(q * vec2(1.0, 2.1)) * 2.0; d += 0.22 * sin(q.x * 17.0 + vG) * sin(q.y * 23.0 - vG); float a = vA * smoothstep(1.0, 0.15, d); if (a < 0.004) discard; gl_FragColor = vec4(uLuz, a);\n#include <fog_fragment>\n }' });
+      fragmentShader: 'uniform vec3 uLuz; varying float vA; varying float vG;\n#include <fog_pars_fragment>\nvoid main(){ vec2 q = gl_PointCoord - 0.5; float c = cos(vG), s = sin(vG); q = mat2(c, -s, s, c) * q; float d = length(q * vec2(1.0, 1.7)) * 2.0; d += 0.22 * sin(q.x * 17.0 + vG) * sin(q.y * 23.0 - vG); float a = vA * 0.75 * smoothstep(1.0, 0.0, d); if (a < 0.004) discard; gl_FragColor = vec4(uLuz, a);\n#include <fog_fragment>\n }' });
     const pts = new THREE.Points(g, m); pts.frustumCulled = false; pts.userData.pasoSkip = true; pts.renderOrder = 4; DOM.group.add(pts); DOM.cumbres = F_;
     const t0 = performance.now(), v2 = new THREE.Vector2();
     pts.onBeforeRender = (ren, _s, cam) => { m.uniforms.uT.value = (performance.now() - t0) * 0.001 + 40; ren.getSize(v2); m.uniforms.uEsc.value = v2.y * 0.5 * ren.getPixelRatio() / Math.tan((cam.fov || 60) * Math.PI / 360);
@@ -16504,6 +16521,8 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
           .replace('#include <project_vertex>', '#include <project_vertex>\nvRockW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
         sh.fragmentShader = sh.fragmentShader.replace('void main() {', RUIDO_GLSL + `varying vec3 vRockN; varying vec3 vRockW; uniform float uRockK, uRockR; uniform vec3 uSunD; uniform sampler2D uMtT;${SX ? ' uniform sampler2D uSas, uIce, uVar;' : ''}
           float rkN(vec2 p) { return ruiN(p); }
+          vec3 rkGr = vec3(0.0);
+          ` + MT_RIB + `
           void main() {`)
           .replace('#include <color_fragment>', `#include <color_fragment>
           { float rkA = rkN(vRockW.xz * 0.07), rkB = rkN(vec2(vRockW.x + vRockW.z, vRockW.y * 3.0) * 0.16);
@@ -16512,15 +16531,24 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
             if (uRockR > 0.5) {
               vec3 rw = vRockW; float rs = 1.0 - normalize(vRockN).y;
               rkM = 0.0;
-              if (rs + (rkA - 0.5) * 0.09 + 0.101 > 0.17) {
+              float lejos = smoothstep(35.0, 140.0, length(vViewPosition)), lad = smoothstep(0.045, 0.15, rs);   // la pista donde esquías no cambia
+              vec3 rn = normalize(vRockN); vec4 r1 = mtRib(vRockW, rn, 380.0), r2 = mtRib(vRockW, rn, 140.0);   // sin «if»: leer texturas dentro de una rama dejaba manchones
+              float alto = mix(0.5, r1.a * 0.66 + r2.a * 0.34, lejos);
+              rkGr = clamp((r1.xyz * 0.05 + r2.xyz * 0.016) * lad * lejos, -0.3, 0.3) * (1.0 - smoothstep(0.3, 0.6, rs));
+              if (rs + (rkA - 0.5) * 0.09 + 0.101 + (alto - 0.5) * 0.2 > 0.17) {
                 /* 2026-12-31: la misma textura de los cerros lejanos. Con ruido redondo la roca cercana parecía mármol */
                 vec4 mf = texture2D(uMtT, vec2(rw.x + rw.y * 0.4, rw.z - rw.y * 0.3) / 34.0);
                 float gr = mf.g;
-                rkM = smoothstep(0.13, 0.19, rs + (rkA - 0.5) * 0.09 + (mf.r - 0.6) * 0.16);
+                rkM = smoothstep(0.135, 0.185, rs + (rkA - 0.5) * 0.09 + (mf.r - 0.6) * 0.12 + (alto - 0.5) * 0.2) * (1.0 - (1.0 - smoothstep(0.22, 0.42, alto)) * 0.94 * (1.0 - smoothstep(0.22, 0.34, rs)));   // en un paredón la nieve no se sostiene (y en sombra se veía negro)
                 if (rkM > 0.0) {
                   vec4 mr = texture2D(uMtT, vec2((rw.x + rw.z * 0.8) / 62.0, rw.y / 230.0 + rkA * 0.12));
                   vec4 me = texture2D(uMtT, vec2((rw.x - rw.z) / 230.0 + 0.19, rw.y / 46.0 + mr.g * 0.09));
-                  vec3 rc = mix(vec3(0.17, 0.165, 0.175), vec3(0.40, 0.335, 0.285), smoothstep(0.3, 0.72, me.g)) * (0.55 + 0.9 * gr) * (0.75 + 0.4 * mr.r);
+                  vec3 rc = mix(vec3(0.085, 0.096, 0.128), vec3(0.185, 0.188, 0.205), smoothstep(0.3, 0.72, me.g)) * (0.55 + 0.9 * gr) * (0.75 + 0.4 * mr.r) * (0.55 + 0.85 * alto);
+                  /* vetas: capas finas casi horizontales, con hilos de nieve en las repisas */
+                  float veta = texture2D(uMtT, vec2((rw.x - rw.z * 0.6) / 150.0, (rw.y + rw.x * 0.16) / 17.0 + mr.g * 0.3)).r;
+                  rc *= 0.72 + 0.52 * veta;
+                  rc = max(rc, vec3(0.105, 0.112, 0.132) * (1.0 + 0.5 * smoothstep(0.22, 0.52, rs)));   // piso de la roca: en sombra, más oscuro que esto era un manchón negro liso
+                  rc = mix(rc, vec3(0.55, 0.60, 0.70), smoothstep(0.76, 0.93, veta + (gr - 0.5) * 0.3) * 0.42);
                   float canal = smoothstep(0.7, 0.8, mr.r + (gr - 0.5) * 0.45 - (rs - 0.3) * 0.3);
                   float repisa = smoothstep(0.82, 0.92, me.r + (gr - 0.5) * 0.4) * 0.8;
                   rc = mix(rc, vec3(0.57, 0.61, 0.68), max(canal, repisa));
@@ -16529,12 +16557,13 @@ float geN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
               }
             } else diffuseColor.rgb = mix(diffuseColor.rgb, pow(rkC, vec3(/*ROCKGAM*/1.0)), rkM * uRockK);
             if (uRockR > 0.5) {   // relieve a lo lejos: las laderas que no miran al sol se enfrían y oscurecen (la nieve se quemaba a blanco puro y las montañas parecían lomas lisas)
-              vec3 nn = normalize(vRockN); float shd = smoothstep(-0.35, 0.5, dot(nn, uSunD)), stp = smoothstep(0.04, 0.3, 1.0 - nn.y);
+              vec3 nn = normalize(normalize(vRockN) - rkGr); float shd = smoothstep(-0.35, 0.5, dot(nn, uSunD)), stp = smoothstep(0.04, 0.3, 1.0 - nn.y);
               diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.54, 0.65, 0.91), vec3(0.95, 0.94, 0.92), shd), stp);
             }
-${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (1.0 - rkM) * smoothstep(0.35, 0.65, rkA), iceW = smoothstep(0.80, 0.92, rkB) * smoothstep(60.0, 300.0, wH) * (1.0 - rkM);
+${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (1.0 - rkM) * smoothstep(0.35, 0.65, rkA), iceW = smoothstep(0.80, 0.92, rkB) * smoothstep(60.0, 300.0, wH) * (1.0 - rkM) * (1.0 - smoothstep(0.16, 0.30, 1.0 - normalize(vRockN).y));   // hielo solo en lo tendido: en los canales empinados era un manchón negro
             vec3 sasC = texture2D(uSas, vRockW.xz / 14.0).rgb, iceC = texture2D(uIce, vRockW.xz / 9.0).rgb;
-            diffuseColor.rgb *= mix(vec3(1.0), clamp(sasC / 0.975, 0.0, 1.05), sasW) * mix(vec3(1.0), clamp(iceC / 0.975, 0.0, 1.05), iceW) * mix(0.965, 1.02, texture2D(uVar, vRockW.xz * 0.0031).r);` : ''} }`);
+            diffuseColor.rgb *= mix(vec3(1.0), clamp(sasC / 0.975, 0.0, 1.05), sasW) * mix(vec3(1.0), clamp(iceC / 0.975, 0.0, 1.05), iceW) * mix(0.965, 1.02, texture2D(uVar, vRockW.xz * 0.0031).r);` : ''} }`)
+          .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize(normal - (viewMatrix * vec4(rkGr, 0.0)).xyz);');
       };
       m.customProgramCacheKey = () => 'domRock';
       DOM.terrainMat = m; SNOWC.apply(m); snowSparkle(m);
@@ -17125,7 +17154,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
           nCorn = cl.length; DOM.envPos = DOM.envPos || {}; DOM.envPos.corn = cl;
           if (cl.length) {   // LOD lejano: un elipsoide blanco por cornisa (una sola llamada); se anula donde se dibuja el modelo cercano
             const cg = cornV[0].parts[0].geo; cg.computeBoundingBox(); const bb = cg.boundingBox, fgc = new THREE.SphereGeometry(1, 9, 6); fgc.scale((bb.max.x - bb.min.x) / 2, (bb.max.y - bb.min.y) / 2, (bb.max.z - bb.min.z) / 2 * 0.9); fgc.translate((bb.max.x + bb.min.x) / 2, (bb.max.y + bb.min.y) / 2, (bb.max.z + bb.min.z) / 2);
-            const fim = new THREE.InstancedMesh(fgc, cornV[0].parts[0].mat, cl.length); cl.forEach((q, i) => { setM(fim, i, q.x, q.y - 0.25 * q.s, q.z, q.a, q.s, q.s * 0.9, q.s); q.fm = fim; q.fi = i; q.fmat = mt.clone(); });
+            const fim = new THREE.InstancedMesh(fgc, cornV[0].parts[0].mat, cl.length); cl.forEach((q, i) => { setM(fim, i, q.x, q.y - 0.62 * q.s, q.z, q.a, q.s * 0.9, q.s * 0.6, q.s); q.fm = fim; q.fi = i; q.fmat = mt.clone(); });
             fim.name = 'env-cornisa-lejos'; fim.frustumCulled = false; fim.receiveShadow = true; DOM.group.add(fim); use(cornV[0].parts[0].mat, fim); DOM.rockCells.push({ im: fim, bs: BIG }); }
           if (cl.length) ups.push(mkGroup(cl, 260, 0, 32, cornV, q => [q.x, q.y - 0.25 * q.s, q.z, q.a, q.s, q.s * 0.9, q.s]));
         }
@@ -17524,29 +17553,46 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     mtTex = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); mtTex.wrapS = mtTex.wrapT = THREE.RepeatWrapping; mtTex.magFilter = THREE.LinearFilter; mtTex.minFilter = THREE.LinearMipmapLinearFilter; mtTex.generateMipmaps = true; mtTex.anisotropy = 4; mtTex.needsUpdate = true;
     return mtTex;
   }
+  /* 2026-12-31 (Willy: pulir la montaña): costillas y canales que bajan con la pendiente, en dos proyecciones verticales según hacia dónde mira la ladera.
+     Devuelve (relieve en x, 0, relieve en z, alto 0 canal .. 1 filo). L = ancho en metros de la repetición */
+  var MT_RIB = `vec4 mtRib(vec3 p, vec3 n, float L) {
+    vec2 a = n.xz * n.xz + 1e-4; a *= a; a *= a; a /= a.x + a.y;
+    float w = texture2D(uMtT, p.xz / (L * 4.3) + 0.27, 2.0).g;
+    vec2 ux = vec2(p.z / L + w * 0.09, p.y / (L * 4.2)), uz = vec2(p.x / L + w * 0.09 + 0.43, p.y / (L * 4.2) + 0.31);
+    const float e = 1.0 / 90.0;
+    float hx = texture2D(uMtT, ux, 0.8).r, hz = texture2D(uMtT, uz, 0.8).r;
+    float gx = texture2D(uMtT, uz + vec2(e, 0.0), 0.8).r - hz, gz = texture2D(uMtT, ux + vec2(e, 0.0), 0.8).r - hx;
+    return vec4(gx * a.y / e, 0.0, gz * a.x / e, hx * a.x + hz * a.y);
+  }`;
   const farShade = sh => {
     sh.uniforms.uMtT = { value: mtRuido() };
     sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vMtP; varying vec3 vMtD;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\n vMtP = position; vMtD = normal;');
-    sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying vec3 vMtP; varying vec3 vMtD; uniform sampler2D uMtT; vec3 mtGr = vec3(0.0);\nvoid main() {')
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying vec3 vMtP; varying vec3 vMtD; uniform sampler2D uMtT; vec3 mtGr = vec3(0.0);\n' + MT_RIB + '\nvoid main() {')
       .replace('#include <color_fragment>', `#include <color_fragment>
         { vec3 p = vMtP; float s = 1.0 - normalize(vMtD).y;
           vec4 an = texture2D(uMtT, p.xz / 2300.0);                                                  // manchones grandes
           vec4 fi = texture2D(uMtT, p.xz / 420.0 + 0.37);                                            // quiebres chicos
           vec4 ca = texture2D(uMtT, vec2((p.x + p.z * 0.8) / 760.0, p.y / 2600.0 + an.g * 0.12));    // canales y espolones: bajan por la pendiente
           vec4 es = texture2D(uMtT, vec2((p.x - p.z) / 2600.0 + 0.19, p.y / 900.0 + an.g * 0.3 + ca.r * 0.05));   // estratos
-          float rk = smoothstep(0.15, 0.225, s + (an.g - 0.5) * 0.18 + (fi.r - 0.55) * 0.1 + (es.r - 0.55) * 0.07);
-          float canal = smoothstep(0.66, 0.86, ca.r + (fi.g - 0.5) * 0.25);                           // lenguas de nieve dentro de la roca
-          rk *= 1.0 - canal * 0.9;
-          vec3 rc = mix(vec3(0.105, 0.10, 0.11), vec3(0.265, 0.225, 0.20), smoothstep(0.3, 0.75, es.g)) * (0.62 + 0.75 * fi.g) * (0.8 + 0.4 * ca.r);
+          vec3 mn = normalize(vMtD);
+          vec4 r1 = mtRib(p, mn, 1500.0), r2 = mtRib(p, mn, 430.0);
+          float alto = r1.a * 0.62 + r2.a * 0.38 + (fi.g - 0.5) * 0.12, ladera = smoothstep(0.035, 0.14, s);
+          float rk = smoothstep(0.15, 0.225, s + (an.g - 0.5) * 0.18 + (fi.r - 0.55) * 0.1 + (es.r - 0.55) * 0.07 + (alto - 0.5) * 0.2);
+          float canal = 1.0 - smoothstep(0.24, 0.44, alto);                                           // nieve metida en los canales
+          rk *= 1.0 - canal * 0.94;
+          vec3 rc = mix(vec3(0.075, 0.085, 0.115), vec3(0.18, 0.178, 0.19), smoothstep(0.3, 0.75, es.g)) * (0.62 + 0.75 * fi.g) * (0.55 + 0.85 * alto);
+          rc = max(rc, vec3(0.075, 0.082, 0.105));
           float polvo = smoothstep(0.7, 1.0, es.r + (fi.r - 0.5) * 0.8);                             // repisas con nieve entre estrato y estrato
           rc = mix(rc, diffuseColor.rgb * 0.8, polvo * 0.38);
           float cerca = smoothstep(350.0, 900.0, length(vViewPosition));                              // cerca del esquiador no cambia nada: es la nieve de siempre
-          diffuseColor.rgb = mix(diffuseColor.rgb * (0.97 + 0.06 * fi.g), rc, rk * mix(0.7, 0.86, cerca));
+          diffuseColor.rgb = mix(diffuseColor.rgb * (0.97 + 0.06 * fi.g), rc, rk * mix(0.7, 0.9, cerca));
+          diffuseColor.rgb *= 1.0 - canal * ladera * (1.0 - rk) * 0.16 * cerca;                     // el fondo del canal, en sombra
           // relieve: pendiente de la propia textura en el mundo (con derivadas de pantalla salía granulado)
           vec2 uvC = vec2((p.x + p.z * 0.8) / 760.0, p.y / 2600.0 + an.g * 0.12);
           float h0 = texture2D(uMtT, uvC, 1.0).r, hA = texture2D(uMtT, p.xz / 2300.0, 0.5).r;
           mtGr = (vec3(texture2D(uMtT, uvC + vec2(30.0 / 760.0, 0.0), 1.0).r - h0, 0.0, texture2D(uMtT, uvC + vec2(24.0 / 760.0, 0.0), 1.0).r - h0) * 22.0 / 30.0
-            + vec3(texture2D(uMtT, (p.xz + vec2(60.0, 0.0)) / 2300.0, 0.5).r - hA, 0.0, texture2D(uMtT, (p.xz + vec2(0.0, 60.0)) / 2300.0, 0.5).r - hA) * 46.0 / 60.0) * cerca; }`)
+            + vec3(texture2D(uMtT, (p.xz + vec2(60.0, 0.0)) / 2300.0, 0.5).r - hA, 0.0, texture2D(uMtT, (p.xz + vec2(0.0, 60.0)) / 2300.0, 0.5).r - hA) * 46.0 / 60.0) * cerca;
+          mtGr = clamp(mtGr * 0.6 + (r1.xyz * 0.055 + r2.xyz * 0.035) * ladera * cerca, -0.5, 0.5); }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         normal = normalize(normal - (viewMatrix * vec4(mtGr, 0.0)).xyz);`);
   };
