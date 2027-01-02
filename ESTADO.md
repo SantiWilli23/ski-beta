@@ -354,6 +354,9 @@ Lista: 13 ideas y detalles chicos. Cada tanda se prueba en la nube con piloto au
 - **Tanda 2.** Rivales de Libre: `GEN` (carácter de cada uno) y `perfil(ru)` (curvatura y velocidad cada 10 m, una vez por pista) en LIBRE; `rivales()` decide línea, freno, rebufo, defensa, empujones y errores. `off` positivo = izquierda. El duelo de trucos sigue con el riel de antes.
 - `miraCam` (Z en el suelo = atrás; con un rival al lado, cámara de duelo; también race1 y race2 de Zorro) va antes de `domCamFx`. En el teléfono no hay botón para mirar atrás.
 - Huella de lado: `SNOWC.skiSeg` raspa con rayas en el sentido en que resbala en vez de estampar el esquí entero, y en caídas `SNOWC.rough` rompe la marca en pedazos.
+- **Tanda 3.** `CLIMA` (junto a la hora del día), se llama desde `updateFlakes`. Copos: una malla instanciada con todo en el shader (tope 14 mil en Ultra, 6 mil en Baja); los de antes (`fk`) quedan en 0. `SNNEV` = nieve nueva sobre la pista: apaga la pana del shader y el `normalScale` de la textura.
+- Ráfaga: `C.raf` 0 a 1, `C.empuja` corre al jugador unos metros (no en andarivel, escena ni contra Zorro). Mar de nubes: `C.MAR` es la altura, `marArma` la crea la primera vez; `C.mezcla` cambia cielo y luz sobre la hora del día (`todRaw` es la hora sin mezclar). Solo mueve uniforms.
+- `__clima`, `__setWX('mar')` y `?compila=0` (sin azar al entrar a Libre) para probar.
 - Para fotos de prueba entre cuadros: subir `renderer.info.render.frame` antes de dibujar, si no el esqueleto queda con los huesos del cuadro anterior y el esquiador no sale.
 
 ## Tomás al nivel del clásico (2027-01-01, Willy: «la diferencia entre el personaje de el clásico, el tú, con Tomás es mucha»)
