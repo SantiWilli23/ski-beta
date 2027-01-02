@@ -1,5 +1,18 @@
 # Cambios
 
+## 2027-01-02 · Tomás: cara nueva (la 1B, el pillo) y equipo nuevo (Willy eligió «La b»)
+
+- Cara nueva: cara larga, mentón fino, ojos verdes, pecas suaves, pelo de mechones y dientes de niño con encías. Habla, pestañea, ríe, se asusta y se pone triste con los mismos huesos de antes.
+- Esquís con su nombre y fijaciones, bastones que pasan por la mano, guantes amarillos con costuras y botas que calzan en la fijación.
+- En Ultra y en Baja.
+## 2027-01-02 · Ideas nuevas, tandas 4 y 5: capítulo 2 y vida al borde de la pista (pedido de Willy)
+
+- La pisanieves que te persigue ahora se ve atrás tuyo todo el rato, empujando nieve con la pala; antes quedaba fuera de la cámara.
+- La cornisa se rompe de verdad: se abre una zanja que se come parte de la pista, los bloques se hunden adentro y, si te quedas en el borde, te caes. Antes era una grieta pintada.
+- Entre Polka y Can Can, Tomás te reta a llegar primero a la silla y te pone nota en la libreta. Si no quieres, bajas tranquilo, y si ya lo jugaste puedes saltarte el tramo. Sus frases nuevas no tienen voz grabada.
+- Borde de las pistas: cañones echando nieve, motos de la patrulla con camilla, dos cursos de niños bajando en fila entre conos y gente sentada descansando.
+
+
 ## 2027-01-01 · El mar de nubes, rehecho (Willy: «no me gustó», «mejora cómo se ve»)
 
 - Las nubes tienen volumen: crestas con luz, hoyos en sombra y bordes que se deshacen contra los cerros, que ahora asoman entre medio. Se mueven lento y cambian de color hacia el horizonte.
