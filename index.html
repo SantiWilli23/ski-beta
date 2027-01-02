@@ -22031,40 +22031,149 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       if (last > 24 || me > TN.s + 70) { TN.on = false; TN.im.visible = false; for (const g of TN.ban) g.visible = false; document.body.classList.remove('tren'); }
     }
     // ===== 2 · LA CORNISA DE CAN CAN (cap. 2, paso 6): a mitad de la bajada la cornisa se rompe; no te quedes quieto y aléjate del borde.
-    const CN = { st: 'idle', t: 0, s0: 0, side: 1, slow: 0, back: 0, bits: null, cr: null };
+    const CN = { st: 'idle', t: 0, s0: 0, side: 1, slow: 0, back: 0, C: null };
     const cnOn = () => !PROG.all && (PROG.d.sx | 0) === 4 && !ri().cn;
+    // 2027-01-02 (idea 12 de la revisión): antes eran bolitas saltando y rayas pintadas. Ahora hay un labio de nieve en el borde, se parte en bloques que se van para afuera y queda una zanja que se come parte de la pista.
+    // La zanja no cava el terreno: es una franja que calcula adónde llega la mirada en una grieta de verdad (se ven las paredes, el hielo azul y el fondo oscuro)
+    const CD = 2, CNS = 210, CNB = 72, CNT = 90;
     function cnFx() {
-      if (CN.bits) return; const g = new THREE.Group(), m = new THREE.MeshLambertMaterial({ color: 0xf2f6fc }), geo = new THREE.IcosahedronGeometry(1, 0); CN.bits = [];
-      for (let i = 0; i < 26; i++) { const b = new THREE.Mesh(geo, m); b.visible = false; g.add(b); CN.bits.push({ m: b, t: 0 }); } DOM.group.add(g);
-      CN.cr = []; for (let i = 0; i < 16; i++) CN.cr.push(crack(0.5, 7));
+      if (CN.C) return; const C = CN.C = { g: new THREE.Group(), in: new Float32Array(CNS), an: new Float32Array(CNS), br: new Float32Array(CNS), hw: new Float32Array(CNS), q: [] }; DOM.group.add(C.g);
+      const ruid = (a, b, c) => 0.5 * Math.sin(a * 2.1 + b * 3.7) + 0.3 * Math.sin(a * 4.9 - c * 5.3 + 1) + 0.2 * Math.sin(b * 9.1 + c * 7.7 + a * 3);
+      // labio: perfil con panza que cuelga hacia afuera (x = afuera, z = a lo largo de la pista)
+      const PR = [[-2.3, -0.5], [-2.25, 0.02], [-1.2, 0.2], [0, 0.5], [1.1, 0.72], [1.9, 0.66], [2.35, 0.38], [2.3, 0.02], [1.8, -0.35], [0.9, -0.6], [-0.6, -0.9]], NZ = 9, pos = [], col = [], ix = [];
+      for (let k = 0; k <= NZ; k++) for (let i = 0; i < PR.length; i++) { const z = (k / NZ - 0.5) * 6.3, e = (k === 0 || k === NZ ? 0.35 : 0.14), a = ruid(PR[i][0], PR[i][1] * 2, z); pos.push(PR[i][0] + a * 0.16, PR[i][1] + a * (i > 1 && i < 6 ? 0.13 : 0.1), z + ruid(z, PR[i][0], PR[i][1]) * e); const w = i < 6 ? 1 : 0.8; col.push(w * (i < 6 ? 1 : 0.86), w * (i < 6 ? 1 : 0.95), 1); }
+      const P_ = PR.length; for (let k = 0; k < NZ; k++) for (let i = 0; i < P_; i++) { const a = k * P_ + i, b = k * P_ + (i + 1) % P_, c = a + P_, d = b + P_; ix.push(a, b, c, b, d, c); }
+      for (const k of [0, NZ]) { const c = pos.length / 3; pos.push(0, -0.05, (k / NZ - 0.5) * 6.3 + (k ? 0.2 : -0.2)); col.push(0.72, 0.86, 1); for (let i = 0; i < P_; i++) { const a = k * P_ + i, b = k * P_ + (i + 1) % P_; if (k) ix.push(a, b, c); else ix.push(b, a, c); } }
+      let g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(ix); g.computeVertexNormals();
+      // los bloques se ven cayendo adentro de la zanja: lo que queda bajo la nieve se dibuja solo si la mirada entra por la abertura, con la profundidad del borde
+      C.pr = { value: new THREE.Matrix4() }; const hoyo = m => { m.onBeforeCompile = sh => { sh.uniforms.uPr = C.pr; sh.vertexShader = 'attribute vec4 iA, iB; attribute vec2 iC; varying vec3 vWq; varying vec4 vIA, vIB; varying vec2 vIC;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWq = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz; vIA = iA; vIB = iB; vIC = iC;');
+        sh.fragmentShader = 'uniform mat4 uPr; varying vec3 vWq; varying vec4 vIA, vIB; varying vec2 vIC;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
+          { float hs = vIA.y + dot(vIB.zw, vWq.xz - vIA.xz), dz = gl_FragCoord.z; if (vWq.y < hs - 0.02) { vec3 v = vWq - cameraPosition; float f0 = cameraPosition.y - vIA.y - dot(vIB.zw, cameraPosition.xz - vIA.xz), f1 = vWq.y - hs; vec3 E = cameraPosition + v * (f0 / max(0.001, f0 - f1)); float l = dot(E.xz - vIA.xz, vIB.xy);
+            if (l < vIC.x + 0.25 || l > vIC.y - 0.3) discard; vec4 c = uPr * viewMatrix * vec4(E, 1.0); dz = c.z / c.w * 0.5 + 0.5 - 0.00004; gl_FragColor.rgb *= mix(vec3(0.02, 0.06, 0.14), vec3(1.0), exp(-(hs - vWq.y) * 0.3)); } gl_FragDepth = dz; }`); }; m.customProgramCacheKey = () => 'cnHoyo'; return m; };
+      const ain = (g, n) => { for (const [k, d] of [['iA', 4], ['iB', 4], ['iC', 2]]) g.setAttribute(k, new THREE.InstancedBufferAttribute(new Float32Array(n * d), d).setUsage(THREE.DynamicDrawUsage)); };
+      ain(g, CNB); const mt = hoyo(new THREE.MeshStandardMaterial({ color: 0xb9bdc5, vertexColors: true, roughness: 0.95, envMapIntensity: 0.5, side: THREE.DoubleSide })); C.im = new THREE.InstancedMesh(g, mt, CNB);
+      const t = new THREE.IcosahedronGeometry(1, 2), tp = t.attributes.position; for (let i = 0; i < tp.count; i++) { const a = tp.getX(i), b = tp.getY(i), c = tp.getZ(i), k = 1 + 0.34 * ruid(a * 1.6, b * 1.6, c * 1.6); tp.setXYZ(i, a * k, b * k * 0.8, c * k); } { const v = new THREE.Vector3(), n = t.attributes.normal; for (let i = 0; i < tp.count; i++) { v.fromBufferAttribute(tp, i).normalize(); n.setXYZ(i, v.x, v.y, v.z); } } ain(t, CNT);
+      C.te = new THREE.InstancedMesh(t, hoyo(new THREE.MeshStandardMaterial({ color: 0xb9bdc5, roughness: 0.95, envMapIntensity: 0.5 })), CNT); C.im.onBeforeRender = C.te.onBeforeRender = (_r, _s, cam) => C.pr.value.copy(cam.projectionMatrix); C.ts = []; for (let i = 0; i < CNT; i++) C.ts.push({ t: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, e: 1, r: 0 });
+      for (const m of [C.im, C.te]) { m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); C.g.add(m); }
+      // zanja
+      const N = CNS * 5, zg = new THREE.BufferGeometry(), zi = []; for (let k = 0; k < CNS - 1; k++) for (let i = 0; i < 4; i++) { const a = k * 5 + i, b = a + 5; zi.push(a, a + 1, b, a + 1, b + 1, b); }
+      for (const [n, k] of [['position', 3], ['aU', 3], ['aD', 2]]) zg.setAttribute(n, new THREE.BufferAttribute(new Float32Array(N * k), k).setUsage(THREE.DynamicDrawUsage)); zg.setIndex(zi);
+      C.zu = { uL: { value: 1 }, uS: { value: new THREE.Color(1, 1, 1) } };
+      C.za = new THREE.Mesh(zg, new THREE.ShaderMaterial({ uniforms: C.zu, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6, vertexShader: 'attribute vec3 aU; attribute vec2 aD; varying vec3 vU; varying vec3 vP; varying vec2 vD; void main() { vU = aU; vD = aD; vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+        fragmentShader: `uniform float uL; uniform vec3 uS; varying vec3 vU; varying vec3 vP; varying vec2 vD;
+          float h1(float x) { return fract(sin(x * 127.1) * 43758.5453); } float n1(float x) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(h1(i), h1(i + 1.0), f); }
+          float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float a = i.x + i.y * 57.0; return mix(mix(h1(a), h1(a + 1.0), f.x), mix(h1(a + 57.0), h1(a + 58.0), f.x), f.y); }
+          void main() { float s = vU.z, u = vU.x, w = vU.y; if (w < 0.12) discard;
+            float ja = (n1(s * 0.55) * 1.1 + n1(s * 2.3) * 0.45 + n1(s * 7.0) * 0.14) * min(1.0, w * 0.5), jb = (n1(s * 0.47 + 40.0) * 1.0 + n1(s * 2.9 + 9.0) * 0.4) * min(1.0, w * 0.5); u -= ja * 0.5; w -= (ja + jb) * 0.5; if (u < 0.0 || u > w) discard;
+            vec3 v = normalize(vP - cameraPosition); vec2 D = normalize(vD); float du = dot(v.xz, D), ds = dot(v.xz, vec2(D.y, -D.x)), dv = max(0.02, -v.y), q = du > 0.0 ? (w - u) / max(du, 0.001) : u / max(-du, 0.001);
+            float d = q * dv, ss = s + ds * q, r = n2(vec2(ss * 0.9, d * 1.6)) * 0.6 + n2(vec2(ss * 2.7, d * 5.0)) * 0.4, c_ = 0.5 + 0.5 * sin(d * 6.0 + n1(ss * 0.4) * 5.0);
+            vec3 c = mix(vec3(0.80, 0.87, 0.97), vec3(0.30, 0.55, 0.85), smoothstep(0.0, 1.7, d + r * 0.6)); c = mix(c, vec3(0.03, 0.10, 0.24), smoothstep(1.8, 7.5, d + r * 1.5)); c = mix(c, vec3(0.004, 0.012, 0.035), smoothstep(6.0, 15.0, d));
+            c *= 0.72 + 0.5 * r - 0.14 * c_ * smoothstep(0.4, 1.5, d); c *= du > 0.0 ? 1.0 : 0.62; gl_FragColor = vec4(c * uL * mix(vec3(1.0), uS, 0.4), 1.0); }` }));
+      C.za.frustumCulled = false; C.g.add(C.za); C.za.renderOrder = 1; C.o = new THREE.Object3D(); C.o.rotation.order = 'YXZ'; C.g.visible = false;
     }
+    // arma el labio a lo largo de la pista desde s0
+    function cnArma(r, s0) {
+      const C = CN.C; C.s0 = s0; C.fr = -1e9; C.q.length = 0; C.g.visible = true; C.viv = 0;
+      for (let k = 0; k < CNS; k++) { const q = at(r, s0 + k * CD, 0); C.hw[k] = q.hw; C.in[k] = q.hw * 0.74 + 0.5 * Math.sin(k * 0.31); C.an[k] = 0; C.br[k] = 0; cnZan(r, k); } C.za.geometry.attributes.aU.needsUpdate = C.za.geometry.attributes.aD.needsUpdate = C.za.geometry.attributes.position.needsUpdate = true;
+      for (let i = 0; i < CNB; i++) { const s = s0 + 3 + i * 5.7, k = Math.min(CNS - 1, Math.round((s - s0) / CD)), q = at(r, s, CN.side * (C.in[k] + 2)), e = 0.85 + 0.3 * Math.random(); C.q.push({ s, k, t: -1, x: q.x, z: q.z, h: q.h, ox: -q.tz * CN.side, oz: q.tx * CN.side, e, a: 0, b: (Math.random() - 0.5) * 0.14, ret: Math.random() * 7, y: 0, vx: 0, vy: 0, vz: 0, lat: C.in[k] + 2 }); cnBlo(i, 0); cnHoy(C.im.geometry, i, q.x, dS(q.x, q.z), q.z, -q.tz * CN.side, q.tx * CN.side, k, C.in[k] + 2); }
+      for (const b of C.ts) b.t = 0; C.im.instanceMatrix.needsUpdate = true;
+    }
+    function cnBlo(i, esc) { const C = CN.C, b = C.q[i], o = C.o; if (b.t < 0) { const fx = -b.oz * CN.side, fz = b.ox * CN.side; b.y = dS(b.x, b.z) - 0.12; b.px = Math.atan((dH(b.x + Math.sin(b.h) * 2, b.z - Math.cos(b.h) * 2) - dH(b.x - Math.sin(b.h) * 2, b.z + Math.cos(b.h) * 2)) / 4); b.rz = Math.atan((dH(b.x + b.ox * 1.6, b.z + b.oz * 1.6) - dH(b.x - b.ox * 1.6, b.z - b.oz * 1.6)) / 3.2); }
+      o.position.set(b.x, b.y, b.z); o.rotation.set(b.px, -b.h + b.b, CN.side * (b.rz - b.a)); o.scale.set(CN.side * b.e, b.e, b.e).multiplyScalar(esc == null || esc === 0 ? 1 : esc); if (esc < 0) o.scale.setScalar(0); o.updateMatrix(); C.im.setMatrixAt(i, o.matrix); }
+    function cnHoy(g, i, x0, y0, z0, ox, oz, k, lat) { const C = CN.C, a = g.attributes, gx = (dH(x0 + 1.5, z0) - dH(x0 - 1.5, z0)) / 3, gz = (dH(x0, z0 + 1.5) - dH(x0, z0 - 1.5)) / 3; a.iA.setXYZW(i, x0, y0, z0, 0); a.iB.setXYZW(i, ox, oz, gx, gz); cnHoC(g, i, k, lat); a.iA.needsUpdate = a.iB.needsUpdate = true; }
+    function cnHoC(g, i, k, lat) { const C = CN.C; g.attributes.iC.setXY(i, C.in[k] - lat, C.in[k] + C.an[k] - lat); g.attributes.iC.needsUpdate = true; }
+    function cnZan(r, k) { const C = CN.C, s = C.s0 + k * CD, q = at(r, s, 0), P = C.za.geometry.attributes.position, U = C.za.geometry.attributes.aU, D = C.za.geometry.attributes.aD, w = C.an[k], ox = -q.tz * CN.side, oz = q.tx * CN.side; for (let i = 0; i < 5; i++) { const l = C.in[k] + w * i / 4, x = q.x + ox * l, z = q.z + oz * l, n = k * 5 + i; P.setXYZ(n, x, dS(x, z) + 0.07, z); U.setXYZ(n, w * i / 4, w, s); D.setXY(n, ox, oz); } }
+    function cnTer(x, y, z, vx, vy, vz, e, k, q) { const C = CN.C; for (let i = 0; i < CNT; i++) { const b = C.ts[i]; if (b.t > 0) continue; Object.assign(b, { t: 2.2 + Math.random(), x, y, z, vx, vy, vz, e, r: Math.random() * 6, k, lat: q.lat }); cnHoy(C.te.geometry, i, q.x, q.y, q.z, q.ox, q.oz, k, q.lat); return; } }
+    // avanza la rotura: fr = hasta dónde llegó (m de pista); cada tramo se abre y se come la pista de a poco
+    function cnAvanza(r, dt, p, n) {
+      const C = CN.C; if (!C || !C.g.visible) return; const kL = Math.min(1.1, sun.intensity / 2.8); C.zu.uL.value = 0.28 + 0.75 * kL; C.zu.uS.value.copy(sun.color);
+      let tocaZ = false; if (CN.cracked) { C.fr = Math.max(C.fr + (8 + Math.min(5, CN.t2 * 0.25)) * dt, n.s + 16); CN.t2 += dt; }
+      for (let k = 0; k < CNS; k++) { const s = C.s0 + k * CD, b0 = C.br[k]; if (b0 === 0) { if (s > C.fr + 5 * Math.sin(k * 0.9) || s < C.fr - 400) continue; C.br[k] = 0.001; if (Math.abs(s - n.s) < 60 && k % 3 === 0) { const q = at(r, s, CN.side * (C.in[k] + 1)); emitSpray(q.x, q.z, -q.tz * CN.side * 2, q.tx * CN.side * 2, 7, 1.6); } }
+        if (C.br[k] > 4.5) continue; C.br[k] += dt; const t = C.br[k], fq = (s - CN.s0) / CN.seg, me = C.hw[k] * (0.74 - 0.47 * Math.max(0, Math.sin(Math.max(0, Math.min(1, fq)) * Math.PI))), e = Math.min(1, t / 3.2), ee = e * e * (3 - 2 * e);
+        const fin = C.hw[k] * 0.74 + 0.5 * Math.sin(k * 0.31), i0 = C.in[k]; C.in[k] = fin + (me - fin) * ee; C.an[k] = (fin - C.in[k]) + 5.6 * Math.min(1, t / 0.9); cnZan(r, k); tocaZ = true;
+        if (i0 - C.in[k] > 0 && Math.abs(s - n.s) < 45 && Math.random() < dt * 1.5) { const q = at(r, s, CN.side * (C.in[k] + 0.2)), ox = -q.tz * CN.side, oz = q.tx * CN.side, y = dS(q.x, q.z); cnTer(q.x, y + 0.15, q.z, ox * 1.6, 0.8, oz * 1.6, 0.14 + Math.random() * 0.32, k, { x: q.x, y, z: q.z, ox, oz, lat: C.in[k] + 0.2 }); } }
+      if (tocaZ) for (const a of ['position', 'aU', 'aD']) C.za.geometry.attributes[a].needsUpdate = true;
+      let tb = false; C.q.forEach((b, i) => { if (b.t < 0) { if (b.s + b.ret > C.fr) return; b.t = 0; b.vy = 0; if (Math.abs(b.s - n.s) < 50) { DOM.trauma = Math.max(DOM.trauma || 0, 0.38); try { SND.thud(); } catch (_) {} } for (let m = 0; m < 4; m++) cnTer(b.x + (Math.random() - 0.5) * 3, b.y + 0.5, b.z + (Math.random() - 0.5) * 3, b.ox * (Math.random() - 0.3) * 1.5, 1 + Math.random() * 2, b.oz * (Math.random() - 0.3) * 1.5, 0.18 + Math.random() * 0.4, b.k, { x: b.x, y: b.y, z: b.z, ox: b.ox, oz: b.oz, lat: b.lat }); emitSpray(b.x, b.z, b.ox, b.oz, 10, 2); }
+        if (b.t > 5) return; b.t += dt; tb = true; if (b.t > 3.4) { b.t = 6; cnBlo(i, -1); return; }
+        // se suelta, se inclina y se va al fondo
+        cnHoC(C.im.geometry, i, b.k, b.lat); const g_ = b.t < 0.35 ? 1.2 : 7.5; b.a += (b.t < 0.35 ? 0.35 : 0.9 + b.e) * dt; b.vy -= g_ * dt; b.y += b.vy * dt; b.x += b.ox * 0.5 * dt; b.z += b.oz * 0.5 * dt; b.b += dt * 0.2; cnBlo(i, 1); });
+      if (tb) C.im.instanceMatrix.needsUpdate = true;
+      const o = C.o; C.ts.forEach((b, i) => { if (b.t > 0) { b.t -= dt; b.vy -= 9.8 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.r += dt * 6; cnHoC(C.te.geometry, i, b.k, b.lat); o.position.set(b.x, b.y, b.z); o.rotation.set(b.r, b.r * 0.7, 0); o.scale.setScalar(b.t <= 0 ? 0 : b.e * Math.min(1, b.t * 4)); } else o.scale.setScalar(0); o.updateMatrix(); C.te.setMatrixAt(i, o.matrix); }); C.te.instanceMatrix.needsUpdate = true;
+    }
+    const cnBorde = s => { const C = CN.C, k = Math.max(0, Math.min(CNS - 1, Math.round((s - C.s0) / CD))); return C.in[k]; };
+    const cnNegro = on => { let e = document.getElementById('cnNegro'); if (!e) { e = document.createElement('div'); e.id = 'cnNegro'; e.style.cssText = 'position:fixed;inset:0;background:#04070d;opacity:0;pointer-events:none;z-index:6;transition:opacity .28s'; document.body.appendChild(e); } void e.offsetWidth; e.style.opacity = on ? 1 : 0; };
+    const cnOculta = () => { if (CN.C) CN.C.g.visible = false; };
     function cnTick(dt, p) {
+      if (CN.C && CN.C.g.visible && CN.st === 'idle') { const r = run('Can Can'), n = r && near(r, p); CN.C.viv += dt; if (!r || CN.C.viv > 25 || n.d > 160 || DOM.ride) cnOculta(); else if (!paused) cnAvanza(r, dt, p, n); }   // lo que ya se rompió sigue ahí un rato
       if (!cnOn()) { if (CN.st !== 'idle') { CN.st = 'idle'; setHud(''); } return; }
       if (busy(p) || DOM.ride) return;
-      const r = run('Can Can'); if (!r) return; const n = near(r, p), len = n.len;
-      if (CN.st === 'fell') { CN.back -= dt; if (CN.back <= 0) { const q = at(r, Math.max(0, CN.s0 - 45), 0); place(p, q.x, q.z, q.h, 6); CN.st = 'idle'; } return; }
+      const r = run('Can Can'); if (!r) return; const n = near(r, p), len = n.len; if (CN.st === 'on' || CN.st === 'fell') cnAvanza(r, dt, p, n);
+      if (CN.st === 'fell') { CN.back -= dt; p.v *= Math.exp(-dt * 3); if (CN.back <= 0) { const q = at(r, Math.max(0, CN.s0 - 45), 0); place(p, q.x, q.z, q.h, 6); cnOculta(); CN.st = 'idle'; } return; }
       if (n.d > n.hw + 14) { if (CN.st === 'on') { CN.st = 'idle'; setHud(''); } return; }
       if (CN.st === 'idle') {
         if (n.s > Math.min(len * 0.34, 25) && n.s < len * 0.5 && p.v > 3 && !p.air) { cnFx(); CN.st = 'on'; CN.t = 0; CN.s0 = n.s; CN.slow = 0;
-          const a = at(r, n.s + 30, n.hw + 6), b = at(r, n.s + 30, -(n.hw + 6)); CN.side = dH(a.x, a.z) < dH(b.x, b.z) ? 1 : -1;   // la cornisa queda del lado que cae más
-          say('TOMÁS', 'Esta pista me la enseñó Rafa. Me dijo: «Tomasito, aquí la nieve de arriba es traicionera, nunca te quedes quieto». Yo tenía dos y pensé que me estaba asustando.', 1); }
+          const a = at(r, len * 0.65, n.hw + 14), b = at(r, len * 0.65, -(n.hw + 14)); CN.side = dH(a.x, a.z) < dH(b.x, b.z) ? 1 : -1;   // la cornisa queda del lado que cae más
+          CN.cracked = false; cnArma(r, n.s + 12); say('TOMÁS', 'Esta pista me la enseñó Rafa. Me dijo: «Tomasito, aquí la nieve de arriba es traicionera, nunca te quedes quieto». Yo tenía dos y pensé que me estaba asustando.', 1); }
         return;
       }
-      CN.t += dt; const seg = Math.min(260, len * 0.22), k = (n.s - CN.s0) / seg;
-      if (CN.t > 8.5 && !CN.cracked) { CN.cracked = true; CN.s0 = n.s; try { SND.play('cornisa', 0.9) || SND.thud(); SND.buzz(); } catch (_) {} DOM.trauma = Math.max(DOM.trauma || 0, 0.55); urge('TOMÁS', 'No me estaba asustando. ¡No te quedes quieto!'); toast('¡La cornisa se rompe!', 'No te quedes quieto: sigue bajando y aléjate del borde.'); }
+      CN.t += dt; const seg = CN.cracked ? CN.seg : Math.max(70, Math.min(230, len - n.s - 35)), k = (n.s - CN.s0) / seg;
+      if (CN.t > 8.5 && !CN.cracked) { CN.cracked = true; CN.s0 = n.s; CN.seg = seg; CN.t2 = 0; CN.C.fr = n.s + 3; try { SND.play('cornisa', 0.9) || SND.thud(); SND.buzz(); } catch (_) {} DOM.trauma = Math.max(DOM.trauma || 0, 0.55); urge('TOMÁS', 'No me estaba asustando. ¡No te quedes quieto!'); toast('¡La cornisa se rompe!', 'No te quedes quieto: sigue bajando y aléjate del borde.'); }
       if (!CN.cracked) { setHud('Can Can con Tomás<small>Algo cruje bajo la nieve…</small>'); if (n.s > len * 0.66) CN.t = Math.max(CN.t, 8.5); return; }   // 2026-12-25: 8,5 s y no 6,5: la cornisa se rompía antes de que Tomás terminara la frase
-      // terrones que se caen por el borde y grietas que se abren a tu lado
-      for (const b of CN.bits) { if (b.t <= 0 && Math.random() < dt * 9) { const q = at(r, n.s - 8 + Math.random() * 45, CN.side * (n.hw * (0.8 + Math.random() * 0.5))); b.t = 1.8; b.x = q.x; b.z = q.z; b.y = dH(q.x, q.z) + 0.3; b.vx = -q.tz * CN.side * (2 + Math.random() * 3); b.vz = q.tx * CN.side * (2 + Math.random() * 3); b.vy = 1 + Math.random() * 2; b.m.scale.setScalar(0.25 + Math.random() * 0.6); b.m.visible = true; }
-        if (b.t > 0) { b.t -= dt; b.vy -= 9.8 * dt; b.x += b.vx * dt; b.z += b.vz * dt; b.y += b.vy * dt; b.m.position.set(b.x, b.y, b.z); b.m.rotation.x += dt * 5; if (b.t <= 0) b.m.visible = false; } }
-      CN.cr.forEach((g, i) => { const s = CN.s0 + i * (seg / CN.cr.length); if (s > n.s + 40 || s < n.s - 60) { g.visible = false; return; } const q = at(r, s, CN.side * n.hw * 0.62); layCrack(g, q.x, q.z, q.h + Math.PI / 2); });
-      const edge = n.lat * CN.side > n.hw * 0.55; CN.slow = p.v < 6 ? CN.slow + dt : 0;
+      const edge = n.lat * CN.side > cnBorde(n.s) - 0.5; CN.slow = p.v < 6 ? CN.slow + dt : 0;
       setHud('¡La cornisa se rompe!<small>' + (edge ? 'Aléjate del borde' : CN.slow > 0.3 ? '¡No te quedes quieto!' : 'Sigue bajando, no frenes') + ' · ' + Math.round(Math.max(0, Math.min(1, k)) * 100) + ' %</small>');
-      if ((edge || CN.slow > 1.2) && !p.air && p.fallT <= 0) { p.fallT = 2.6; p.fallWhy = 'edge'; p.v = Math.max(p.v, 6); DOM.trauma = 0.8; try { SND.thud(); } catch (_) {}
-        for (const g of CN.cr) g.visible = false; CN.cracked = false; setHud('');
+      if ((edge || CN.slow > 1.2) && !p.air && p.fallT <= 0) { DOM.trauma = 0.8; try { SND.thud(); SND.buzz(); } catch (_) {} cnNegro(true); setTimeout(() => cnNegro(false), 1300);   // te vas para adentro: a negro al tiro (parado sobre la zanja se veía flotando)
+        CN.cracked = false; setHud('');
         if (fail('cn', ['Te fuiste con la cornisa', 'Otra vez desde un poco más arriba: no te quedes quieto y aléjate del borde.'])) { ri().cn = 1; PROG.save(); CN.st = 'idle'; return; }
-        CN.st = 'fell'; CN.back = 1.8; return; }
-      if (k >= 1) { ri().cn = 1; PROG.save(); CN.st = 'idle'; setHud(''); for (const g of CN.cr) g.visible = false;
+        CN.st = 'fell'; CN.back = 0.7; return; }
+      if (k >= 1) { ri().cn = 1; PROG.save(); CN.st = 'idle'; setHud(''); CN.C.viv = 0;
         lines([[0.4, 'TÚ', '¿Siempre te acuerdas de lo que ella decía?'], [3.4, 'TOMÁS', 'De todo. Es lo único que me queda de ella. Bueno, eso y un pedazo de medalla. Los otros siete están en el bolsillo de Zorro.']]); }
+    }
+    // ===== 2b · EL TRASLADO ES CARRERA (idea 6 de la revisión, 2027-01-02): entre Polka y Can Can era pura caminata. Tomás te reta a llegar primero a la silla y te pone nota en la libreta.
+    // Si ya lo hiciste alguna vez, también puedes saltarlo. `ri.tsl` = nota (o 0 si no quisiste)
+    const TS = { st: 'idle', t: 0, w: 0, P: null, c: null, s: 0, v: 0, me: 0, f: 0, n: 0 };
+    const tsOn = () => !PROG.all && (PROG.d.sx | 0) === 4 && !ri().cn && ri().tsl == null;
+    const tsFin = () => { TS.st = 'idle'; TS.w = 0; hideA('tts'); setHud(''); document.body.classList.remove('tras'); };
+    function tsRuta(p) {   // camino por las pistas que marca el GPS hasta la próxima silla
+      const rt = NAV.route, G = DOM.graph; if (!rt || !G) return null; const k = rt.findIndex(q => q.node >= G.R); if (k < 0) return null; const L = DOM.lifts[rt[k].node - G.R]; let cx = p.x, cz = p.z; const P = [[cx, cz]];
+      const add = (x, z) => { const q = P[P.length - 1]; if (Math.hypot(q[0] - x, q[1] - z) > 5) P.push([x, z]); }, cer = (ru, x, z) => { let bi = 0, bd = 1e9; for (let i = 0; i <= ru.N; i++) { const d = Math.hypot(ru.xs[i] - x, ru.zs[i] - z); if (d < bd) { bd = d; bi = i; } } return bi; };
+      for (let j = 0; j < k; j++) { const ru = DOM.runs[rt[j].node], v = rt[j + 1].via, a = cer(ru, cx, cz), b = v ? cer(ru, v.x, v.z) : ru.N; for (let i = a + 2; i <= b; i++) add(ru.xs[i], ru.zs[i]); if (v) { cx = v.x; cz = v.z; } }
+      const fx = L.A0.x - L.p0.ux * 9, fz = L.A0.z - L.p0.uz * 9, q = P[P.length - 1], d = Math.hypot(fx - q[0], fz - q[1]), n = Math.max(1, Math.round(d / 8)); for (let i = 1; i <= n; i++) add(q[0] + (fx - q[0]) * i / n, q[1] + (fz - q[1]) * i / n);
+      for (let it = 0; it < 3; it++) for (let i = 1; i < P.length - 1; i++) { P[i] = [(P[i - 1][0] + 2 * P[i][0] + P[i + 1][0]) / 4, (P[i - 1][1] + 2 * P[i][1] + P[i + 1][1]) / 4]; }
+      const c = [0]; for (let i = 1; i < P.length; i++) c.push(c[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); return { P, c, L, tot: c[c.length - 1] };
+    }
+    function tsAt(s_, off) { const { P, c, tot } = TS.R; const s = clamp(s_, 0, tot); let i = 0; while (i < c.length - 2 && c[i + 1] < s) i++; const a = P[i], b = P[i + 1], l = Math.max(0.01, c[i + 1] - c[i]), f = (s - c[i]) / l, tx = (b[0] - a[0]) / l, tz = (b[1] - a[1]) / l; return { x: a[0] + (b[0] - a[0]) * f - tz * (off || 0), z: a[1] + (b[1] - a[1]) * f + tx * (off || 0), h: Math.atan2(tx, -tz), tx, tz }; }
+    function tsMe(p) { const { P, c } = TS.R; let bd = 1e9, bs = 0; for (let i = Math.max(0, TS.mi - 6); i < Math.min(P.length - 1, TS.mi + 14); i++) { const a = P[i], b = P[i + 1], vx = b[0] - a[0], vz = b[1] - a[1], f = clamp(((p.x - a[0]) * vx + (p.z - a[1]) * vz) / (vx * vx + vz * vz || 1), 0, 1), d = Math.hypot(p.x - a[0] - vx * f, p.z - a[1] - vz * f); if (d < bd) { bd = d; bs = c[i] + (c[i + 1] - c[i]) * f; TS.mn = i; } } TS.mi = TS.mn; TS.md = bd; return bs; }
+    function tsNota(gano) {
+      const t = TS.t, ref = TS.R.tot / 10.5, n = clamp(Math.round((5.4 + (gano ? 0.8 : -0.2) + clamp((ref - t) / ref * 3, -1.4, 0.9) - TS.f * 0.7) * 10) / 10, 2.5, 7), tx = n.toFixed(1).replace('.', ',');
+      ri().tsl = n; try { PROG.save(); localStorage.setItem('skiTras', '1'); } catch (_) {}
+      lines([[0.3, 'TOMÁS', gano ? 'Ya, me ganaste. Pero yo tengo las piernas más cortas.' : 'Te gané. Tengo cinco años y te gané.'], [3.6, () => toast('La libreta de Tomás', 'Traslado a «' + TS.R.L.l.n + '»: te puso un ' + tx + '. ' + (TS.f ? '«Se cayó' + (TS.f > 1 ? ' ' + TS.f + ' veces' : '') + '. Igual llegó.»' : n >= 6.5 ? '«Empuja bien. Casi como Rafa.»' : n >= 5 ? '«Frena mucho en lo plano.»' : '«Se distrajo mirando el paisaje.»'))]]);
+    }
+    function tsTick(dt, p) {
+      if (!tsOn() && TS.st !== 'fin') { if (TS.st !== 'idle') tsFin(); return; }
+      if (DOM.ride) { if (TS.st !== 'idle') tsFin(); return; } if (busy(p)) return;
+      if (TS.st === 'idle') {
+        if (CN.st !== 'idle' || (EU.on && !EU.need) || p.air || p.fallT > 0 || CUT.S.pend && CUT.S.pend.length) return; TS.w += dt; if (TS.w < 3) return; TS.w = 2;
+        const R = tsRuta(p); if (!R || R.tot < 130 || R.tot > 1600) return; TS.R = R; TS.st = 'ask'; let ya = false; try { ya = localStorage.getItem('skiTras') === '1'; } catch (_) {}
+        say('TOMÁS', 'El último en llegar a la silla invita el chocolate.');
+        choose('Tomás te reta: carrera hasta «' + R.L.l.n + '»', [['si', 'Ya, dale'], ['no', 'Vamos tranquilos']].concat(ya ? [['sal', 'Saltar hasta la silla']] : []), v => {
+          if (v === 'si') { const Q_ = tsRuta(DOM.p); if (Q_) TS.R = Q_; Object.assign(TS, { st: 'go', t: -2.2, s: 5, v: 0, mi: 0, f: 0, cu: 3, wf: false, d1: 0, d2: 0 }); try { BUD.hide(); } catch (_) {} document.body.classList.add('tras'); }
+          else { ri().tsl = 0; PROG.save(); TS.st = 'idle'; if (v === 'sal') { const i = DOM.lifts.indexOf(TS.R.L); if (i >= 0) domTeleport(i); } } });
+        return; }
+      if (TS.st === 'ask') { if (!choosing()) tsFin(); return; }
+      const T = actor('tts', {}), R = TS.R; TS.t += dt;
+      if (TS.st === 'fin') { const q = tsAt(R.tot - 1.5, 2.6); put(T, q.x, q.z, Math.atan2(p.x - q.x, -(p.z - q.z)), TS.gano ? 'stand' : 'wave', dt); if (TS.t > TS.tf + 14) tsFin(); return; }
+      const me = tsMe(p), q0 = tsAt(TS.s, 2.4);
+      if (TS.t < 0) { const c_ = Math.ceil(-TS.t / 0.75); if (c_ !== TS.cu) { TS.cu = c_; try { SND.ui('pick'); } catch (_) {} } p.v = Math.min(p.v || 0, 2.5); setHud('<b>' + Math.min(3, c_) + '</b><small>Carrera con Tomás hasta «' + R.L.l.n + '»</small>'); put(T, q0.x, q0.z, q0.h, 'stand', dt); return; }
+      if (p.fallT > 0 && !TS.wf) { TS.f++; if (TS.f === 1) say('TOMÁS', '¡Párate! ¡No vale caerse para dar pena!'); } TS.wf = p.fallT > 0;
+      // su ritmo: más rápido en bajada, rema en lo plano; te espera un poco si te quedas y en el último cuarto corre de verdad
+      const a = tsAt(TS.s - 4), b = tsAt(TS.s + 6), pe = (dH(a.x, a.z) - dH(b.x, b.z)) / 10, falta = 1 - TS.s / R.tot, g = TS.s - me, vt = clamp(7.6 + pe * 42, 4.8, 15.5) + (falta > 0.25 ? clamp(-g * 0.13 + 0.5, -2.6, 3.2) : clamp(-g * 0.05, -0.8, 1.2));
+      TS.v += (vt * (TS.wf ? 0.55 : 1) - TS.v) * (1 - Math.exp(-dt * 0.9)); TS.s = Math.min(R.tot, TS.s + TS.v * dt); const q = tsAt(TS.s, 2.4 + 0.9 * Math.sin(TS.s * 0.06)); put(T, q.x, q.z, q.h, TS.v > 1 ? 'glide' : 'stand', dt);
+      if (!TS.d1 && me > R.tot * 0.35) { TS.d1 = 1; say('TOMÁS', g > 4 ? '¡Con los bastones! ¡Empuja!' : '¡Oye, tú eres grande, no se vale!'); }
+      if (TS.md > 60) { setHud('Te saliste del camino<small>Vuelve a la ruta hacia «' + R.L.l.n + '»</small>'); TS.pe = (TS.pe || 0) + dt; if (TS.pe > 14) { ri().tsl = 0; PROG.save(); tsFin(); } return; } TS.pe = 0;
+      setHud((g > 1.5 ? 'Tomás va ' + Math.round(g) + ' m adelante' : g < -1.5 ? 'Le llevas ' + Math.round(-g) + ' m a Tomás' : 'Van iguales') + '<small>«' + R.L.l.n + '» a ' + Math.round(Math.max(0, R.tot - me)) + ' m</small>');
+      const yo = me > R.tot - 9 || Math.hypot(p.x - R.P[R.P.length - 1][0], p.z - R.P[R.P.length - 1][1]) < 9, el = TS.s > R.tot - 9;
+      if ((yo || el) && !TS.d2) { TS.d2 = 1; TS.gano = yo; }
+      if (yo) { setHud(''); tsNota(TS.gano); TS.st = 'fin'; TS.tf = TS.t; document.body.classList.remove('tras'); } else if (TS.t > R.tot / 10.5 * 4 + 40) { ri().tsl = 0; PROG.save(); tsFin(); }
     }
     // ===== 3 · HUELLAS AL ATARDECER (subtrama del Zorro 1, tras la carrera del club): seguir a Zorro de lejos hasta El Plomo y verlo caerse donde se cayó Rafa.
     const HU = { st: 'idle', R: null, zs: 0, lost: 0, i: 0, t: 0, back: 0 };
@@ -22364,7 +22473,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
     function tick(dt, p) {
       E.t += dt; if (!CUT.on && !paused) qtick(dt); let st = null; try { st = ENDG.cur(); } catch (_) {}
       if (CUT.on || window.__prolOn || (window.__clx && window.__clx.E.on && window.__clx.E.mode === 'mem')) hud.style.display = 'none';   // 2026-12-25 (recorrido): el aviso de la misión no se monta sobre una escena ni sobre el título de un recuerdo
-      const parts = [() => euTick(dt, p), () => cnTick(ay('cn') ? dt * 0.75 : dt, p), () => huTick(ay('zh1') ? dt * 0.8 : dt, p, st), () => grTick(ay('gr') ? dt * 0.75 : dt, p, st), () => mzTick(dt, p), () => tlTick(dt, p, st), () => drTick(dt, p, st), () => inTick(dt, p, st), () => fuTick(dt, p, st), () => prTick(dt, p, st), () => window.__cuaderno && window.__cuaderno.tick(dt, p)];
+      const parts = [() => euTick(dt, p), () => cnTick(ay('cn') ? dt * 0.75 : dt, p), () => tsTick(dt, p), () => huTick(ay('zh1') ? dt * 0.8 : dt, p, st), () => grTick(ay('gr') ? dt * 0.75 : dt, p, st), () => mzTick(dt, p), () => tlTick(dt, p, st), () => drTick(dt, p, st), () => inTick(dt, p, st), () => fuTick(dt, p, st), () => prTick(dt, p, st), () => window.__cuaderno && window.__cuaderno.tick(dt, p)];
       for (const f of parts) { try { f(); } catch (e) { if (!E.err) { E.err = 1; console.warn('TRAMA', e); } } }
       if (!euOn() && !(CN.st !== 'idle') && !ALL.includes(st) && !(window.__cintas && window.__cintas.is(st)) && hud.style.display !== 'none' && !hud.dataset.keep) setHud('');
       document.body.classList.toggle('trOn', hud.style.display === 'block');   // 2026-12-25 (recorrido): el cartel de la misión y el cronómetro de la pista ocupaban el mismo lugar, uno encima del otro
@@ -22404,7 +22513,7 @@ ${SX ? `            float wH = vRockW.y, sasW = smoothstep(120.0, 420.0, wH) * (
       return true;
     }
     const silla = dt => { if (CUT.on || paused) return; try { euSilla(); if (EU.sil) qtick(dt); } catch (_) {} };   // en la silla el tick de las misiones no corre
-    return { silla, talk, enMision: () => (window.__cintas && window.__cintas.activo()) || CN.st !== 'idle' || (EU.on && !EU.need) || [HU, GR, TL, DR, FU].some(o => o.st !== 'idle'), hideAll: () => hideA(), cur, activo: () => (window.__cintas && window.__cintas.activo()) || [HU, GR, TL, DR, FU].some(o => o.st !== 'idle'), is: st => ALL.includes(st) || !!(st && window.__zor && window.__zor.is(st)), gk: st => (ALL.includes(st) || (st && st.z) ? st.gk : 0), block: () => prsP() || !!zcur() || husP() || grsP() || tlsP() || drsP(), tick, probar, PROBAR, choose, choosing, setHud, glac, FR, ultima, ultFlag, PRS, HUS, GRS, TLS, DRS, INS, FUS, Q, dbg: () => ({ TN, crack, layCrack, DOM, PROG, place, run, at, near, RIV, CUT, HU, GR, TL, DR, FU }) };   // dbg: solo para pruebas automáticas
+    return { silla, talk, enMision: () => (window.__cintas && window.__cintas.activo()) || CN.st !== 'idle' || TS.st === 'go' || (EU.on && !EU.need) || [HU, GR, TL, DR, FU].some(o => o.st !== 'idle'), hideAll: () => hideA(), cur, activo: () => (window.__cintas && window.__cintas.activo()) || [HU, GR, TL, DR, FU].some(o => o.st !== 'idle'), is: st => ALL.includes(st) || !!(st && window.__zor && window.__zor.is(st)), gk: st => (ALL.includes(st) || (st && st.z) ? st.gk : 0), block: () => prsP() || !!zcur() || husP() || grsP() || tlsP() || drsP(), tick, probar, PROBAR, choose, choosing, setHud, glac, FR, ultima, ultFlag, PRS, HUS, GRS, TLS, DRS, INS, FUS, Q, dbg: () => ({ TN, crack, layCrack, DOM, PROG, place, run, at, near, RIV, CUT, HU, GR, TL, DR, FU }) };   // dbg: solo para pruebas automáticas
   })();
   window.__trama = TRAMA;
   // ---------- ZOR (2026-12-25, pedido de Willy: «quiero que la subtrama del zorro, mínimo 50 %, tú juegues como el zorro» y «la del entrenador»): cinco partes de la historia principal en que eres Zorro.
